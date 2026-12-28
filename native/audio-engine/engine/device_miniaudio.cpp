@@ -163,6 +163,7 @@ class MiniaudioBackend final : public DeviceBackend {
   bool open(const StreamRequest& capture, const StreamRequest& playback, StreamCallbacks* cb, StreamInfo& ci,
             StreamInfo& pi, std::string& error) override {
     close();
+    failureReason_ = DeviceFailure::unknown;
     cb_ = cb;
     ma_device_id capId{}, pbId{};
     const bool captureOnly = playback.deviceId.empty();
@@ -178,8 +179,10 @@ class MiniaudioBackend final : public DeviceBackend {
     }
     ci = StreamInfo{};
     if (!playbackOnly) {
-      if (!initDevice(capDev_, capture.loopback ? ma_device_type_loopback : ma_device_type_capture, capId, capture, error))
+      if (!initDevice(capDev_, capture.loopback ? ma_device_type_loopback : ma_device_type_capture, capId, capture, error)) {
+        failureReason_ = capture.loopback ? DeviceFailure::outputOpen : DeviceFailure::inputOpen;
         return false;
+      }
       capOk_ = true;
       ci = infoOf(capDev_, true, capture);
     }
@@ -188,6 +191,7 @@ class MiniaudioBackend final : public DeviceBackend {
       return true;
     }
     if (!initDevice(pbDev_, ma_device_type_playback, pbId, playback, error)) {
+      failureReason_ = DeviceFailure::outputOpen;
       close();
       return false;
     }
@@ -197,16 +201,19 @@ class MiniaudioBackend final : public DeviceBackend {
   }
 
   bool start(std::string& error) override {
+    failureReason_ = DeviceFailure::unknown;
     if (!capOk_ && !pbOk_) {
       error = "not open";
       return false;
     }
     stopping_.store(false);
     if (capOk_ && ma_device_start(&capDev_) != MA_SUCCESS) {
+      failureReason_ = capDev_.type == ma_device_type_loopback ? DeviceFailure::outputOpen : DeviceFailure::inputOpen;
       error = "capture device start failed (in use exclusively by another app, or unplugged?)";
       return false;
     }
     if (pbOk_ && ma_device_start(&pbDev_) != MA_SUCCESS) {
+      failureReason_ = DeviceFailure::outputOpen;
       stopping_.store(true);
       if (capOk_) ma_device_stop(&capDev_);
       error = "playback device start failed";
@@ -233,7 +240,10 @@ class MiniaudioBackend final : public DeviceBackend {
     ma_device_info* pb = nullptr;
     ma_device_info* cap = nullptr;
     ma_uint32 nPb = 0, nCap = 0;
-    if (ma_context_get_devices(&ctx_, &pb, &nPb, &cap, &nCap) != MA_SUCCESS) return false;
+    if (ma_context_get_devices(&ctx_, &pb, &nPb, &cap, &nCap) != MA_SUCCESS) {
+      failureReason_ = DeviceFailure::scan;
+      return false;
+    }
     const ma_device_info* list = isCapture ? cap : pb;
     const ma_uint32 n = isCapture ? nCap : nPb;
     for (ma_uint32 i = 0; i < n; ++i) {
@@ -242,6 +252,7 @@ class MiniaudioBackend final : public DeviceBackend {
         return true;
       }
     }
+    failureReason_ = isCapture ? DeviceFailure::inputOpen : DeviceFailure::outputOpen;
     return false;
   }
 

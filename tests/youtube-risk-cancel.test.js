@@ -29,7 +29,7 @@ function riskDocument() {
   }};
 }
 
-function setup({warning=true, disabled=false, inspect}={}){
+function setup({warning=true, disabled=false, inspect, inspectReply}={}){
   const sent = [], writes = [];
   const document = riskDocument();
   const context={
@@ -41,13 +41,17 @@ function setup({warning=true, disabled=false, inspect}={}){
     ytImportJobs:[],ytImportQueue:[],ytImportActive:false,ytImportDoneCount:0,activeRequestIds:new Set(),
     activeImportJob:null,
     updateJob(job,patch){Object.assign(job,patch);if(job.onUpdate)job.onUpdate(job);},
-    inspectWithAuthFallback: inspect || (async () => ({ warning })),
+    ...(!inspectReply ? { inspectWithAuthFallback: inspect || (async () => ({ warning })) } : {}),
     notifyFfmpegInvalidated(){},renderWorkCenter(){},setYtProgressQueue(){},setYtProgressQueueResult(){},setYtProgress(){},
     PinAuth:{fetchWithPin(route,{body}){
       const data=JSON.parse(body);
       if(route.endsWith('/cancel')){
         sent.push({route,data});
         return Promise.resolve({ok:true,json:async()=>({ok:true})});
+      }
+      if (route === '/api/youtube/inspect' && inspectReply) {
+        sent.push({route, data});
+        return Promise.resolve(inspectReply(data));
       }
       return new Promise(resolve=>sent.push({route,data,reply:()=>resolve({ok:true,json:async()=>ok})}));
     }},
@@ -59,6 +63,7 @@ function setup({warning=true, disabled=false, inspect}={}){
     part('  function youtubeRequestBody(', '  async function inspectWithAuthFallback('),
     part('  function queueYouTubeImport(', '  function fetchYouTube('),
   ].join('\n'),context);
+  if (inspectReply) vm.runInContext(part('  async function inspectWithAuthFallback(', '  function jobLabelParts('), context);
   return {sent,writes,context,node:name=>document.getElementById('youtube-risk-'+name),
     queue:(options, url='https://www.youtube.com/watch?v=synthetic01')=>context.queueYouTubeImport(url,{
       skipPlaylistInsert:true,silentFailure:true,...options,
@@ -292,4 +297,103 @@ test('the Twitch request card shows concrete assessed reasons and still reads ol
     }
   }
   assert.match(render(null, true), /twitch.request.durationWarning/);
+});
+
+test('after audio setup Later, warned batch items skip without a prompt while inspect failures stay authoritative', { timeout: 5000 }, async () => {
+  const list = Array.from({ length: 20 }, (_, index) => 'https://example.invalid/watch?v=fixture-' + index);
+  const inspectReply = ({ url }) => {
+    const index = list.indexOf(url);
+    if (index === 2) return { ok: false, json: async () => ({ error: 'Fixture unavailable' }) };
+    if (index === 3) return { ok: false, json: async () => ({ code: 'YOUTUBE_RATE_LIMITED' }) };
+    if (index === 4) return { ok: false, json: async () => ({ code: 'YOUTUBE_AUTH_REQUIRED', accountFallback: true }) };
+    return { ok: true, json: async () => ({
+      success: true,
+      assessment: assessYouTubeImport({ duration: index === 0 ? 120 : 59 }),
+    }) };
+  };
+  const f = setup({ inspectReply });
+  let settleSetup;
+  let setupCalls = 0;
+  f.context.window.AudioComponentSetup = {
+    ensureReady() {
+      setupCalls += 1;
+      return setupCalls === 1 ? new Promise(resolve => { settleSetup = resolve; }) : Promise.resolve(true);
+    },
+  };
+  const pending = list.map(url => f.queue({ isBatch: true }, url));
+  await tick();
+  assert.equal(setupCalls, 1);
+  assert.equal(f.node('modal').hidden, true);
+  settleSetup(false); // existing AudioComponentSetup false result after Later
+  await tick();
+  assert.equal(f.node('modal').hidden, true, 'a skipped download must not wait on a risk decision');
+  assert.equal(f.context.ytImportActive, false);
+  assert.deepEqual(f.sent.map(({ route, data }) => [route, data.url]),
+    list.map(url => ['/api/youtube/inspect', url]));
+  assert.deepEqual((await Promise.all(pending)).map(error => error.code), [
+    'IMPORT_SKIPPED', 'IMPORT_SKIPPED', 'IMPORT_METADATA_UNAVAILABLE', 'YOUTUBE_RATE_LIMITED',
+    'YOUTUBE_AUTH_REQUIRED', ...list.slice(5).map(() => 'IMPORT_SKIPPED'),
+  ]);
+  assert.equal(setupCalls, 1);
+  assert.deepEqual(f.writes, []);
+  assert.equal(downloads(f).length, 0);
+
+  const retry = f.queue({ isBatch: true }, list[1]); // new drain, real risk choice again
+  await tick();
+  assert.equal(f.node('modal').hidden, false);
+  assert.equal(downloads(f).length, 0);
+  f.node('proceed').click();
+  await tick();
+  assert.equal(setupCalls, 2);
+  assert.equal(downloads(f).length, 1);
+  downloads(f)[0].reply();
+  assert.equal((await retry).id, 'fixture');
+});
+
+test('same-drain single links and ordinary batch risk choices retain their existing prompt', { timeout: 5000 }, async () => {
+  const f = setup({ inspect: async ({url}) => ({ warning: !url.endsWith('first') }) });
+  let checks = 0;
+  f.context.window.AudioComponentSetup = { async ensureReady() { checks += 1; return false; } };
+  const first = f.queue({ isBatch: true }, 'https://example.invalid/first');
+  const single = f.queue({ isBatch: false }, 'https://example.invalid/single');
+  await tick();
+  assert.equal((await first).code, 'IMPORT_SKIPPED');
+  assert.equal(f.node('modal').hidden, false);
+  f.node('disable').checked = true;
+  f.node('skip').click();
+  assert.equal((await single).code, 'IMPORT_SKIPPED');
+  assert.deepEqual(f.writes, [true]);
+  assert.equal(downloads(f).length, 0);
+  assert.equal(checks, 1);
+
+  const ready = setup();
+  ready.context.window.AudioComponentSetup = { async ensureReady() { return true; } };
+  const batch = ready.queue({ isBatch: true });
+  await tick();
+  assert.equal(ready.node('modal').hidden, false);
+  ready.node('skip').click();
+  assert.equal((await batch).code, 'IMPORT_SKIPPED');
+  assert.equal(downloads(ready).length, 0);
+});
+
+test('cancelling one setup waiter is not a batch-wide decline', { timeout: 5000 }, async () => {
+  const f = setup({ inspect: async ({url}) => ({ warning: !url.endsWith('first') }) });
+  let checks = 0;
+  f.context.window.AudioComponentSetup = { ensureReady({ signal }) {
+    if (++checks > 1) return Promise.resolve(true);
+    return new Promise(resolve => signal.addEventListener('abort', () => resolve(false), { once: true }));
+  } };
+  const first = f.queue({ isBatch: true }, 'https://example.invalid/first');
+  const next = f.queue({ isBatch: true }, 'https://example.invalid/next');
+  await tick();
+  await f.cancel();
+  assert.equal((await first).code, 'IMPORT_CANCELLED');
+  await tick();
+  assert.equal(f.node('modal').hidden, false);
+  f.node('proceed').click();
+  await tick();
+  assert.equal(checks, 2);
+  assert.equal(downloads(f).length, 1);
+  downloads(f)[0].reply();
+  assert.equal((await next).id, 'fixture');
 });

@@ -639,36 +639,49 @@
     return getState();
   }
 
-  async function useFile(file) {
-    if (!file) return getState();
-    const request = generation;
+  // A pending local decode does not own the active performer or its live transport.
+  let fileIntent = 0;
+  async function useFile(file, onApplied) {
+    const skipped = () => ({...getState(), applied:false});
+    if (!file) return skipped();
+    const request = generation, intent = ++fileIntent;
+    const current = () => request === generation && intent === fileIntent;
+    const applied = () => {
+      const result = {...getState(), applied:true};
+      onApplied?.(result); // Deliver before another source can supersede this binding.
+      return result;
+    };
     const isVideo = /^video\//i.test(file.type) || /\.(webm|mp4|mov)$/i.test(file.name);
     if (!isVideo) {
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.src = url;
-      try { await img.decode(); } finally { URL.revokeObjectURL(url); }
-      if (request !== generation) return getState();
-      return bindStaticImage(img, file.name, 'image');
+      try { await img.decode(); }
+      catch (err) { if (!current()) return skipped(); throw err; }
+      finally { URL.revokeObjectURL(url); }
+      if (!current()) return skipped();
+      bindStaticImage(img, file.name, 'image');
+      return applied();
     }
-    cleanupActiveStream();
-    const token = generation;
     const v = document.createElement('video');
     v.muted = true;
     v.loop = true;
     v.playsInline = true;
     v.src = URL.createObjectURL(file);
+    const release = () => { v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute('src'); };
     try {
       await new Promise((resolve, reject) => {
         v.onloadeddata = resolve;
         v.onerror = () => reject(new Error('無法解碼影片檔案'));
       });
+      if (current()) await v.play();
     } catch (err) {
-      URL.revokeObjectURL(v.src);
+      release();
+      if (!current()) return skipped();
       throw err;
-    }
-    await v.play().catch(() => {});
-    if (token !== generation) { v.pause(); URL.revokeObjectURL(v.src); return getState(); }
+    } finally { v.onloadeddata = v.onerror = null; }
+    if (!current()) { release(); return skipped(); }
+    cleanupActiveStream();
     state.mode = 'video';
     state.label = file.name;
     state.videoEl = v;
@@ -684,7 +697,7 @@
       copyBounds(state.bounds, scanned);
       applyBoundsToPlayer(0, true);
     }
-    return getState();
+    return applied();
   }
 
   async function useCamera(options = {}) {
@@ -965,6 +978,11 @@
       const bytes=new Uint8Array(meta.grid.buffer||meta.grid,meta.grid.byteOffset||0,meta.grid.byteLength);
       gpuBounds=scanPacket(bytes,SCAN_SIZE,SCAN_SIZE,w,h);
       scanned=true;
+    }else if(dimensions!==w+'x'+h){
+      // The first sample of a resized input can be lost during import.
+      // Keep the last measured texture/pose until a grid for this size
+      // arrives. Missing measurements are not a transparent performer.
+      frame.close();return undefined
     }
     if(!gpuBounds?.found){frame.close();return null}
     sourceWidth=w;sourceLeft=0;
@@ -1094,7 +1112,7 @@
             b=gpuInput(data,native);
             if(!b){
               rejected++;
-              if(!state.ready&&spoutStatus!=='empty')standby('empty','來源全透明，等候角色');
+              if(b===null&&!state.ready&&spoutStatus!=='empty')standby('empty','來源全透明，等候角色');
               return;
             }
           }else{

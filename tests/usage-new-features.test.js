@@ -49,22 +49,23 @@ function collector(eulaVersion = '2.6.0') {
 const newKeys = fields.ALLOWED_KEYS.filter((key) => fields.disclosedSince(key) === '2.6.0');
 
 test('2.6.0 的欄位：同意 2.5.0 時一個都不收，同意 2.6.0 才收', async () => {
-  assert.equal(newKeys.length, 7 + 7 + 15 + (2 + 5) + (2 + 5) + (2 + 8));
+  assert.equal(newKeys.length, 7 + 7 + 15 + (2 + 5) + (2 + 10) + (2 + 8));
   for (const [version, expected] of [['2.5.0', false], ['2.6.0', true]]) {
     const c = collector(version);
     try {
-      c.telemetry.recordFeature('live_stage');
-      c.telemetry.recordFeature('card_drop');
-      c.telemetry.recordOutcome('carddrop', false, 'limited');
-      c.telemetry.recordPanelReport({ family: 'mixer', ok: true });
-      c.telemetry.recordPanelReport({ incident: 'stage_crashed' });
-      c.telemetry.recordPanelReport({ scene: 'noel' });
-      const counters = await c.counters();
-      assert.equal(Object.keys(counters).some((key) => newKeys.includes(key)), expected, version);
-      if (expected) assert.deepEqual(counters, {
-        'feature.live_stage': 1, 'feature.card_drop': 1, 'carddrop.attempt': 1, 'carddrop.fail.limited': 1,
-        'mixer.attempt': 1, 'mixer.ok': 1, 'incident.stage_crashed': 1, 'stage.scene.noel': 1,
-      });
+      for (const feature of ['live_stage','live_stage_output','vocal_mixer','vocal_obs','card_open','card_drop','card_show'])
+        c.telemetry.recordFeature(feature);
+      for (const incident of fields.PANEL_REPORTED_INCIDENTS) c.telemetry.recordPanelReport({ incident });
+      for (const scene of fields.STAGE_SCENES) c.telemetry.recordPanelReport({ scene });
+      const counts = Object.fromEntries(newKeys.map(key => [key, 1]));
+      for (const family of ['stage','mixer','carddrop']) {
+        const report = (ok,code) => family === 'carddrop'
+          ? c.telemetry.recordOutcome(family,ok,code) : c.telemetry.recordPanelReport({family,ok,code});
+        report(true);
+        for (const code of fields.ERROR_CODES[family]) report(false,code);
+        counts[family + '.attempt'] = 1 + fields.ERROR_CODES[family].length;
+      }
+      assert.deepEqual(await c.counters(), expected ? counts : {}, version);
     } finally { c.cleanup(); }
   }
 });
@@ -247,8 +248,16 @@ test('混音啟動：成功、真正的失敗會記；沒選麥克風、取消�
   assert.deepEqual(log, []);
   for (const code of ['engine_missing', 'device_error', 'device_probe_unavailable', 'engine_exited', 'timeout']) context.launch({ code });
   const codes = log.splice(0).map(([ok, code]) => { assert.equal(ok, false); return code; });
-  assert.deepEqual(codes, ['engine_missing', 'device_error', 'device_error', 'not_running', 'timeout']);
+  assert.deepEqual(codes, ['engine_missing', 'device_error', 'device_scan', 'not_running', 'timeout']);
   for (const code of codes) assert.ok(fields.ERROR_CODES.mixer.includes(code), code);
+  for (const reason of ['device_scan','input_open','output_open','bridge_busy','exclusive_unavailable']) {
+    context.launch({ code:'device_error', deviceReason:reason, message:HOSTILE });
+    assert.deepEqual(log.splice(0), [[false, reason]]);
+    assert.ok(fields.ERROR_CODES.mixer.includes(reason), reason);
+  }
+  context.launch({ code:'device_error', deviceReason:HOSTILE });
+  context.launch({ code:HOSTILE });
+  assert.deepEqual(log.splice(0), [[false, 'device_error'], [false, 'other']]);
   for (const reason of ['input_device_lost', 'input_stalled', 'output_device_lost', 'output_stalled', 'xrun_burst', HOSTILE, undefined]) context.fault(reason);
   assert.deepEqual(log, ['mixer_input_lost', 'mixer_input_lost', 'mixer_output_lost', 'mixer_output_lost', 'mixer_dropout', 'mixer_stopped', 'mixer_stopped']);
 });

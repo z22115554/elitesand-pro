@@ -114,7 +114,7 @@ function createPlayerMode({
   recommendTimeoutMs = RECOMMEND_TIMEOUT_MS,
 } = {}) {
   if (!io || !ctx || !dataDir) throw new Error('createPlayerMode 需要 io、ctx、dataDir');
-  const queue = createPlayerQueue({ random });
+  const queue = createPlayerQueue({ random, now, isStillBlacklisted: (item) => !!neverPlayMatch(item) });
   const cache = createPlayerCache({ dir: cacheDir, now });
   const store = createJsonStore({
     file: path.join(dataDir, 'player-mode.json'),
@@ -188,6 +188,11 @@ function createPlayerMode({
   function saveNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     return store.save(snapshotForDisk());
+  }
+
+  // Clean shutdown should write only changes still waiting on the debounce.
+  function flushPendingSave() {
+    return saveTimer ? saveNow() : true;
   }
 
   function scheduleSave() {
@@ -343,9 +348,15 @@ function createPlayerMode({
     };
   }
 
-  function neverPlayMatch(item) {
+  function neverPlayMatch(item, options) {
     if (!item) return null;
-    return findNeverPlayMatch(ctx.playState.twitchRequestSettings, metadataFor(item), now());
+    return findNeverPlayMatch(ctx.playState.twitchRequestSettings, metadataFor(item), now(), options);
+  }
+
+  function checkAndMarkBlocked(item) {
+    const block = neverPlayMatch(item, { includeExpiry: true });
+    if (block) queue.markBlocked(item.key, block.reason, block.expiresAt);
+    return block;
   }
 
   function statusOf(item) {
@@ -831,9 +842,8 @@ function createPlayerMode({
     const previousStarted = playback.started;
     let guard = queue.size() + 2;
     while (item && guard-- > 0) {
-      const block = neverPlayMatch(item);
+      const block = checkAndMarkBlocked(item);
       if (block) {
-        queue.markBlocked(item.key, block.reason);
         notice('blocked', item, block.reason);
         item = queue.next({ auto: true, afterFailure: true });
         continue;
@@ -1034,9 +1044,8 @@ function createPlayerMode({
     }
     if (socketId && !playback.wantPlay) return { ok: false, code: 'STALE' };
     playGen += 1;
-    const block = neverPlayMatch(item);
+    const block = checkAndMarkBlocked(item);
     if (block) {
-      queue.markBlocked(item.key, block.reason);
       notice('blocked', item, block.reason);
       next({ auto: true });
       return { ok: false, code: 'BLOCKED', reason: block.reason };
@@ -1087,9 +1096,8 @@ function createPlayerMode({
     if (!item) return { ok: false, code: 'NO_TRACK' };
     playGen += 1;
     if (playing === true) {
-      const block = neverPlayMatch(item);
+      const block = checkAndMarkBlocked(item);
       if (block) {
-        queue.markBlocked(item.key, block.reason);
         notice('blocked', item, block.reason);
         toControl('player:halt', { key: item.key });
         stopPlayback('blocked');
@@ -1236,9 +1244,8 @@ function createPlayerMode({
   function canFetch(key) {
     const item = queue.items().find((it) => it.key === key) || normalizeItem({ key });
     if (!item || !item.videoId || item.libraryId) return { ok: false, code: 'INVALID_ITEM' };
-    const block = neverPlayMatch(item);
+    const block = checkAndMarkBlocked(item);
     if (block) {
-      queue.markBlocked(item.key, block.reason);
       return { ok: false, code: 'PLAYER_BLOCKED', reason: block.reason };
     }
     return { ok: true, item };
@@ -1276,9 +1283,8 @@ function createPlayerMode({
       const current = queue.current();
       if (current?.videoId === videoId && !current.libraryId) {
         // 校正後的歌名、頻道才完整：再檢查一次黑名單（跟下載完那次同一條規則）。
-        const block = neverPlayMatch(current);
+        const block = checkAndMarkBlocked(current);
         if (block) {
-          queue.markBlocked(current.key, block.reason);
           emitState(); emitNow();
           notice('blocked', current, block.reason);
           advanceAfterImportBlock();
@@ -1359,9 +1365,8 @@ function createPlayerMode({
     scheduleSave();
     // 下載後才知道頻道與完整標題：再檢查一次黑名單。
     const latest = queue.items().find((it) => it.key === key) || item;
-    const block = neverPlayMatch(latest);
-    if (block) queue.markBlocked(key, block.reason);
-    else if (queue.mark(key)?.status === 'failed') queue.unmark(key);
+    const block = checkAndMarkBlocked(latest);
+    if (!block && queue.mark(key)?.status === 'failed') queue.unmark(key);
     emitState();
     if (queue.current()?.key === key) {
       emitNow();
@@ -1477,11 +1482,14 @@ function createPlayerMode({
       const { title, entries } = await readPlaylist(playlist.url);
       if (!isCurrent()) return superseded;
       if (!entries.length) return { ok: false, code: 'EMPTY_PLAYLIST' };
-      playlist.title = title || playlist.title;
-      playlist.entries = entries;
-      playlist.count = entries.length;
-      playlist.updatedAt = now();
-      saveNow();
+      const refreshed = { ...playlist, title: title || playlist.title, entries, count: entries.length, updatedAt: now() };
+      // 保存這次刷新前不公佈；失敗時也不能吃掉其他已排定的寫入。
+      const next = playlists.map((item) => item === playlist ? refreshed : item);
+      if (!store.save({ ...snapshotForDisk(), playlists: next })) {
+        return { ok: false, code: 'PLAYLIST_REFRESH_SAVE_FAILED' };
+      }
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      Object.assign(playlist, refreshed); // 保留同一已存歌單物件的刷新所有權。
       emitState();
       return { ok: true, playlist: playlistSummary(playlist) };
     } catch (error) {
@@ -1581,9 +1589,8 @@ function createPlayerMode({
     try { Promise.resolve(ctx.playerRequests?.rejectBlockedPending?.()).catch((error) => log.warn(`黑名單自動拒絕點歌失敗：${error.message}`)); } catch (_) { /* 不影響播放 */ }
     const current = queue.current();
     for (const item of queue.items()) {
-      const block = neverPlayMatch(item);
-      if (block) queue.markBlocked(item.key, block.reason);
-      else if (queue.mark(item.key)?.status === 'blocked') queue.unmark(item.key);
+      const block = checkAndMarkBlocked(item);
+      if (!block && queue.mark(item.key)?.status === 'blocked') queue.unmark(item.key);
     }
     if (current && queue.mark(current.key)?.status === 'blocked') {
       const reason = queue.mark(current.key).reason;
@@ -1857,6 +1864,7 @@ function createPlayerMode({
     addToLibrary,
     // 測試與關閉
     saveNow,
+    flushPendingSave,
     _queue: queue,
     _cache: cache,
     _memory: memory,

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {LOCALES, catalogs} = require('../public/js/i18n.js');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const page = read('public/index.html');
 const compact = read('public/js/live-slim.js');
@@ -18,9 +19,11 @@ const first = file('synthetic-first.wav');
 const second = file('synthetic-second.wav');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture() {
+function fixture(locale='zh-TW') {
   const nativeAttempts = [], requests = [], acks = [], notices = [], progress = [];
-  const nodeById = new Map();
+  const nodeById = new Map(), byClass = new Map(), documentListeners = new Map();
+  const events = [], scrollWrites = [];
+  const explicitT = (key, vars) => key === 'liveSlim.uploading' ? catalogs[locale][key].replace(/\{([^}]+)\}/g, (_, k) => String(vars?.[k])) : key;
   function node(tag, id) {
     const listeners = new Map(), classes = new Set();
     let children = [], value = '', markup = '';
@@ -62,6 +65,8 @@ function fixture() {
       prepend(child) { this.appendChild(child); },
       focus() { focused = this; },
       setAttribute(k, v) { this[k] = v; },
+      insertBefore(child) { return this.appendChild(child); },
+      scrollIntoView(arg) { scrollWrites.push([this.className, arg.block]); },
       get innerHTML() { return markup; },
       set innerHTML(html) {
         markup = html;
@@ -94,12 +99,16 @@ function fixture() {
   tab.appendChild(dropZone);
   dropZone.appendChild(browseBtn);
   (busyRegion[1].includes(inputMarkup) ? dropZone : tab).appendChild(fileInput);
-  const card = node('section', 'music-source-card');
+  const scroll = node('div'), card = node('section', 'music-source-card');
   const url = node('input', 'yt-url'), fetchButton = node('button', 'yt-fetch-btn');
   let folder, focused;
   card.closest = () => null;
   const f = {
-    nativeAttempts, requests, acks, notices, progress,
+    nativeAttempts, requests, acks, notices, progress, events, scrollWrites,
+    row() { return { hidden: byClass.get('lslim-upload-row').hidden, text: byClass.get('lslim-upload-label').textContent }; },
+    text(count, name) { return explicitT('liveSlim.uploading', {count, name}); },
+    replay(event) { ctx.document.dispatchEvent(event); },
+    endWithoutIdentity(detail) { ctx.document.dispatchEvent({ type: 'upload:end', detail }); },
     folderClick() { assert.equal(folder.disabled, false); folder.focus(); folder.click(); },
     folderStillFocused() { return focused === folder; },
     legacyBrowseClick() { nodeById.get('browse-btn').click(); },
@@ -125,10 +134,10 @@ function fixture() {
   };
   const ctx = vm.createContext({
     AppShared: shared, dom: shared.dom, state: shared.state,
-    t: key => key, T: key => key,
+    t: key => key, T: explicitT,
     byId: id => nodeById.get(id) || null,
-    $() { return null; },
-    el(tag) { return node(tag); },
+    $(s) { return s === '.playlist-scroll' ? scroll : null; },
+    el(tag, klass) { const out = node(tag); if (klass) { out.className = klass; byClass.set(klass, out); } return out; },
     iconBtn() { folder = node('button'); return folder; },
     svg() {}, i18n() {}, looksLikeUrl() { return false; },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
@@ -136,9 +145,10 @@ function fixture() {
     document: {
       getElementById: id => nodeById.get(id) || null,
       querySelectorAll: () => [],
-      dispatchEvent(event) { progress.push([event.type, Array.from(event.detail.names)]); },
+      addEventListener(name, fn) { documentListeners.set(name, [...documentListeners.get(name)||[], fn]); },
+      dispatchEvent(event) { events.push(event); progress.push([event.type, Array.from(event.detail?.names || [])]); for (const listener of documentListeners.get(event.type)||[]) listener(event); },
     },
-    window: {},
+    window: { addEventListener() {} },
     FormData: class { constructor() { this.files = []; } append(k, v) { assert.equal(k, 'files'); this.files.push(v); } },
     PinAuth: { fetchWithPin(route, args) {
       assert.equal(route, '/api/upload'); assert.equal(args.method, 'POST');
@@ -242,4 +252,93 @@ test('legacy Browse still invokes the picker before import and after the busy hi
   f.choose(f.nativeAttempts[1], second);
   assert.equal(f.requests.length, 2);
   await f.api(1, false);
+});
+
+test('visible upload row names still-pending A when its two-file batch finishes after B', async () => {
+  for (const locale of LOCALES) {
+    const f = fixture(locale), tail = file('synthetic-tail.flac');
+    f.folderClick();
+    f.choose(f.nativeAttempts.at(-1), first, tail);
+    await f.api(0);
+    f.folderClick();
+    f.choose(f.nativeAttempts.at(-1), second);
+    assert.deepEqual(f.row(), {hidden:false, text:f.text(3, first.name)});
+    await f.api(1);
+    await f.ack(1, {ok:true, added:1});
+    assert.equal(f.busy(), true);
+    assert.deepEqual(f.acks.map(x=>x.tracks.map(y=>y.id)), [[first.name,tail.name],[second.name]]);
+    assert.deepEqual(f.progress.slice(-3), [['upload:start',[first.name,tail.name]],['upload:start',[second.name]],['upload:end',[second.name]]]);
+    assert.deepEqual(f.row(), {hidden:false, text:f.text(2, first.name)}, locale);
+    await f.ack(0, {ok:true, added:1});
+    assert.equal(f.row().hidden, true);
+    assert.ok(f.notices.some(([key])=>key.includes('localPlaylistPartlyAdded')));
+  }
+});
+test('early failed B retires its own rows, not A, and no failed files attempt queue insertion', async () => {
+  const f=fixture(), tail=file('synthetic-failed-tail.ogg');
+  f.drop(first);
+  f.drop(second, tail);
+  await f.api(1,false);
+  assert.equal(f.acks.length,0);
+  assert.deepEqual(f.row(), {hidden:false, text:f.text(1, first.name)});
+  await f.api(0);
+  await f.ack(0,{ok:true,added:1});
+  assert.equal(f.row().hidden,true);
+});
+test('duplicate basename in two distinct batches is not a completion identity', async () => {
+  const f=fixture(), again=file(first.name, 999), between=file('synthetic-between.wav');
+  f.drop(first);
+  f.drop(between);
+  f.drop(again);
+  assert.equal(f.requests.length,3);
+  await f.api(2,false);
+  assert.deepEqual(f.row(), {hidden:false, text:f.text(2, first.name)});
+  await f.api(0,false);
+  assert.deepEqual(f.row(), {hidden:false, text:f.text(1, between.name)});
+  await f.api(1,false);
+  assert.equal(f.row().hidden,true);
+});
+test('repeating one settled current batch event cannot remove other pending batches', async () => {
+  const f=fixture(), tail=file('synthetic-tail.flac');
+  f.drop(first,tail);
+  f.drop(second);
+  await f.api(1,false);
+  f.replay(f.events.find(e=>e.type==='upload:end'));
+  assert.deepEqual(f.row(), {hidden:false, text:f.text(2, first.name)});
+  await f.api(0,false);
+  assert.equal(f.row().hidden,true);
+});
+test('FIFO terminal order remains the positive control for mounted upload row', async () => {
+  const f=fixture();
+  f.drop(first); f.drop(second);
+  await f.api(0,false);
+  assert.deepEqual(f.row(), {hidden:false, text:f.text(1, second.name)});
+  assert.equal(f.busy(),true);
+  await f.api(1,false);
+  assert.equal(f.row().hidden,true);
+});
+
+test('an early partially accepted B retires its own batch and retains the existing enqueue warning', async () => {
+  const f = fixture(), tail = file('synthetic-partial.flac');
+  f.drop(first); f.drop(second, tail);
+  await f.api(1);
+  await f.ack(0, {ok:true, added:1});
+  assert.deepEqual(f.row(), {hidden:false, text:f.text(1, first.name)});
+  assert.ok(f.notices.some(([key])=>key.includes('localPlaylistPartlyAdded')));
+  assert.deepEqual(f.acks[0].tracks.map(row=>row.id), [second.name,tail.name]);
+  await f.api(0,false);
+  assert.equal(f.row().hidden,true);
+});
+
+test('unknown or missing end identity does not dismiss pending uploads or scroll', async () => {
+  const f=fixture();
+  f.drop(first);
+  const view=f.row(), scrolls=f.scrollWrites.length;
+  f.endWithoutIdentity(undefined);
+  f.endWithoutIdentity({names:[first.name]});
+  assert.deepEqual(f.row(),view);
+  assert.equal(f.scrollWrites.length,scrolls);
+  assert.equal(f.busy(),true);
+  await f.api(0,false);
+  assert.equal(f.row().hidden,true);
 });

@@ -478,17 +478,28 @@ function assignCamera(preview,id){
 }
 function take(auto){
  if(bus.run)return;
+ // A background+KEY AUTO can keep the same live camera. Its explicit RUN/HOLD/REV
+ // is already on air; there is no incoming camera to home or wait for.
+ const keepClock=auto&&bus.mode!=='auto'&&bus.pg===bus.pv&&!bus.level&&layers.next[0]&&layers.next.slice(1).some(Boolean)&&
+   layers.preview==='raw'&&!layers.auxPG&&!layers.auxPV&&!bus.frozen&&!bus.ftb&&!bus.fade&&
+   !FlyDesk.state.pending&&!FlyDesk.state.preview&&!FlyDesk.state.program&&!FlyDesk.state.interlude&&
+   !window.TalkCamera?.active&&!rescueBust.active&&!session.play&&
+   busRig.get(bus.pg)?.clock&&!busRig.get(bus.pg).cueClock&&!window.ProCamera?.current?.()&&
+   !window.ProShow?.read(plan[atShot(audio.currentTime)],audio.currentTime)?.motion;
  if(layers.next[0])window.TalkCamera?.cancel();
  takeover(bus.mode==='assist'?'assist':'manual');
  if(!auto){swapBuses();return}
- const pre=layers.next[0]&&rigs[bus.pv].trigger==='pre'&&!bus.level?rigs[bus.pv].preRoll||.5:0;
+ // A captured STILL is the incoming background; its unused camera index is not a pre-roll target.
+ const stillOnly=layers.auxPV==='still'&&hasStill&&!bus.frozen&&!FlyDesk.state.pending&&!FlyDesk.state.interlude;
+ const pre=!keepClock&&!stillOnly&&layers.next[0]&&rigs[bus.pv].trigger==='pre'&&!bus.level?rigs[bus.pv].preRoll||.5:0;
  if(pre)runIn(bus.pv);
- if(layers.next[0]&&rigs[bus.pv].trigger==='take'&&!bus.level){drive(bus.pv,'start');dispatch.onAir=bus.pv}
+ if(!keepClock&&layers.next[0]&&rigs[bus.pv].trigger==='take'&&!bus.level){drive(bus.pv,'start');dispatch.onAir=bus.pv}
  bus.run={start:nowSec()+pre,from:bus.level,duration:Math.max(.04,(FlyDesk.state.pending?.settings.seconds??opts.seconds)*(1-bus.level))};
  dirty=true
 }
 function keyMacro(){
  if(bus.key||bus.autoKey>0){takeover('manual',false);setLayer(0,0);invalidate();return}
+ if(layers.fx[0].src==='media'&&window.DeskMedia?.get(0)){notice('KEY 1 已選用外部來源。若要疊上半身機位，請先在 KEY 1 移除該來源。');return}
  const t=audio.currentTime;
  const order=[2,1,...channels.filter(c=>c!==2&&c!==1)].filter(c=>channels.includes(c));
  let pair=channels.map(c=>[c,order.find(k=>k!==c&&pairClear(snapshot(rigs[c],t),snapshot(rigs[k],t)))])
@@ -510,7 +521,8 @@ function keyMacro(){
  Object.assign(bus,{pg,pv,level:0,key:true,frozen:false});
  opts.keySrc=pv;opts.opacity=33;setLayer(0,1);invalidate()
 }
-function toggleBlack(){
+function toggleBlack(operator=false){
+ bus.manualFtb=operator===true;
  bus.ftb=!bus.ftb;bus.blackRun={from:bus.fade,start:nowSec(),to:bus.ftb?1:0};dirty=true
 }
 function tickBus(now){
@@ -521,7 +533,7 @@ function tickBus(now){
  }
  if(bus.blackRun){
    const k=smooth(0,.75,now-bus.blackRun.start);bus.fade=mix(bus.blackRun.from,bus.blackRun.to,k);
-   if(k>=1)bus.blackRun=null
+   if(k>=1){bus.blackRun=null;if(!bus.ftb)bus.manualFtb=false}
  }
 }
 
@@ -545,7 +557,8 @@ window.LiveStageAPI={
  getQuickTweak:(key)=>Boolean(typeof quickTweaks!=='undefined'&&quickTweaks[key]),
  setBpmMultiplier(val){
    const mode=val===0.5?'half':val===1?'original':val===2?'double':'auto';
-   if(typeof pulseState!=='undefined'){
+   if(typeof setSongPulseMode==='function')setSongPulseMode(mode);
+   else if(typeof pulseState!=='undefined'){
      pulseState=pulseChoice({mode,shift:pulseState.shift||0});
      makeShow();
      if(typeof refreshPulseLetters==='function')refreshPulseLetters();

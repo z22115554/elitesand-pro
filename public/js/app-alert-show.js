@@ -416,7 +416,7 @@
   const GIRL_MAX = 1600;
   const MASCOT_MAX = 900;
   const DEFAULT_FACE = { x: 0.49, y: 0.15, s: 0.12 };
-  const imageCache = new Map(); // url -> Promise<裁好透明邊的 canvas|null>
+  const imageCache = new Map(); // 固定圖檔路徑 -> 目前 revision 的裁圖 promise
   let faceDraft = null;          // 拖動／點擊中還沒存進伺服器的臉部位置
   let faceDirty = false;
   let faceTimer = 0;
@@ -457,15 +457,19 @@
   }
 
   function loadTrimmed(url) {
-    if (!imageCache.has(url)) {
-      imageCache.set(url, new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(trimCanvas(img, img.naturalWidth, img.naturalHeight).canvas);
-        img.onerror = () => resolve(null);
-        img.src = url;
-      }));
-    }
-    return imageCache.get(url);
+    // Other panels can replace either image while this modal stays open.
+    // The revision changes its URL, not the asset slot holding the decoded crop.
+    const slot = url.split('?', 1)[0];
+    const cached = imageCache.get(slot);
+    if (cached?.url === url) return cached.promise;
+    const promise = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(trimCanvas(img, img.naturalWidth, img.naturalHeight).canvas);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    imageCache.set(slot, { url, promise });
+    return promise;
   }
 
   function drawContain(canvas, img) {

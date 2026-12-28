@@ -8,13 +8,14 @@ const RelayMock=new Function('MAX_PENDING_REQUESTS','return class {\n'+relaySour
 const item={requestId:'req-a',catalogTrackId:'track-a',title:'fixture',displayName:'viewer',note:'note',artist:'artist'};
 const track={id:item.catalogTrackId,title:item.title,artist:item.artist,filename:'fixture.mp3'};
 
-function fixture({connected=true,dropAck=false,refusal='',full=false}={}){
+function fixture({connected=true,dropAck=false,refusal='',full=false,media={}}={}){
  const send=[],notices=[],warnings=[],postcards=[],events={},handlers=new Map(),actions=new Map(),reports=[],timers=new Map();
  let timer=0, incoming;
  const list={innerHTML:'',addEventListener:(e,f)=>actions.set(e,f)};
  const relay=new RelayMock(),playState={playlist:full?Array.from({length:2000},(_,i)=>({id:'old'+i,entryId:'old-entry-'+i})):[],currentTrack:null};
  Object.assign(relay,{pendingRequests:refusal==='notPending'?[]:[item],libraryStore:{
    getEntry:()=>refusal==='trackMissing'?null:track,getAudioExistsLookup:()=>()=>refusal!=='audioMissing',
+   audioExists:()=>refusal!=='audioMissing',...media,
  }, buildTrackFromEntry:x=>x,_persistPending(){},onPendingRequestsChanged(){incoming('public-request:list',relay.pendingRequests.slice());}});
  const context={playState,trackOffsets:new Map([[track.id,10]]),getPublicPlaylist:()=>playState.playlist,getReadOnlyPlaylist:()=>[],emitSetlist(){},
   broadcastState(){},persistState(){},overlayShow:{armPostcard:(...args)=>postcards.push(args)}};
@@ -96,6 +97,72 @@ test('capacity refusal restores pending and selected postcard; success still arm
  assert.equal(full.postcards.length,0);
  const ok=fixture();ok.check();ok.approves('next');assert.deepEqual(ok.notices,[['publicRequest.approved','success']]);
  assert.equal(ok.postcards.length,1);
+});
+
+// Run the real one-second overview snapshot and the real synchronous playback check
+// against inert files and time. No relay, network, audio or personal files are involved.
+function mediaFixture(initiallyPresent){
+ const source=read('server/services/library-store.js');
+ const constants=['const AUDIO_SNAPSHOT_TTL_MS','let _audioSnapshot'].map(prefix=>source.split('\n').find(line=>line.startsWith(prefix)));
+ const begin=source.indexOf('function getAudioExistsLookup(');
+ const finish=source.indexOf('/**\n * 音檔遺失時能怎麼補回',begin);
+ assert.ok(constants.every(Boolean)&&begin>=0&&finish>begin);
+ let present=initiallyPresent, fault=null, scans=0, checks=0, now=1000;
+ const inertFs={
+  readdirSync(){scans++;return present?[track.filename]:[];},
+  existsSync(filename){
+   checks++;
+   assert.equal(path.basename(filename),track.filename);
+   if(fault) throw Object.assign(new Error('inert exists fault'),{code:fault});
+   return present;
+  },
+ };
+ const media=new Function('fs','path','DOWNLOADS_DIR','Date',
+  constants.join('\n')+'\n'+source.slice(begin,finish)+'\nreturn {getAudioExistsLookup,audioExists};'
+ )(inertFs,path,'fixture',{now:()=>now});
+ assert.equal(media.getAudioExistsLookup()(track.filename),initiallyPresent);
+ now+=200; // Still inside the overview snapshot's TTL.
+ return {media,change(value,code=null){present=value;fault=code;},counts:()=>[scans,checks]};
+}
+
+test('explicit approval does not consume the request for a file removed within the overview cache TTL',()=>{
+ const m=mediaFixture(true), f=fixture({media:m.media});
+ m.change(false);
+ f.check();f.approves('next');
+ assert.equal(f.send[0].result.code,'PUBLIC_REQUEST_AUDIO_MISSING');
+ assert.equal(f.relay.pendingRequests.length,1);
+ assert.equal(f.playState.playlist.length,0);
+ assert.equal(f.postcards.length,0);
+ assert.match(f.list.innerHTML,/data-postcard-toggle checked/);
+ assert.deepEqual(m.counts(),[1,1]); // warm snapshot + one direct filename check, no new scan
+});
+
+test('a newly restored file can be explicitly approved even if the overview snapshot still says missing',()=>{
+ const m=mediaFixture(false), f=fixture({media:m.media});
+ m.change(true);
+ f.approves('end');
+ assert.equal(f.send[0].result.ok,true);
+ assert.equal(f.relay.pendingRequests.length,0);
+ assert.equal(f.playState.playlist[0].id,track.id);
+ assert.equal(f.postcards.length,0);
+ assert.deepEqual(m.counts(),[1,1]);
+});
+
+test('existing immediate audio lookup failures retain the request and allow explicit retry',()=>{
+ const m=mediaFixture(true), f=fixture({media:m.media});
+ for(const code of ['EIO','EACCES','EBUSY']){
+  m.change(true,code);
+  f.approves('end');
+  assert.equal(f.send.at(-1).result.code,'PUBLIC_REQUEST_AUDIO_MISSING');
+  assert.equal(f.relay.pendingRequests.length,1);
+  assert.equal(f.playState.playlist.length,0);
+ }
+ m.change(true);
+ f.approves('end');
+ assert.equal(f.send.at(-1).result.ok,true);
+ assert.equal(f.relay.pendingRequests.length,0);
+ assert.equal(f.playState.playlist.length,1);
+ assert.deepEqual(m.counts(),[1,4]);
 });
 
 test('known approval notices have all five locales',()=>{

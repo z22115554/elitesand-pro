@@ -40,6 +40,8 @@ const AUDIO_SNAPSHOT_TTL_MS = 1000;
 let library = Object.create(null); // { [id]: { id, url, title, artist, cover, duration, source, playCount, lastPlayed } }
 let _entryCount = 0;
 let _saveTimer = null;
+let _changeVersion = 0;
+let _saving = false;
 let _errorReporter = null;
 let _durabilityListener = null;
 let _beforeRemovalListener = null;
@@ -49,6 +51,7 @@ let _audioSnapshot = { checkedAt: 0, files: new Set() };
 // library.json 寫入成功前都列為 dirty，避免 library 2s debounce 與 state 800ms
 // debounce 之間的斷電窗口讓播放清單只剩 reference、卻沒有可重建的完整資料。
 const _dirtyEntryIds = new Set();
+const _audioRepairOwners = new Map(); // Only current entries with an in-flight audio repair.
 // 歌詞分檔狀態（見檔頭說明）
 const _hydrated = new Set();          // 記憶體歌詞欄位為權威值的 entry id
 const _lyricsCheck = new Set();       // 下次存檔要比對歌詞是否需要寫出的 entry id
@@ -107,7 +110,7 @@ function entryHasLyrics(id, entry) {
   return lyricsFileExists(id);                                               // 還在分檔裡：看檔案在不在
 }
 
-function readLyricsBlob(id, file, retryBusy = false) {
+function readLyricsBlob(id, file, retryBusy = false, onReadError) {
   try {
     const document = JSON.parse(fs.readFileSync(file || lyricsFileFor(id), 'utf8'));
     if (!document || String(document.id) !== id) throw new Error('歌詞檔 id 不符');
@@ -117,6 +120,7 @@ function readLyricsBlob(id, file, retryBusy = false) {
     if (error.code === 'ENOENT') return undefined;
     // 局部補寫最多重讀一次。原先讀不到，重讀時連檔案都消失，也不能當作本來沒有歌詞。
     if (retryBusy && ['EBUSY', 'EAGAIN', 'EINTR'].includes(error.code)) return readLyricsBlob(id, file) ?? null;
+    onReadError?.(error.code);
     log.warn('媒體庫歌詞檔讀取失敗（保留原檔，不覆寫）id=' + id + ': ' + error.message);
     return null;
   }
@@ -173,8 +177,9 @@ function dehydrate(ids) {
   }
 }
 
-function deletePendingLyricFiles() {
+function deletePendingLyricFiles(version) {
   for (const id of _pendingLyricDeletes) {
+    if (version !== _changeVersion) return;
     if (library[id]) continue; // 刪除後又被重新匯入，檔案屬於新 entry
     try {
       const file = lyricsFileFor(id);
@@ -185,7 +190,7 @@ function deletePendingLyricFiles() {
     _lyricsDigest.delete(id);
     _lyricsFileExists.delete(id);
   }
-  _pendingLyricDeletes.clear();
+  if (version === _changeVersion) _pendingLyricDeletes.clear();
 }
 
 function forgetLyricsState(id) {
@@ -194,6 +199,7 @@ function forgetLyricsState(id) {
   _hydrated.delete(id);
   _lyricsCheck.delete(id);
   _pendingLyricDeletes.add(id);
+  _audioRepairOwners.delete(String(id));
 }
 
 const libraryDiskStore = createJsonStore({
@@ -288,11 +294,15 @@ function backfillYouTubeUrl(entry) {
 })();
 
 function scheduleSave() {
+  _changeVersion++;
   if (_saveTimer) clearTimeout(_saveTimer);
   _saveTimer = setTimeout(saveNow, 2000);
 }
 
 function saveNow() {
+  // 巢狀存檔若先回報成功，外層仍可能把舊快照寫回去並讓下次匯出誤用。
+  if (_saving) return false;
+  _saving = true;
   _saveTimer = null;
   try {
     // 超量時淘汰最少播放 + 最舊的
@@ -344,14 +354,19 @@ function saveNow() {
       _entryCount = keepIds.length;
       evictedIds.forEach(forgetLyricsState);
     }
+    // 同步寫檔期間也可能有回呼修改同一首。只要版本改變，就保留整批待存標記給下次重試。
+    const version = _changeVersion;
     const hadDirtyEntries = _dirtyEntryIds.size > 0;
     // 歌詞檔先落盤，library.json（精簡版）後落盤；歌詞寫失敗就整次放棄、entry 維持 dirty。
     const lyricIds = flushLyrics();
+    if (version !== _changeVersion) return false;
     const saved = libraryDiskStore.save(library);
     if (saved) {
+      if (version !== _changeVersion) return false;
       _lyricsCheck.clear();
       dehydrate(lyricIds);
-      deletePendingLyricFiles();
+      deletePendingLyricFiles(version);
+      if (version !== _changeVersion) return false;
       _dirtyEntryIds.clear();
       // state 在 library 落盤前會刻意保留 full fallback。當 library 變 durable 後主動
       // 排一次 state compact，否則「最後一次匯入」可能讓 state.json 永久停在肥版直到
@@ -365,7 +380,25 @@ function saveNow() {
     log.warn(`媒體庫寫入失敗: ${err.message}`);
     if (_errorReporter) _errorReporter({ area: '媒體庫保存', message: err.message });
     return false;
+  } finally {
+    _saving = false;
   }
+}
+
+function hasPendingLibraryChanges() {
+  return _dirtyEntryIds.size > 0 || _pendingLyricDeletes.size > 0 || _lyricsCheck.size > 0;
+}
+
+function flushForBackup() {
+  if (_saving) return false;
+  // 沒有變更時可從唯讀磁碟匯出。主檔遺失但記憶體還有歌曲時，必須先重建主檔。
+  if (!hasPendingLibraryChanges()) {
+    if (libraryDiskStore.getStatus().writeBlocked) return false;
+    if (!_entryCount) return true;
+    const primary = fs.statSync(LIBRARY_FILE, { throwIfNoEntry: false });
+    if (primary) return primary.isFile();
+  }
+  return saveNow() === true && !hasPendingLibraryChanges();
 }
 
 function markDirty(id) {
@@ -623,7 +656,7 @@ function readLyricLevel(id, classify) {
 }
 
 /** 取得單筆記錄（含歌詞/檔名/變調），供從媒體庫即時還原。需要時會從磁碟讀回歌詞。 */
-function getEntry(id, { cacheJapanese = false } = {}) {
+function getEntry(id, { cacheJapanese = false, onLyricsReadError } = {}) {
   if (!id) return null;
   id = String(id);
   const entry = library[id];
@@ -634,7 +667,7 @@ function getEntry(id, { cacheJapanese = false } = {}) {
       hydrate(id);
       result = library[id];
     } else {
-      const blob = readLyricsBlob(id);
+      const blob = readLyricsBlob(id, undefined, false, onLyricsReadError);
       if (blob !== null) result = { ...entry, ...blob };
     }
   }
@@ -643,6 +676,24 @@ function getEntry(id, { cacheJapanese = false } = {}) {
     _japaneseMemo.set(id, isJapaneseSong(result.parsedLyrics));
   }
   return result;
+}
+
+// Replacing the entry object during ordinary metadata/lyrics edits does not end its lifetime.
+function captureAudioRepairTarget(id) {
+  id = String(id || '');
+  if (!library[id]) return null;
+  if (!_audioRepairOwners.has(id)) _audioRepairOwners.set(id, { pending: 0 });
+  const owner = _audioRepairOwners.get(id);
+  owner.pending++;
+  let released = false;
+  return {
+    isCurrent: () => !released && !!library[id] && _audioRepairOwners.get(id) === owner,
+    release() {
+      if (released) return;
+      released = true;
+      if (--owner.pending === 0 && _audioRepairOwners.get(id) === owner) _audioRepairOwners.delete(id);
+    },
+  };
 }
 
 /**
@@ -749,6 +800,18 @@ function resetAudioStatusCache() {
 function audioExists(filename) {
   if (!filename || typeof filename !== 'string') return false;
   try { return fs.existsSync(path.join(DOWNLOADS_DIR, filename)); } catch (e) { return false; }
+}
+
+// Explicit reimport can trigger a new download. Do not infer that a file
+// is missing when its storage cannot be checked.
+function reimportAudioStatus(filename) {
+  if (!filename || typeof filename !== 'string') return 'missing';
+  try {
+    fs.statSync(path.join(DOWNLOADS_DIR, filename));
+    return 'available';
+  } catch (error) {
+    return error?.code === 'ENOENT' || error?.code === 'ENOTDIR' ? 'missing' : 'unreadable';
+  }
 }
 
 /**
@@ -987,12 +1050,12 @@ require('../utils/exit-hooks').onExit(() => { if (_saveTimer) { clearTimeout(_sa
 
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 module.exports = {
-  recordPlay, rememberImport, updateMeta, getEntry, readLyricLevel, peekEntry, hasEntry, findByIdentity, isJapaneseEntry,
-  audioExists, audioStatus, getAudioExistsLookup, resetAudioStatusCache, noteAudioSnapshot,
+  recordPlay, rememberImport, updateMeta, getEntry, readLyricLevel, peekEntry, captureAudioRepairTarget, hasEntry, findByIdentity, isJapaneseEntry,
+  audioExists, audioStatus, reimportAudioStatus, getAudioExistsLookup, resetAudioStatusCache, noteAudioSnapshot,
   recoveryUrlFor, audioRecoveryKind, deriveYouTubeVideoId, backfillYouTubeUrl, youtubeWatchUrl,
   getLibrary, getLibraryCount, getLibrarySummary, toLibrarySummary,
   collectMediaFilenames, getProcessingMediaFilenames,
   isEntryDurable, setDurabilityListener, setBeforeRemovalListener, setProtectedEntryIdsProvider, setLyricsLockedProvider, isLyricsLocked,
-  remove, clear, cleanupAudio, setErrorReporter, saveNow,
+  remove, clear, cleanupAudio, setErrorReporter, saveNow, flushForBackup,
   MAX_ENTRIES,
 };

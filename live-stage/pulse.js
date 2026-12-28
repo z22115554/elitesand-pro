@@ -1,6 +1,6 @@
 'use strict';
 // Keep the grid with its song, not with a camera / style preset.
-let pulseStorageKey='',pulseState=pulseChoice('auto');
+let pulseStorageKey='',pulseState=pulseChoice('auto'),setSongPulseMode;
 function pulseSetting(){return {...pulseState}}
 function initPulseSource(){
  const {meta,beatmap}=songSource;
@@ -108,11 +108,15 @@ function initPulseUI(){
      else localStorage.setItem(pulseStorageKey,JSON.stringify(pulseState))
    }catch{draw('此曲設定僅本次有效')}
  }
+ // Quick, basic and professional controls must use the same song grid and pending TAP.
+ setSongPulseMode=mode=>write({mode,shift:pulseState.shift});
  function tap(e){
    const now=e.timeStamp;
    const playing=!audio.paused;
-   if(taps.length&&(now-taps.at(-1).now>2100||now-taps.at(-1).now<154||taps.at(-1).playing!==playing))taps=[];
-   taps.push({now,playing,time:audio.currentTime});
+   // The tap cadence is wall time; the stored grid and playback position are song time.
+   const speed=audio.playbackRate,rate=playing&&Number.isFinite(speed)&&speed>0?speed:1;
+   if(taps.length&&(taps.at(-1).rate!==rate||now-taps.at(-1).now>2100||now-taps.at(-1).now<154||taps.at(-1).playing!==playing))taps=[];
+   taps.push({now,playing,rate,time:audio.currentTime});
    if(taps.length>10)taps.shift();
    clearTimeout(tapTimer);
    if(taps.length<3){draw('再點 '+(3-taps.length)+' 拍');return}
@@ -120,7 +124,7 @@ function initPulseUI(){
    const median=intervals.slice().sort((a,b)=>a-b)[Math.floor(intervals.length/2)];
    const clean=intervals.filter(x=>Math.abs(x-median)<median*.24);
    if(clean.length<2){draw('拍點不穩，請繼續點拍');return}
-   const bpm=Math.round(6000000*clean.length/clean.reduce((a,b)=>a+b,0))/100;
+   const bpm=Math.round(6000000*clean.length/(clean.reduce((a,b)=>a+b,0)*rate))/100;
    if(bpm<30||bpm>360){draw('請在 30–360 BPM 內點拍');return}
    const next={mode:'manual',bpm,shift:pulseState.shift};
    if(playing){
@@ -157,7 +161,7 @@ function initPulseUI(){
    for(const [mode,title] of modes){
      const b=el('button',title);b.type='button';b.dataset.modeChoice=mode;
      b.title='只調整導播與文字拍點，歌曲與歌詞時間保持原速';
-     b.onclick=()=>write({mode,shift:pulseState.shift});panel.querySelector('.seg').append(b)
+     b.onclick=()=>setSongPulseMode(mode);panel.querySelector('.seg').append(b)
    }
    for(const key of ['bpm','shift']){
      const field=get(key);

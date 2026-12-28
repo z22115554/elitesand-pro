@@ -53,12 +53,17 @@ function uploadFixture(t, names) {
   };
   const handler = vm.runInNewContext('(async (req, res) => ' + route[1] + ')', ctx);
   const response = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
-  return { handler, files, response, dir, logs, data };
+  async function run() {
+    let releases = 0;
+    await handler({ files, releaseLocalAudioUpload() { releases++; } }, response);
+    assert.equal(releases, 1);
+  }
+  return { run, files, response, dir, logs, data };
 }
 
 test('mixed local upload exposes ordered safe per-file stages without affecting successful tracks or cleanup', async (t) => {
   const f = uploadFixture(t, ['read-bad', 'ok', 'cover-bad', 'library-bad', 'registered']);
-  await f.handler({ files: f.files }, f.response);
+  await f.run();
   const body = f.response.body;
   assert.equal(f.response.code, 200);
   assert.equal(body.success, true);
@@ -77,7 +82,7 @@ test('mixed local upload exposes ordered safe per-file stages without affecting 
 
 test('all-failed local upload retains HTTP status and legacy file names with safe diagnostic codes', async (t) => {
   const f = uploadFixture(t, ['read-bad']);
-  await f.handler({ files: f.files }, f.response);
+  await f.run();
   assert.equal(f.response.code, 500);
   assert.deepEqual(Array.from(f.response.body.failedFiles), ['read-bad.wav']);
   assert.equal(f.response.body.fileFailures[0].code, codes[0]);

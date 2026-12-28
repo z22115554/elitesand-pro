@@ -7028,6 +7028,19 @@ void main(){
     const ctx = targetCanvas.getContext("2d");
     for (const src of [f.bg, f.subject, f.overlay]) ctx.drawImage(src, 0, 0, targetCanvas.width, targetCanvas.height);
   }
+  async function renderShareFront(targetCanvas, spec, print) {
+    const { mintId, ...frontSpec } = spec;
+    const record = await unpackCard({ spec: frontSpec });
+    await Archive.ensureFonts(frontSpec);
+    const f = await texture(record);
+    const baked = print ? (await readAsset(print, "\u5408\u6210\u5E95\u5716")).img : null;
+    const w = targetCanvas.width = baked ? baked.naturalWidth : f.w;
+    const h = targetCanvas.height = baked ? baked.naturalHeight : f.h;
+    const ctx = targetCanvas.getContext("2d");
+    for (const src of baked ? [baked, f.overlay] : [f.bg, f.subject, f.overlay]) {
+      ctx.drawImage(src, 0, 0, w, h);
+    }
+  }
   let unbindPreviewSpin = null;
   let unbindPreviewKey = null;
   let previewResizeObs = null;
@@ -7112,6 +7125,13 @@ void main(){
       current = null;
       hostMode = "idle";
       mode = "gallery";
+    }
+    if (!isObsMode) {
+      for (const context of [env, spark]) {
+        if (context) context.canvas.width = context.canvas.height = 0;
+      }
+      base = null;
+      branches = null;
     }
     env = null;
     spark = null;
@@ -7330,6 +7350,7 @@ void main(){
     resolvePortrait,
     buildPreviewRecord,
     renderThumb,
+    renderShareFront,
     mountPreview,
     showPreview,
     unmountPreview,

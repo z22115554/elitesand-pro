@@ -14,7 +14,7 @@ class ExclusiveRoute final : private engine::ExclusiveCallbacks {
   ExclusiveRoute(engine::VocalEngine& program, const std::string& input, const std::string& output, float dry);
   ~ExclusiveRoute() override { stop(); }
   bool prepare(const std::string& inputId, std::string& error);
-  bool start(std::string& error);
+  bool start(std::string& error, engine::DeviceFailure& reason);
   void stop();
   bool writeOne(BridgeWriter& writer) noexcept;
   void gain(float dry) { mix_.setDry(dry); }
@@ -44,6 +44,7 @@ class ExclusiveRoute final : private engine::ExclusiveCallbacks {
   std::thread thread_;
   std::atomic<bool> stop_{false}, ready_{false}, ended_{false};
   std::string failure_;
+  engine::DeviceFailure failureReason_ = engine::DeviceFailure::exclusiveUnavailable;
   bool buffered_=false;
   std::uint64_t anchor_=0;
   std::atomic<std::uint32_t> received_{0}, heard_{0}, underruns_{0}, trims_{0};

@@ -243,6 +243,136 @@ test('直接插歌：插在目前這首後面、照點歌順序；不先回「�
   assert.deepEqual(notices, ['auto', 'auto', 'auto']);
 });
 
+for (const source of ['chat', 'channel-points']) {
+  test('直接插歌：佇列已滿的 ' + source + ' 點歌回覆收到並保留待確認，清出位置後可核准', async () => {
+    const f = setup({ requestMode: 'auto' });
+    f.player.setAutoplay(false);
+    f.player.setMode('player');
+    const items = Array.from({ length: 2000 }, (_, i) => ({
+      key: 'lib:fixture-' + i, title: '測試歌曲 ' + i,
+    }));
+    assert.ok(f.player.playItems(items, items[0].key).ok);
+    const originalKeys = queueKeys(f);
+    const before = liveSnapshot(f);
+    const videoId = 'xxxxxxxxxx1';
+    if (source === 'chat') {
+      await f.twitch.handleChatMessage({
+        message_id: 'full-queue-chat', chatter_user_id: 'viewer1', chatter_user_login: 'viewer1',
+        chatter_user_name: 'viewer1', message: { text: '!點歌 https://www.youtube.com/watch?v=' + videoId },
+      });
+    } else {
+      f.twitch.setRewardSettings({ enabled: true, rewardId: 'test-reward', cost: 300 });
+      await f.twitch.handleRewardRedemption({
+        id: 'full-queue-points', user_id: 'viewer2', user_login: 'viewer2', user_name: 'viewer2',
+        status: 'unfulfilled', user_input: 'https://youtu.be/' + videoId, reward: { id: 'test-reward', cost: 300 },
+      });
+    }
+    const pending = f.requests.list();
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].placed, false);
+    assert.equal(pending[0].busy, false);
+    assert.deepEqual(queueKeys(f), originalKeys);
+    assert.deepEqual(f.redemptions, []);
+    assert.equal(f.saved()[0].requestId, pending[0].requestId);
+    assert.equal(f.saved()[0].lane, 'player');
+    assert.equal(liveSnapshot(f), before);
+    assert.deepEqual(f.replies.map(reply => reply.key),
+      [source === 'chat' ? 'received' : 'rewardReceived']);
+    assert.equal(f.replies[0].values.requestId, pending[0].shortId);
+    assert.equal(f.replies[0].values.title, VIDEOS[videoId].title);
+    if (source === 'channel-points') assert.equal(f.replies[0].values.cost, 300);
+    // The pending row can be placed normally after the host frees one slot.
+    assert.ok(f.player.removeFromQueue(items.at(-1).key).ok);
+    assert.ok((await f.requests.place(pending[0].requestId, 'next')).ok);
+    assert.equal(f.requests.list().length, 0);
+    assert.equal(queueKeys(f).filter(k => k === 'yt:' + videoId).length, 1);
+    assert.equal(f.replies.length, 2);
+    assert.equal(f.replies[1].key, source === 'chat' ? 'importSuccess' : 'rewardFulfilled');
+    assert.deepEqual(f.redemptions, source === 'chat' ? []
+      : [{ id: 'full-queue-points', status: 'FULFILLED' }]);
+    assert.equal(liveSnapshot(f), before);
+  });
+}
+
+// Exercise the production chat sender with a held network/authorization step.
+for (const [source, step] of [
+  ['chat', 'token'], ['channel-points', 'token'],
+  ['chat', 'thread-fallback'], ['chat', 'refresh'], ['channel-points', 'retry'],
+]) {
+  test('直接插歌：滿佇列待確認通知於 ' + source + '/' + step + ' 等候中已結案，不重送過時通知', async () => {
+    const f = setup({ requestMode: 'auto' });
+    f.player.setAutoplay(false);
+    f.player.setMode('player');
+    const items = Array.from({ length: 2000 }, (_, i) => ({
+      key: 'lib:waiting-' + i, title: '合成曲目 ' + i,
+    }));
+    assert.ok(f.player.playItems(items, items[0].key).ok);
+    delete f.twitch.sendConfiguredReply;
+    let entered, release;
+    const waiting = new Promise(resolve => { entered = resolve; });
+    const resumed = new Promise(resolve => { release = resolve; });
+    const hold = async () => { entered(); await resumed; };
+    let tokenCalls = 0;
+    f.twitch.ensureToken = async () => {
+      tokenCalls++;
+      if ((step === 'token' && tokenCalls === 1) || (step === 'thread-fallback' && tokenCalls === 2)) {
+        await hold();
+      }
+      return true;
+    };
+    f.twitch.refreshToken = async () => hold();
+    const sent = [];
+    let receiptAttempts = 0;
+    f.twitch.helix = async (url, options) => {
+      assert.equal(url, '/chat/messages');
+      const message = options.body.message;
+      if (message.includes('等待主播確認') && receiptAttempts++ === 0) {
+        if (step === 'thread-fallback') return { ok: false, status: 400, json: async () => ({ message: 'fixture' }) };
+        if (step === 'refresh') return { ok: false, status: 401, json: async () => ({ message: 'fixture' }) };
+        if (step === 'retry') {
+          await hold();
+          return { ok: false, status: 429, json: async () => ({ message: 'fixture' }) };
+        }
+      }
+      sent.push(message);
+      return { ok: true, status: 200, json: async () => ({ data: [{ is_sent: true }] }) };
+    };
+    const videoId = 'xxxxxxxxxx1';
+    let incoming;
+    if (source === 'chat') {
+      incoming = f.twitch.handleChatMessage({
+        message_id: 'late-receipt-chat', chatter_user_id: 'viewer1', chatter_user_login: 'viewer1',
+        chatter_user_name: 'viewer1', message: { text: '!點歌 https://www.youtube.com/watch?v=' + videoId },
+      });
+    } else {
+      f.twitch.setRewardSettings({ enabled: true, rewardId: 'test-reward', cost: 300 });
+      incoming = f.twitch.handleRewardRedemption({
+        id: 'late-receipt-points', user_id: 'viewer2', user_login: 'viewer2', user_name: 'viewer2',
+        status: 'unfulfilled', user_input: 'https://youtu.be/' + videoId, reward: { id: 'test-reward', cost: 300 },
+      });
+    }
+    // A real moderator decision may finish while the pending reply waits.
+    await Promise.race([waiting, incoming.then(() => assert.fail('未進入預期的通知等候階段'))]);
+    try {
+      const row = f.requests.list()[0];
+      assert.ok(row);
+      if (source === 'chat') {
+        assert.ok(f.player.removeFromQueue(items.at(-1).key).ok);
+        assert.ok((await f.requests.place(row.requestId, 'next')).ok);
+      } else {
+        assert.ok((await f.requests.reject(row.requestId)).ok);
+      }
+    } finally { release(); }
+    await incoming;
+    assert.equal(f.requests.list().length, 0);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], source === 'chat' ? /點歌成功/ : /已退還 300 點/);
+    assert.doesNotMatch(sent[0], /等待主播確認/);
+    assert.deepEqual(f.redemptions, source === 'chat' ? []
+      : [{ id: 'late-receipt-points', status: 'CANCELED' }]);
+  });
+}
+
 test('點的是目前這首：只記點歌人、不承諾下一首或尾端；不同影片仍可正常排入', async () => {
   const f = setup({ requestMode: 'auto' });
   f.player.setMode('player');

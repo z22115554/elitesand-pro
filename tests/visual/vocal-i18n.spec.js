@@ -14,6 +14,7 @@ test('switching mixer languages preserves A/B, professional controls and OBS wir
   await page.route('**/panel',route=>route.fulfill({contentType:'text/html',body:html}));
   const names={mic:'錄音室話筒',spare:'備用話筒',phones:'錄音室耳機',preset:'我的週末音色',scene:'週末彩排'};
   await page.addInitScript(names=>{
+    localStorage.setItem('elitesand.vocal.setup.1','1'); // The first-time steps have their own spec.
     const ok=result=>({ok:true,result});
     window.commands=[];
     window.electronVocal={async invoke(cmd){

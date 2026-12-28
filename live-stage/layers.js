@@ -417,6 +417,30 @@ function syncMonitorNames(){
    }
  }
 }
+// Only actual 60 Hz confidence-thumbnail writes opt in; legacy feeds copy as before.
+// Surface lifetimes, backing dimensions and 2D context loss/restoration invalidate a copy.
+const thumbFrames=new WeakMap();
+let thumbSerial=0;
+function thumbFrame(ctx){
+ const c=ctx.canvas;
+ let f=thumbFrames.get(ctx);
+ if(!f){
+   f={};thumbFrames.set(ctx,f);
+   const reset=()=>{f.version=++thumbSerial};
+   c.addEventListener('contextlost',reset);c.addEventListener('contextrestored',reset)
+ }
+ if(f.width!==c.width||f.height!==c.height){
+   f.width=c.width;f.height=c.height;f.version=++thumbSerial
+ }
+ return f
+}
+function markMonitorThumb(ctx){thumbFrame(ctx).version=++thumbSerial}
+function copyMonitorThumb(tile,feed){
+ if(!thumbFrames.has(feed)){blit(tile.ctx,feed.canvas);tile.srcFrame=null;return}
+ const src=thumbFrame(feed).version,dst=thumbFrame(tile.ctx).version;
+ if(tile.srcFrame===src&&tile.dstFrame===dst)return;
+ blit(tile.ctx,feed.canvas);tile.srcFrame=src;tile.dstFrame=dst
+}
 function syncExternalMonitors(){
  const preview=activeMonitor('pvw'),mv=activeMonitor('mv');
  if(!preview&&!mv)return;
@@ -431,7 +455,7 @@ function syncExternalMonitors(){
    const cams=mv.cams,curPg=bus.pg,curPv=bus.pv;
    for(let i=0;i<cams.length;i++){
      const tile=cams[i];
-     if(smallFeeds[i])blit(tile.ctx,smallFeeds[i].canvas);
+     if(smallFeeds[i])copyMonitorThumb(tile,smallFeeds[i]);
      const isPg=curPg===i,isPv=curPv===i;
      const cls=isPg&&isPv?'box both':isPg?'box pg':isPv?'box pv':'box';
      if(tile.lastCls!==cls){
@@ -625,7 +649,10 @@ function initLayers(){
  $('layerSrc').onchange=e=>{
    const src=e.target.value;
    if(!layers.index){opts.keySrc=+src;syncControls()}
-   else layers.fx[layers.index].src=isNaN(+src)?src:+src;
+   else {
+     window.DeskMedia?.preferLayerSource?.(layers.index,src,channels,hasStill);
+     layers.fx[layers.index].src=isNaN(+src)?src:+src
+   }
    invalidate()
  };
  for(const prop of ['alpha','x','y','scale','duration','mask','ease']){
@@ -655,10 +682,14 @@ function initLayers(){
  $('subLayout').onchange=e=>{layers.me.mode=e.target.value;readLayer();invalidate()};
  const send=mode=>{
    if(bus.run||bus.level){notice('請先完成轉場');return}
-   takeover();layers.auxPV=mode;layers.next[0]=true;layers.preview='raw';readLayer();invalidate()
+   takeover();
+   // Sending a new background supersedes the recalled cue, like choosing a PVW camera.
+   if(FlyDesk.state.pending){FlyDesk.chosen(true);if(bus.transition!=='glyph')bus.transition=opts.transition}
+   layers.auxPV=mode;layers.next[0]=true;layers.preview='raw';readLayer();invalidate()
  };
  on('subPV',()=>send('me'));on('stillPV',()=>send('still'));
- on('stillStore',()=>{blit(stillBus,pg.canvas);hasStill=true;readLayer();notice('已擷取 PGM 至定格庫')});
+ on('stillStore',()=>{blit(stillBus,pg.canvas);hasStill=true;readLayer();
+   notice(session.capture?.still?'定格已更新；本段重播仍用先前的定格。要錄下新定格，請另錄一段。':'已擷取 PGM 至定格庫')});
  cacheTallyDom();
  readLayer()
 }

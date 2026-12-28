@@ -702,6 +702,12 @@ module.exports = {
       });
       return;
     }
+    // Once an import is durable, only fulfillment can be retried. A moderator's
+    // reject/remove command must not fulfill it and then announce the opposite.
+    if (request.importResult?.success) {
+      await this.sendConfiguredReply(event, 'adminActionFailed', { reason: '歌曲已匯入，無法拒絕或移除' });
+      return;
+    }
     const replyKey = commandKey === 'adminReject' ? 'adminRequestRejected' : 'adminRequestRemoved';
     await this.completeSongRequest({ requestId: request.requestId, success: false, rejected: true });
     await this.sendConfiguredReply(event, replyKey, {
@@ -1193,15 +1199,26 @@ module.exports = {
     this.recordHistory(this.historyEntryFromRequest(pendingRequest, {
       result: 'pending', rewardStatus: redemption ? 'pending' : 'not-applicable',
     }));
+    let pendingReply = true;
+    let stillPending = null;
     if (route && route.mode === 'auto' && typeof route.autoPlace === 'function') {
-      // 播放模式「直接插歌」：不先回「收到、等主播確認」，插進佇列後由結算回覆（跟直播按下「下一首」同一套回覆）。
-      try { await route.autoPlace(requestId); } catch (err) { log.warn(`播放模式自動插歌失敗：${err.message}`); }
-    } else {
-      // 確認制：不自動下載，先送到主播面板等待確認。
+      // 插歌成功由結算回覆，不重複回「收到」。若佇列已滿，這筆仍保留在待確認區。
+      pendingReply = false;
+      try {
+        const placement = await route.autoPlace(requestId);
+        if (placement?.ok === false && placement.code === 'QUEUE_FULL') {
+          stillPending = () => this.pendingRequests.get(requestId) === pendingRequest
+            && !pendingRequest.importResult?.success && !this.settlingRequests.has(requestId);
+          pendingReply = stillPending();
+        }
+      } catch (err) { log.warn(`播放模式自動插歌失敗：${err.message}`); }
+    }
+    if (pendingReply) {
+      // 確認制（含直接插歌遇到滿佇列）：不自動下載，等待主播確認。
       const replyStarted = Date.now();
       await this.sendConfiguredReply(event, source === 'channel-points' ? 'rewardReceived' : 'received', {
         title: request.title, artist: request.author, url, cost: redemption?.cost || '', requestId: pendingRequest.shortId,
-      });
+      }, stillPending);
       if (work) log.perf('twitch-request-reply', Date.now() - replyStarted, { trace: work.trace, totalMs: Date.now() - work.start });
     }
     if (consecutiveRequester && rules.warnConsecutiveRequests) {
@@ -1247,10 +1264,14 @@ module.exports = {
     });
     if (!text) return { sent: false, skipped: true };
     const progress = replyKey === 'requestProcessing';
-    try { await this.sendChatReply(event, text, { mode: settings.replyMode, progress, stillPending }); }
-    catch (error) {
+    try {
+      const sent = await this.sendChatReply(event, text, { mode: settings.replyMode, progress, stillPending });
+      if (stillPending && sent === false) return { sent: false, skipped: true };
+    } catch (error) {
+      if (stillPending && !stillPending()) return { sent: false, skipped: true };
       if (progress || settings.replyMode !== 'reply' || !event?.message_id) throw error;
-      await this.sendChatReply(event, text, { mode: 'mention' });
+      const sent = await this.sendChatReply(event, text, { mode: 'mention', stillPending });
+      if (stillPending && sent === false) return { sent: false, skipped: true };
     }
     return { sent: true, skipped: false };
   },
@@ -1271,8 +1292,10 @@ module.exports = {
   },
 
   async sendChatReply(event, text, { mode = 'mention', progress = false, stillPending = null } = {}) {
-    if (!await this.ensureToken()) throw new Error('Twitch 授權已失效');
-    if (stillPending && !stillPending()) return;
+    if (stillPending && !stillPending()) return false;
+    const authorized = await this.ensureToken();
+    if (stillPending && !stillPending()) return false;
+    if (!authorized) throw new Error('Twitch 授權已失效');
     const userName = event.chatter_user_name || event.chatter_user_login || '觀眾';
     const messageId = String(event.message_id || '');
     const useThreadReply = mode === 'reply' && !!messageId;
@@ -1287,6 +1310,7 @@ module.exports = {
       },
     };
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (stillPending && !stillPending()) return false;
       const response = await this.helix('/chat/messages', options);
       const data = await response.json().catch(() => ({}));
       if (response.ok) {
@@ -1294,7 +1318,8 @@ module.exports = {
         if (!result || result.is_sent === true) return;
         throw new Error(result.drop_reason?.message || 'Twitch 未送出聊天室回覆');
       }
-      // A late progress retry could arrive after the final reply.
+      // A late progress or pending-receipt retry could arrive after the final reply.
+      if (stillPending && !stillPending()) return false;
       if (progress) throw new Error('Twitch 查詢提示未送出');
       if (response.status === 401 && attempt === 0) {
         await this.refreshToken();

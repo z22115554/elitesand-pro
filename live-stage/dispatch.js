@@ -37,8 +37,10 @@ function mountedFrame(rig,u,t){
  if(m==='long'){v[4]=11.5+line(4)*.15;v[2]=line(2)*.38;v[3]=4+line(3)*.12;v[6]=0}
  return v.map(limitAxis)
 }
-function cancelDispatch(){
- dispatch.next=dispatch.due=null;
+function cancelDispatch(remapCamera){
+ dispatch.next=dispatch.due=dispatch.releaseLook=dispatch.returnBust=null;
+ // A take-triggered motion belongs to the physical PVW camera, not its slot number.
+ if(remapCamera&&dispatch.onAir!=null)dispatch.onAir=remapCamera(dispatch.onAir,null);
 }
 function armCamera(i){
  if(rigs[i]?.trigger==='take'||rigs[i]?.trigger==='pre')drive(i,'home')
@@ -74,19 +76,35 @@ function cueOnce(i){
  dispatch.next={i,start:target.start,end:target.end,from:plan[at].start};
  invalidate()
 }
+// Use the same recognised meter as the automatic camera and stage plans.
+function dispatchBarBeats(){return track.audio?.timeSignature==='3/4'?3:4}
 function nextManualTime(how,t){
- const beat=track.beat*(how==='bar'?4:1);
+ const beat=track.beat*(how==='bar'?dispatchBarBeats():1);
  if(how==='phrase')return track.phrases.find(l=>l.start>t+.06)?.start??plan[atShot(t)].end;
  return track.zero+beat*Math.ceil((t+.055-track.zero)/beat)
 }
 function returnControl(){
- setMacro(null);
  const how=$('returnAt').value;
- if(how==='now'||audio.paused||bus.mode==='auto'){globalThis.ProShow?.release();release();return}
- dispatch.due=Math.min(track.meta.duration-.01,nextManualTime(how,audio.currentTime));invalidate()
+ const rig=typeof rescueBust!=='undefined'&&rescueBust.active?rescueBust.rig:null;
+ if(how==='now'||audio.paused||bus.mode==='auto'){if(rig)toggleRescueBust(false);setMacro(null);globalThis.ProShow?.release();release();return}
+ dispatch.releaseLook=setMacro.activation;
+ dispatch.due=Math.min(track.meta.duration-.01,nextManualTime(how,audio.currentTime));
+ // Keep the actual rescue shot until the requested handoff; a later rescue is a new operator choice.
+ dispatch.returnBust=rig&&Number.isFinite(dispatch.due)?{rig,source:songSource}:null;
+ if(rig&&!dispatch.returnBust)toggleRescueBust(false);
+ invalidate()
 }
 function dispatchTick(t){
- if(dispatch.due!=null&&t>=dispatch.due){globalThis.ProShow?.release();release();return}
+ if(dispatch.due!=null&&t>=dispatch.due){
+   const held=dispatch.returnBust;
+   if(held&&rescueBust.active&&held.rig===rescueBust.rig&&held.source===songSource){
+     // The paused standby renderer may sample a later pose than the real clock at zero.
+     if(audio.paused&&audio.currentTime<dispatch.due)return;
+     toggleRescueBust(false)
+   }
+   if(dispatch.releaseLook&&dispatch.releaseLook===setMacro.activation)setMacro(null);
+   globalThis.ProShow?.release();release();return
+ }
  const once=dispatch.next;
  if(!once)return;
  if(bus.mode!=='auto'||t<once.from||t>=once.end){dispatch.next=null;return}
@@ -107,11 +125,11 @@ function countProgramFrame(now){
 function updateDispatch(t){
  const now=nowSec(),s=plan[atShot(t)],r=programRig(bus.pg,t);
  countProgramFrame(now);
- const k=(t-track.zero)/track.beat,beat=Math.floor(k),bar=Math.floor(beat/4)+1;
+ const k=(t-track.zero)/track.beat,beat=Math.floor(k),beats=dispatchBarBeats(),bar=Math.floor(beat/beats)+1;
  const time=Math.max(0,(dispatch.due??(s.end-s.length))-t);
  const label=dispatch.due!=null?'交還':bus.mode!=='auto'?'手動':dispatch.next?'指定':'下鏡';
  const lyric=!track.musicOnly&&track.phrases.find(l=>l.start>t+.04);
- print('bars',Math.max(1,bar)+' 小節 · '+((beat%4+4)%4+1)+' 拍');
+ print('bars',Math.max(1,bar)+' 小節 · '+((beat%beats+beats)%beats+1)+' 拍');
  print('coming',lyric?'下一句　'+lyric.text:sectionName[s.section]||'演出');
  print('until',label+(bus.mode==='auto'||dispatch.due!=null?' '+time.toFixed(1)+'s · '+Math.ceil(time/track.beat)+' 拍':''));
  print('perf',audio.paused?'待機':(dispatch.fps||'—')+' FPS · '+Math.round(dispatch.ms||0)+' ms');
@@ -139,8 +157,24 @@ function initDispatch(){
  syncRigFields();
  $('operate').onchange=()=>{syncRigFields();invalidate()};
  for(const k of ['support','trigger','preSeconds','parkOff'])$(k).onchange=()=>{
-    const i=+$('operate').value,r=rigs[i];
-    Object.assign(r,{mount:$('support').value,trigger:$('trigger').value,preRoll:clamp(+$('preSeconds').value||.5,.1,5),park:$('parkOff').checked});
+    const i=+$('operate').value,change={mount:$('support').value,trigger:$('trigger').value,preRoll:clamp(+$('preSeconds').value||.5,.1,5),park:$('parkOff').checked};
+    const replay=session.play;
+    if(replay&&!replay.delta){
+      // Original-time replay borrows the take's interned rigs. Detach just a
+      // changed rig at the control, not every rig at every replay event.
+      const active=busRig.get(i);
+      for(const source of new Set([rigs[i],active])){
+        if(!source)continue;
+        const editBase=source===rigs[i]&&rigs!==replay.undo.rigs&&Object.keys(change).some(k=>source[k]!==change[k]);
+        if(!editBase&&!(source===active&&source.mount!==change.mount))continue;
+        if(!replay.take.data.some(row=>Array.isArray(row)&&row[i]===source))continue;
+        const editable={...source};
+        if(rigs[i]===source)rigs[i]=editable;
+        if(busRig.get(i)===source)busRig.set(i,editable);
+        if(replay.shot?.rig===source)replay.shot.rig=editable;
+      }
+    }
+    const r=Object.assign(rigs[i],change);
     if(busRig.has(i))busRig.get(i).mount=r.mount;
     if(bus.mode!=='auto'&&i!==bus.pg&&k==='trigger'){
       if(r.trigger==='song')busRig.delete(i);else armCamera(i)

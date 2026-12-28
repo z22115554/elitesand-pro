@@ -241,13 +241,24 @@
     const removeBtn = e.target.closest('.pi-remove');
     if (removeBtn) {
       e.stopPropagation();
-      removeTrack(parseInt(removeBtn.dataset.remove, 10));
+      if (!item) return;
+      // 同步後到下一幀重畫前，舊位置可能已經換成另一筆同名歌曲。
+      const { playEntryId, trackKey, selectionKey } = item.dataset;
+      const index = indexOfRenderedPlayTarget(playEntryId, trackKey, selectionKey, parseInt(item.dataset.index, 10));
+      if (index < 0) {
+        AppShared.showToast(t('playlist.removeRow.changed'), 'warning');
+        return;
+      }
+      removeTrack(index);
       return;
     }
     const editBtn = e.target.closest('.pi-edit');
     if (editBtn) {
       e.stopPropagation();
-      openTrackEditModal(parseInt(editBtn.dataset.edit, 10));
+      if (!item) return;
+      const { playEntryId, trackKey, selectionKey } = item.dataset;
+      const index = indexOfRenderedPlayTarget(playEntryId, trackKey, selectionKey, parseInt(item.dataset.index, 10));
+      if (index >= 0) openTrackEditModal(index);
       return;
     }
     const syncToggle = e.target.closest('[data-sync-toggle]');
@@ -397,11 +408,11 @@
     const playlist = state.playlist;
     if (index < 0 || index >= playlist.length) return;
     const target = playlist[index];
+    const original = { title: target.title || '', artist: target.artist || '' };
     openTrackEditDialog({
-      title: target.title || '',
-      artist: target.artist || '',
+      ...original,
       candidates: target.artistCandidates || [],
-      onSave: (newTitle, newArtist) => savePlaylistTrackName(target, newTitle, newArtist),
+      onSave: (newTitle, newArtist) => savePlaylistTrackName(target, newTitle, newArtist, original),
     });
   }
 
@@ -416,14 +427,19 @@
     });
   }
 
-  function savePlaylistTrackName(staleTrack, newTitle, newArtist) {
+  function savePlaylistTrackName(staleTrack, newTitle, newArtist, original = null) {
     const entryId = staleTrack?.entryId;
     if (!entryId || !state.playlist.some(track => track?.entryId === entryId)) {
       AppShared.showToast(t(entryId ? 'playlist.removeRow.missing' : 'playlist.renameRow.notReady'), 'warning');
       return;
     }
+    const payload = { entryId, title: newTitle, artist: newArtist };
+    if (original) {
+      payload.changedFields = ['title', 'artist'].filter((key) => payload[key] !== original[key].trim());
+      if (!payload.changedFields.length) { closeTrackEditModal(); return; }
+    }
     const editing = trackEditSave;
-    SocketClient.sendWithCallback('playlist:rename-row', { entryId, title: newTitle, artist: newArtist }, (result, transport) => {
+    SocketClient.sendWithCallback('playlist:rename-row', payload, (result, transport) => {
       if (trackEditSave !== editing) return;
       if (result?.ok === true) {
         AppShared.showToast(t('library.edit.saved'), 'success');
@@ -865,10 +881,17 @@
   }
 
   if (dom.playlistFilter) {
-    dom.playlistFilter.addEventListener('input', (e) => {
-      playlistFilterQuery = e.target.value || '';
+    const field = dom.playlistFilter;
+    let composing = false;
+    const apply = () => {
+      const query = field.value || '';
+      if (query === playlistFilterQuery) return;
+      playlistFilterQuery = query;
       renderPlaylist();
-    });
+    };
+    field.addEventListener('compositionstart', () => { composing = true; });
+    field.addEventListener('compositionend', () => { composing = false; apply(); });
+    field.addEventListener('input', (e) => { if (!composing && !e.isComposing) apply(); });
   }
   if (dom.playlistFilterMode) {
     dom.playlistFilterMode.addEventListener('change', (e) => {
@@ -946,7 +969,8 @@
         dom.playlistExportModal.hidden = true;
         AppShared.showToast(`播放清單已匯出：${result.filename}`, 'success');
       } else if (dom.playlistExportError) {
-        dom.playlistExportError.textContent = (result && result.error) || '匯出失敗，請重試';
+        dom.playlistExportError.textContent = result?.code === 'PLAYLIST_EXPORT_NAME_UNVERIFIED' && window.I18n
+          ? t('playlist.exportNameUnverified') : (result && result.error) || '匯出失敗，請重試';
         dom.playlistExportError.classList.add('is-visible');
       }
     });

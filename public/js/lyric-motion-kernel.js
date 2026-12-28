@@ -207,11 +207,12 @@ const LyricMotion = (() => {
    * 用於 KTV 掃色遮罩依「字素」而非「整詞」定位邊緣。
    * @param {string} text
    * @param {string} fontSpec - 如 '600 42px "Noto Sans TC"'
+   * @param {string} [cacheScope] - 可選的量測快取範圍；不影響實際字型樣式。
    * @returns {number[]} 累積寬度陣列，長度 = 字元數 + 1
    */
-  function measureCharOffsets(text, fontSpec) {
+  function measureCharOffsets(text, fontSpec, cacheScope = '') {
     if (!text) return [0];
-    const cacheKey = fontSpec + '\u0000' + text;
+    const cacheKey = (cacheScope ? cacheScope + '\u0000' : '') + fontSpec + '\u0000' + text;
     const cached = measureCache.get(cacheKey);
     if (cached) {
       // LRU：命中時移到 Map 尾端

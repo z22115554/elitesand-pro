@@ -287,7 +287,8 @@ function openCheckFixture() {
   const handlers=Function('el','call','setInterval','clearInterval',`
     const guide={open:false,showModal(){this.open=true;},querySelector(){return {}}};
     const Option=class {}, spare={replaceChildren(){},add(){}}, localizeSpare=()=>{},guideMode=()=>{};
-    const renderSetup=()=>{}, pluginStatus=k=>{pluginKey=k;}, vx=(key,fallback)=>fallback;
+    const renderSetup=()=>{}, pluginStatus=k=>{pluginKey=k;}, vx=(key,fallback)=>fallback, noteScene=()=>{};
+    let sceneNote='',sceneIssue='',sceneRows=[];
     let guideTimer,guideChannel='',running=false,temporary=false,exclusive=false,preferredGuide;
     let probing=false,target=null,note='',pinned='',wiring=false;
   `+part('  let installing = false, guideRead','  function pluginStatus(')+
@@ -462,7 +463,7 @@ test('after reporter restart the mixer fallback button sends only one disarm, no
   const recovery=require('../public/js/vocal-recovery').create(call);
   const env={window:{VocalPreflight:require('../public/js/vocal-preflight')},session:1,running:true,busy:false,released:false,
     desk:{open:false},recovery,recoveryStatus:()=>recovery.status(),call,el,take:1,held:false,temporary:false,
-    preview:false,exclusive:null,listening:false,dry:false,armed:false,linked:false,onAir:false,paintBacking(){},timer:null,setTimeout(){},
+    preview:false,exclusive:null,listening:false,dry:false,armed:false,linked:false,onAir:false,away:null,paintBacking(){},timer:null,setTimeout(){},
     collectStability(){},state(){},notice(){},resetCalibration(){},tune:{observe(){}},run:fn=>fn(),vx:(_,s)=>s};
   vm.createContext(env);
   env.sync=()=>vm.runInContext(part("    el('arm').textContent = armed","    el('dry').title"),env);
@@ -473,4 +474,459 @@ test('after reporter restart the mixer fallback button sends only one disarm, no
   assert.equal(el('arm').textContent,'切回備援');
   await el('arm').onclick();
   assert.deepEqual(calls,['status','bridge_status','bridge_disarm']);
+});
+
+// Actual desktop panel handlers and preflight snapshot; only DOM, clock,
+// renderer IPC and native device responses are fake. No engine, OBS,
+// microphone, installation or external connection is involved.
+function panelScanFixture() {
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert(i>=0&&j>i,[a,b].join(' -> '));return source.slice(i,j);};
+  const loc={window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/js/i18n.js'),'utf8'),loc);
+  const i18n=loc.window.I18n;
+  const events=new Map(),calls=[],nodes=new Map(),focus=[];
+  function el(id){
+    if(!nodes.has(id))nodes.set(id,{value:'',options:[],dataset:{},attributes:new Set(),textContent:'',
+      replaceChildren(...opts){this.options=opts;this.value=opts[0]?.value||'';},
+      add(opt){this.options.push(opt);},addEventListener(){},
+      toggleAttribute(key,on){on?this.attributes.add(key):this.attributes.delete(key);},
+      focus(){focus.push(id);},scrollIntoView(){}});
+    return nodes.get(id);
+  }
+  let fail=null,held=null;
+  const host={async invoke(cmd,args){
+    calls.push([cmd,args]);
+    assert.ok(['open','list_devices'].includes(cmd),'no native controls in scan fixture: '+cmd);
+    if(held?.cmd===cmd){const h=held;held=null;h.entered.resolve();return h.result.promise;}
+    if(fail?.cmd===cmd)return {ok:false,error:{code:fail.code,message:fail.message||'fixture diagnostic /private/user/engine.exe'}};
+    return {ok:true,result:cmd==='open'?{channel:'fixture'}:{inputs:[{id:'mic',name:'Fixture mic'}],outputs:[{id:'phones',name:'Fixture phones',isDefault:true}]}};
+  }};
+  const window={I18n:i18n,addEventListener:(name,cb)=>events.set(name,cb)};
+  const document={activeElement:{},body:{}},desk={open:false,contains:()=>false,showModal(){this.open=true;}},entry={};
+  const guide={open:true,close(){this.open=false;}};
+  const Option=class{constructor(text,value){Object.assign(this,{text,value});}};
+  const api=Function('el','host','window','document','desk','entry','guide','Option','Preflight',`
+    let running=false,busy=false,takePanel=0,scanned=false,temporary=false,dry=false,armed=false,exclusive=false;
+    let session=1,startError=null,preferredGuide,configuredGuide,target=null,wiring=false,installing=false,pendingScene=false;
+    let sampling=false,stateKey='idle';
+    const steps={},paintNext=()=>{};
+    const preflight=Preflight(),recovery={kind:undefined};
+    const recoveryStatus=()=>({state:'ok',message:'none'}),exclusiveGuide=()=>false;
+    const chosen={},tune={refresh(){}},paintTune=()=>{};
+    const sync=()=>{},showHotkeys=()=>{},queueScene=()=>{},balance=()=>{},paintCalibration=()=>{};
+    const state=()=>{},paintEdit=()=>{},refreshSceneLocale=()=>{},refreshObsLocale=()=>{},localLabels=[];
+  `+part('  const vx =','  const host =')+
+    part('  function notice(text','  const messages =')+
+    part('  const messages =','  const recovery =')+
+    part('  async function run(fn)','  function render()')+
+    part('  let deviceList','  function showLatency(')+
+    part('  function guideStart(mode,error)','  el(\'mic\').addEventListener')+
+    part('  function checkExclusive()','  function canSetUp(info)')+
+    part("  el('check-go').onclick","  el('check-retry').onclick")+
+    part('  entry.onclick =','  el(\'close\').onclick')+
+    part('  let locale=window.I18n?.current();','  balance(null);\n  render();')+
+    'return {check:paintChecks,scan:()=>run(refresh),refresh,guideStart};'
+  )(el,host,window,document,desk,entry,guide,Option,create);
+  return {...api,el,calls,focus,guide,i18n,error:(cmd,code,message)=>{fail={cmd,code,message}},clear:()=>{fail=null},
+    open:async()=>{entry.onclick();await new Promise(resolve=>setImmediate(resolve));},
+    hold:cmd=>{const h=held={cmd,entered:Promise.withResolvers(),result:Promise.withResolvers()};return {entered:h.entered.promise,release:h.result.resolve};},
+    locale:locale=>{i18n.setLocale(locale,{persist:false,updateQuery:false});events.get('i18n:change')();},
+    go:()=>el('check-go').onclick()};
+}
+
+test('initial missing engine is a preflight problem, not advice to select an impossible microphone',async()=>{
+  const f=panelScanFixture();
+  f.error('open','engine_missing');
+  await f.open();
+  const report=f.check();
+  assert.equal(report.rows.input.state,'warn');
+  assert.match(report.rows.input.text,/人聲引擎/);
+  assert.match(report.rows.input.text,/含混音元件/);
+  assert.match(report.rows.input.text,/engine_missing/);
+  assert.equal(f.el('check-go').hidden,false);
+  assert.match(f.el('check-go').textContent,/重新掃描/);
+  const n=f.calls.length;
+  f.go();
+  assert.deepEqual(f.focus,['refresh']);
+  assert.equal(f.calls.length,n,'go is only an explicit focus hint, not a retry');
+  f.clear();
+  await f.scan();
+  const recovered=f.check();
+  assert.equal(recovered.rows.input.state,'wait');
+  assert.match(recovered.rows.input.text,/選擇麥克風/);
+  assert.doesNotMatch(recovered.rows.input.text,/engine_missing/);
+});
+
+test('preflight keeps the latest failed scan and translates it; known and unknown diagnostics never leak native strings',async()=>{
+  const f=panelScanFixture();
+  f.error('open','protocol_mismatch','engine protocol 0 /private/folder/elitesand-vocal-engine.exe');
+  await f.open();
+  let report=f.check();
+  assert.match(report.rows.input.text,/protocol_mismatch/);
+  assert.match(report.rows.input.text,/同版本/);
+  assert.doesNotMatch(f.el('notice').textContent,/private|engine protocol 0/);
+  f.locale('en');
+  report=f.check();
+  assert.match(report.rows.input.text,/protocol_mismatch/);
+  assert.match(report.rows.input.text,/same version|matching version/i);
+  assert.equal(f.el('notice').textContent,report.rows.input.text);
+  f.error('list_devices','device_probe_unavailable');
+  await f.scan();
+  report=f.check();
+  assert.equal(report.rows.input.state,'warn');
+  assert.match(report.rows.input.text,/output devices/);
+  assert.match(report.rows.input.text,/Rescan/);
+  assert.doesNotMatch(report.rows.input.text,/protocol_mismatch/);
+  f.error('open','weird /private/diagnostic');
+  await f.scan();
+  report=f.check();
+  assert.equal(report.rows.input.state,'warn');
+  assert.doesNotMatch(report.rows.input.text,/private|weird/);
+  assert.doesNotMatch(f.el('notice').textContent,/private|weird/);
+});
+
+test('unsupported component stays honest, and scan success does not erase an unrelated mic-start failure',async()=>{
+  const f=panelScanFixture();
+  f.error('open','unsupported');
+  await f.open();
+  const unavailable=f.check();
+  assert.equal(unavailable.rows.input.state,'warn');
+  assert.match(unavailable.rows.input.text,/Windows/);
+  assert.equal(f.el('check-go').hidden,true,'unsupported is not resolved by selecting a mic or rescanning');
+  const before=f.calls.length;
+  f.go();
+  assert.equal(f.calls.length,before);
+  assert.equal(f.focus.length,0);
+  f.clear();await f.scan();
+  f.el('mic').value='mic';
+  f.guideStart(false,Error('fixture ordinary mic failure'));
+  let failed=f.check();assert.equal(failed.rows.input.state,'warn');
+  assert.match(failed.rows.input.text,/fixture ordinary mic failure/);
+  f.error('list_devices','hello_timeout');
+  const scanError=await f.refresh().catch(error=>error);
+  assert.ok(scanError.scanFailure);
+  f.guideStart(false,scanError);
+  failed=f.check();assert.match(failed.rows.input.text,/hello_timeout/);
+  assert.doesNotMatch(failed.rows.input.text,/fixture ordinary mic failure/);
+  f.clear();await f.scan();
+  assert.match(f.check().rows.input.text,/fixture ordinary mic failure/);
+  f.guideStart(false);
+  assert.equal(f.check().rows.input.state,'wait');
+});
+
+test('all five languages keep a current scan warning and stable error code without raw diagnostic paths',async()=>{
+  const f=panelScanFixture(),texts=[];
+  for (const code of ['hello_timeout','protocol_mismatch','engine_exited','not_running','timeout','device_error','forbidden','cancelled']) {
+    f.error('open',code,'raw /private/path.dll');
+    await f.scan();
+    let report=f.check();
+    assert.equal(report.rows.input.state,'warn',code);
+    assert.ok(report.rows.input.text.includes(code),code);
+    assert.doesNotMatch(report.rows.input.text,/raw|private/);
+    assert.equal(f.el('notice').textContent,report.rows.input.text);
+  }
+  f.error('open','protocol_mismatch');
+  await f.scan();
+  for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+    f.locale(locale);
+    const report=f.check(),text=report.rows.input.text;
+    assert.equal(report.rows.input.state,'warn',locale);
+    assert.match(text,/protocol_mismatch/);
+    assert.doesNotMatch(text,/private|fixture diagnostic/);
+    assert.equal(f.el('notice').textContent,text,locale);
+    texts.push(text);
+  }
+  assert.equal(new Set(texts).size,5);
+});
+
+test('scan diagnostics belong to the latest actual scan, not a late reply',async()=>{
+  const f=panelScanFixture();
+  // run() normally serializes UI actions. These deliberately overlapped
+  // helper calls also prove the diagnostic cannot regress if a stale
+  // result is delivered after a newer scan.
+  const old=f.hold('open'),pending=f.scan();
+  await old.entered;
+  await f.refresh();
+  const success=f.el('notice').textContent;
+  old.release({ok:false,error:{code:'engine_missing',message:'old /private/path'}});
+  await pending;
+  assert.equal(f.check().rows.input.state,'wait');
+  assert.equal(f.el('notice').textContent,success,'late failure caught by run must not overwrite newer notice');
+  const olderSuccess=f.hold('list_devices'),first=f.refresh();
+  await olderSuccess.entered;
+  f.error('open','protocol_mismatch');
+  await f.scan();
+  const latest=f.check().rows.input.text;
+  assert.match(latest,/protocol_mismatch/);
+  olderSuccess.release({ok:true,result:{inputs:[{id:'mic',name:'Fixture mic'}],outputs:[{id:'phones',name:'Fixture phones'}]}});
+  await first;
+  assert.equal(f.check().rows.input.text,latest,'late success must not clear latest failure');
+  assert.equal(f.el('notice').textContent,latest);
+  f.clear();
+  await f.scan();
+  assert.equal(f.check().rows.input.state,'wait');
+});
+
+test('a stale device list cannot replace newer selections or redirect audition to the speakers',async()=>{
+  const f=panelScanFixture();
+  const stale=f.hold('list_devices'), first=f.refresh();
+  await stale.entered;
+  await f.refresh();
+  f.el('mic').value='mic';
+  assert.equal(f.el('preview-out').value,'phones');
+  const speakers={ok:true,result:{inputs:[{id:'other',name:'Other'}],outputs:[{id:'speakers',name:'Speakers',isDefault:true}]}};
+  stale.release(speakers);
+  await first;
+  assert.deepEqual(f.el('mic').options.map(o=>o.value),['','mic']);
+  assert.equal(f.el('mic').value,'mic');
+  assert.equal(f.el('preview-out').value,'phones');
+  for (let i=0;i<2;i++) {
+    const current=f.hold('list_devices'), pending=f.refresh();
+    await current.entered;
+    current.release(speakers);
+    await pending;
+    assert.equal(f.el('preview-out').value,'','require explicit output selection after unplugging headphones');
+  }
+});
+
+// Real guide handlers, disk checker and host IPC dispatch. The only OBS
+// instance, plugin bytes, process runner, and layout are synthetic; no
+// actual OBS, installer or device may run.
+function upgradeGuideFixture(t, { installedVersion = 'old', unavailable = false, kitMissing = false, installFailure = null } = {}) {
+  const fs = require('node:fs'), path = require('node:path');
+  const {createHash} = require('node:crypto');
+  const {createVocalHost} = require('../electron/vocal-ipc');
+  const {createObsInstaller} = require('../electron/obs-plugin-installer');
+  const {createObsSetup} = require('../electron/obs-scene-setup');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'synthetic-vocal-upgrade-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const kit = path.join(root,'native','audio-engine','obs-bridge','windows','out');
+  const plugin = 'elitesand-vocal-bridge';
+  const src = path.join(kit,'obs-plugin',plugin), dst = path.join(root,'obs-studio','plugins',plugin);
+  const dll = 'bin/64bit/'+plugin+'.dll';
+  const files = [dll,...['zh-TW','en-US','ja-JP','ko-KR','zh-CN'].map(tag=>'data/locale/'+tag+'.ini')];
+  function write(dir,file,content) {
+    const p=path.join(dir,file);
+    fs.mkdirSync(path.dirname(p),{recursive:true});
+    fs.writeFileSync(p,content);
+  }
+  function copy(version) {
+    for (const file of files) write(dst,file,file===dll?'synthetic '+version:file);
+    const manifest=path.join(dst,'data','install-manifest.txt');
+    const lines=files.map(file=>{
+      const p=path.join(dst,file);
+      return createHash('sha256').update(fs.readFileSync(p)).digest('hex')+'  '+p;
+    });
+    write(dst,'data/install-manifest.txt', ['# synthetic',...lines,'manifest  '+manifest,''].join('\n'));
+  }
+  for (const file of ['install-plugin.cmd','install-plugin.ps1']) write(kit,file,'never executed');
+  for (const file of files) write(src,file,file===dll?'synthetic current':file);
+  if (installedVersion) copy(installedVersion);
+  if (kitMissing) fs.unlinkSync(path.join(src,dll));
+  let processOpen=true, scene='ready', live=false, id='scene-A', installRuns=0;
+  const commands=[];
+  const host = createVocalHost({
+    shellRoot:root, platform:'win32', channel:'synthetic',
+    makeInstaller: dir=>createObsInstaller(dir,{
+      env: unavailable ? {} : {ProgramData:root},
+      run:async()=>{
+        installRuns++;
+        if (processOpen) throw Object.assign(Error('synthetic running OBS'),{code:2});
+        if (installFailure==='install_failed') throw Object.assign(Error('synthetic failed install'),{code:1});
+        if (installFailure==='verify_failed') return;
+        copy('current');
+      }
+    }),
+    makeSetup: channel=>createObsSetup(channel,{
+      list:async()=>!processOpen?[]:scene==='multiple'?['Elitesand-Vocal-Setup-v1-1','Elitesand-Vocal-Setup-v1-2']:['Elitesand-Vocal-Setup-v1-1'],
+      send:async (_name,request)=>{
+        assert.deepEqual(request,{action:'check',channel:'synthetic'},'read only');
+        return scene!=='ready'?{code:scene}:{code:'ready',scene:'synthetic scene',api:2,id,live,rate:48000,bridge:'ok',backup:'signal',trackOk:true};
+      }
+    }),
+    createClient(){ throw Error('No native audio client allowed'); }
+  });
+  const call=async(cmd,args)=>{
+    commands.push(cmd);
+    assert.ok(['obs_guide','check_obs_scene','install_obs_plugin'].includes(cmd),cmd);
+    const reply=await host.invoke(cmd,args);
+    if (!reply.ok) throw Object.assign(Error(reply.error.message),{code:reply.error.code});
+    return reply.result;
+  };
+  const nodes=new Map();
+  const el=id=>{
+    if (!nodes.has(id)) nodes.set(id,{options:[],selectedOptions:[],value:'',attributes:new Set(),
+      toggleAttribute(name,on){on?this.attributes.add(name):this.attributes.delete(name);}});
+    return nodes.get(id);
+  };
+  const source=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert.ok(i>=0&&j>i);return source.slice(i,j);};
+  const handlers=Function('el','call','setInterval','clearInterval',`
+    const guide={open:false,showModal(){this.open=true;},querySelector(){return {}}};
+    const Option=class {}, spare={value:'',replaceChildren(){},add(){}}, localizeSpare=()=>{},guideMode=()=>{};
+    const exclusiveGuide=()=>false, paintChecks=()=>({stopping:false}), vx=(key,fallback)=>fallback;
+    const wireNotes={offline:'offline'};
+    let guideTimer,guideChannel='',running=false,temporary=false,exclusive=false,preferredGuide;
+    let probing=false,target=null,note='',pinned='',wiring=false,installed=false,busy=false,armed=false;
+    const steps={},paintNext=()=>{};
+    let away=null;
+  `+part('  function canSetUp(info)','  // The dialog follows levels')+
+    part('  async function probeScene()',"  el('check-start').onclick")+
+    part('  const pluginNotes = {',"  el('guide-close').onclick")+
+    part('  let channelError = false','  function localizeSpare(')+
+    part("  el('how').onclick","  el('copy').onclick")+
+    'return {guide,probeScene,state:()=>({pluginKey,target,pinned,probing})};'
+  )(el,call,()=>0,()=>{});
+  return {...handlers,el,commands,open:async()=>{
+    await el('how').onclick();
+    // how() schedules the real initial read without awaiting. Its injected
+    // IPC and scene response have no real IO or timer.
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(handlers.state().probing,false);
+  }, setScene:(opts)=>{if ('processOpen' in opts) processOpen=opts.processOpen;
+      if ('scene' in opts) scene=opts.scene; if ('live' in opts) live=opts.live; if ('id' in opts) id=opts.id;},
+    install:()=>el('install-obs').onclick({isTrusted:true}),
+    runs:()=>installRuns, disk:()=>fs.readFileSync(path.join(dst,dll),'utf8')};
+}
+
+test('manual recheck and polling block installation until the current OBS result arrives',async t=>{
+  const f=upgradeGuideFixture(t);
+  await f.open();
+  f.el('recheck').onclick();
+  assert.equal(f.state().probing,true);
+  assert.equal(f.el('install-obs').disabled,true);
+  await f.install();
+  assert.ok(!f.commands.includes('install_obs_plugin'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.el('install-obs').hidden,true);
+  f.setScene({processOpen:false});
+  await f.probeScene();
+  assert.equal(f.el('install-obs').disabled,false);
+  f.setScene({processOpen:true});
+  const poll=f.probeScene();
+  assert.equal(f.el('install-obs').disabled,true);
+  await f.install();
+  await poll;
+  assert.ok(!f.commands.includes('install_obs_plugin'));
+  assert.equal(f.el('install-obs').hidden,true);
+});
+
+test('a compatible running OBS does not conceal a mismatched installed plugin or offer an online install',async t=>{
+  const f=upgradeGuideFixture(t);
+  await f.open();
+  assert.equal(f.state().pluginKey,'different');
+  assert.equal(f.state().target.code,'ready');
+  assert.equal(f.el('plugin-row').hidden,false,'ready must not hide confirmed disk mismatch');
+  assert.match(f.el('kit-note').textContent,/標準安裝|標準版/);
+  assert.equal(f.el('kit-note').attributes.has('data-alert'),true);
+  assert.equal(f.el('install-obs').hidden,true,'close OBS before installing');
+  assert.equal(f.runs(),0);
+  await f.install();
+  assert.equal(f.runs(),0,'a hidden action must not install');
+  f.setScene({live:true});
+  await f.probeScene();
+  assert.equal(f.el('plugin-row').hidden,false);
+  assert.equal(f.el('install-obs').hidden,true);
+  f.setScene({live:false,processOpen:false});
+  await f.probeScene();
+  assert.equal(f.state().target.code,'offline');
+  assert.equal(f.el('plugin-row').hidden,false);
+  assert.equal(f.el('install-obs').hidden,false);
+  assert.match(f.el('install-label').textContent,/重新安裝/);
+  // OBS can open after the last read. The real installer service's documented
+  // running refusal must remain authoritative; no fake success or auto retry.
+  f.setScene({processOpen:true});
+  await f.install();
+  assert.equal(f.state().pluginKey,'obs_open');
+  assert.equal(f.disk(),'synthetic old');
+  assert.equal(f.runs(),1);
+  await f.probeScene();
+  assert.equal(f.el('plugin-row').hidden,false);
+  assert.equal(f.el('install-obs').hidden,true);
+  assert.match(f.el('kit-note').textContent,/完全關閉 OBS/);
+  f.setScene({processOpen:false});
+  await f.probeScene();
+  assert.equal(f.el('install-obs').hidden,false);
+  assert.equal(f.runs(),1);
+  await f.install();
+  assert.equal(f.state().pluginKey,'installed');
+  assert.equal(f.runs(),2);
+  assert.equal(f.disk(),'synthetic current');
+  f.setScene({processOpen:true});
+  await f.probeScene();
+  assert.equal(f.el('plugin-row').hidden,true);
+  assert.equal(f.el('install-obs').hidden,true);
+  assert.deepEqual(f.commands.filter(cmd=>cmd==='install_obs_plugin'),['install_obs_plugin','install_obs_plugin']);
+});
+
+test('a standard disk-check mismatch remains advisory for ambiguous or changed OBS scene ownership',async t=>{
+  const f=upgradeGuideFixture(t);
+  await f.open();
+  f.setScene({scene:'multiple'});
+  await f.probeScene();
+  assert.equal(f.state().target.code,'multiple');
+  assert.equal(f.el('plugin-row').hidden,false);
+  assert.equal(f.el('install-obs').hidden,true);
+  f.setScene({scene:'ready',id:'scene-B'});
+  await f.probeScene();
+  assert.equal(f.state().target.code,'changed');
+  assert.equal(f.el('plugin-row').hidden,false);
+  assert.equal(f.el('install-obs').hidden,true);
+  f.setScene({scene:'unsupported'});
+  await f.probeScene();
+  assert.equal(f.el('plugin-row').hidden,true);
+  assert.equal(f.el('install-obs').hidden,true);
+  assert.equal(f.runs(),0);
+});
+
+test('a failed off-air installation remains visible if a compatible OBS reopens',async t=>{
+  for (const installFailure of ['install_failed','verify_failed']) {
+    const f=upgradeGuideFixture(t,{installFailure});
+    await f.open();
+    f.setScene({processOpen:false});
+    await f.probeScene();
+    await f.install();
+    assert.equal(f.state().pluginKey,installFailure);
+    assert.equal(f.disk(),'synthetic old');
+    f.setScene({processOpen:true,live:true});
+    await f.probeScene();
+    assert.equal(f.el('plugin-row').hidden,false);
+    assert.equal(f.el('install-obs').hidden,true);
+    assert.equal(f.el('kit-note').attributes.has('data-alert'),true);
+    await f.install();
+    assert.equal(f.runs(),1);
+  }
+});
+
+test('a ready OBS with current, portable-only, unverifiable or absent installer files is not falsely marked outdated',async t=>{
+  for (const [options,status] of [[{installedVersion:'current'},'installed'],[{installedVersion:null},'absent'],[{unavailable:true},'unavailable'],[{kitMissing:true},'missing']]) {
+    const f=upgradeGuideFixture(t,options);
+    await f.open();
+    assert.equal(f.state().target.code,'ready');
+    assert.equal(f.state().pluginKey,status);
+    assert.equal(f.el('plugin-row').hidden,true,status);
+    assert.ok(f.el('plugin-row').hidden || f.el('install-obs').hidden,status);
+    assert.equal(f.runs(),0);
+  }
+});
+
+test('the upgrade advisory identifies the standard Windows files, not the loaded portable module, in all five languages',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const context={window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/js/i18n.js'),'utf8'),context);
+  const catalog=context.window.I18n;
+  const desk=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  for (const key of ['different','obsOpen','verifyFailed','installFailed']) {
+    const full='vocal.obs.'+key;
+    const wording=catalog.LOCALES.map(locale=>catalog.catalogs[locale][full]);
+    assert.equal(wording.length,5);
+    assert.equal(new Set(wording).size,5);
+    for (const text of wording) {
+      assert.match(text,/OBS/);
+      if (key==='different') assert.match(text,/Windows/);
+    }
+    assert.ok(desk.includes("vx('obs."+key+"', '"+catalog.catalogs['zh-TW'][full]+"')"));
+  }
 });

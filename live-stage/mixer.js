@@ -187,7 +187,7 @@ function oneThumbnail(now,idle=false){
  const i=monitors.queue.shift();
  if(i==null||!frame.poses[i]||!smallFeeds[i]||i===bus.pg||i===bus.pv)return;
  const cue=singerLighting.cue;
- feedCamera(frame.t,frame.poses[i],smallFeeds[i]);
+ feedCamera(frame.t,frame.poses[i],smallFeeds[i]);markMonitorThumb(smallFeeds[i]);
  singerLighting.cue=cue;
  monitors.thumb=now+.18
 }
@@ -206,8 +206,8 @@ function refreshMonitors(t,now,poses,pgm,next,preview,gotB){
  if(preview){
    drawPreview(t,poses,pgm,next);
    if(visible){
-     blit(smallFeeds[bus.pg],A.canvas);
-     if(gotB&&bus.pg!==bus.pv)blit(smallFeeds[bus.pv],B.canvas)
+     blit(smallFeeds[bus.pg],A.canvas);markMonitorThumb(smallFeeds[bus.pg]);
+     if(gotB&&bus.pg!==bus.pv){blit(smallFeeds[bus.pv],B.canvas);markMonitorThumb(smallFeeds[bus.pv])}
    }
    syncExternalMonitors()
  }else if(reset||now>=monitors.thumb)oneThumbnail(now)
@@ -248,6 +248,7 @@ function redraw(t,now,still=null){
    (manual?opacityOf(0):bus.autoKey&&pairClear(pgm,poses[source])?bus.autoKey:0);
  const keyAlpha=manual?opts.opacity:activeShot?.cueEdit?.opacity??opts.opacity;
  const muteTalk=talk&&(window.TalkCamera.settings.hideLyrics||window.TalkCamera.away!=='off');
+ const muteUnloaded=!still&&window.StageHost?.active&&window.StageHost.hasTrack===false;
  // Don't submit the lyric animation or build full-frame artwork for a silent chat.
  frameLook=muteTalk?{shot:activeShot,i:index,active:false,time:t}:
    planFrame(t,level>.5?next:pgm,keyAlpha?keyed:0,poses[source],move?.shot);
@@ -260,7 +261,10 @@ function redraw(t,now,still=null){
    spatial:false,glyph:false,light:'venue',intensity:1,wall:'off',wc:'off',atmosphere:'off',manualAir:false};
  else if(rescue||useSplit1x3||wipe||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion'].includes(activeShot?.specialMove))
    frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
- const holdLyrics=muteTalk||directed&&(activeShot?.specialMove==='beamOnly'||
+ // Keep the scene's camera and lighting intent but omit the departed song
+ // from the foreground and any stage surfaces carrying the same lyrics.
+ if(muteUnloaded)frameLook={...frameLook,active:false,spatial:false,glyph:false};
+ const holdLyrics=muteTalk||muteUnloaded||directed&&(activeShot?.specialMove==='beamOnly'||
    wipe&&track.phrases.some(p=>p.start>t&&p.start<=t+.16));
  if(program60&&!still&&!holdLyrics)prepareDSK(t,level>.5?next:pgm,frameLook);
  updateWall(t,poses);

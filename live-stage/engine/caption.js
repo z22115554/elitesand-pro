@@ -232,13 +232,15 @@ function typeset(t,a,c,layout="full",look){
  }
  const follow=style.follow==='on'||(style.follow==='auto'&&(!white||style.progress));
  if(follow){
-   let count=0,at=0;
+   let count=0,at=0,start=-1,k=0;
    for(const seg of l.words||[]){
      const elapsed=(t-l.start)*1000-seg.start;
      if(elapsed<=0)break;
-     const k=clamp(elapsed/Math.max(1,seg.duration));
-     let start=l.text.indexOf(seg.text,at);if(start<0)start=at;
-     at=start+seg.text.length;
+     k=clamp(elapsed/Math.max(1,seg.duration));
+     start=l.text.indexOf(seg.text,at);if(start<0)start=at;
+     at=start+seg.text.length
+   }
+   if(start>=0){
      const x=c.measureText(l.text.slice(0,start)).width;
      count=x+(c.measureText(l.text.slice(0,at)).width-x)*k
    }

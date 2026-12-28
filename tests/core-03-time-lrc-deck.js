@@ -172,14 +172,76 @@ test('回傳 API 結構正確', () => {
   ok(typeof deckApi.getState === 'function');
 });
 
+function isolatedDeckToggle(playState, extra = {}) {
+  const { createDeckCommands } = require('../server/routes/deck-commands');
+  const calls = [];
+  const command = createDeckCommands({ emit: (...args) => calls.push(args) }, {
+    playState,
+    markTrackPlayed: (track) => calls.push(['mark', track]),
+    recordSessionSong: () => calls.push(['record']),
+    emitSetlist: () => calls.push(['setlist']),
+    broadcastState: () => calls.push(['snapshot', playState.isPlaying]),
+    persistState: () => calls.push(['save']),
+    overlayShow: { setSongState: (playing) => calls.push(['overlay', playing]) },
+    ...extra,
+  });
+  return { toggle: () => command('play-toggle'), calls };
+}
+
 test('play-toggle 切換並廣播', () => {
-  fakeIo.emitted.length = 0;
-  const r1 = deckApi.command('play-toggle');
+  const track = { id: 'deck-fixture', entryId: 'deck-entry' };
+  const playState = { currentTrack: track, playlist: [track], isPlaying: false };
+  const f = isolatedDeckToggle(playState);
+  const r1 = f.toggle();
   ok(r1.ok);
   eq(r1.message, 'playing');
-  const r2 = deckApi.command('play-toggle');
+  eq(playState.currentTrackStarted, true);
+  const r2 = f.toggle();
+  ok(r2.ok);
   eq(r2.message, 'paused');
-  ok(fakeIo.emitted.some(e => e.event === 'play:toggle'));
+  eq(JSON.stringify(f.calls.filter(([event]) => event === 'play:toggle').map(([, data]) => data)),
+    JSON.stringify([true, false].map(playing => ({ playing, _originSocketId: null, _originClientType: null }))));
+  eq(f.calls.filter(([event]) => event === 'save').length, 2);
+  eq(f.calls.filter(([event]) => event === 'mark').length, 1);
+});
+
+test('Deck 已確認直播清單為空時不回報已播放，也不發播放副作用', () => {
+  const before = deckApi.getState();
+  eq(before.currentTrack, null);
+  eq(before.playlist.length, 0);
+  eq(before.isPlaying, false);
+  fakeIo.emitted.length = 0;
+  const result = deckApi.command('play-toggle');
+  eq(result.ok, false);
+  eq(result.message, 'no track playing');
+  eq(fakeIo.emitted.length, 0);
+  eq(deckApi.getState().isPlaying, false);
+
+  const playState = { currentTrack: null, playlist: [], isPlaying: false, lastStateUpdateTimestamp: 10 };
+  const f = isolatedDeckToggle(playState);
+  eq(f.toggle().ok, false);
+  eq(f.calls.length, 0, 'rejection must not broadcast, mark, save or change the overlay');
+  eq(playState.lastStateUpdateTimestamp, 10);
+  eq(playState.isPlaying, false);
+});
+
+test('Deck 空清單仍可暫停，非空、舊格式、播放模式及救援規則維持', () => {
+  const paused = isolatedDeckToggle({ currentTrack: null, playlist: [], isPlaying: true });
+  eq(paused.toggle().message, 'paused');
+  eq(paused.calls.find(([event]) => event === 'play:toggle')[1].playing, false);
+  for (const legacy of [
+    { currentTrack: null, playlist: [{ id: 'fixture' }], isPlaying: false },
+    { currentTrack: null, isPlaying: false },
+    { playlist: [], isPlaying: false },
+  ]) {
+    eq(isolatedDeckToggle(legacy).toggle().message, 'playing');
+  }
+  const recovery = isolatedDeckToggle({ currentTrack: null, playlist: [], isPlaying: false, rendererRecoveryPending: true });
+  eq(recovery.toggle().message, '播放已暫停，請在聲嶼主視窗確認後再播放。');
+  eq(recovery.calls.length, 0);
+  const player = isolatedDeckToggle({ currentTrack: null, playlist: [], isPlaying: false }, { playerMode: { isActive: () => true } });
+  eq(player.toggle().message, 'player-mode');
+  eq(player.calls.length, 0);
 });
 
 test('next / prev 廣播事件', () => {

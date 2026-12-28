@@ -121,3 +121,19 @@ test('explicit rejection unlocks controls without restarting', async () => {
   assert.equal(f.storageChoose.disabled, false);
   assert.deepEqual(f.restarts, []);
 });
+
+test('an in-progress local upload explains when to retry, without starting a restart', async () => {
+  const f = fixture();
+  const result = f.start();
+  await flush();
+  f.sends[0].ack({ ok: false, error: 'migration_failed', diagnostic: 'MEDIA_MIGRATION_LOCAL_AUDIO_UPLOAD' });
+  await result;
+  f.advance(500);
+  assert.equal(f.storageChoose.disabled, false);
+  assert.deepEqual(f.restarts, []);
+  assert.match(f.toasts[0][0], /Wait for it to finish/);
+  for (const catalog of Object.values(i18n.catalogs)) {
+    assert.ok(catalog['library.storage.localAudioUploadInProgress']);
+    assert.ok(catalog['library.storage.finishRestart']);
+  }
+});

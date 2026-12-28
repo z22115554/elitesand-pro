@@ -670,6 +670,7 @@ function createElectronShell({
   const vocalHost = createVocalHost({
     shellRoot,
     resourcesPath: app.isPackaged ? processObject.resourcesPath || process.resourcesPath : undefined,
+    packagedResourceIntegrity,
     platform: processObject.platform,
     channel: app.isPackaged ? 'main' : processObject.env.ELITESAND_VOCAL_CHANNEL || 'main',
   });
@@ -954,16 +955,18 @@ function createElectronShell({
   const WEBGPU_IDLE_TIMEOUT_MS = Number(processObject.env.ELITESAND_WEBGPU_IDLE_TIMEOUT_MS) || 10 * 60 * 1000;
 
   async function runWebgpuHealthCheck() {
-    if (!webgpuEngineWindow) return;
+    const output = webgpuEngineWindow;
+    if (!output) return;
     const health = await fetchWebgpuEngineHealth();
-    if (!webgpuEngineWindow || !health) return; // 這期間可能剛被關掉／server 沒回應
+    // 改關／重新開啟後，舊視窗收到的健康回覆不能重啟新視窗或計入它的狀態。
+    if (output !== webgpuEngineWindow || !health) return;
     // 1) server 明確要求重開（watchdog 逾時、job 中斷線）——比上次處理過的新才動手
     if (health.engineRestartRequestedAt > webgpuLastHandledRestartAt) {
       webgpuLastHandledRestartAt = health.engineRestartRequestedAt;
       webgpuOfflineStrikes = 0;
       webgpuIdleSinceMs = Date.now();
       console.warn?.('[WebGPU Engine] server 要求重開引擎視窗，執行 restart()');
-      await webgpuEngineWindow.restart().catch((e) => console.error?.('[WebGPU Engine] restart 失敗:', e.message));
+      await output.restart().catch((e) => console.error?.('[WebGPU Engine] restart 失敗:', e.message));
       return;
     }
     // 2) 視窗還在、但連續多次都沒連上 server＝崩了或載入卡住，自己重開一次
@@ -973,7 +976,7 @@ function createElectronShell({
       webgpuOfflineStrikes = 0;
       webgpuIdleSinceMs = Date.now();
       console.warn?.(`[WebGPU Engine] 連續 ${WEBGPU_OFFLINE_STRIKES_BEFORE_RESTART} 次未連上 server，執行 restart()`);
-      await webgpuEngineWindow.restart().catch((e) => console.error?.('[WebGPU Engine] restart 失敗:', e.message));
+      await output.restart().catch((e) => console.error?.('[WebGPU Engine] restart 失敗:', e.message));
       return;
     }
     // 3) 閒置逾時：有在跑 job 就把時鐘撥回現在；沒有 job 且超過門檻就關掉整個隱藏視窗。
@@ -2021,15 +2024,23 @@ function createElectronShell({
 
     serverRestartAttempted = true;
     startupExitCode = null;
+    let restarted;
+    const restartSuperseded = () => isQuitting || (restarted && serverProcess && serverProcess !== restarted);
     try {
-      startServer();
+      restarted = startServer();
       await waitForHealthyServer();
+      if (restartSuperseded()) return;
+      // A stopped child can have already sent a health reply that arrives later.
+      if (serverProcess !== restarted) {
+        throw new Error(`重新啟動期間，本機服務意外結束（代碼 ${startupExitCode ?? '未知'}）。`);
+      }
       serverReady = true;
       // 恢復健康後歸零：語義是「每次事故重試一次」，不是「整個程式生命週期只有一次」。
       // 每次崩潰都有對話框把關，不會形成無人值守的重啟迴圈。
       serverRestartAttempted = false;
       focusWindow();
     } catch (error) {
+      if (restartSuperseded()) return;
       dialog.showMessageBoxSync({
         type: 'error',
         title: 'Elitesand Pro 無法重新啟動',

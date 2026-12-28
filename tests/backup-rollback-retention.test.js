@@ -83,6 +83,27 @@ function run(t, { day = 1, first, fail = false } = {}) {
   return result.rollbackDir;
 }
 
+test('an incomplete recovery keeps all earlier copies as well as this rollback', t => {
+  const { target, original } = setup(t);
+  const result = applyPendingRestoreIfNeeded({
+    dataDir: target, appVersion, now: new Date(2026, 11, 1, 12),
+    _beforeWriteHook() { throw new Error('synthetic apply failure'); },
+    fsImpl: {
+      ...fs,
+      copyFileSync(src, dst, flags) {
+        if (dst === path.join(target, 'state.json')) throw new Error('synthetic recovery failure');
+        return fs.copyFileSync(src, dst, flags);
+      },
+    },
+  });
+  assert.equal(result.error, 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE');
+  assert.equal(result.rolledBack, false);
+  for (const prior of [olderName, newerName]) {
+    assert.equal(fs.readFileSync(path.join(target, prior, 'state.json'), 'utf8'), '{"style":"previous-rollback"}');
+  }
+  assert.equal(fs.readFileSync(path.join(target, result.rollbackDir, 'state.json'), 'utf8'), original['state.json']);
+});
+
 test('restoring after the clock moves backward can roll back an apply failure', t => {
   assert.equal(run(t, { fail: true }), rolledBackName);
 });

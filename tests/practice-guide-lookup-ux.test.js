@@ -281,3 +281,56 @@ test('only a confirmed lyrics change prompts a rebuild; failed checks keep the o
   assert.equal(f.calls.length, 4);
   assert.deepEqual(f.actions, []);
 });
+
+test('live line ratings keep pending click targets and still update text, seek and guide replacement', () => {
+  const start = source.indexOf('  function renderStats()');
+  const end = source.indexOf('  function renderKey()', start);
+  assert.ok(start >= 0 && end > start);
+  const make = () => ({
+    className: '', value: '', children: [], click: null,
+    get textContent() { return this.value; },
+    set textContent(text) { this.value = text; this.children = []; },
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.append(node); return node; },
+    addEventListener(event, handler) { if (event === 'click') this.click = handler; },
+  });
+  const list = make(), seek = [];
+  let guide = { lines: [{ text: '第一句', start: 1 }, { text: '下一句', start: 8 }] };
+  let stats = { tiers: {}, techCount: {}, ratings: [] };
+  const ctx = {
+    renderedRatingLines: null, ui: { lines: list, tech: make() }, TIER_IDS: {}, $: () => null,
+    document: { createElement: make }, renderScore() {},
+    engine: { getGuide: () => guide, getStats: () => stats },
+    window: { AppShared: { seekPracticeTo(at, opts) { seek.push([at, opts.resume]); } } },
+  };
+  runInNewContext(source.slice(start, end), ctx);
+  ctx.renderStats();
+  const [a, b] = list.children;
+  stats = { ...stats, techCount: { LONG: 1 }, ratings: [{ line: 0, tag: 'PERFECT' }] };
+  ctx.renderStats();
+  assert.equal(list.children[0], a);
+  assert.equal(list.children[1], b);
+  assert.equal(a.children[1].textContent, 'PERFECT');
+  assert.equal(a.className, 'is-perfect');
+  assert.equal(b.children[1].textContent, '');
+  b.click();
+  assert.deepEqual(seek, [[7, true]]);
+  // Simplified/traditional conversion mutates the line text; a rewind clears offset ratings.
+  guide.lines[0].text = '新的文字';
+  stats = { ...stats, ratings: [] };
+  ctx.renderStats();
+  assert.equal(list.children[0], a);
+  assert.equal(a.children[0].textContent, '新的文字');
+  assert.equal(a.children[1].textContent, '');
+  assert.equal(a.className, '');
+  // A new guide can use the same visible text but a different start.
+  guide = { lines: [{ text: '新的文字', start: 14 }] };
+  ctx.renderStats();
+  assert.notEqual(list.children[0], a);
+  assert.equal(list.children.length, 1);
+  list.children[0].click();
+  assert.deepEqual(seek, [[7, true], [13, true]]);
+  guide = null;
+  ctx.renderStats();
+  assert.equal(list.children.length, 0);
+});

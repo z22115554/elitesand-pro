@@ -32,11 +32,13 @@ let _saveTimer = null;
 let _backupDirty = false;
 const pendingSaveReplies = [];
 let _errorReporter = null;
+let readUnavailableAtStartup = false;
 
 const diskStore = createJsonStore({
   file: FILE,
   label: '歌曲筆記',
-  defaultValue: () => ({}),
+  // Loaded notes are always an object. Keep a distinct sentinel for fallback.
+  defaultValue: null,
   serialize: (items) => ({ notes: items }),
   deserialize: (document) => document.notes,
   validate: (document) => !!document.notes && typeof document.notes === 'object' && !Array.isArray(document.notes),
@@ -86,6 +88,8 @@ function sanitize(entry) {
 
 (function load() {
   const loaded = diskStore.load();
+  // A valid last-good may be readable even when restoring the primary is blocked.
+  readUnavailableAtStartup = loaded === null && diskStore.getStatus().writeBlocked;
   notes = Object.create(null);
   let count = 0;
   for (const [rawId, entry] of Object.entries(loaded && typeof loaded === 'object' ? loaded : {})) {
@@ -104,7 +108,9 @@ function scheduleSave() {
   if (!_saveTimer) _saveTimer = setTimeout(saveNow, 1000);
 }
 
-function saveNow() {
+function saveNow(options) {
+  // The final shutdown check must not rewrite notes whose normal save already ran.
+  if (options?.pendingOnly === true && !_saveTimer) return true;
   if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
   const replies = pendingSaveReplies.splice(0);
   let saved = false;
@@ -164,4 +170,4 @@ function set(trackId, partial, onSaved) {
 
 function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn : null; }
 
-module.exports = { get, set, saveNow, flushForBackup, setErrorReporter, MAX_SONG_NOTE, MAX_LINE_NOTE, MAX_LINE_NOTES };
+module.exports = { get, set, saveNow, flushForBackup, setErrorReporter, readUnavailableAtStartup, MAX_SONG_NOTE, MAX_LINE_NOTE, MAX_LINE_NOTES };

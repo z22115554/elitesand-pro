@@ -106,7 +106,7 @@ test('打字機模板：registry 時間驅動、完整接入設定／伺服器�
   ok(templateJs.includes('function maybePlaceStickers') && templateJs.includes('function buildSticker')
     && templateJs.includes('function refreshStickerPool') && templateJs.includes("fetch('/api/typewriter-stickers', { cache: 'no-store' })"),
     '對話氣泡必須有長間奏貼圖：偵測冷場、抓圖庫、塞無底框貼圖: ');
-  ok(templateJs.includes('stickerGapMs()') && templateJs.includes('lineEndEstMs(lines, li)')
+  ok(templateJs.includes('stickerGapMs()') && templateJs.includes('lines[li + 1].time - endEst')
     && templateJs.includes("gap >= Math.max(12000, gapMs * 2) ? 2 : 1"),
     '貼圖必須依「下一句時間 − 這句估計唱完」判斷長間奏，很長的間奏跳兩張: ');
   ok(templateJs.includes('isSticker: true') && templateJs.includes('stickerPlaced')

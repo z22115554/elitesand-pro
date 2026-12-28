@@ -607,6 +607,9 @@
         ? Math.min(100, 100 * notes.reduce((sum, n) => sum + noteScore(n, profile()) * Math.max(0, n.end - n.start - n.grace), 0) / seconds) : null;
       state.scoreTarget = finalScore;
       const context = state.context || { key: state.key, tempo: 1, allowOctave: allowOctave(), scoreMode: scoreMode() };
+      // The scoring mode can change in a tail with no more scored notes. Final aggregation
+      // uses the current profile, even though the accumulated credits used the starting mode.
+      const mixedContext = state.mixedContext || (finalScore !== null && context.scoreMode !== scoreMode());
       const partial = state.discontinuous || state.passStart > bounds.start + (state.range ? 0.05 : 0.01) || end < bounds.end - 0.1;
       // 播放中開麥時，延遲補償後的第一筆資料可能早於起唱。只提交本輪內的實測點；
       // 歷史服務先把起訖取到毫秒再驗證軌跡，兩組界線都要符合。
@@ -620,7 +623,7 @@
         tiers: Object.fromEntries(Scoring.TIERS.map((k) => [k, state.ratings.filter((x) => x.tag === k).length])),
         scoreVersion: Scoring.SCORE_VERSION, guideId: state.guide.guideId || '',
         scope: { type: partial ? 'partial' : state.range ? 'range' : 'full', start: state.passStart, end },
-        key: context.key, tempo: context.tempo, allowOctave: context.allowOctave, scoreMode: context.scoreMode, mixedContext: state.mixedContext,
+        key: context.key, tempo: context.tempo, allowOctave: context.allowOctave, scoreMode: context.scoreMode, mixedContext,
         requiredSeconds: seconds, observedSeconds, voicedSeconds,
         lineFeedback, weakLines: Scoring.weakestLines(lineFeedback), pitchTrace });
       state.result = state.take;
@@ -911,6 +914,11 @@
     // ── 畫面 ───────────────────────────────────────────────────────────────
     function clearCanvas() { g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, canvas.width, canvas.height); }
     function roundRect(x, y, w, h) { const r = Math.min(3, h / 2, w / 2); g2.beginPath(); g2.roundRect(x, y, w, h, r); }
+
+    // The reference contour is panel-only; use its existing paint without touching playback or scores.
+    function refreshContour() {
+      if (role === 'panel' && !isObs() && state.guide?.contour?.length) renderDirty = true;
+    }
 
     /** 面板改了歌詞顯示文字：重畫，並只把文字送給 OBS（重送整首歌會清掉正在唱的進度）。 */
     function refreshLyrics() {
@@ -1226,7 +1234,7 @@
 
     const api = {
       setGuide, announce, setStyle, setKey, setRange, setGhost, startNewPass: restart,
-      getRange: () => state.range ? { ...state.range } : null, getTake: () => state.take, refreshLyrics, diagnosticSnapshot, setPlaying, seek, restart, pitch, finish, receive, syncFrame, destroy,
+      getRange: () => state.range ? { ...state.range } : null, getTake: () => state.take, refreshLyrics, refreshContour, diagnosticSnapshot, setPlaying, seek, restart, pitch, finish, receive, syncFrame, destroy,
       songTime, refreshScore, resetInput, voiceGate,
       getStyle: () => ({ ...state.style }),
       getGuide: () => state.guide, nextSectionStart,

@@ -84,6 +84,7 @@ router.post('/player/playlists/:id/refresh', requirePin, async (req, res) => {
   if (!player) return unavailable(res);
   try {
     const result = await player.refreshPlaylist(String(req.params.id || ''));
+    if (result.code === 'PLAYLIST_REFRESH_SAVE_FAILED') return res.status(500).json({ success: false, code: result.code });
     if (!result.ok) return res.status(result.code === 'NOT_FOUND' ? 404 : 400).json({ success: false, code: result.code });
     res.json({ success: true, playlist: result.playlist });
   } catch (err) {

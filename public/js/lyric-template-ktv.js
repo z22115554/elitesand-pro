@@ -77,6 +77,13 @@
   // 強制重繪，而不是被 globalIndex 相同誤判成沒變而跳過（曾經踩過：切換簡轉繁後 KTV 畫面
   // 完全沒反應，直到換到下一句才「碰巧」用新文字重建）。
   let unitsGeneration = 0;
+  let fontGeneration = 0;
+  let mountedContext = null;
+  // 同名網頁字型可能先用備援、稍後才載入。新量測仍用同一套 CSS，但不拿別的模板或舊字型的快取。
+  function measureKtvOffsets(text, fontSpec) {
+    return LyricMotion.measureCharOffsets(text, fontSpec, 'ktv-font:' + fontGeneration);
+  }
+
   function getCssVar(name, fallback) {
     try {
       const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -134,7 +141,7 @@
   let glyphCtx;
   function measureLine(chars, words, prefix, font, solo) {
     const text = chars.map((c) => c.char).join('');
-    const original = () => ({ chars, offsets: LyricMotion.measureCharOffsets(text, font) });
+    const original = () => ({ chars, offsets: measureKtvOffsets(text, font) });
     if (!solo || typeof Intl === 'undefined' || !Intl.Segmenter || /^[\x20-\x7e\p{Unified_Ideograph}\uac00-\ud7a3]+$/u.test(text)) return original();
     segmenter ||= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
     const cells = [...segmenter.segment(text)];
@@ -512,7 +519,7 @@
   function buildStaticPrep(text) {
     const fontPx = fontPxFromSettings();
     const family = getCssVar('--display-font-family', 'sans-serif');
-    const offsets = LyricMotion.measureCharOffsets(text, `${getCssVar('--display-font-weight', '900')} ${fontPx}px ${family}`);
+    const offsets = measureKtvOffsets(text, `${getCssVar('--display-font-weight', '900')} ${fontPx}px ${family}`);
     return { text, offsets, width: offsets[offsets.length - 1] || 0, fontPx };
   }
 
@@ -524,7 +531,7 @@
     const family = getCssVar('--display-font-family', 'sans-serif');
     const glyph = COUNTDOWN_GLYPHS[Math.abs(unit.globalIndex) % COUNTDOWN_GLYPHS.length];
     const text = Array.from({ length: COUNTDOWN_ICON_COUNT }, () => glyph).join(' ');
-    const offsets = LyricMotion.measureCharOffsets(text, `${getCssVar('--display-font-weight', '900')} ${fontPx}px ${family}`);
+    const offsets = measureKtvOffsets(text, `${getCssVar('--display-font-weight', '900')} ${fontPx}px ${family}`);
     const prep = { text, offsets, width: offsets[offsets.length - 1] || 0, fontPx };
     cachedCountdown = { key, prep };
     return prep;
@@ -690,6 +697,25 @@
     }
   }
 
+  const normalizeFamily = (value) => value.trim().replace(/^(['"])(.*)\1$/, '$2').toLowerCase();
+  function onFontsLoaded(event) {
+    const faces = event.fontfaces || [];
+    if (!faces.length) return;
+    // 即使載入時沒掛著本模板，之後切回來也不能沿用舊量測。
+    fontGeneration += 1;
+    if (!rootEl || !mountedContext) return;
+    const families = (getCssVar('--display-font-family', 'sans-serif')
+      .match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^"',]+/g) || []).map(normalizeFamily);
+    if (!faces.some((face) => typeof face.family === 'string' && families.includes(normalizeFamily(face.family)))) return;
+    unitsBuiltForLines = null;
+    cachedCountdown = null;
+    if (typeof mountedContext.getCurrentTimeMs === 'function') {
+      computeAndRender(mountedContext.getCurrentTimeMs(), mountedContext.getLyrics(), true);
+    }
+  }
+
+  if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
+
   // ─── 模板註冊 ───
 
   LyricTemplates.register({
@@ -703,6 +729,7 @@
     ],
 
     mount(container, ctx) {
+      mountedContext = ctx;
       refreshColors();
       rootEl = document.createElement('div');
       rootEl.id = 'ktv-root';
@@ -713,6 +740,7 @@
     },
 
     destroy() {
+      mountedContext = null;
       if (rootEl && rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);
       rootEl = null; slots = null; allUnits = []; unitsBuiltForLines = null; cachedCountdown = null;
     },

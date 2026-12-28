@@ -22,7 +22,7 @@ const obsLocale = require('../utils/obs-locale');
 const { createLogger } = require('../utils/logger');
 const { TEMPLATE_IDS, templateOverrides, sanitizeLyricPosition, APPEARANCE_VERSION } = require('../../public/js/lyric-template-defaults');
 const PlaybackSequence = require('../../public/js/playback-sequence');
-const { sanitizeTrack, sanitizeParsedLyrics, MAX_PLAYLIST_SIZE, sanitizeJsonObject, lrcDefaultOffset } = require('../utils/track-schema');
+const { sanitizeTrack, sanitizeParsedLyrics, MAX_PLAYLIST_SIZE, sanitizeJsonObject, lrcDefaultOffset, KNOWN_LYRIC_SOURCES, LYRICS_TYPES } = require('../utils/track-schema');
 const libraryStore = require('../services/library-store');
 const { describe, keyName } = require('../../public/js/song-key-format');
 const { emitToAccessRooms, emitToControlClients, READ_ONLY_ROOM } = require('../utils/socket-broadcast');
@@ -38,6 +38,9 @@ const LYRIC_FIELDS = new Set(['lyrics', 'parsedLyrics', 'manualLyrics']);
 // 面板準備區才能寫「歌詞來源：lrc.red」。其他來源不帶，清單大小不變。
 const CREDITED_LYRIC_SOURCES = new Set(['lrcred']);
 const deferredParsedLyricsGetters = new WeakSet();
+// Summary reorders preserve property descriptors. This marker follows the
+// restored row without being serialized or reading its deferred lyric fields.
+const inheritedRestoreLyrics = Symbol('inheritedRestoreLyrics');
 
 function trackMetadata(track) {
   const metadata = {};
@@ -250,6 +253,29 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
   // 狀態還原與持久化
   // ═══════════════════════════════════════════
 
+  const unreadableRestoredLyrics = new WeakMap();
+  const retryableRestoreReadErrors = new Set(['EACCES', 'EPERM', 'EIO', 'EBUSY', 'EAGAIN', 'EINTR']);
+  function sameRestoredLyricSource(track, entry) {
+    return !!entry && !!track.filename && !!track.lyricsType && !!track.lyricsSource
+      && track.id === entry.id && track.filename === entry.filename
+      && track.lyricsType === entry.lyricsType && track.lyricsSource === entry.lyricsSource;
+  }
+
+  // Only a selected, unchanged row with a known failed startup read can borrow
+  // from the live library record. Do not infer a failure from missing lyrics.
+  function recoverUnreadableRestoredLyrics(track) {
+    const owner = unreadableRestoredLyrics.get(track);
+    if (!owner) return null;
+    unreadableRestoredLyrics.delete(track);
+    if (track.lyrics != null || track.parsedLyrics != null || track.manualLyrics != null
+      || libraryStore.peekEntry(track.id) !== owner || !sameRestoredLyricSource(track, owner)) return null;
+    const entry = libraryStore.getEntry(track.id);
+    if (!sameRestoredLyricSource(track, entry)) return null;
+    const clean = sanitizeTrack({ ...track, lyrics: entry.lyrics, parsedLyrics: entry.parsedLyrics, manualLyrics: entry.manualLyrics });
+    if (!clean || (!clean.lyrics && !clean.parsedLyrics?.length && !clean.manualLyrics)) return null;
+    return { lyrics: clean.lyrics, parsedLyrics: clean.parsedLyrics, manualLyrics: clean.manualLyrics };
+  }
+
   /**
    * 新格式的 library-backed 播放清單會省略 lyrics / parsedLyrics，重開時從 library.json
    * 補回；舊 v3 state 仍可能直接帶完整 track，spread 後會自然沿用舊值，保持向下相容。
@@ -258,9 +284,12 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
   function restorePersistedPlaylist(savedPlaylist) {
     if (!Array.isArray(savedPlaylist)) return [];
     const restored = [];
+    let readError;
+    const noteReadError = (code) => { readError = code; };
     for (const savedTrack of savedPlaylist.slice(0, MAX_PLAYLIST_SIZE)) {
+      readError = undefined;
       const libraryEntry = savedTrack && typeof savedTrack === 'object' && savedTrack.id
-        ? libraryStore.getEntry(savedTrack.id, { cacheJapanese: true }) : null;
+        ? libraryStore.getEntry(savedTrack.id, { cacheJapanese: true, onLyricsReadError: noteReadError }) : null;
       const merged = libraryEntry ? { ...libraryEntry, ...savedTrack } : savedTrack;
       const deferWords = libraryEntry && libraryStore.isEntryDurable?.(savedTrack.id)
         && !Object.hasOwn(savedTrack, 'parsedLyrics')
@@ -268,6 +297,15 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
       const clean = sanitizeTrack(deferWords ? { ...merged, parsedLyrics: null } : merged);
       if (!clean) continue;
       if (deferWords) deferParsedLyrics(clean, String(savedTrack.id));
+      if (clean.entryId && retryableRestoreReadErrors.has(readError)
+        && sameRestoredLyricSource(clean, libraryEntry)
+        && !Object.hasOwn(savedTrack, 'lyrics') && !Object.hasOwn(savedTrack, 'parsedLyrics')
+        && !Object.hasOwn(savedTrack, 'manualLyrics')) {
+        unreadableRestoredLyrics.set(clean, libraryEntry);
+      }
+      if (libraryEntry && (!Object.hasOwn(savedTrack, 'lyrics') || !Object.hasOwn(savedTrack, 'parsedLyrics'))) {
+        Object.defineProperty(clean, inheritedRestoreLyrics, { value: true });
+      }
       restored.push(clean);
     }
     return restored;
@@ -281,7 +319,23 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
   function persistedPlaylistSnapshot() {
     return playState.playlist.map((track) => {
       if (!track || !libraryStore.isEntryDurable(track.id)) return track;
-      return trackMetadata(track);
+      const metadata = trackMetadata(track);
+      // An ID is not a lyric-version identifier. Keep an explicit live row's
+      // own lyrics when the durable library has a known different source/type.
+      // Never turn a mismatched compact row's inherited lyrics into a new fallback.
+      if (track[inheritedRestoreLyrics] || manualLyricsCache.has(track.id)
+        || track.lyricsSource === 'manual' || !KNOWN_LYRIC_SOURCES.includes(track.lyricsSource)
+        || !LYRICS_TYPES.includes(track.lyricsType)) return metadata;
+      const entry = libraryStore.peekEntry?.(track.id);
+      if (entry?.id === track.id && entry.lyricsSource !== 'manual'
+        && KNOWN_LYRIC_SOURCES.includes(entry.lyricsSource) && LYRICS_TYPES.includes(entry.lyricsType)
+        && (track.lyricsSource !== entry.lyricsSource || track.lyricsType !== entry.lyricsType)
+        && !hasDeferredParsedLyrics(track) && typeof track.lyrics === 'string' && track.lyrics.trim()
+        && Array.isArray(track.parsedLyrics) && track.parsedLyrics.length) {
+        metadata.lyrics = track.lyrics;
+        metadata.parsedLyrics = track.parsedLyrics;
+      }
+      return metadata;
     });
   }
 
@@ -1013,6 +1067,7 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
     getReadOnlyState,
     redactTrackForReadOnly,
     getEffectiveLyrics,
+    recoverUnreadableRestoredLyrics,
   };
 }
 

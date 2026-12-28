@@ -895,7 +895,20 @@
   // 的 filterIncoming）；沒開排版模式（含所有正式 OBS 來源）時 layoutController 永遠是 null，行為跟以前一樣。
   function applyIncomingLyricSettings(s, source) {
     const next = layoutController ? layoutController.filterIncoming(s, source) : s;
-    if (next) applyLyricSettings(next);
+    if (!next) return;
+    if (source === 'socket' && !layoutController && lastLyricSettings && next.audioViz) {
+      const { audioViz: previousViz, ...previousLyrics } = lastLyricSettings;
+      const { audioViz: nextViz, ...nextLyrics } = next;
+      if (JSON.stringify(previousViz) !== JSON.stringify(nextViz)
+          && JSON.stringify(previousLyrics) === JSON.stringify(nextLyrics)) {
+        // The visualizer belongs to the separate back layer. Keep the mounted
+        // lyrics (including a paused section override) while adjusting it.
+        lastLyricSettings = next;
+        if (window.DisplayAudioViz) window.DisplayAudioViz.applySettings(next);
+        return;
+      }
+    }
+    applyLyricSettings(next);
   }
   SocketClient.on('lyric-settings:update', (s) => applyIncomingLyricSettings(s, 'socket'));
 
@@ -1150,6 +1163,7 @@
     }
     if (typeof state.metronomeEnabled === 'boolean') {
       metronomeEnabled = state.metronomeEnabled;
+      if (!metronomeEnabled) hideMetronome();
     }
     // The Lightboard plate reads these names in the existing settings render.
     // Keep the playback metadata/lyric handling below in its original order.
@@ -1217,6 +1231,7 @@
     }
     if (typeof state.metronomeEnabled === 'boolean') {
       metronomeEnabled = state.metronomeEnabled;
+      if (!metronomeEnabled) hideMetronome();
     }
 
     const trackLabel = state.currentTrack && syncTrackLabelDataset(state.currentTrack);

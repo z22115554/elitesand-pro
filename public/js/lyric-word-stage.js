@@ -44,6 +44,25 @@
     const est = L.time + Math.max(700, graphemes(L.text).length * 300);
     return next && next.time > L.time ? Math.min(next.time, est) : est;
   }
+  // Timing records need not end at a displayed grapheme boundary. Join the
+  // literal timed fragments before extracting words, without losing the
+  // covered time interval or splitting a combining mark into its own glyph.
+  function joinTimedGraphemes(chars) {
+    const units = graphemes(chars.map((c) => c.c).join(''));
+    if (units.length === chars.length && units.every((c, i) => c === chars[i].c)) return chars;
+    let i = 0, offset = 0;
+    return units.map((c) => {
+      let t = chars[i].t, e = chars[i].e, remaining = c.length;
+      while (remaining) {
+        const source = chars[i];
+        t = Math.min(t, source.t); e = Math.max(e, source.e);
+        const used = Math.min(remaining, source.c.length - offset);
+        remaining -= used; offset += used;
+        if (offset === source.c.length) { i++; offset = 0; }
+      }
+      return { c, t, e };
+    });
+  }
   function buildLines(raw, kernel) {
     const src = (raw || []).filter((l) => l && typeof l.time === 'number' && String(l.text || '').trim());
     const lines = src.map((L, i) => {
@@ -59,7 +78,8 @@
       }
       if (!chars.some((c) => /\S/.test(c.c))) { chars.length = 0; push(L.text, L.time, lineEnd(src, i)); }
       // 空白不佔時間：唱的長度併給前一個字
-      const solid = chars.filter((c, k) => { if (/\S/.test(c.c)) { c.gap = k > 0 && !/\S/.test(chars[k - 1].c); return true; } return false; });
+      const joined = joinTimedGraphemes(chars);
+      const solid = joined.filter((c, k) => { if (/\S/.test(c.c)) { c.gap = k > 0 && !/\S/.test(joined[k - 1].c); return true; } return false; });
       return { i, chars: solid, t: solid[0].t, end: solid[solid.length - 1].e };
     });
     // 太長的句子拆成幾幕，各自登場、各自排成一句（英文字母窄，折半計）
@@ -80,8 +100,16 @@
   function wordsOf(L) {
     const raw = L.chars.map((c, i) => (c.gap && i ? ' ' : '') + c.c).join(''), out = [];
     const parts = typeof LyricPhrases !== 'undefined' ? LyricPhrases.analyze(raw).phrases.map((p) => p.text) : raw.split(/(?<=\s)/);
-    let i = 0;
-    parts.forEach((p) => { const n = graphemes(p).filter((x) => /\S/.test(x)).length; if (n) out.push(L.chars.slice(i, i += n)); });
+    // Phrase boundaries are UTF-16 text offsets, not necessarily grapheme
+    // boundaries. Consume complete timed glyphs, never split or drop one.
+    let i = 0, consumed = 0, end = 0;
+    parts.forEach((p) => {
+      end += p.replace(/\s/g, '').length;
+      const start = i;
+      while (i < L.chars.length && consumed < end) consumed += L.chars[i++].c.replace(/\s/g, '').length;
+      if (i > start) out.push(L.chars.slice(start, i));
+    });
+    if (i < L.chars.length) out.push(L.chars.slice(i));
     const long = (w) => w[w.length - 1].e - w[w.length - 1].t > 0.8, latin = (w) => /\p{Script=Latin}/u.test(w[0].c);
     for (let k = 0; k < out.length; k++) {
       const w = out[k], next = out[k + 1], prev = out[k - 1];
@@ -139,10 +167,24 @@
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       S.W = w; S.H = h; S.dpr = dpr; dirty = true; render(lastT);
     }
-    function render(t) {
+    function render(t, paletteMayReuse = false) {
       lastT = t;
       if (!rootEl || !S.W) return;
-      if (dirty) { Object.assign(S, readOptions(rootEl, spec, settings)); measure(S); spec.build(S); dirty = false; loadFonts(); }
+      if (dirty) {
+        const beforeOpt = S.opt, beforeStyle = S.style;
+        const next = readOptions(rootEl, spec, settings);
+        Object.assign(S, next);
+        const widthsChanged = measure(S);
+        // The two built-in word-stage palettes are read by draw, not build.
+        // Keep font measurement and reload even on a palette edit; a late font
+        // or any layout option change still needs its original rebuild.
+        const paletteOnly = paletteMayReuse && !widthsChanged && beforeOpt && beforeStyle
+          && (spec.id === 'dewdrop' || spec.id === 'beatblocks')
+          && (beforeStyle.color !== next.style.color || beforeStyle.active !== next.style.active)
+          && Object.keys(next.opt).every((key) => beforeOpt[key] === next.opt[key]);
+        if (!paletteOnly) spec.build(S);
+        dirty = false; loadFonts();
+      }
       const g = S.g;
       g.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
       g.clearRect(0, 0, S.W, S.H);
@@ -178,6 +220,8 @@
         rootEl.appendChild(canvas); container.appendChild(rootEl);
         if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(resize); ro.observe(rootEl); }
         sync(ctx, true); resize();
+        // 只有可見尺寸已完成建置且有內容時，回傳這次載入的原始陣列身分。
+        if (!dirty && S.W && S.H && S.lines.length) return { wordStageLyrics: rawRef };
       },
       destroy() { if (ro) ro.disconnect(); if (rootEl) rootEl.remove(); rootEl = canvas = ro = rawRef = null; S.g = null; S.lines = []; S.W = 0; },
       onLyricsLoaded(_, ctx) { sync(ctx, true); render(lastT); },
@@ -185,7 +229,8 @@
       onSeek(ms, ctx) { sync(ctx); render(ms / 1000); },
       onSettings(next, ctx) {
         if (next && typeof next === 'object') settings = next;
-        dirty = true; render(ctx && ctx.getCurrentTimeMs ? ctx.getCurrentTimeMs() / 1000 : lastT);
+        const paletteMayReuse = !dirty;
+        dirty = true; render(ctx && ctx.getCurrentTimeMs ? ctx.getCurrentTimeMs() / 1000 : lastT, paletteMayReuse);
       },
     };
   }
@@ -199,7 +244,17 @@
     g.restore();
   }
   /** 量每個字的寬（em） */
-  function measure(S) { S.g.save(); S.g.font = `${S.opt.weight} 100px ${S.opt.family}`; S.lines.forEach((L) => L.chars.forEach((c) => { c.w = /[\p{Script=Latin}0-9'’.,!?]/u.test(c.c) ? S.g.measureText(c.c).width / 100 + 0.03 : 1; })); S.g.restore(); }
+  function measure(S) {
+    let changed = false;
+    S.g.save(); S.g.font = `${S.opt.weight} 100px ${S.opt.family}`;
+    S.lines.forEach((L) => L.chars.forEach((c) => {
+      const width = /[\p{Script=Latin}0-9'’.,!?]/u.test(c.c) ? S.g.measureText(c.c).width / 100 + 0.03 : 1;
+      if (c.w !== width) changed = true;
+      c.w = width;
+    }));
+    S.g.restore();
+    return changed;
+  }
   function define(spec) { if (typeof LyricTemplates !== 'undefined') LyricTemplates.register(createTemplate(spec)); }
 
   root.LyricWordStage = { define, clamp, lerp, smooth, outCubic, inOut, hash, mix, rgb, indexAt, buildLines, drawChar };

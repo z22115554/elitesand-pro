@@ -19,8 +19,12 @@ async function fixture({
   available = [lyrics, setlist],
   failSceneList = false,
   useBack = false,
+  backName = back,
+  inputListReply,
+  rejectFront = false,
 } = {}) {
   const calls = [], toasts = [], warnings = [];
+  let inputListCount = 0;
   let socket;
   class MockObs {
     constructor() { socket = this; }
@@ -36,8 +40,16 @@ async function fixture({
         case 'GetStreamStatus': responseData = { outputActive: false, outputReconnecting: false }; break;
         case 'GetCurrentProgramScene': responseData = { currentProgramSceneName: sceneName }; break;
         case 'GetVideoSettings': responseData = { baseWidth: 1920, baseHeight: 1080 }; break;
-        case 'GetInputList': responseData = { inputs: available.map(inputName => ({ inputKind: 'browser_source', inputName })) }; break;
-        case 'CreateInput': if (available.includes(p.inputName)) status = rpcError(601); break;
+        case 'GetInputList': {
+          const reply = inputListReply?.(++inputListCount);
+          if (reply === false) status = rpcError(500);
+          else responseData = reply ?? { inputs: available.map(inputName => ({ inputKind: 'browser_source', inputName })) };
+          break;
+        }
+        case 'CreateInput':
+          if (rejectFront && p.inputName === lyrics) status = rpcError(601);
+          else if (available.includes(p.inputName)) status = rpcError(601);
+          break;
         case 'SetInputSettings': assert.equal(p.overlay, true); break;
         case 'GetSceneItemId': {
           assert.equal(p.sceneName, sceneName);
@@ -75,7 +87,7 @@ async function fixture({
     return nodes.get(id);
   }
   const c = vm.createContext({
-    window: { location: { origin: 'http://127.0.0.1:3011' }, I18n, ObsLauncherUrls: { backUrl: () => '/display?layer=back', backSourceName: () => back } },
+    window: { location: { origin: 'http://127.0.0.1:3011' }, I18n, ObsLauncherUrls: { backUrl: () => '/display?layer=back', backSourceName: () => backName } },
     WebSocket: MockObs, localStorage: { getItem: () => null }, SocketClient: { send() {} },
     document: { getElementById: node }, AppShared: { showToast(...value) { toasts.push(value); } },
     setTimeout() {}, setInterval() {}, clearTimeout() {}, clearInterval() {},
@@ -164,4 +176,71 @@ test('unconfirmed group outcome includes the affected source in all five locales
   const rows = I18n.LOCALES.map(locale => I18n.catalogs[locale]['system.obsSourceGroupUnconfirmed']);
   assert.equal(new Set(rows).size, 5);
   for (const row of rows) assert.match(row, /\{name\}/);
+});
+
+test('unconfirmed rear input list does not create a localized duplicate; explicit retry reuses the confirmed name', async () => {
+  const existing = I18n.catalogs['zh-TW']['system.obsLauncherBackSourceName'];
+  const english = I18n.catalogs.en['system.obsLauncherBackSourceName'];
+  for (const backName of [english, existing]) {
+    for (const unconfirmed of [false, {}, { inputs: [{}] }]) {
+      const f = await fixture({
+        contents: [browser(lyrics), browser(setlist), browser(existing)],
+        available: [lyrics, setlist, existing],
+        useBack: true, backName, inputListReply: (n) => n === 3 ? unconfirmed : undefined,
+      });
+      await f.click();
+      const first = f.calls.slice();
+      assert.equal(first.filter(([type]) => type === 'GetInputList').length, 3, 'no additional query or retry');
+      assert.deepEqual(first.filter(([type]) => type === 'CreateInput').map(([, p]) => p.inputName), [lyrics, setlist]);
+      assert.deepEqual(first.filter(([type]) => type === 'SetInputSettings').map(([, p]) => p.inputName), [lyrics, setlist]);
+      assert.deepEqual(f.created(), []);
+      assert.equal(f.node('obs-ws-create').disabled, false);
+      assert.equal(f.toasts.length, 1);
+      assert.equal(f.toasts[0][1], 'warning');
+      assert.equal(f.node('obs-ws-msg').textContent, f.toasts[0][0]);
+      assert.doesNotMatch(f.toasts[0][0], /來源已就緒|OBS_SOURCE_GROUP_MEMBERSHIP_UNCONFIRMED/);
+
+      await f.click();
+      const retry = f.calls.slice(first.length);
+      assert.deepEqual(retry.filter(([type]) => type === 'SetInputSettings').map(([, p]) => p.inputName), [lyrics, setlist, existing]);
+      assert.deepEqual(f.created(), []);
+      assert.equal(f.toasts.at(-1)[1], 'success');
+      assert.equal(f.node('obs-ws-create').disabled, false);
+    }
+  }
+});
+
+test('a confirmed empty list allows the first rear source, while a front rejection still stops other work', async () => {
+  const backName = I18n.catalogs.en['system.obsLauncherBackSourceName'];
+  const complete = await fixture({ contents: [], available: [], useBack: true, backName, inputListReply: () => ({ inputs: [] }) });
+  await complete.click();
+  assert.deepEqual(complete.calls.filter(([type]) => type === 'CreateInput').map(([, p]) => p.inputName), [lyrics, setlist, backName]);
+  assert.equal(complete.count('GetInputList'), 1);
+  assert.equal(complete.toasts.at(-1)[1], 'success');
+
+  const noRear = await fixture({ contents: [], available: [], useBack: false, inputListReply: () => false });
+  await noRear.click();
+  assert.deepEqual(noRear.calls.filter(([type]) => type === 'CreateInput').map(([, p]) => p.inputName), [lyrics, setlist]);
+  assert.equal(noRear.count('GetInputList'), 0);
+  assert.equal(noRear.toasts.at(-1)[1], 'success');
+
+  const reject = await fixture({ rejectFront: true, available: [setlist], useBack: true, backName });
+  await reject.click();
+  assert.deepEqual(reject.calls.filter(([type]) => type === 'CreateInput').map(([, p]) => p.inputName), [lyrics]);
+  assert.equal(reject.count('GetInputList'), 1);
+  assert.equal(reject.toasts.at(-1)[1], 'warning');
+  assert.match(reject.node('obs-ws-msg').textContent, /瀏覽器來源/);
+});
+
+test('rear-list warning acknowledges the two completed sources and asks for an explicit retry in five locales', () => {
+  for (const [locale, expects] of Object.entries({
+    'zh-TW': [/歌詞與歌單來源已設定/, /未變更後景/, /再按一次/],
+    en: [/Lyrics and setlist sources are set up/, /left unchanged/, /again/],
+    ja: [/歌詞とセットリストのソースは設定済み/, /変更していません/, /もう一度/],
+    ko: [/가사와 세트리스트 소스는 설정/, /변경하지 않았/, /다시/],
+    'zh-CN': [/歌词与歌单来源已设置/, /未更改后景/, /再按一次/],
+  })) {
+    const text = I18n.catalogs[locale]['system.obsBackSourceListUnconfirmed'];
+    for (const exact of expects) assert.match(text, exact, locale);
+  }
 });

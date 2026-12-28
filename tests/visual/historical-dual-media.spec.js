@@ -11,6 +11,44 @@ const end = playback.indexOf('  function dualSinkKey(', start);
 if (start < 0 || end <= start) throw new Error('Dual audio routing unavailable');
 const routing = playback.slice(start, end);
 
+test('audience pitch compensation crossfades two fixed taps without sweeping the tone', async ({ page }) => {
+  const setter = playback.slice(playback.indexOf('  function setAudienceBackingDelay('), playback.indexOf('  /** 手動同步偏移'));
+  const peakError = await page.evaluate(async ({ routing, setter }) => {
+    const rate = 48000, ctx = new OfflineAudioContext(1, rate, rate);
+    const { input, change } = new Function('stCtx', `
+      const dualStreamDelay = stCtx.createDelay(1), dualStreamGain = stCtx.createGain();
+      const isDualAudioClickTestRunning = () => false;
+      ${routing}
+      ${setter}
+      dualBackingMix = connectDualBacking();
+      dualStreamGain.connect(stCtx.destination);
+      return { input: dualStreamDelay, change: setAudienceBackingDelay };
+    `)(ctx);
+    const tone = ctx.createBufferSource();
+    tone.buffer = ctx.createBuffer(1, rate, rate);
+    const samples = tone.buffer.getChannelData(0);
+    for (let i = 0; i < rate; i++) samples[i] = Math.sin(2 * Math.PI * 997 * i / rate);
+    const reference = samples.slice();
+    tone.connect(input);
+    tone.start();
+    // Exact render quantum boundaries. A delayed path first connected at switch-on
+    // would have no history, so even the first samples of the fade must match.
+    const on = 128 * 96, off = 128 * 240;
+    const actions = [[on, 35], [off, 0]].map(([frame, ms]) =>
+      ctx.suspend(frame / rate).then(() => { change(ms); return ctx.resume(); }));
+    const output = (await ctx.startRendering()).getChannelData(0);
+    await Promise.all(actions);
+    let error = 0;
+    for (let i = 0; i < rate; i++) {
+      const wet = Math.max(0, Math.min(1, (i - on) / 960, 1 - (i - off) / 960));
+      const wanted = reference[i] * (1 - wet) + (reference[i - 1680] || 0) * wet;
+      error = Math.max(error, Math.abs(output[i] - wanted));
+    }
+    return error;
+  }, { routing, setter });
+  expect(peakError).toBeLessThan(0.001);
+});
+
 test('the native program output carries the real signal and leaves monitoring alone through pause and resume', async ({ page }) => {
   await page.route('**/audit-audio', (route) => route.fulfill({
     contentType: 'text/html',

@@ -265,13 +265,13 @@ function autoParseLyrics(text) {
   // 偵測 WebVTT 格式（需在 SRT 之前）
   if (/^\uFEFF?WEBVTT/.test(trimmed)) {
     const result = parseVtt(trimmed);
-    return { ...result, lines: cleanLyrics(result.lines), type: 'vtt' };
+    return { ...result, lines: cleanLyrics(result.lines, { keepSeparatedSubtitleCues: true }), type: 'vtt' };
   }
 
   // 偵測 SRT 格式
   if (/^(?:\d+\s*\n)?\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(trimmed)) {
     const result = parseSrt(trimmed);
-    return { ...result, lines: cleanLyrics(result.lines), type: 'srt' };
+    return { ...result, lines: cleanLyrics(result.lines, { keepSeparatedSubtitleCues: true }), type: 'srt' };
   }
 
   // 偵測 KRC 格式

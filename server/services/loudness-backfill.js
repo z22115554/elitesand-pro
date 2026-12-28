@@ -47,6 +47,15 @@ function createLoudnessBackfill({
     let skipped = 0;
     try {
       const originalPlaylist = playState.playlist;
+      const originalPositions = new Map((originalPlaylist || []).map((row, index) => [row, index]));
+      function stillNeeded(track) {
+        const current = playState.currentTrack;
+        if (current && current.id === track.id && (!current.filename || current.filename === track.filename)) return true;
+        const live = playState.playlist;
+        // 沒移動的列直接查原位置。清空、換單、拖曳後只處理仍在清單上的音檔。
+        return Array.isArray(live) && (live[originalPositions.get(track)] === track
+          || live.some(row => row && row.id === track.id && row.filename === track.filename));
+      }
       // 只在這一輪合併相同檔案，原曲和伴奏仍各量一次。不要跨輪快取可能同名覆寫的檔案。
       const byFile = new Map();
       for (const track of pendingTracks()) {
@@ -55,12 +64,14 @@ function createLoudnessBackfill({
       }
       for (const [filename, tracks] of byFile) {
         const pending = track => track.filename === filename && typeof track.loudnessLufs !== 'number';
-        if (!tracks.some(pending)) { skipped += tracks.length; continue; }
+        const active = tracks.filter(track => pending(track) && stillNeeded(track));
+        skipped += tracks.length - active.length;
+        if (!active.length) continue;
         let lufs = null;
         try { lufs = await measure(filename); } catch (_) { lufs = null; }
-        if (!Number.isFinite(lufs)) { skipped += tracks.length; continue; }
+        if (!Number.isFinite(lufs)) { skipped += active.length; continue; }
         const updatedIds = new Set();
-        for (const track of tracks) {
+        for (const track of active) {
           // 等候期間可能補回了另一份檔案或已經有較新的量測。
           if (!pending(track)) { skipped++; continue; }
           track.loudnessLufs = lufs;

@@ -16,7 +16,7 @@
  const clamp=(n,a,b,fallback=0)=>Number.isFinite(n)?Math.min(b,Math.max(a,n)):fallback;
  const get=i=>slots.get(i)?.current?.node??null;
  const wake=()=>{if(window.ready)invalidate()};
- const busy=()=>[...slots.values()].some(s=>s.current?.node instanceof HTMLVideoElement&&!s.current.node.paused);
+ const busy=(includeCover=true)=>[...slots.values()].some(s=>(s.index!==4||includeCover)&&s.current?.node instanceof HTMLVideoElement&&!s.current.node.paused);
  const hasPage=()=>slots.get(3).current?.kind==='page';
  function meta(i){
    const s=slots.get(i);if(!s)return null;
@@ -43,12 +43,14 @@
    const next={kind};
    s.next=next;s.error='';sync(s);return next
  }
- function clear(i){
+ function clear(i,fromInput=false){
    const s=slots.get(i);if(!s)return;
+   // Cancelling the first pending KEY file releases no on-air media source.
+   const cancelFile=fromInput&&i!==4&&!s.current&&(s.next?.kind==='image'||s.next?.kind==='clip');
    release(s.next);release(s.current);
    s.next=s.current=null;s.error='';
    if(s.index===3&&s.ui)s.ui.url.value='';
-   notify(s)
+   if(cancelFile)sync(s);else notify(s)
  }
  function dispose(){for(const [i,s] of slots)if(s.current||s.next)clear(i)}
  function failed(s,r,msg){
@@ -71,6 +73,13 @@
    v.disablePictureInPicture=true;v.disableRemotePlayback=true;
    v.addEventListener('seeked',wake);
    return v
+ }
+ // An explicit camera/still pick supersedes only this KEY's unfinished local file.
+ function preferLayerSource(i,value,cameras,stillReady){
+   const s=slots.get(i),r=s?.next;
+   if((i!==1&&i!==3)||(r?.kind!=='clip'&&r?.kind!=='image'))return;
+   if(!(value==='still'&&stillReady)&&!cameras.some(n=>String(n)===value))return;
+   s.next=null;release(r);sync(s)
  }
  async function fileSource(s,file){
    if(!file)return;
@@ -96,15 +105,20 @@
  }
  async function devices(s){
    const {list}=s.ui;
-   const selected=get(s.index)?.srcObject?.getVideoTracks()[0]?.getSettings().deviceId||list.value;
+   const request=(s.deviceListRequest||0)+1;
+   s.deviceListRequest=request;
    try{
      const choices=(await navigator.mediaDevices.enumerateDevices()).filter(item=>item.kind==='videoinput'&&item.deviceId);
+     if(request!==s.deviceListRequest)return;
+     // Enumeration can finish after the operator has selected another input.
+     // Keep the picker's intent (including Default), not the on-air track's device.
+     const selected=list.value;
      list.replaceChildren(new Option('預設攝影機',''));
      for(const [i,d] of choices.entries())list.add(new Option(d.label||('攝影機 '+(i+1)),d.deviceId));
      if(choices.some(d=>d.deviceId===selected))list.value=selected
    }catch{
      // An explicit request via the default device can still work when enumeration is denied.
-     if(!list.length)list.add(new Option('預設攝影機',''))
+     if(request===s.deviceListRequest&&!list.length)list.add(new Option('預設攝影機',''))
    }
  }
  async function camera(s){
@@ -124,7 +138,8 @@
      ready(s,r);devices(s)
    }catch(e){
      const denied=e.name==='NotAllowedError',absent=e.name==='NotFoundError';
-     failed(s,r,denied?'未取得攝影機授權':absent?'找不到攝影機':'攝影機無法連接，請檢查裝置')
+     const desktop=window.StageHost?.active===true&&typeof window.StageGpu?.onPlayback==='function';
+     failed(s,r,denied?(desktop?'桌面導播台不開放攝影機權限。可改載入本機圖片或短片。':'未取得攝影機授權'):absent?'找不到攝影機':'攝影機無法連接，請檢查裝置')
    }
  }
 
@@ -151,6 +166,10 @@
      url=new URL(text);
      if(!/^https?:\/\//i.test(text)||url.username||url.password)throw Error()
    }catch{s.error='請輸入完整的 HTTP 或 HTTPS 網址';sync(s);return}
+   // Check the private desk's capability before begin() discards a pending source or ready() releases the live one.
+   if(window.StageGpu?.externalKeyPages===false&&url.origin!==location.origin){
+     s.error='桌面導播台無法載入外部網頁。請在 OBS 加入「瀏覽器」來源；KEY 4 會保留原素材。';sync(s);return
+   }
    const r=begin(s,'page');
    try{
      r.name=url.host;
@@ -180,8 +199,11 @@
  }
  function syncPage(alpha,l={}){
    if(!hasPage())return;
-   const r=slots.get(3).current;
-   r.viewport.hidden=!(alpha>.001);
+   const s=slots.get(3),r=s.current,hidden=!(alpha>.001);
+   if(r.viewport.hidden!==hidden){
+     r.viewport.hidden=hidden;
+     if(s.ui?.captureHint)s.ui.captureHint.hidden=hidden;
+   }
    if(r.viewport.hidden)return;
    const x=clamp(l.x,-120,120),y=clamp(l.y,-120,120),scale=clamp(l.scale,1,500,100);
    const crop=clamp(l.crop,0,40),feather=clamp(l.feather,0,40);
@@ -230,6 +252,7 @@
    u.note.title=u.note.textContent;
    u.note.classList.toggle('dm-error',!!s.error);
    u.root.dataset.source=r?.kind||'';
+   if(u.captureHint)u.captureHint.hidden=r?.kind!=='page'||r.viewport.hidden;
    u.connect.disabled=s.next?.kind==='camera'
  }
  function mount(container,i){
@@ -243,7 +266,7 @@
    file.onchange=()=>{fileSource(s,file.files[0]);file.value=''};
    const pick=btn(i===4?'休息圖／短片':'圖片／短片',i===5?'載入 PNG、JPEG、WebP、MP4 或 WebM 至舞台大螢幕':'載入 PNG、JPEG、WebP、MP4 或 WebM',()=>file.click());
    const cameraRow=el('div','dm-row'),address=el('div','dm-row');
-   const stop=btn('移除','停止並釋放這個來源',()=>clear(i));
+   const stop=btn('移除','停止並釋放這個來源',()=>clear(i,true));
    const list=el('select');list.setAttribute('aria-label','選擇攝影機');list.add(new Option('預設攝影機',''));
    const connect=btn('連接','使用所選攝影機，不接收麥克風',()=>camera(s));
    const cam=btn('攝影機','選擇硬體或虛擬攝影機',()=>{
@@ -263,7 +286,8 @@
      }));
      const submit=btn('載入','載入隔離網頁',()=>pageSource(s));
      url.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();submit.click()}};
-     const hint=el('small','dm-hint','僅限可嵌入的網頁，不含於畫布擷取。');
+     const hint=el('small','dm-hint',window.StageGpu?.externalKeyPages===false?
+       '要顯示外部網頁，請在 OBS 加入「瀏覽器」來源。':'僅限可嵌入的網頁，不含於畫布擷取。');
      address.append(url,submit,hint)
    }
    bar.append(stop);
@@ -281,10 +305,12 @@
    if(i!==4)root.append(cameraRow);
    if(i===3)root.append(address);
    root.append(video,note);
-   s.ui={root,note,video,play,stop,list,connect,url};container.append(root);
+   const captureHint=i===3?el('small','dm-hint',"KEY 4 網頁上播時，舞台畫布輸出不含網頁和前景歌詞。若要讓 OBS 舞台來源顯示前景歌詞，請關閉 KEY 4 或改用圖片／短片。"):null;
+   if(captureHint){captureHint.hidden=true;root.append(captureHint)}
+   s.ui={root,note,video,play,stop,list,connect,url,captureHint};container.append(root);
    sync(s);return root
  }
  window.addEventListener('pagehide',dispose);
  window.addEventListener('beforeunload',dispose);
- window.DeskMedia={mount,get,meta,busy,clear,restart,dispose,hasPage,syncPage,top,fullscreen}
+ window.DeskMedia={mount,get,meta,busy,clear,preferLayerSource,restart,dispose,hasPage,syncPage,top,fullscreen}
 })();

@@ -72,9 +72,17 @@
       }).catch(() => {});
     } catch (_) { /* 沒有伺服器就沒有貼圖，靜默 */ }
   }
-  function lineEndEstMs(lines, i) {
-    const n = Array.from(String(lines[i] && lines[i].text || '')).length || 1;
-    return lines[i].time + Math.min(n * 280, 6000);
+  function stickerTimedEndMs(line) {
+    // 明確行尾或逐字時點才有資格延後貼圖；純字數估計不能拿來延後另一聲部。
+    let end = Number.isFinite(line.duration) && line.duration > 0 ? line.duration : 0;
+    if (Array.isArray(line.words)) {
+      for (const word of line.words) {
+        if (!word || !Number.isFinite(word.start) || word.start < 0) continue;
+        const duration = Number.isFinite(word.duration) && word.duration > 0 ? word.duration : 0;
+        end = Math.max(end, word.start + duration);
+      }
+    }
+    return end > 0 ? line.time + end : null;
   }
 
   function visibleLines(ctx) {
@@ -222,12 +230,16 @@
       const kick = window.requestAnimationFrame || window.setTimeout;
       kick(() => { if (b.isConnected) b.classList.add('tw-in'); });
     }
+    const estimatedEnd = line.time + Math.min((charEls.length || 1) * 280, 6000);
+    const timedEnd = stickerTimedEndMs(line);
     return {
       idx,
       text: String(line.text || ''),
       side,
       bubble,
       charEls,
+      stickerEndMs: Math.max(estimatedEnd, timedEnd ?? estimatedEnd),
+      stickerTimedEndMs: timedEnd,
       charStartMs: typing.starts,
       shown: -1,
     };
@@ -340,9 +352,10 @@
   // 冷場偵測：最新那句大約唱完 → 下一句還很久，就在泡泡串塞貼圖。長間奏塞第二張。
   function maybePlaceStickers(lines, t) {
     if (!stickerEnabled() || !stickerPool.length) return;
-    const li = topIdx();
-    if (li < 0 || li >= lines.length - 1) return;
-    const endEst = lineEndEstMs(lines, li);
+    const top = topLineEntry();
+    if (!top || top.idx >= lines.length - 1) return;
+    const li = top.idx;
+    const endEst = Math.max(top.stickerEndMs, top.pairMate?.stickerTimedEndMs ?? top.stickerEndMs);
     const gap = lines[li + 1].time - endEst;
     const gapMs = stickerGapMs();
     if (gap < gapMs) return;

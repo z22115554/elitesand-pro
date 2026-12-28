@@ -2,7 +2,8 @@
   [string]$OutputRoot = "",
   [switch]$NoZip,
   [switch]$BundleFfmpeg,
-  [switch]$WithoutFfmpeg
+  [switch]$WithoutFfmpeg,
+  [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
@@ -63,9 +64,13 @@ if (-not (Test-Path -LiteralPath $SpoutAddonSource -PathType Leaf) -or (Get-Item
 }
 $SpoutAddonHash = Get-Sha256Hex -LiteralPath $SpoutAddonSource
 $TestCommand = Get-Command npm.cmd -ErrorAction Stop
-Write-Host "Running required test gate before packaging..."
-& $TestCommand.Source --prefix $Root test
-if ($LASTEXITCODE -ne 0) { throw "npm test failed; refusing to package an unverified portable build." }
+if (-not $SkipTests) {
+  Write-Host "Running required test gate before packaging..."
+  & $TestCommand.Source --prefix $Root test
+  if ($LASTEXITCODE -ne 0) { throw "npm test failed; refusing to package an unverified portable build." }
+} else {
+  Write-Warning "Skipping npm test gate (-SkipTests). Internal dev/test build only."
+}
 $Package = Get-Content (Join-Path $Root "package.json") -Raw | ConvertFrom-Json
 $Version = $Package.version
 

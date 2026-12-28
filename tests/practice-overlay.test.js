@@ -220,3 +220,40 @@ test('lyric text updates relay only from the active panel and reach late OBS sou
   assert.equal(overlay.getSnapshot().song.lines[0].text, '後來');
   assert.equal(overlay.getSnapshot().song.lines[0].words[0].text, '後來');
 });
+
+test('only an actually broadcast playing frame invokes the audience preemption hook', async t=>{
+  const handler=fs.readFileSync(path.join(__dirname,'../server/routes/socket-handler.js'),'utf8');
+  assert.match(handler,/onPlayingFrame: \(\) => cardShows\?\.practiceFramePlaying\?\.\(\)/);
+  const io=fakeIo(),a=fakeSocket('a'),b=fakeSocket('b');
+  let noticed=0;
+  const overlay=createPracticeOverlay({file:tmpFile(t),onPlayingFrame(){
+    assert.equal(io.sent.at(-1).event,EVENT);
+    assert.equal(io.sent.at(-1).payload.clock.playing,true);
+    noticed++;
+  }});
+  // No song/read-only/idle other panel/reset/private greet are not a broadcast
+  // that removes the active audience card.
+  assert.equal(overlay.handle(io,a,frame(1)),null);
+  overlay.handle(io,a,{type:'song',song});
+  overlay.handle(io,a,frame(1));
+  assert.equal(noticed,1);
+  overlay.greet(fakeSocket('obs','practice-overlay'));
+  overlay.handle(io,fakeSocket('remote','remote'),frame(2));
+  overlay.handle(io,b,frame(2,false));
+  overlay.handle(io,a,{type:'seek',offset:10});
+  assert.equal(noticed,1);
+  // A coalesced playing frame is never emitted if replaced by a newer stopped
+  // clock in that same pending packet.
+  await new Promise(r=>setTimeout(r,25));
+  overlay.handle(io,a,frame(3,false));
+  overlay.handle(io,a,frame(3.01,true));
+  overlay.handle(io,a,frame(3.02,false));
+  await new Promise(r=>setTimeout(r,30));
+  assert.equal(noticed,1);
+  await new Promise(r=>setTimeout(r,25));
+  overlay.handle(null,a,frame(4,true));
+  assert.equal(noticed,1,'no room emission, no interruption');
+  await new Promise(r=>setTimeout(r,25));
+  overlay.handle(io,a,frame(5,true));
+  assert.equal(noticed,2);
+});

@@ -131,6 +131,8 @@ function fetchRange(url, partPath, {
     let settled = false;
     let request = null;
     let response = null;
+    let transferring = false;
+    let transferError = null;
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
@@ -138,10 +140,17 @@ function fetchRange(url, partPath, {
       fn(value);
     };
     const destroy = (error) => { response?.destroy(error); request?.destroy(error); };
-    function onAbort() { const e = cancelledError(); finish(reject, e); destroy(e); }
+    function onAbort() {
+      if (settled) return;
+      const error = cancelledError();
+      if (transferring) transferError = error;
+      else finish(reject, error);
+      destroy(error);
+    }
     abortSignal?.addEventListener('abort', onAbort, { once: true });
 
     request = httpsGet(url, { headers: { 'User-Agent': 'Elitesand-Pro-AIRuntime-Provider', Range: `bytes=${start}-` } }, (res) => {
+      if (settled) { res.destroy(); return; }
       response = res;
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
@@ -193,15 +202,25 @@ function fetchRange(url, partPath, {
           callback(null, chunk);
         },
       });
+      transferring = true;
+      // A retry opens the same resume file. Keep this attempt pending until
+      // the existing pipeline has released its writer, including on cancel.
       pipeline(res, meter, fs.createWriteStream(partPath, { flags }))
         .then(() => {
+          if (transferError) { finish(reject, transferError); return; }
           const size = sizeOf(partPath);
           if (size === expectedSize) finish(resolve);
           else finish(reject, new Error(`連線提早結束（${size}/${expectedSize} bytes），可續傳`));
         })
-        .catch((error) => finish(reject, error));
+        .catch((error) => finish(reject, transferError || error));
     });
-    request.on('error', (error) => finish(reject, error));
+    request.on('error', (error) => {
+      if (settled) return;
+      if (!transferring) { finish(reject, error); return; }
+      if (transferError) return;
+      transferError = error;
+      response.destroy(error);
+    });
     request.setTimeout(IDLE_TIMEOUT_MS, () => request.destroy(new Error('連線 30 秒沒有收到資料')));
   });
 }

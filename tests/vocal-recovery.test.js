@@ -7,6 +7,70 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { create } = require('../public/js/vocal-recovery');
 
+test('headphone hard-clipping guidance only follows fresh comparable monitor counts; never changes output',()=>{
+  const vm=require('node:vm');
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+a.length));
+  const known='  function resetMonitorClipping()';
+  const section=between(src.includes(known)?known:'  function showLatency','  function setMix');
+  const c={listening:true,exclusive:null,performance:{now:()=>clock},el:()=>output,
+    vx:(k,msg,vars)=>msg.replace(/\{(\w+)\}/g,(_,k)=>vars[k])};
+  const output={};let clock=0;
+  vm.createContext(c);
+  vm.runInContext('let monitorClipSample=null,monitorClipAt=-Infinity;\n'+section,c);
+  const row={state:'running',silent:false,output:'phones',latency:{bufferMs:5,totalEstimateMs:25},
+    mix:{dry:1,processed:1,wet:.25},xruns:{underruns:1,guardClipSamples:0}};
+  const show=(delta=750,changes={})=>{clock+=delta;Object.assign(row,changes);c.showLatency(row);return output.textContent;};
+  const clips=n=>{row.xruns.guardClipSamples=n;};
+  const warned=()=>assert.match(output.textContent,/監聽近期過載.*降低監聽混音/);
+  const calm=()=>assert.doesNotMatch(output.textContent || '',/監聽近期過載/);
+  // Reopening a monitor with old clipping history is not a new event.
+  clips(10402);show();calm();show();calm();
+  // True native short-test recorded this increase with a comparable running mix.
+  clips(21554);show();warned();
+  assert.match(output.textContent,/監聽估計 25 ms.*已增加緩衝/);
+  show(1500);warned();show(1501);calm();
+  clips(21964);show();warned();
+  // Lowering the monitor gain may still have a tiny fading tail in the counter.
+  clips(22050);show(750,{mix:{dry:.25,processed:0,wet:0}});calm();
+  show();calm();
+  // Program gain/limiter counters, even large, are not headphone clipping evidence.
+  row.limiterGainReductionDb=70;row.inputClipSamples=100000;show();calm();
+  // Old/new routes, a reset counter, silence and stale status each establish a new baseline.
+  clips(22100);show();warned();
+  clips(52100);show(750,{output:'another'});calm();
+  clips(2);show();calm();clips(102);show();warned();
+  clips(40000);show(750,{silent:true});calm();
+  show(750,{silent:false});calm();clips(45000);show();warned();
+  clips(90000);show(3001);calm();
+  clips(91000);show(750,{state:'stopping'});calm();show(750,{state:'running'});calm();
+  // Stop/close hide the existing label. Reopening starts a fresh baseline, even
+  // if a new native status arrives before an idle status could be observed.
+  c.listening=false;c.showLatency(row);assert.equal(output.hidden,true);
+  c.listening=true;show();calm();clips(96000);show();warned();
+  c.exclusive={};c.showLatency(row);assert.equal(output.hidden,true);
+  c.exclusive=null;show();calm();
+  clips(98000);show();warned();output.hidden=true;clips(120000);show();calm();
+  // Optional native command missing in older installations: keep latency, do not warn.
+  row.xruns.guardClipSamples=undefined;show();calm();
+  clips(1000000);show(750,{silent:undefined});calm();
+  clips(1000010);show();calm();
+  assert.equal(output.hidden,false);
+  assert.doesNotMatch(section,/\bcall\(|\.invoke\(|\.request\(|setTimeout|setInterval/);
+  assert.match(between('  function sync()','  async function run'),/if \(!listening \|\| exclusive\) el\('latency'\)\.hidden = true/);
+  assert.match(between('  desk.onclose =','  try {\n    const saved'),/el\('latency'\)\.hidden = true/);
+});
+
+test('headphone overload notice has its own five locale translations',()=>{
+  const {catalogs}=require('../public/js/i18n');
+  const locales=['zh-TW','en','ja','ko','zh-CN'];
+  const hints=locales.map(lang=>catalogs[lang]['vocal.mix.monitorOverload']);
+  assert.ok(hints.every(t=>typeof t==='string' && t.trim().length>10));
+  assert.equal(new Set(hints).size,5);
+  assert.match(hints[0],/降低監聽混音音量/);
+  assert.match(hints[1],/Lower the headphone mix levels/);
+});
+
 function fixture(phones = false) {
   const s = {
     generation:7, state:phones ? 'running' : 'fault', gate:{fault:!phones},
@@ -169,6 +233,152 @@ test('a slow probe and a busy endpoint back off without restarting the program',
   assert.equal(calls.filter(cmd=>cmd==='start_monitor').length,2);
 });
 
+
+function monitorTimeoutFixture() {
+  const f=fixture(true);
+  Object.assign(f.s.gate,{controlLost:false,awaitingConfirm:false,userMuted:false});
+  f.s.monitor.available=true;
+  const timeout=Object.assign(Error('no monitor start reply'),{code:'timeout'});
+  return {...f,timeout};
+}
+
+test('headphone recovery timeout isolates a confirmed healthy program and waits for manual retry',async()=>{
+  const f=monitorTimeoutFixture(),{r,s,calls,commands,advance,timeout}=f;
+  assert.ok(r.disconnected(s,'mic','phones'));await r.observe(s.obsBridge);
+  commands.start_monitor=()=>{throw timeout;};
+  await advance();
+  assert.deepEqual(calls,['list_devices','status','start_monitor','status']);
+  assert.equal(r.status().state,'failed');assert.match(r.status().message,/混音引擎仍在運作/);
+  assert.equal(r.status().action,'重新連線');assert.equal(s.obsBridge.armed,true);
+  for(let n=0;n<4;n++)await advance(12000);
+  assert.deepEqual(calls,['list_devices','status','start_monitor','status']);
+  commands.start_monitor=()=>({state:'running'});
+  r.retry();assert.equal(await advance(0),'phones');assert.equal(r.kind,undefined);
+  assert.deepEqual(calls.slice(-3),['list_devices','status','start_monitor']);
+  assert.equal(s.obsBridge.armed,true);
+});
+
+test('monitor start already took effect after lost acknowledgement, including a prior mic recovery',async()=>{
+  for(const fromMic of [false,true]) {
+    const f=fromMic?fixture(false):fixture(true),{r,s,calls,commands,advance}=f;
+    s.monitor.available=true;Object.assign(s.gate,{controlLost:false,awaitingConfirm:false,userMuted:false});
+    assert.ok(r.disconnected(s,'mic','phones'));await r.observe(s.obsBridge);
+    if(fromMic)assert.equal(await advance(),'mic');
+    const at=calls.length;
+    commands.start_monitor=()=>{
+      s.monitor.state='running';s.monitor.wanted=true;
+      throw Object.assign(Error('applied without reply'),{code:'timeout'});
+    };
+    assert.equal(await advance(),'phones');
+    assert.equal(r.kind,undefined);assert.equal(s.monitor.wanted,true);
+    assert.deepEqual(calls.slice(at),['list_devices','status','start_monitor','status']);
+    await advance(60000);assert.equal(calls.filter(c=>c==='start_monitor').length,1);
+    assert.equal(s.obsBridge.armed,!fromMic);
+  }
+});
+
+test('monitor-only timeout never masks a dead, mismatched or unverified program',async()=>{
+  for(const change of [
+    ()=>null,
+    s=>({...s,state:'fault'}),
+    s=>({...s,generation:s.generation+1}),
+    s=>({...s,devices:{input:'other'}}),
+    s=>({...s,exclusive:{active:true}}),
+    s=>({...s,gate:{...s.gate,fault:true}}),
+    s=>({...s,gate:{...s.gate,controlLost:true}}),
+    s=>({...s,gate:{...s.gate,awaitingConfirm:true}}),
+    s=>({...s,gate:{...s.gate,userMuted:undefined}}),
+    s=>({...s,monitor:{...s.monitor,output:'other'}}),
+    s=>({...s,monitor:{...s.monitor,available:false}}),
+    s=>({...s,monitor:{...s.monitor,state:'running',wanted:false}}),
+    s=>({...s,monitor:{...s.monitor,state:'unrecognized'}}),
+    s=>({...s,monitor:{...s.monitor,wanted:undefined}}),
+    ()=>{throw Object.assign(Error('status connection lost'),{code:'timeout'});},
+  ]){
+    const f=monitorTimeoutFixture(),{r,s,calls,commands,advance,timeout}=f;
+    assert.ok(r.disconnected(s,'mic','phones'));await r.observe(s.obsBridge);
+    let requested=0;commands.status=()=>++requested===1?s:change(s);
+    commands.start_monitor=()=>{throw timeout;};
+    await assert.rejects(advance(),e=>e===timeout);
+    assert.deepEqual(calls,['list_devices','status','start_monitor','status']);
+    assert.equal(s.obsBridge.armed,true);assert.notEqual(r.status().state,'failed');
+  }
+});
+
+test('cancelling during monitor start/status confirmation cannot re-enable an older route',async()=>{
+  for(const when of ['start','status']) {
+    const f=monitorTimeoutFixture(),{r,s,calls,commands,advance,timeout}=f;
+    assert.ok(r.disconnected(s,'mic','phones'));await r.observe(s.obsBridge);
+    let release,entered;
+    const seen=new Promise(resolve=>entered=resolve),hold=new Promise(resolve=>release=resolve);
+    let read=0;
+    commands.start_monitor=async()=>{if(when==='start'){entered();await hold;}throw timeout;};
+    commands.status=async()=>{if(++read===2){entered();await hold;}return s;};
+    const pending=advance();
+    await Promise.race([seen,pending.then(()=>{throw Error('recovery did not enter the expected pending request');})]);
+    // Both desk cancellation paths clear this job before queuing stop_monitor.
+    // A delayed earlier response has no authority over the later route choice.
+    r.cancel();s.monitor.output='other';s.monitor.wanted=false;release();await pending;
+    const count=calls.length;await advance(60000);
+    assert.equal(calls.length,count);assert.equal(r.kind,undefined);assert.equal(r.status().state,'ok');
+    assert.equal(calls.filter(x=>x==='start_monitor').length,1);
+    assert.equal(calls.filter(x=>x==='status').length,when==='status'?2:1);
+  }
+});
+
+test('confirmed manual stop or mute during monitor timeout leaves the program alone',async()=>{
+  for(const change of [
+    s=>{s.monitor.wanted=false;s.monitor.state='stopped';},
+    s=>{s.gate.userMuted=true;},
+    s=>{s.obsBridge.readers[0].muteIntent=true;},
+  ]){
+    const f=monitorTimeoutFixture(),{r,s,calls,commands,advance,timeout}=f;
+    assert.ok(r.disconnected(s,'mic','phones'));await r.observe(s.obsBridge);
+    let read=0;commands.status=()=>{if(++read===2)change(s);return s;};
+    commands.start_monitor=()=>{throw timeout;};
+    assert.ok(['muted','cancelled'].includes(await advance()));
+    assert.equal(r.kind,undefined);assert.equal(s.obsBridge.armed,true);
+    assert.deepEqual(calls,['list_devices','status','start_monitor','status']);
+  }
+});
+
+
+test('mute concurrent with a late successful start only stops the recovered headphones',async()=>{
+  for (const who of ['user','obs']) {
+    const {r,s,calls,commands,advance,timeout} = monitorTimeoutFixture();
+    assert.ok(r.disconnected(s,'mic','phones'));
+    await r.observe(s.obsBridge);
+    commands.start_monitor = () => {
+      s.monitor.state = 'running';
+      if (who === 'user') s.gate.userMuted = true;
+      else s.obsBridge.readers[0].muteIntent = true;
+      throw timeout;
+    };
+    assert.equal(await advance(),'muted');
+    assert.equal(r.kind,undefined);
+    assert.equal(s.monitor.wanted,false);
+    assert.equal(s.state,'running');
+    assert.equal(s.obsBridge.armed,true);
+    assert.equal(s.gate.userMuted,who === 'user');
+    assert.equal(!!s.obsBridge.readers[0].muteIntent,who === 'obs');
+    await advance(60000);
+    assert.deepEqual(calls,['list_devices','status','start_monitor','status','stop_monitor']);
+  }
+});
+
+test('a later microphone loss does not bypass the timed-out headphones manual retry requirement',async()=>{
+  const f=monitorTimeoutFixture(),{r,s,calls,commands,advance,timeout}=f;
+  assert.ok(r.disconnected(s,'mic','phones'));await r.observe(s.obsBridge);
+  commands.start_monitor=()=>{throw timeout;};
+  await advance();assert.equal(r.status().state,'failed');
+  s.state='fault';s.gate.fault=true;s.lastFault={reason:'input_device_lost'};
+  assert.ok(r.disconnected(s,'mic',''));await r.observe(s.obsBridge);
+  assert.equal(await advance(),'mic');
+  assert.equal(r.kind,undefined);assert.equal(s.state,'running');
+  assert.equal(s.monitor.wanted,false);assert.equal(s.obsBridge.armed,false);
+  const count=calls.length;await advance(12000);assert.equal(calls.length,count);
+  assert.equal(calls.filter(x=>x==='start_monitor').length,1);
+});
 test('a separate output-device probe can fail without stopping the live program or changing its mute/arm state',async()=>{
   const {createVocalHost}=require('../electron/vocal-ipc');
   for(const [stage,code,isolated] of [
@@ -281,6 +491,52 @@ test('OBS disappearing, restarting between polls or having conflicting readers r
   }
 });
 
+test('same OBS PID, new source: revoke only an explicitly distinguishable replacement',async () => {
+  const a='9007199254740992', b='9007199254740993'; // distinct uint64; coercing to Number loses this change
+  const sample=(sourceInstance,armed=true)=>({armed,readers:[{pid:20,sourceInstance}]});
+  const disarmed=[];
+  const r=create(async cmd=>{disarmed.push(cmd);});
+  await r.observe(sample(a,false));
+  assert.equal(await r.observe(sample(a)),false);
+  assert.equal(await r.observe(sample(a)),false); // same source reconnects between samples
+  assert.equal(await r.observe(sample(b)),true);
+  assert.deepEqual(disarmed,['bridge_disarm']);
+  assert.equal(r.status().state,'confirm');
+  assert.equal(await r.observe(sample(b,false)),false); // no automatic re-arm
+  assert.equal(await r.observe(sample(b)),false); // user's later explicit send to B
+  assert.equal(r.status().state,'ok');
+  assert.equal(await r.observe(sample(a,false)),false); // new source while already disarmed
+  assert.equal(await r.observe(sample(a)),false);
+  assert.deepEqual(disarmed,['bridge_disarm']);
+  for (const unknown of [undefined,null,'',0,'0','not-an-instance','18446744073709551616']) {
+    r.reset();
+    for (const id of [a,unknown,b]) assert.equal(await r.observe(sample(id)),false);
+  }
+  r.reset(); // first observation in a fresh engine session has no previous identity
+  assert.equal(await r.observe(sample(b)),false);
+  assert.deepEqual(disarmed,['bridge_disarm']);
+});
+
+test('only the same unambiguous reader may keep a retained OBS send after a writer restart',async()=>{
+  const {retainedSend} = require('../public/js/vocal-preflight');
+  const reader = sourceInstance => ({pid:19,sourceInstance,state:'processed',path:'processed',ageMs:4});
+  const a = reader('9007199254740992'), b = reader('9007199254740993');
+  const snapshot = readers => ({readers,armed:false,armState:'unknown',writerOpen:true,deliverable:true,rateMismatch:false});
+  for (const replacement of [[b],[{...b,state:'waiting_stable',path:'raw'}],[a,b],[]]) {
+    const calls = [], r = create(async cmd => calls.push(cmd));
+    assert.equal(await r.observe(snapshot([])),false);
+    assert.equal(retainedSend(snapshot([a])),true);
+    assert.equal(await r.observe(snapshot([a])),false);
+    assert.equal(await r.observe(snapshot([a])),false);
+    assert.equal(await r.observe(snapshot(replacement)),true);
+    assert.equal(await r.observe({...snapshot([b]),armState:'disarmed'}),false);
+    assert.equal(r.status().state,'confirm');
+    assert.deepEqual(calls,['bridge_disarm']);
+    assert.equal(await r.observe({...snapshot([b]),armed:true,armState:'armed'}),false);
+    assert.equal(r.status().state,'ok');
+  }
+});
+
 test('native simulated voice: losing playback restores monitor only, losing capture restores both disarmed',{
   skip: process.platform !== 'win32' || !fs.existsSync(path.join(__dirname,'../native/audio-engine/bin/elitesand-vocal-engine.exe')),
 },async t => {
@@ -363,7 +619,7 @@ test('one late reading keeps the live mix; repeated silence or a real engine err
     const recovery=create(call);
     const env={window:{VocalPreflight:require('../public/js/vocal-preflight')},session:1,running:true,busy:false,released:false,
       desk:{open:true},recovery,recoveryStatus:()=>recovery.status(),call,el:()=>({value:'mic'}),take:1,held:false,temporary:false,
-      preview:false,exclusive:null,listening:false,dry:false,armed:true,linked:true,onAir:false,paintBacking(){},timer:null,
+      preview:false,exclusive:null,listening:false,dry:false,armed:true,linked:true,onAir:false,away:null,paintBacking(){},timer:null,
       setTimeout(fn){rounds.push(fn);},collectStability(){},collectLevels(){},balance(){},measure(){},showLatency(){},
       state(){},sync(){},resetCalibration(){},tune:{observe(){}},notice:m=>notices.push(m),recordFault:r=>faults.push(r),vx:(_,s)=>s,
       async stop(reason){stops.push(reason);env.running=false;}};

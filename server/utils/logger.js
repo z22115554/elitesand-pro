@@ -143,7 +143,11 @@ function getLogStream() {
     fd = fs.openSync(logFile, 'a');
     const stream = fs.createWriteStream(logFile, { fd, encoding: 'utf8' });
     fd = undefined; // The stream now owns the descriptor.
-    stream.on('error', disableFileLogging);
+    stream.on('error', (error) => {
+      // A rotated stream can still be draining after the next file opens.
+      if (logStream === stream) disableFileLogging(error);
+      else writeConsole(console.error, '[Logger] previous log stream failed to flush');
+    });
     openLogStreams.add(stream);
     stream.once('close', () => openLogStreams.delete(stream));
     logStream = stream;

@@ -285,9 +285,10 @@
     if (memory.enabled && !loadedTemplate) applyAuto(memory.base);
   });
   memoryClear?.addEventListener('click', () => {
-    if (!loadedTrackId) return;
+    if (!loadedTrackId || pendingMemory.get(loadedTrackId)?.template === null) return;
+    // The current appearance can fall back immediately, but only the server
+    // confirms that this song no longer has a remembered template.
     sendMemory(loadedTrackId, null);
-    setLocalMemory(loadedTrackId, null);
     applyAuto(memory.base);
   });
 

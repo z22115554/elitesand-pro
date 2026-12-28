@@ -36,7 +36,7 @@ try {
   }
   if (backupRestoreOutcome?.applied) {
     if (backupRestoreOutcome.ok) log.info('已於啟動前套用排程的換機備份還原');
-    else log.warn(`啟動前換機備份還原失敗（已回復原狀）：${backupRestoreOutcome.error || 'unknown'}`);
+    else log.warn(`啟動前換機備份還原失敗${backupRestoreOutcome.rolledBack === true ? '（已回復原狀）' : ''}：${backupRestoreOutcome.error || 'unknown'}`);
   }
 } catch (err) {
   log.warn(`啟動前換機備份檢查失敗：${err.message}`);
@@ -693,6 +693,7 @@ const desktopLiveSafety = process.env.ELITESAND_SHELL === '1' && !!process.paren
 const socketApi = socketHandler(io, {
   christmasEvent: CHRISTMAS_HELD ? null : christmasEvent,
   songKeys,
+  getPracticeCleanupClaims: practiceGuideService.getCleanupClaims,
   onTrackPlayback: (trackId, stillCurrent) => {
     // 先完成播放事件，下一輪才查曲庫與快取。
     setImmediate(() => {
@@ -865,7 +866,7 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
     try { require('./services/state-store').saveNow(); } catch (err) { log.warn(`狀態二次 flush 失敗：${err.message}`); }
     // 登入剛換過、背景加密還沒做完的話給它一點時間收尾；沒做完也沒關係，明文檔還在，下次啟動接著做。
     try { await require('./services/credential-vault').getCredentialVault().flush(1500); } catch (err) { log.warn(`登入資料保存收尾失敗：${err.message}`); }
-    try { songRequestRelay.stop(); } catch (err) { log.warn(`公開點歌頁中繼關閉失敗：${err.message}`); }
+    try { songRequestRelay.stop({ retryUnsavedPending: true }); } catch (err) { log.warn(`公開點歌頁中繼關閉失敗：${err.message}`); }
     try { practiceGuideService.dispose(); } catch (err) { log.warn(`練唱分析關閉失敗：${err.message}`); }
 
     const forceTimer = setTimeout(() => {
@@ -901,8 +902,20 @@ async function gracefulShutdown({ reason = 'signal', exitCode = 0 } = {}) {
         try { server.close(() => resolve()); } catch (_) { resolve(); }
       });
     }
+    // Connected prompters can submit notes after the first flush. Persist only
+    // the outstanding batch now that both transports have closed.
+    try {
+      if (require('./services/song-notes').saveNow({ pendingOnly: true }) === false) throw new Error('SONG_NOTES_SHUTDOWN_SAVE_FAILED');
+    } catch (_) { log.warn('[SONG_NOTES_SHUTDOWN_SAVE_FAILED] 歌曲筆記最後變更未存檔'); }
     clearTimeout(forceTimer);
     clearTimeout(hardExitTimer);
+    // Both transports have closed. Flush the current Player Mode snapshot once
+    // if its normal debounce has not fired, without rewriting a clean store.
+    try {
+      if (socketApi.playerMode.flushPendingSave() === false) throw new Error('PLAYER_MODE_SHUTDOWN_SAVE_FAILED');
+    } catch (_) {
+      log.warn('[PLAYER_MODE_SHUTDOWN_SAVE_FAILED] 播放模式最後變更未存檔');
+    }
     await shutdownLogger();
     try { finishProtectedShutdown({ reason }); }
     catch (err) { log.warn(`直播安全鎖關閉記錄失敗：${err.message}`); }
@@ -1056,7 +1069,7 @@ server.listen(PORT, '0.0.0.0', () => {
     require('./services/lyrics-reclean').recleanLibrary({
       libraryStore: require('./services/library-store'),
       parse: (raw, type) => LyricsEngine.parseByType(raw, type),
-      onUpdated: (id, lines) => socketApi.replaceTrackParsedLyrics(id, lines),
+      onUpdated: (id, lines, previous) => socketApi.replaceTrackParsedLyrics(id, lines, previous),
       isPlaceholder: (raw, type) => LyricsEngine.isNoLyricsPlaceholder(raw, type),
       onCleared: (id) => io.emit('library:lyrics-updated', { trackId: id, hasLyrics: false, lyricsType: null, lyricsSuspect: false }),
       manual: {

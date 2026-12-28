@@ -370,14 +370,17 @@ function audioFixture(identity = { artist: 'Artist', title: 'Song', confidence: 
   const lyrics = {
     resolveAppleMusicMetadata: async () => { calls.push('catalog'); return catalog.promise; },
     search: async (artist, title) => { calls.push(['lyrics', artist, title]); return lyric.promise; },
-    resolveOriginalArtist: async () => ({ artist: 'Original', confidence: 0.9, candidates: [] }),
+    resolveOriginalArtist: async () => { calls.push('original-artist'); return { artist: 'Original', confidence: 0.9, candidates: [] }; },
   };
   const audio = loadModule('server/services/audio-processor.js', {
     './lyrics-engine': { LyricsEngine: lyrics, DURATION_TOLERANCE: 5 },
     '../utils/logger': { createLogger: () => silentLog }, './ffmpeg-provider': {}, './import-temp-registry': {}, './ytdlp-updater': {},
-    './library-store': { findByIdentity: () => null, rememberImport: track => saved.push(track) },
+    './library-store': { getEntry: () => null, findByIdentity: () => null, rememberImport: track => saved.push(track) },
   });
-  audio.downloadWithMetadata = () => ({ metadata: Promise.resolve({ id: 'video123456', title: 'Artist - Song', duration: 120 }), completed: download.promise, completeTempImport: () => calls.push('complete') });
+  audio.downloadWithMetadata = () => {
+    calls.push('download');
+    return { metadata: Promise.resolve({ id: 'video123456', title: 'Artist - Song', duration: 120 }), completed: download.promise, completeTempImport: () => calls.push('complete') };
+  };
   audio.resolveTrackIdentity = () => ({ ...identity }); audio.detectCover = () => cover;
   audio.shouldResolveAppleMetadata = () => !cover;
   const measureLoudnessQueued = audio.measureLoudnessQueued;
@@ -425,6 +428,66 @@ test('cancelling while loudness runs never renames or saves a track', async () =
   assert.ok(!f.calls.includes('rename')); assert.equal(f.saved.length, 0);
 });
 
+test('acknowledged import cancel during catalog lookup skips new artist and lyrics work', async () => {
+  const f = audioFixture({ artist: '', title: 'Maybe', confidence: 0.1 });
+  const pending = f.audio.processYouTube('https://youtube.com/watch?v=video123456', { requestId: 'catalog-cancel' });
+  let settled = false;
+  const checked = assert.rejects(pending, { code: 'IMPORT_CANCELLED' }).then(() => { settled = true; });
+  await tick();
+  assert.ok(f.calls.includes('catalog'));
+  f.download.resolve(downloaded); f.loudness.resolve(-18); await tick();
+  assert.equal(f.audio.cancelImport('catalog-cancel').code, 'CANCEL_REQUESTED');
+  f.catalog.resolve(null); await tick();
+  const before = { settled, artist: f.calls.includes('original-artist'), lyrics: f.calls.some(c => c[0] === 'lyrics') };
+  f.lyric.resolve(null); await checked;
+  assert.deepEqual(before, { settled: true, artist: false, lyrics: false });
+  assert.ok(!f.calls.includes('rename'));
+  assert.equal(f.saved.length, 0);
+});
+
+test('catalog cancellation keeps active audio and confident lyrics ownership until their work settles', async () => {
+  const f = audioFixture();
+  const url = 'https://youtube.com/watch?v=video123456';
+  const pending = f.audio.processYouTube(url, { requestId: 'old-import' });
+  let settled = false;
+  const checked = assert.rejects(pending, { code: 'IMPORT_CANCELLED' }).then(() => { settled = true; });
+  await tick();
+  assert.equal(f.calls.filter(c => c[0] === 'lyrics').length, 1);
+  f.download.resolve(downloaded); await tick();
+  assert.ok(f.calls.some(c => c[0] === 'loudness'));
+  assert.equal(f.audio.cancelImport('old-import').code, 'CANCEL_REQUESTED');
+  f.catalog.resolve(null); await tick();
+  assert.equal(settled, false);
+  // The already-started scan still owns the audio; same-video work joins it.
+  const joined = assert.rejects(f.audio.processYouTube(url, { requestId: 'joined-import' }), { code: 'IMPORT_CANCELLED' });
+  await tick();
+  assert.equal(f.calls.filter(c => c === 'download').length, 1);
+  f.loudness.resolve(-18); await tick();
+  assert.equal(settled, false, 'the already-started lyrics lookup keeps its existing lifetime');
+  f.lyric.resolve(null); await Promise.all([checked, joined]);
+  assert.equal(f.calls.filter(c => c[0] === 'lyrics').length, 1);
+  assert.ok(!f.calls.includes('rename'));
+  assert.equal(f.saved.length, 0);
+});
+
+test('already returned playback audio gets null late details on a cancelled catalog lookup', async () => {
+  const f = audioFixture({ artist: '', title: 'Maybe', confidence: 0.1 });
+  const controller = new AbortController();
+  const pending = f.audio._processYouTube('https://youtube.com/watch?v=video123456', {
+    playerCacheDir: '/tmp', deferLyrics: true, signal: controller.signal,
+  });
+  await tick(); assert.ok(f.calls.includes('catalog'));
+  f.download.resolve(downloaded); f.loudness.resolve(-18);
+  const track = await pending;
+  assert.equal(track.loudnessLufs, -18);
+  controller.abort(); f.catalog.resolve(null); await tick();
+  const launchedNewLookup = f.calls.includes('original-artist') || f.calls.some(c => c[0] === 'lyrics');
+  f.lyric.resolve(null);
+  assert.equal(await track.lateDetails, null);
+  assert.equal(launchedNewLookup, false);
+  assert.equal(f.saved.length, 0);
+});
+
 test('early download rejection is consumed and propagates without renaming', async () => {
   const f = audioFixture(); const pending = f.audio._processYouTube('https://youtube.com/watch?v=video123456');
   const checked = assert.rejects(pending, /download failed/); await tick();
@@ -459,7 +522,8 @@ function uploadHandler(dependencies) {
   const end = source.indexOf('\n// ─── YouTube 連結處理', start);
   const handler = source.slice(start, end).match(/async \(req, res\) => ([\s\S]*)\);\s*$/);
   assert.ok(handler, 'upload route handler is available');
-  return vm.runInNewContext(`(async (req, res) => ${handler[1]})`, { macBetaDiagnostics: { milestone() { return false; } }, ...dependencies, Buffer, path, mapConcurrent, log: silentLog }, { filename });
+  const run = vm.runInNewContext(`(async (req, res) => ${handler[1]})`, { macBetaDiagnostics: { milestone() { return false; } }, ...dependencies, Buffer, path, mapConcurrent, log: silentLog }, { filename });
+  return (req, res) => run({ releaseLocalAudioUpload() {}, ...req }, res);
 }
 function responseFixture() {
   return { code: 200, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };

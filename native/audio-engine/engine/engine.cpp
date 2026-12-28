@@ -170,6 +170,7 @@ void VocalEngine::arm() noexcept {
   resume_.snapTo(0.0f);
   flow_ = Flow::priming;
   flushedAfterFade_ = false;
+  mutedLookahead_ = 0;
   health_.clear();
   deviceEvents_.store(0);
   lastCapTime_.store(-1.0);
@@ -238,7 +239,11 @@ void VocalEngine::captureInput(const float* in, std::uint32_t frames, std::uint3
   float peak = 0.0f;
   std::uint64_t clips = 0;
   std::uint32_t done = 0;
-  const bool discard = (gate_.load(std::memory_order_acquire) & (kGateFault | kGateStopping)) != 0;
+  const auto flags = gate_.load(std::memory_order_acquire);
+  const bool discard = (flags & (kGateFault | kGateStopping)) != 0;
+  // 分離式擷取和播放之間有佇列。靜音閘完全關閉後只排入等長的靜音，
+  // 保留輸入電平、時鐘和水位，避免解除靜音後播出先前收下的語音。
+  const bool silent = !duplex_ && settings_.role == EngineRole::program && (flags & kGateUser) && gateClosed();
   while (done < frames) {
     const int n = static_cast<int>(std::min<std::uint32_t>(frames - done, static_cast<std::uint32_t>(maxBlock_)));
     const float* src = in + static_cast<std::size_t>(done) * channels;
@@ -255,7 +260,7 @@ void VocalEngine::captureInput(const float* in, std::uint32_t frames, std::uint3
       const float a = std::fabs(v);
       if (a > peak) peak = a;
       if (a >= 0.999f) ++clips;
-      captureMono_[static_cast<std::size_t>(i)] = v;
+      captureMono_[static_cast<std::size_t>(i)] = silent ? 0.0f : v;
     }
     if (!discard && !duplex_) {
       const std::size_t pushed = ring_.push(captureMono_.data(), static_cast<std::size_t>(n));
@@ -357,7 +362,6 @@ void VocalEngine::playbackBlock(float* out, int n, int outCh) noexcept {
   double fill = static_cast<double>(ring_.available()) + (direct ? 0.0 : resampler_.bufferedAhead()) +
                 sinceCap * in_.sampleRate;
   bool produced = false;
-  const double age = std::max(0.0, fill) / in_.sampleRate;
   if (hardStop && flushedAfterFade_) {
     ring_.clear();  // 故障／停止後不累積舊資料
   } else if (flow_ == Flow::priming) {
@@ -381,6 +385,13 @@ void VocalEngine::playbackBlock(float* out, int n, int outCh) noexcept {
         fill -= static_cast<double>(ring_.skip(excess));
         slipErr_ = 0.0;
         slipSettle_ = 0.0;
+      } else if (settings_.role == EngineRole::program && health_.playbackCallbacks.load(std::memory_order_relaxed) == 0 &&
+                 health_.underrunEvents.load(std::memory_order_relaxed) == 0 &&
+                 fill - target > outPeriodFramesIn_ && sinceCap * in_.sampleRate <= inPeriodFrames_) {
+        // The capture device may start long before the first output callback.
+        // Trim only startup backlog beyond normal one-period overshoot.
+        // Once output has started, queued blocks may be needed to catch up.
+        fill -= static_cast<double>(ring_.skip(static_cast<std::size_t>(fill - target)));
       } else if (shortMonitor_ && health_.underrunEvents.load(std::memory_order_relaxed) == 0) {
         // Drop only startup overshoot. Keep the entire input period, sinc
         // lookahead and jitter allowance even when the clocks are unrelated.
@@ -388,6 +399,8 @@ void VocalEngine::playbackBlock(float* out, int n, int outCh) noexcept {
       }
     }
   }
+  // Align the song clock to the retained samples after priming.
+  const double age = std::max(0.0, fill) / in_.sampleRate;
   if (flow_ == Flow::running && !(hardStop && flushedAfterFade_)) {
     // 水位過高：丟到目標（有界延遲）
     if (fill > target + settings_.highWaterMs * in_.sampleRate / 1000.0) {
@@ -496,7 +509,7 @@ void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, s
   if (settings_.role == EngineRole::program) {
     // 修音放在效果之前（殘響、延遲不該被拿去偵測音高）；前級只有增益，左右聲道相同
     // 已靜音時不把聲音放進修音的延遲裡，否則解除靜音會漏出按下之前 35 ms 的內容
-    if ((flags & kGateUser) && gateClosed() && tuner_.latencyFrames() > 0)
+    if ((flags & kGateUser) && gateClosed() && tuner_.buffering())
       std::memset(planarPtrs_[0], 0, sizeof(float) * static_cast<std::size_t>(n));
     tuner_.setHold(fx_.chainBypassed());
     tuner_.process(planarPtrs_[0], n, songAt(age, n));
@@ -553,9 +566,23 @@ void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, s
   float prePeak = 0.0f;
   for (int c = 0; c < chainCh_; ++c)
     for (int i = 0; i < n; ++i) prePeak = std::max(prePeak, std::fabs(planarPtrs_[c][i]));
+  // 解除使用者靜音時，限幅器的前瞻仍裝著靜音期間的聲音。先等它過完，
+  // 再開始淡入。不要清掉限幅增益或停用靜音期間的電平表。
+  const int hold = flags == 0 ? std::min(n, mutedLookahead_) : 0;
   gateProc_.setMuted(flags != 0);
-  gateProc_.process(planarPtrs_, chainCh_, n);
+  if (hold) {
+    float* tail[2] = {};
+    for (int c = 0; c < chainCh_; ++c) {
+      std::fill_n(planarPtrs_[c], hold, 0.0f);
+      tail[c] = planarPtrs_[c] + hold;
+    }
+    mutedLookahead_ -= hold;
+    if (hold < n) gateProc_.process(tail, chainCh_, n - hold);
+  } else {
+    gateProc_.process(planarPtrs_, chainCh_, n);
+  }
   const float g = gateProc_.currentGain();
+  if ((flags & kGateUser) && g == 0.0f) mutedLookahead_ = finalLimiterLatencyFrames();
 
   // 4) 閘完全關上且處於故障／停止：清掉所有狀態（不留殘響、不留舊緩衝）
   if (hardStop && g == 0.0f && !flushedAfterFade_) {

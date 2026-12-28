@@ -118,8 +118,12 @@
    opts.lyricDetails=next;refresh();invalidate()
  }
  function commit(patch){
-   if(session.play&&typeof stopPass==='function')stopPass();
-   opts.lyricDetails=normalize(patch?{...state,...patch}:defaults);
+   let base=state;
+   if(session.play&&typeof stopPass==='function'){
+     stopPass();
+     base=opts.lyricDetails;
+   }
+   opts.lyricDetails=normalize(patch?{...base,...patch}:defaults);
    refresh();invalidate();
    if(!params.has('demo')&&!session.play)persist();
    window.ObsSync?.broadcast?.(true)

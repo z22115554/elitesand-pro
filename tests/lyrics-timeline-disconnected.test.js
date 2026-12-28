@@ -62,7 +62,8 @@ const target = (selector, dataset) => {
 };
 
 function editor({ connected = false, bridge = true, lines = null } = {}) {
-  const events = {}, sent = [], toasts = [], created = [], keys = {}, windowEvents = new FakeEl(), seeks = [];
+  const events = {}, sent = [], toasts = [], created = [], keys = {}, windowEvents = new FakeEl(), seeks = [], previews = [];
+  let onManualSend;
   const krc = (time, parts) => ({
     time, text: parts.map((p) => p[0]).join(''), phonetic: '',
     words: parts.map(([text, start, duration]) => ({ text, start, duration, phonetic: '' })),
@@ -119,12 +120,12 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
       dom, state,
       showToast: (...args) => toasts.push(args),
       seekToSeconds: (value) => seeks.push(value),
-      renderPlaylist() {}, renderLyricsPreview() {}, updateOffsetDisplay() {},
+      renderPlaylist() {}, renderLyricsPreview(lyrics) { previews.push(lyrics); }, updateOffsetDisplay() {},
       lyricS2T: { ensure: () => Promise.resolve(), convert: (s) => s, ready: () => false, enabled: () => false },
     },
     io: () => ({
       on: (name, fn) => { events[name] = fn; }, onAny() {},
-      emit(name, data) { if (name === 'lyrics:manual') sent.push(copy(data)); },
+      emit(name, data) { if (name === 'lyrics:manual') { sent.push(copy(data)); onManualSend?.(data); } },
     }),
   });
   const vk = read('app.js').match(/    applyManualLyrics: [^\n]+\n      AppShared\.applyManualLyrics\([^\n]+\),/);
@@ -149,7 +150,9 @@ function editor({ connected = false, bridge = true, lines = null } = {}) {
     el.fire('click', { target: target('[data-lt-menu]', { ltMenu: action }) });
   };
   return {
-    state, track, another, original, sent, toasts, seeks,
+    state, track, another, original, sent, toasts, seeks, previews,
+    afterSend: fn => { onManualSend = fn; },
+    previewLyrics: (...args) => ctx.AppShared.applyManualLyrics(...args),
     windowEvent: (name, event) => windowEvents.fire(name, event),
     modal: dom.ltModal,
     open: () => dom.btnLyricsTimeline.fire('click'),
@@ -261,6 +264,107 @@ test('accidental timeline backdrop clicks distinguish no stamps, partial stampin
 });
 
 const wordsOf = (line) => line.words.map((w) => [w.text, w.start, w.duration]);
+
+const chipStarts = (h) => Array.from(h.area().matchAll(/class="lt-chip-s">([^<]*)<\/span>/g), (match) => match[1]);
+const editedLine = (text) => [
+  { time: 1000, text, phonetic: '', translation: 'Synthetic translation' },
+  { time: 3500, text: '下一句', phonetic: '' },
+];
+function setStart(h, index, ms) {
+  h.selectWord(index);
+  h.state.lastPlayTimeMs = ms - h.state.currentOffsetMs;
+  h.wordAction('wnow');
+}
+
+test('correcting an untimed word keeps confirmed partial starts and sends them only on Apply after the row is complete', () => {
+  const h = editor({ connected: true, lines: editedLine('甲乙丙') });
+  h.state.currentOffsetMs = 75;
+  h.open();
+  h.expand(0);
+  setStart(h, 0, 1225);
+  assert.deepEqual(chipStarts(h), ['+0.23', '', '']);
+  h.typeText(0, '甲乙丁');
+  assert.deepEqual(chipStarts(h), ['+0.23', '', '']);
+  assert.equal(h.sent.length, 0);
+  assert.deepEqual(h.track.parsedLyrics, h.original);
+  setStart(h, 1, 1500);
+  setStart(h, 2, 1740);
+  assert.equal(h.sent.length, 0);
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  const payload = h.sent[0];
+  assert.equal(payload.keepOffset, true);
+  assert.equal(payload.source, 'manual');
+  assert.equal(payload.edited, true);
+  assert.equal(h.state.currentOffsetMs, 75);
+  const first = payload.parsedLyrics[0];
+  assert.equal(first.time, 1000);
+  assert.equal(first.text, '甲乙丁');
+  assert.equal(first.translation, 'Synthetic translation');
+  assert.deepEqual(first.words.map((word) => [word.text, word.start]), [['甲', 225], ['乙', 500], ['丁', 740]]);
+  assert.deepEqual(payload.parsedLyrics[1], h.original[1]);
+});
+
+test('partial starts keep their exact index for repeated graphemes and mixed-word lyrics', () => {
+  const repeated = editor({ lines: editedLine('甲甲丙') });
+  repeated.open();
+  repeated.expand(0);
+  setStart(repeated, 0, 1225);
+  setStart(repeated, 1, 1430);
+  repeated.typeText(0, '甲甲丁');
+  assert.deepEqual(chipStarts(repeated), ['+0.23', '+0.43', '']);
+
+  const mixed = editor({ lines: editedLine('甲 river') });
+  mixed.open();
+  mixed.expand(0);
+  setStart(mixed, 0, 1270);
+  mixed.typeText(0, '甲 mist');
+  assert.deepEqual(chipStarts(mixed), ['+0.27', '']);
+});
+
+test('editing a timed word, insertion, removal or a change in split keeps the previous conservative rebuild', () => {
+  for (const [original, edited, count] of [
+    ['甲乙丙', '丁乙丙', 3],
+    ['甲乙丙', '甲乙丙丁', 4],
+    ['甲乙丙', '甲丙', 2],
+    ['甲 beta', '甲 bet a', 3],
+    ['甲乙甲', '乙甲甲', 3],
+  ]) {
+    const h = editor({ lines: editedLine(original) });
+    h.open();
+    h.expand(0);
+    setStart(h, 0, 1250);
+    assert.equal(chipStarts(h)[0], '+0.25');
+    h.typeText(0, edited);
+    assert.deepEqual(chipStarts(h), Array(count).fill(''), edited);
+    assert.equal(h.sent.length, 0);
+  }
+});
+
+test('unchanged text preserves starts; undoing delete, restoring the row and Cancel retain their original meanings', () => {
+  const h = editor({ connected: true, lines: editedLine('甲乙丙') });
+  h.open();
+  h.expand(0);
+  setStart(h, 0, 1250);
+  h.typeText(0, '甲乙丙');
+  assert.deepEqual(chipStarts(h), ['+0.25', '', '']);
+  h.menu(0, 'delete');
+  h.undoDelete(0);
+  h.expand(0);
+  assert.deepEqual(chipStarts(h), ['+0.25', '', '']);
+  h.wordAction('restore');
+  assert.deepEqual(chipStarts(h), ['', '', '']);
+  setStart(h, 0, 1350);
+  h.typeText(0, '甲乙丙');
+  h.cancel();
+  assert.equal(h.modal.hidden, true);
+  h.open();
+  h.expand(0);
+  assert.deepEqual(chipStarts(h), ['', '', '']);
+  assert.deepEqual(h.track.parsedLyrics, h.original);
+  assert.equal(h.sent.length, 0);
+});
+
 
 test('offline Apply keeps the modal and every edit (text, word timing, line time, added and deleted rows with undo); retry sends once for the original song', () => {
   const h = editor();
@@ -747,4 +851,248 @@ test('a word-timed line retains its explicit end when a later cue is moved', () 
   assert.equal(h.scaleEnd(), '1.00');
   h.nudgeLine(1, -2000);
   assert.equal(h.scaleEnd(), '1.00');
+});
+
+test('Apply keeps a line nudge during tap-along and shifts the remaining words with it', () => {
+  const h = editor({ connected: true });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.stamp(1300);
+  h.nudgeLine(1, 100);
+  assert.equal(h.sent.length, 0);
+  h.apply();
+
+  const line = h.sent[0].parsedLyrics.find((entry) => entry.text === '甲乙丙');
+  assert.equal(line.time, 1400);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 200], ['乙', 200, 300], ['丙', 500, 300]]);
+});
+
+test('partial undo keeps the shifted first tap and rejects stamps earlier than its new time', () => {
+  const h = editor({ connected: true });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.stamp(1300); h.stamp(1600);
+  h.nudgeLine(1, 100);
+  h.key('Backspace');
+  h.stamp(1350); // Earlier than the retained first tap at 1400.
+  h.stamp(1800); h.stamp(2100); h.stamp(2500);
+  h.apply();
+
+  const line = h.sent[0].parsedLyrics.find((entry) => entry.text === '甲乙丙');
+  assert.equal(line.time, 1400);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 400], ['乙', 400, 300], ['丙', 700, 400]]);
+});
+
+test('undoing all taps leaves the pre-tap draft intact for subsequent word edits', () => {
+  const h = editor({ connected: true });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.stamp(1300); h.nudgeLine(1, 100);
+  h.key('Backspace'); h.key('Escape');
+  h.selectWord(1); h.wordAction('wplus');
+  h.apply();
+
+  const line = h.sent[0].parsedLyrics.find((entry) => entry.text === '甲乙丙');
+  assert.equal(line.time, 1200);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 350], ['乙', 350, 250], ['丙', 600, 300]]);
+});
+
+test('a line nudge before the first stamp survives undoing that stamp', () => {
+  const h = editor({ connected: true });
+  h.open(); h.expand(1); h.wordAction('tap');
+  h.nudgeLine(1, -100);
+  h.stamp(1500); h.key('Backspace');
+  h.apply();
+
+  const line = h.sent[0].parsedLyrics.find((entry) => entry.text === '甲乙丙');
+  assert.equal(line.time, 1100);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 300], ['乙', 300, 300], ['丙', 600, 300]]);
+});
+
+function offsetTap(offset = -500, timed = true) {
+  const line = { time: 1200, text: '甲乙丙', duration: 900 };
+  if (timed) line.words = [...line.text].map((text, i) => ({ text, start: i * 300, duration: 300 }));
+  const h = editor({ connected: true, lines: [line] });
+  h.state.currentOffsetMs = offset;
+  h.open(); h.expand(0); h.wordAction('tap');
+  return h;
+}
+
+test('opposite nudges after a negative first tap preserve the word starts and line end', () => {
+  const h = offsetTap();
+  h.stamp(100); h.stamp(1000);
+  h.nudgeLine(0, 100); h.nudgeLine(0, -100);
+  h.apply();
+  const [line] = h.sent[0].parsedLyrics;
+  assert.equal(line.time, 0);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 500], ['乙', 500, 1300], ['丙', 1800, 300]]);
+  assert.equal(line.duration, 2100);
+});
+
+test('after cancelling nudges across zero, an 800 ms stamp still completes a new word draft', () => {
+  const h = offsetTap(-500, false);
+  h.stamp(100); h.stamp(1000);
+  h.nudgeLine(0, 100); h.nudgeLine(0, -100);
+  h.stamp(1300); h.stamp(1600);
+  h.apply();
+  const [line] = h.sent[0].parsedLyrics;
+  assert.equal(line.time, 0);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 500], ['乙', 500, 300], ['丙', 800, 300]]);
+});
+
+test('nudging retained taps matches nudging after Escape across offsets and undo depths', () => {
+  for (const offset of [-500, 500]) for (const undo of [0, 1, 2]) {
+    const run = (during) => {
+      const h = offsetTap(offset);
+      h.stamp(100); h.stamp(1000);
+      if (during) h.nudgeLine(0, 100);
+      for (let i = 0; i < undo; i++) h.key('Backspace');
+      h.key('Escape');
+      if (!during && undo < 2) h.nudgeLine(0, 100);
+      h.apply();
+      return h.sent[0].parsedLyrics;
+    };
+    assert.deepEqual(run(true), run(false), 'offset ' + offset + ', undo ' + undo);
+  }
+});
+
+test('switching tracks before or after a nudge keeps the same original-track timing', () => {
+  for (const before of [true, false]) {
+    const h = offsetTap();
+    h.stamp(100); h.stamp(1000);
+    if (!before) h.nudgeLine(0, 100);
+    h.state.currentTrackIndex = 1;
+    h.windowEvent('track:loaded', { detail: { track: h.another } });
+    if (before) h.nudgeLine(0, 100);
+    h.stamp(26000);
+    assert.equal(h.sent.length, 0);
+    assert.equal(h.seeks.length, 1);
+    h.apply();
+    assert.equal(h.sent[0].trackId, 'song');
+    const [line] = h.sent[0].parsedLyrics;
+    assert.equal(line.time, 100);
+    assert.deepEqual(line.words.map((w) => w.start), [0, 500, 1800]);
+  }
+});
+
+test('a positive offset and nudge up to the 24-hour boundary preserve the exact line time', () => {
+  const limit = 24 * 60 * 60 * 1000;
+  const h = offsetTap(500, false);
+  h.stamp(limit - 600); h.nudgeLine(0, 100);
+  h.apply();
+  const [line] = h.sent[0].parsedLyrics;
+  assert.equal(line.time, limit);
+  assert.equal(line.words, undefined);
+  assert.equal(h.sent[0].keepOffset, true);
+});
+
+test('undo restores signed tap order even when both times display as zero', () => {
+  for (const [first, early] of [[500, 100], [350, 100]]) for (const nudge of [false, true]) {
+    const h = offsetTap();
+    h.stamp(first); h.stamp(1000);
+    if (nudge) { h.nudgeLine(0, 100); h.nudgeLine(0, -100); }
+    h.key('Backspace');
+    h.stamp(early); // Earlier than the retained tap before clamping.
+    h.stamp(1000); h.stamp(1300); h.stamp(1800);
+    h.apply();
+    const [line] = h.sent[0].parsedLyrics;
+    assert.equal(line.time, 0);
+    assert.deepEqual(wordsOf(line), [['甲', 0, 500], ['乙', 500, 300], ['丙', 800, 500]]);
+  }
+});
+
+test('equal taps and increasing negative taps still advance after undo and opposite nudges', () => {
+  for (const [first, second] of [[500, 500], [300, 300], [100, 300], [800, 800]]) {
+    const h = offsetTap(-500, false);
+    h.stamp(first); h.stamp(1000);
+    h.nudgeLine(0, 100); h.nudgeLine(0, -100);
+    h.key('Backspace');
+    const start = Math.max(0, first - 500);
+    h.stamp(second); h.stamp(start + 1000); h.stamp(start + 1300);
+    h.apply();
+    const [line] = h.sent[0].parsedLyrics;
+    assert.equal(line.time, start);
+    assert.deepEqual(wordsOf(line), [['甲', 0, 0], ['乙', 0, 500], ['丙', 500, 300]]);
+  }
+});
+
+test('a negative first tap moved above zero rejects a stamp before its visible start', () => {
+  const h = offsetTap();
+  h.stamp(100); h.nudgeLine(0, 100);
+  h.stamp(550); // 50 ms is earlier than the shifted 100 ms line.
+  h.stamp(1100); h.stamp(1400); h.stamp(1900);
+  h.apply();
+  const [line] = h.sent[0].parsedLyrics;
+  assert.equal(line.time, 100);
+  assert.deepEqual(wordsOf(line), [['甲', 0, 500], ['乙', 500, 300], ['丙', 800, 500]]);
+});
+
+test('a negative end tap still falls back to the line duration, while an exact zero end is kept', () => {
+  for (const [end, duration] of [[400, 900], [500, 0]]) {
+    const h = offsetTap();
+    h.stamp(100); h.stamp(200); h.stamp(300); h.stamp(end);
+    h.apply();
+    assert.deepEqual(wordsOf(h.sent[0].parsedLyrics[0]), [['甲', 0, 0], ['乙', 0, 0], ['丙', 0, duration]]);
+  }
+});
+
+test('an unsent timeline edit never changes the live preview or becomes the next editor draft', () => {
+  const h = editor();
+  const before = copy(h.track);
+  h.open();
+  h.typeText(1, '不送出');
+  h.nudgeLine(0, 100);
+  h.apply();
+  assert.equal(h.modal.hidden, false);
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.toasts.at(-1), ['lyrics.timelineNotSent', 'warning']);
+  assert.deepEqual(h.previews, [], 'an unsent draft must not appear outside the editor');
+  assert.deepEqual(h.track, before, 'the original live row is still authoritative before Cancel');
+  h.cancel();
+  assert.equal(h.modal.hidden, true);
+  assert.deepEqual(h.track, before);
+  h.connect();
+  assert.deepEqual(h.sent, [], 'Cancel and reconnect do not resend');
+  h.open();
+  h.apply();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].lyrics, before.lyrics);
+  assert.deepEqual(h.sent[0].parsedLyrics.map(line => line.text), ['甲乙丙', 'Hold on', '丁戊']);
+  assert.deepEqual(h.previews, [before.lyrics]);
+});
+
+test('a locally accepted send updates only its still-owned row, not a reloaded or unrelated song', () => {
+  const run = (replaced) => {
+    const h = editor({ connected: true });
+    h.open();
+    h.typeText(1, '新的詞');
+    const another = copy(h.another);
+    const reload = { ...copy(h.track), lyrics: 'authoritative reloaded words' };
+    if (replaced) h.afterSend(() => {
+      h.state.playlist[0] = reload;
+      h.state.currentTrackIndex = 1;
+    });
+    h.apply();
+    assert.equal(h.modal.hidden, true);
+    assert.equal(h.sent.length, 1);
+    assert.equal(h.sent[0].trackId, h.track.id);
+    assert.equal(h.sent[0].keepOffset, true);
+    assert.equal(h.sent[0].edited, true);
+    assert.ok(h.sent[0].lyrics.includes('新'));
+    assert.deepEqual(h.another, another);
+    assert.equal(h.state.playlist[0].lyrics, replaced ? 'authoritative reloaded words' : h.sent[0].lyrics);
+    assert.deepEqual(h.previews, replaced ? [] : [h.sent[0].lyrics]);
+  };
+  run(false);
+  run(true);
+});
+
+test('other unsent lyric entry points still support their local preview', () => {
+  const h = editor();
+  const lyrics = '[00:01]PREVIEW';
+  const text = [{ time: 1000, text: 'PREVIEW' }];
+  assert.equal(h.previewLyrics(h.track.id, lyrics, 'lrc', text, 120), false);
+  assert.equal(h.track.lyrics, lyrics);
+  assert.equal(h.track.lyricsSource, 'manual');
+  assert.equal(h.state.currentOffsetMs, 120);
+  assert.deepEqual(h.track.parsedLyrics, text);
+  assert.deepEqual(h.previews, [lyrics]);
+  assert.deepEqual(h.sent, []);
 });

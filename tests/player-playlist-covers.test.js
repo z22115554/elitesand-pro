@@ -116,6 +116,99 @@ test('更換同大小的歌單封面也換本機網址；相同圖片仍可沿�
   assert.equal(calls.length, 3);
 });
 
+// Load the real module with a per-test FS adapter. Successful operations below
+// still use a real temporary directory; only the selected failure is injected.
+function isolatedPlaylistCovers(overrides) {
+  const file = require.resolve('../server/services/player-playlist-covers');
+  const originalRequire = require('node:module').createRequire(file);
+  const mod = { exports: {} };
+  const vm = require('node:vm');
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+    module: mod,
+    require: (id) => id === 'fs' ? { ...fs, ...overrides } : originalRequire(id),
+    URL, AbortController, Buffer, setTimeout, clearTimeout,
+  }, { filename: file });
+  return mod.exports.createPlaylistCovers;
+}
+
+for (const [fault, code, ext, bytes] of [
+  ['write', 'ENOSPC', 'png', PNG],
+  ['rename', 'EIO', 'png', PNG],
+  ['rename', 'EPERM', 'jpg', Buffer.concat([JPEG, Buffer.from([2])])],
+]) {
+  test('封面更換失敗時沿用舊圖，再成功才換：' + fault + '/' + ext, async () => {
+    const dir = freshDir('replace-fault');
+    const old = path.join(dir, 'PLsame.jpg');
+    const replacement = path.join(dir, 'PLsame.' + ext);
+    let inject = false;
+    let observedFault = 0;
+    const failWrite = () => {
+      observedFault++;
+      throw Object.assign(new Error('injected local FS failure'), { code });
+    };
+    const create = isolatedPlaylistCovers({
+      writeFileSync(file, data) {
+        if (inject && fault === 'write' && file === replacement + '.part') {
+          fs.writeFileSync(file, data.subarray(0, 2)); // Failed write may leave a partial temp.
+          failWrite();
+        }
+        return fs.writeFileSync(file, data);
+      },
+      renameSync(from, to) {
+        if (inject && fault === 'rename' && from === replacement + '.part' && to === replacement) failWrite();
+        return fs.renameSync(from, to);
+      },
+    });
+    const { fetchImpl, calls } = fakeFetch({ [GOOD(1)]: JPEG, [GOOD(2)]: bytes });
+    const covers = create({ dir, fetchImpl });
+    const sync = (n) => covers.sync([{ id: 'PLsame', thumbnailUrl: GOOD(n) }]);
+
+    assert.equal(await sync(1), true);
+    const oldUrl = covers.urlFor('PLsame');
+    inject = true;
+    assert.equal(await sync(2), false);
+    assert.equal(observedFault, 1);
+    assert.equal(covers.fileFor('PLsame'), old);
+    assert.equal(covers.urlFor('PLsame'), oldUrl);
+    assert.deepEqual(fs.readFileSync(old), JPEG);
+    if (ext !== 'jpg') assert.equal(fs.existsSync(replacement), false);
+
+    inject = false;
+    assert.equal(await sync(2), true);
+    assert.equal(covers.fileFor('PLsame'), replacement);
+    assert.notEqual(covers.urlFor('PLsame'), oldUrl);
+    assert.deepEqual(fs.readFileSync(replacement), bytes);
+    assert.deepEqual(fs.readdirSync(dir), ['PLsame.' + ext]);
+    assert.equal(await sync(2), false);
+    assert.equal(calls.length, 3, 'the failed replacement never became the current cached source');
+  });
+}
+
+test('異副檔名的新封面已提交，不會因舊檔暫時刪不掉而失去索引', async () => {
+  const dir = freshDir('replace-unlink');
+  const old = path.join(dir, 'PLedit.jpg');
+  const replacement = path.join(dir, 'PLedit.png');
+  let blockOldRemoval = false;
+  const create = isolatedPlaylistCovers({
+    unlinkSync(file) {
+      if (blockOldRemoval && file === old) throw Object.assign(new Error('injected busy old file'), { code: 'EBUSY' });
+      return fs.unlinkSync(file);
+    },
+  });
+  const { fetchImpl } = fakeFetch({ [GOOD(1)]: JPEG, [GOOD(2)]: PNG });
+  const covers = create({ dir, fetchImpl });
+  const sync = (n) => covers.sync([{ id: 'PLedit', thumbnailUrl: GOOD(n) }]);
+  assert.equal(await sync(1), true);
+  blockOldRemoval = true;
+  assert.equal(await sync(2), true);
+  assert.equal(covers.fileFor('PLedit'), replacement);
+  assert.deepEqual(fs.readFileSync(replacement), PNG);
+  assert.deepEqual(fs.readFileSync(old), JPEG);
+  await covers.clear();
+  assert.equal(covers.fileFor('PLedit'), null);
+  assert.equal(fs.existsSync(dir), false);
+});
+
 test('沒有資料夾（沒給 dataDir）：什麼都不做、不連網', async () => {
   const { fetchImpl, calls } = fakeFetch({ [GOOD(1)]: JPEG });
   const covers = createPlaylistCovers({ dir: null, fetchImpl });

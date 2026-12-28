@@ -705,6 +705,22 @@ function withFfmpegLock(job) {
   return result;
 }
 
+// A downloaded import can cancel before acquiring the lock, without ending an
+// unrelated FFmpeg job. Once started, only convertToMp3 owns process teardown.
+function queueImportConversion(job, signal) {
+  if (!signal) return withFfmpegLock(job);
+  return new Promise((resolve, reject) => {
+    const cancelQueued = () => reject(new ImportCancelledError());
+    if (signal.aborted) return cancelQueued();
+    signal.addEventListener('abort', cancelQueued, { once: true });
+    withFfmpegLock(() => {
+      signal.removeEventListener('abort', cancelQueued);
+      throwIfCancelled(signal);
+      return job();
+    }).then(resolve, reject);
+  });
+}
+
 function cleanupOwnedTemporaryDownload(videoId, outputDir) {
   if (!importTempRegistry.isValidVideoId(videoId)) return;
   try {
@@ -890,7 +906,7 @@ class AudioProcessor {
     const videoId = extractVideoId(url);
     const libraryStore = require('./library-store');
     const cacheKey = importCacheKey(videoId, importScope);
-    const prepared = options.forceReplace && duplicateImports.get(cacheKey);
+    const prepared = !options.restoreTrackId && options.forceReplace && duplicateImports.get(cacheKey);
     if (prepared) {
       try {
         throwIfCancelled(options.signal);
@@ -924,7 +940,18 @@ class AudioProcessor {
         throw Object.assign(new Error('這支影片已有另一個匯入工作'), { code: 'IMPORT_BUSY' });
       }
       log.info(`合併同影片進行中請求: ${videoId}`);
-      return active.promise;
+      try {
+        return await active.promise;
+      } catch (error) {
+        // A retired repair cannot supply an ordinary import or a different live repair.
+        // Keep coalescing, but don't tell that joiner that its own target was removed.
+        if (error?.code === 'RESTORE_TARGET_CHANGED' &&
+            (!options.restoreTrackId || options.restoreTargetCurrent?.() === true)) {
+          throw Object.assign(new Error('The shared audio repair ended before this request completed'),
+            { code: 'SHARED_AUDIO_REPAIR_ENDED' });
+        }
+        throw error;
+      }
     }
     const promise = runLiveYouTube(options, importScope, (session) => this._processYouTube(url, {
       ...options, sessionCookieArgs: session.length ? session : undefined,
@@ -996,6 +1023,9 @@ class AudioProcessor {
     // 跟那筆紀錄相符；這裡先記下舊紀錄，歌詞／歌名沿用它，不必重新搜尋歌詞、查官方時長。
     const restoreSnapshot = options.restoreTrackId ? require('./audio-restore').snapshotEntry(options.restoreTrackId) : null;
     const restoreEntry = restoreSnapshot ? require('./library-store').getEntry(options.restoreTrackId) : null;
+    if (options.restoreTrackId && (!restoreEntry || options.restoreTargetCurrent?.() !== true)) {
+      throw require('../utils/import-error').makeRestoreTargetChangedError();
+    }
     const progress = (stage, percent) => {
       log.info(`匯入階段: ${stage}${Number.isFinite(percent) ? ` ${percent}%` : ''}`);
       if (typeof this._progressEmitter === 'function') this._progressEmitter({ requestId: options.requestId, stage, percent });
@@ -1134,6 +1164,12 @@ class AudioProcessor {
           log.warn('Apple Music 官方時長查詢失敗，沿用本機解析: ' + e.message);
         }
       }
+      if (options.signal?.aborted) {
+        // Do not start any more lookups. Keep waiting for work this import already
+        // started; a result here lets the normal path still wait for audioReady.
+        await lyricsPromise;
+        return null;
+      }
       const officialDurationVerified = officialDurationSec != null && info.duration
         ? Math.abs(officialDurationSec - info.duration) <= DURATION_TOLERANCE
         : null;
@@ -1220,6 +1256,12 @@ class AudioProcessor {
     const libraryStore = options.playerCacheDir ? null : require('./library-store');
     const knownId = restoreEntry ? String(options.restoreTrackId) : info.id;
     const previousById = knownId ? libraryStore?.getEntry?.(knownId) : null;
+    if (restoreEntry && (!previousById || options.restoreTargetCurrent?.() !== true)) {
+      // The completed file's ownership may have changed outside this request. Release only
+      // this import's existing lease; do not rename, delete or register an obsolete repair.
+      downloadTask.completeTempImport?.();
+      throw require('../utils/import-error').makeRestoreTargetChangedError();
+    }
     let identifiedDuplicate;
     let reservedMedia;
     if (libraryStore && !restoreEntry && info.id && !previousById) {
@@ -1278,7 +1320,7 @@ class AudioProcessor {
       const result = { ...track, channelId: info.channelId || '' };
       // 播放模式：歌名校正與歌詞在背景跑完後補上（失敗或取消時給 null，這首就照沒有歌詞播）。
       if (detailsTask) {
-        result.lateDetails = detailsTask.then((d) => detailFields(d), (error) => {
+        result.lateDetails = detailsTask.then((d) => d ? detailFields(d) : null, (error) => {
           if (!(error instanceof ImportCancelledError)) log.warn(`播放模式背景找歌詞失敗：${error.message}`);
           return null;
         });
@@ -2490,7 +2532,7 @@ class AudioProcessor {
       }
       try {
         onProgress('正在轉換音訊');
-        const filePath = await withFfmpegLock(() => this.convertToMp3(downloaded.cleanPath, signal));
+        const filePath = await queueImportConversion(() => this.convertToMp3(downloaded.cleanPath, signal), signal);
         return { filePath, outputDir, downloadMs: downloaded.downloadMs };
       } catch (err) {
         // 取消發生在轉碼中：yt-dlp 已正常結束（上面的 aborted 分支沒走到），
@@ -2556,7 +2598,7 @@ class AudioProcessor {
 
   /** 排進共用 ffmpeg 佇列的響度量測（鐵則 12：絕不與轉碼併發跑 ffmpeg）。 */
   static measureLoudnessQueued(filePath, signal = null) {
-    return withFfmpegLock(() => this.measureLoudness(filePath, signal));
+    return queueImportConversion(() => this.measureLoudness(filePath, signal), signal);
   }
 
   static convertToMp3(inputPath, signal = null) {

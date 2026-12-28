@@ -121,12 +121,16 @@ function createJsonStore(options) {
 
   // 每類保全檔（corrupt/pre-migration）只保留最新幾份，避免反覆損毀/多次跨版遷移時無限累積。
   const MAX_PRESERVED_PER_KIND = 5;
-  function prunePreserved(fileToPreserve, kind) {
+  function prunePreserved(fileToPreserve, kind, destination) {
     try {
       const dir = path.dirname(fileToPreserve);
       const prefix = `${path.basename(fileToPreserve)}.${kind}`;
       const siblings = fs.readdirSync(dir).filter((name) => name.startsWith(prefix)).sort();
-      for (const name of siblings.slice(0, Math.max(0, siblings.length - MAX_PRESERVED_PER_KIND))) {
+      // Reserve one of the existing slots for the original we just preserved.
+      // A clock rollback or an older schema prefix may sort it before older backups.
+      const excess = Math.max(0, siblings.length - MAX_PRESERVED_PER_KIND);
+      const protectedName = path.basename(destination);
+      for (const name of siblings.filter(name => name !== protectedName).slice(0, excess)) {
         try { fs.unlinkSync(path.join(dir, name)); } catch (_) { /* best effort */ }
       }
     } catch (_) { /* best effort */ }
@@ -139,7 +143,7 @@ function createJsonStore(options) {
     const destination = uniquePath(`${fileToPreserve}.${kind}${versionPart}-${timestamp()}`);
     if (kind === 'pre-migration') fs.copyFileSync(fileToPreserve, destination, fs.constants.COPYFILE_EXCL);
     else fs.renameSync(fileToPreserve, destination);
-    prunePreserved(fileToPreserve, kind);
+    prunePreserved(fileToPreserve, kind, destination);
     return destination;
   }
 

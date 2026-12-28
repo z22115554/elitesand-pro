@@ -46,6 +46,7 @@ function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publishe
     res.set('Cache-Control', 'no-store');
     if (!req.is('application/json')) return res.sendStatus(415);
     try {
+      const reportBinding = req.params.action === 'report' ? drops.captureBinding() : null;
       const data = await drops.handle(req.params.action, req.body || {}, store());
       if (req.params.action === 'publish' && data.state === 'active') {
         usage('recordFeature', 'card_drop');
@@ -54,12 +55,13 @@ function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publishe
       const shows = getCardShows();
       if (req.params.action === 'history') data.streamStart = shows?.sessionStart?.();
       if (req.params.action === 'report') {
+        // Do not label a completed report with a newly bound channel.
+        if (!reportBinding()) return res.status(409).json({ error: '發卡帳號已變更。' });
         const { from, to } = req.body;
         data.shows = shows?.countShows?.(from,to) ?? 0;
-        data.performances = store().state().records.filter(row => {
-          const at = Date.parse(row.createdAt);
-          return at >= from && at < to;
-        }).length;
+        data.performances = store().countPerformances(from, to);
+        // The local report calculation may outlast the binding's expiry.
+        if (!reportBinding()) return res.status(409).json({ error: '發卡帳號已變更。' });
         data.reportId = shows?.cacheReport?.(data);
       }
       return res.json(data);
@@ -84,7 +86,7 @@ function mountPracticeCardRoutes(app, store = getPracticeCards, drops = publishe
       if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: '請選擇 PNG、WebP 或 JPEG 立繪。' });
       try {
         const mime = req.get('Content-Type').split(';')[0].trim().toLowerCase();
-        return res.json(store().putAsset(req.body, mime));
+        return res.json(store().putAsset(req.body, mime, { refreshUpload: true }));
       } catch (e) { return res.status(400).json({ error: e.code && !e.status ? '立繪儲存失敗' : e.message }); }
     });
 }
@@ -100,7 +102,7 @@ function stopCurrent(io) {
   if (last.preview) {
     clearTimeout(last.preview.timer);
     last.preview.socket.emit('practice-card:layout-ended', last.session);
-  }
+  } else last.socket.emit('practice-card:relay-ended', last.session);
   last.shows?.host('obs:' + last.owner, false);
   emitShow(io, { kind: 'stop', session: last.session });
 }
@@ -148,7 +150,7 @@ function startShow(io, socket, store, msg, shows, preview = false) {
   }
   stopCurrent(io);
   shows?.host('obs:' + socket.id, true);
-  const current = { owner: socket.id, session: msg.session, shows };
+  const current = { owner: socket.id, socket, session: msg.session, shows };
   active.set(io, current);
   if (recipients) current.recipients = recipients;
   if (preview) {
@@ -265,6 +267,12 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
     stopCurrent(io);
     shows.tick(); // A paid audience entry keeps the existing requeue policy.
   };
+  // A validated practice overlay reset clears the preview in every source.
+  // Release that same preview's owner and timer instead of holding the queue
+  // until the two-minute safety timeout.
+  shows.stopLayoutPreview = () => {
+    if (active.get(io)?.preview) stopCurrent(io);
+  };
   shows.controlState = controlState;
   shows.syncLayout = layout => {
     if (rendering) emitShow(io, { kind: 'layout', session: rendering.session, layout });
@@ -299,7 +307,15 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
       if (typeof ack !== 'function') return;
       try {
         const data = fn(store(), payload || {});
-        if (mutates && !data?.reused) io.to(CONTROL_ROOM).emit('practice-card:changed', { action });
+        if (mutates && !data?.reused) {
+          const change = { action };
+          if (action === 'update') {
+            const keys = Object.keys(payload || {});
+            if (keys.length && keys.every(k => ['obsX','obsY','obsScale'].includes(k)) &&
+                [data.obsX,data.obsY,data.obsScale].every(Number.isFinite)) change.layoutV1 = layoutOf(data);
+          }
+          io.to(CONTROL_ROOM).emit('practice-card:changed', change);
+        }
         ack({ ok: true, data });
       } catch (e) {
         ack({ ok: false, error: e.code && !e.status ? '演唱收藏操作失敗' : e.message });
@@ -350,6 +366,7 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
     const { card, reused } = s.issue(data);
     return { card: { id: card.id }, reused };
   }, true);
+  add('issue-receipt', (s, { eventId }) => s.issueReceipt(eventId));
   add('prepare', (s, { id }) => displayCard(s.get(id)));
   add('open', (s, { id }) => {
     const card = displayCard(s.open(id));
@@ -361,11 +378,14 @@ function registerPracticeCards(io, socket, store = getPracticeCards, shows) {
 
   socket.on('practice-card:relay', msg => {
     if (typeof msg?.session !== 'string' || !msg.session || msg.session.length > 128) return;
-    if (msg.kind !== 'stop' && shows?.emergencyHidden?.()) return;
     if (msg.kind === 'start') {
-      try { startShow(io, socket, store(), msg, shows); } catch (_) { /* A missing record cannot start a show. */ }
+      try {
+        if (!shows?.emergencyHidden?.() && startShow(io, socket, store(), msg, shows)) return;
+      } catch (_) { /* A missing record cannot start a show. */ }
+      socket.emit('practice-card:relay-ended', msg.session);
       return;
     }
+    if (msg.kind !== 'stop' && shows?.emergencyHidden?.()) return;
     const current = active.get(io);
     if (!current || current.owner !== socket.id || current.session !== msg.session || !movements.has(msg.kind)) return;
     if (msg.kind === 'stop') return stopCurrent(io);

@@ -58,7 +58,10 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
       }catch(e){frame?.close();ipcRenderer.send('stage-diagnostic','receiver-error',{reason:'import'})}
       finally{tex.release()}
     });
+    let inheritedBlack=false;
     contextBridge.exposeInMainWorld('StageGpu',{
+      // The private desktop document allows only same-origin child frames.
+      externalKeyPages:false,
       eyeOpen(){
         if(!navigator.userActivation?.isActive)return Promise.resolve(false);
         return ipcRenderer.invoke('stage-eye','open');
@@ -79,9 +82,15 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
       reportPreview(value){ipcRenderer.send('stage-preview',value)},
       onPlayback(fn){
         if(typeof fn!=='function')return;
-        ipcRenderer.on('stage-playback',(_,packet)=>fn(packet));
+        ipcRenderer.on('stage-playback',(_,packet)=>{
+          if(packet?.type==='manual-black-handoff'){inheritedBlack=true;return}
+          fn(packet);
+        });
         ipcRenderer.send('stage-listening');
       },
+      // Another track revision can arrive before desk.js consumes the first handoff.
+      manualBlackHandoff(consume=false){const hold=inheritedBlack;if(consume===true)inheritedBlack=false;return hold},
+      reloadInBlack(){return ipcRenderer.invoke('stage-track-reload-black')},
       transport(action,seconds,version){
         if(action==='seek'){
           if((!navigator.userActivation?.isActive&&!(seekUntil>performance.now()))||

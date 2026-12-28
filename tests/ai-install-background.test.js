@@ -44,6 +44,7 @@ function panel(server, storage = new Map()) {
         return response(snapshot);
       }
       if (url.startsWith('/api/ai-storage/preflight')) return response({});
+      if (url === '/api/ai-separation/audio-tools' && server.audioTools) return response(server.audioTools);
       throw new Error(url);
     },
     PinAuth: { fetchWithPin: (url) => server.post(url) },
@@ -301,6 +302,258 @@ test('伺服器在同一輪完成 FFmpeg 與 Python，FFmpeg 下載中可獨立�
 });
 
 
+
+function deferredInstallValue() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function createBundleWithSharedWebgpu() {
+  const bundleSource = fs.readFileSync(path.join(__dirname, '../server/services/ai-separation-bundle.js'), 'utf8');
+  const providerSource = fs.readFileSync(path.join(__dirname, '../server/services/webgpu-runtime-provider.js'), 'utf8');
+  const begin = providerSource.indexOf('async function downloadModel(');
+  const end = providerSource.indexOf('  downloadInFlight = (async', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const joined = deferredInstallValue(), independent = deferredInstallValue();
+  const forbid = () => { throw new Error('unexpected real provider work'); };
+  // Use the provider's actual return-the-existing-owner path. Its independent
+  // operation is inert and not governed by this bundle's AbortSignal.
+  const join = vm.runInNewContext(providerSource.slice(begin, end) + "\nthrow Error('expected existing owner');\n}\ndownloadModel", {
+    downloadInFlight: independent.promise, fetchToFile: forbid, inspectDiskSpace: forbid,
+  });
+  let coreModel = false, savedWebgpu = false, bundleSignal = null, toolsReady = true;
+  const followUps = [];
+  const noop = () => {};
+  const dependencies = {
+    '../utils/primary-model-error': { describePrimaryModelError: noop },
+    '../utils/webgpu-model-error': { webgpuModelDiagnostic: () => ({ reason: 'fixture backup model unavailable' }) },
+    './ai-runtime-provider': {
+      isAvailable: () => true, isModelAvailable: () => coreModel, cleanInterruptedRuntime: noop,
+      macSupport: () => ({ supported: true }),
+      async downloadPrimaryModel() { coreModel = true; },
+      async installPracticePitchModel() { followUps.push('first'); },
+    },
+    './align-runtime-provider': { autoInstall() { followUps.push('second'); } },
+    './webgpu-runtime-provider': {
+      isAvailable: () => savedWebgpu,
+      downloadModel(args) {
+        bundleSignal = args.abortSignal;
+        joined.resolve();
+        return join(args);
+      },
+    },
+    '../utils/logger': { createLogger: () => ({ warn: noop, info: noop }) },
+    './disk-space': { inspectDiskSpace: () => ({ known: false }) },
+    '../utils/app-paths': { aiDataDir: 'fixture', assertAiStorageWritable: noop },
+    './ffmpeg-provider': { resolveFfmpegPaths: () => ({ ffmpeg: 'fixture', ffprobe: 'fixture', source: 'config' }) },
+    '../utils/tool-probe': { probeTool: async () => ({ state: toolsReady ? 'ok' : 'error' }) },
+    './mac-beta-diagnostics': {},
+  };
+  const mod = { exports: {} };
+  vm.runInNewContext(bundleSource, {
+    module: mod, AbortController, process: { platform: 'win32', arch: 'x64' },
+    require(name) {
+      assert.ok(Object.hasOwn(dependencies, name), name);
+      return dependencies[name];
+    },
+  });
+  return {
+    bundle: mod.exports, joined: joined.promise, independent: independent.promise, followUps,
+    bundleSignal: () => bundleSignal,
+    availableWebgpu: () => savedWebgpu,
+    makeCoreUnavailable() { coreModel = false; },
+    setToolsReady(value) { toolsReady = value; },
+    succeed() { savedWebgpu = true; independent.resolve({ ok: true }); },
+    fail() { independent.reject(Object.assign(new Error('fixture shared failure'), { code: 'FIXTURE' })); },
+  };
+}
+
+test('an explicitly cancelled bundle stays cancelled when shared WebGPU work succeeds or fails', async () => {
+  for (const succeeds of [true, false]) {
+    const f = createBundleWithSharedWebgpu();
+    const outcome = f.bundle.downloadBundle().then(result => ({ result }), error => ({ error }));
+    await f.joined;
+    assert.equal(f.bundle.getStatus().phase, 'webgpu-model');
+    assert.equal(f.bundle.cancelBundle().ok, true);
+    assert.equal(f.bundleSignal().aborted, true);
+    assert.equal(f.bundle.getStatus().cancelling, true);
+    assert.deepEqual(f.followUps, []);
+    if (succeeds) {
+      f.succeed();
+      assert.equal((await f.independent).ok, true);
+    } else {
+      f.fail();
+      await assert.rejects(f.independent, { code: 'FIXTURE' });
+    }
+    assert.equal((await outcome).error?.code, 'CANCELLED');
+    await settle();
+    assert.equal(f.availableWebgpu(), succeeds);
+    assert.equal(f.bundle.getStatus().available, true, 'already-installed core is retained');
+    assert.equal(f.bundle.getStatus().stage, 'cancelled');
+    assert.deepEqual(f.followUps, []);
+    assert.equal(f.bundle.cancelBundle().reason, 'not-running');
+    assert.equal((await f.bundle.downloadBundle()).alreadyAvailable, true);
+    assert.equal(f.bundle.getStatus().stage, 'cancelled', 'readiness reuse does not rewrite the cancelled install history');
+    assert.deepEqual(f.followUps, [], 'fresh explicit readiness reuse does not reinstall anything');
+  }
+});
+
+test('shared WebGPU normal success or optional failure still ends the uncancelled bundle normally', async () => {
+  for (const succeeds of [true, false]) {
+    const f = createBundleWithSharedWebgpu();
+    const outcome = f.bundle.downloadBundle();
+    await f.joined;
+    if (succeeds) f.succeed(); else f.fail();
+    assert.equal((await outcome).ok, true);
+    await settle();
+    const status = f.bundle.getStatus();
+    assert.equal(status.stage, 'done');
+    assert.equal(status.webgpuUnavailable, succeeds ? null : 'fixture backup model unavailable');
+    assert.deepEqual(f.followUps, ['first', 'second']);
+    assert.equal(f.bundle.cancelBundle().reason, 'not-running');
+    assert.equal(f.bundle.getStatus().stage, 'done');
+  }
+});
+
+const bundleDownload = '/api/ai-separation/bundle/download';
+const bundleCancel = '/api/ai-separation/bundle/cancel';
+
+function bundlePostFixture(f) {
+  const source = fs.readFileSync(path.join(__dirname, '../server/routes/api/separation.js'), 'utf8');
+  const begin = source.indexOf("router.post('/ai-separation/bundle/download'");
+  const end = source.indexOf('\n// 只讀進度', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const handlers = new Map(), calls = [];
+  let holdNext = null;
+  const noop = () => {};
+  const requirePin = () => { throw Error('fixture does not run middleware'); };
+  vm.runInNewContext(source.slice(begin, end), {
+    router: { post(path, pin, handler) { assert.equal(pin, requirePin); handlers.set('/api' + path, handler); } },
+    requirePin,
+    aiSeparationBundle: f.bundle,
+    macBetaDiagnostics: { milestone: noop, classifySeparationInstallError: noop },
+    describePrimaryModelError: () => null,
+    log: { error: noop },
+    process: { platform: 'win32' },
+  });
+  return {
+    get status() { return f.bundle.getStatus(); },
+    get audioTools() { return { ready: true }; },
+    calls,
+    holdNextDownloadReply() {
+      assert.equal(holdNext, null);
+      const seen = deferredInstallValue(), released = deferredInstallValue();
+      holdNext = { seen, released };
+      return { seen: seen.promise, release: released.resolve };
+    },
+    async post(url) {
+      assert.ok(handlers.has(url), url);
+      calls.push(url);
+      const hold = url === bundleDownload ? holdNext : null;
+      if (hold) holdNext = null;
+      let code = 200, value;
+      const res = { status(status) { code = status; return this; }, json(body) { value = body; } };
+      await handlers.get(url)({}, res);
+      if (hold) { hold.seen.resolve(value); await hold.released.promise; }
+      return response(value, code < 400);
+    },
+  };
+}
+
+async function cancelledWaitingPanel() {
+  const f = createBundleWithSharedWebgpu();
+  const server = bundlePostFixture(f);
+  const ui = panel(server);
+  await settle();
+  let result;
+  const original = ui.api.ensureReady().then(value => { result = value; return value; });
+  await settle();
+  ui.confirm.onclick();
+  await f.joined;
+  await settle();
+  await ui.poll();
+  assert.equal(ui.modal.hidden, false);
+  await ui.cancel.onclick();
+  assert.equal(ui.cancel.textContent, 'aiInstall.cancelConfirm');
+  await ui.cancel.onclick();
+  assert.equal(server.calls.filter(url => url === bundleCancel).length, 1);
+  f.succeed();
+  await settle();
+  assert.equal(f.bundle.getStatus().stage, 'cancelled');
+  assert.equal(f.bundle.getStatus().available, true);
+  assert.equal(result, undefined);
+  assert.equal(ui.modal.hidden, false);
+  assert.equal(ui.stage.textContent, 'aiInstall.cancelled');
+  assert.equal(ui.confirm.disabled, false);
+  assert.equal(ui.confirm.textContent, 'aiInstall.retry');
+  return { f, server, ui, original, result: () => result };
+}
+
+test('the same cancelled modal waits for its own successful explicit Retry with already-ready core', async () => {
+  const { f, server, ui, original, result } = await cancelledWaitingPanel();
+  const reply = server.holdNextDownloadReply();
+  ui.confirm.onclick();
+  try {
+    const body = await reply.seen;
+    assert.equal(body.ok, true);
+    assert.equal(body.alreadyAvailable, true);
+    await ui.poll();
+    assert.equal(result(), undefined);
+    assert.equal(ui.modal.hidden, false);
+    assert.equal(ui.confirm.disabled, true);
+  } finally {
+    reply.release();
+  }
+  await settle();
+  assert.equal(result(), true, 'only this modal\'s own successful Retry releases its wait');
+  assert.equal(await original, true);
+  assert.equal(ui.modal.hidden, true);
+  assert.equal(f.bundle.getStatus().stage, 'cancelled');
+  assert.deepEqual(server.calls, [bundleDownload, bundleCancel, bundleDownload]);
+  assert.deepEqual(f.followUps, []);
+});
+
+test('another panel’s ready check or later finished install cannot auto-resume a cancelled waiter', async () => {
+  const { f, server, ui, original, result } = await cancelledWaitingPanel();
+  assert.equal((await (await server.post(bundleDownload)).json()).alreadyAvailable, true);
+  await ui.poll();
+  assert.equal(result(), undefined);
+  assert.equal(ui.modal.hidden, false);
+  // Simulate another legitimate install after the core becomes unavailable.
+  f.makeCoreUnavailable();
+  assert.equal((await (await server.post(bundleDownload)).json()).ok, true);
+  assert.equal(f.bundle.getStatus().stage, 'done');
+  await ui.poll();
+  assert.equal(result(), undefined);
+  assert.equal(ui.modal.hidden, false);
+  assert.equal(ui.stage.textContent, 'aiInstall.cancelled');
+  await ui.cancel.onclick();
+  assert.equal(await original, false);
+  assert.equal(await ui.api.ensureReady(), true, 'a fresh separate action can use the currently ready core');
+  assert.deepEqual(server.calls, [bundleDownload, bundleCancel, bundleDownload, bundleDownload]);
+});
+
+test('same-modal Retry failure does not resume a cancelled waiter; a later successful Retry does', async () => {
+  const { f, ui, server, result } = await cancelledWaitingPanel();
+  f.setToolsReady(false);
+  ui.confirm.onclick();
+  await settle();
+  assert.equal(f.bundle.getStatus().errorCode, 'FFMPEG_CONFIG_UNAVAILABLE');
+  assert.equal(ui.modal.hidden, false);
+  assert.equal(ui.confirm.disabled, false);
+  assert.equal(ui.confirm.textContent, 'aiInstall.retry');
+  assert.equal(result(), undefined);
+  f.setToolsReady(true);
+  ui.confirm.onclick();
+  await settle();
+  assert.equal(result(), true);
+  assert.equal(ui.modal.hidden, true);
+  assert.equal(f.bundle.getStatus().stage, 'idle', 'normal ready retry still resets a prior audio-tool error');
+  assert.deepEqual(server.calls, [bundleDownload, bundleCancel, bundleDownload, bundleDownload]);
+  assert.deepEqual(f.followUps, []);
+});
+
 for (const allowQuit of [true, false]) {
   test(allowQuit ? 'Electron 安裝中選仍要關閉才退出' : 'Electron 閒置時直接結束', async () => {
     const { EventEmitter } = require('node:events');
@@ -442,6 +695,6 @@ test('面板關閉確認顯示安裝警語，並把兩個選擇送回 Electron',
   quit.click();
   assert.deepEqual(decisions, ['cancel', 'elitesand:quitting', 'quit']);
   incomingRequest(false);
-  assert.equal(warning.textContent, 'electron-close-description');
+  assert.match(warning.textContent, /^確認關閉會停止本機服務/);
   assert.equal(element('electron-close-to-tray').hidden, false);
 });

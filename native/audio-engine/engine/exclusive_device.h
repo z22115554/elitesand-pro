@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include "device.h"
 
 namespace es { namespace engine {
 
@@ -23,6 +24,6 @@ class ExclusiveCallbacks {
 // Invoke from a dedicated thread. Uses only the exact wasapi: endpoint IDs.
 // Returns true on requested stop. Both endpoints are released before return.
 bool runExclusiveDevice(const std::string& inputId, const std::string& outputId,
-                        ExclusiveCallbacks& cb, std::string& error);
+                        ExclusiveCallbacks& cb, std::string& error, DeviceFailure& reason);
 
 }}  // namespace es::engine

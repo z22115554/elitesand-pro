@@ -482,8 +482,8 @@
 
   function applySetlistPreviewSize() {
     // 編輯固定使用 1920×1080；保留使用者選擇與期間發現的 OBS 尺寸，退出後才套用。
-    const effectiveSize = setlistPreviewEditing ? '16x9' : setlistPreviewSize;
-    const size = SETLIST_PREVIEW_SIZES[effectiveSize] || SETLIST_PREVIEW_SIZES['16x9'];
+    const effectiveSize = setlistPreviewEditing || !SETLIST_PREVIEW_SIZES[setlistPreviewSize] ? '16x9' : setlistPreviewSize;
+    const size = SETLIST_PREVIEW_SIZES[effectiveSize];
     document.querySelectorAll('.setlist-preview-wrap').forEach((wrap) => {
       wrap.style.aspectRatio = `${size.w} / ${size.h}`;
       wrap.style.setProperty('--preview-w', `${size.w}px`);
@@ -532,7 +532,7 @@
       for (let i = setlistPreviewButtons.length - 1; i >= 0; i -= 1) {
         if (setlistPreviewButtons[i].dataset.setlistPreviewSize === 'obs') { setlistPreviewButtons[i].remove(); setlistPreviewButtons.splice(i, 1); }
       }
-      if (setlistPreviewSize === 'obs') setlistPreviewSize = '16x9';
+      // 暫無 OBS 來源只改有效預覽尺寸；來源重現時仍跟隨原本選擇的實際尺寸。
       applySetlistPreviewSize();
       return;
     }
@@ -789,6 +789,7 @@
     }
   }
   // 依目前版型「能動什麼顯示什麼」：data-sl-scope 列出適用類別
+  let lastControlsLayout, lastControlsSingleMode;
   function syncSetlistControlsForLayout() {
     const cat = setlistCategory();
     const layout = setlistLayoutSel ? setlistLayoutSel.value : 'classic';
@@ -821,6 +822,12 @@
       card.classList.toggle('sl-field-unsupported', ![...card.querySelectorAll('input,select')].some(
         (control) => !card.contains(control.closest('[hidden]')) && !control.closest('.sl-field-unsupported:not(details)')
       ));
+    }
+    // 本機與遠端換版都經過這裡。等欄位可見性同步完成後重搜，避免相同狀態反覆重排。
+    if (layout !== lastControlsLayout || singleMode !== lastControlsSingleMode) {
+      lastControlsLayout = layout;
+      lastControlsSingleMode = singleMode;
+      window.OutputSlim?.refreshSetlistSearch?.();
     }
   }
 
@@ -1284,7 +1291,7 @@
       const terms = query.split(/\s+/).filter(Boolean);
       let matches = 0;
       searchSections.forEach((section) => {
-        const availableForLayout = section.style.display !== 'none' && !section.hidden;
+        const availableForLayout = section.style.display !== 'none' && !section.hidden && !section.classList.contains('sl-field-unsupported');
         const visible = availableForLayout && terms.some((term) => section.textContent.toLocaleLowerCase().includes(term));
         section.classList.toggle('is-search-hidden', !visible);
         if (visible) { section.open = true; matches += 1; }

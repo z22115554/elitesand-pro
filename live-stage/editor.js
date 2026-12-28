@@ -47,7 +47,7 @@ function refreshEditor(){
  }
  print('edTime',(draft.seconds*at/1000).toFixed(1)+' / '+draft.seconds+' s');
  print('testCam',playAt===null?'試播':'暫停');
- print('record',recordAt===null?'錄製運鏡':'停止錄製');
+ print('record',recordAt!==null?'停止錄製':playAt!==null?'停止試播（再按錄製）':'錄製運鏡');
  press('record',recordAt!==null);
  const dots=$('dots'),key=draft.keys.find(k=>k.at===at);
  $('remove').disabled=!key||draft.keys.length<2;
@@ -225,6 +225,12 @@ function validatePack(data){
  valid(count>=BASE_CAMS&&count<=MAX_CAMS);
  // Prior packs have no wall or typography fields. Keep existing source choices.
  const values=data.version===1?{...baseline,...data.opts}:{atmosphere:'auto',showPalette:'auto',...data.opts};
+ // Accept only the catalog's documented legacy venue names. Normalize
+ // before field validation, so the rest of a saved setup can survive.
+ if(typeof values.place==='string'&&!Object.hasOwn(places,values.place)){
+   const place=canonicalStagePlace(values.place);
+   if(place)values.place=place
+ }
  if(['windowText','riseText','tunnelText'].includes(values.typeStyle))values.typeStyle='auto';
  // Earlier v2 desks saved a factory hard cut as the manual AUTO transition when returning to Follow Style.
  if(data.version===2&&values.transition==='cut'&&values.autoCut==='style'&&Object.hasOwn(styles,values.style)&&styles[values.style].transition==='cut')
@@ -274,7 +280,7 @@ function validatePack(data){
 }
 function persist(){
  try{localStorage.setItem(storePrefix+'desk',JSON.stringify({...config(),defaultPlace:'tidal'}))}
- catch{notice('瀏覽器無法記住設定，可從風格庫匯出')}
+ catch{notice('瀏覽器無法記住設定，可從風格庫匯出');return false}
 }
 function restoreConfig(){
  try{
@@ -289,7 +295,10 @@ function restoreConfig(){
  }catch{notice('未能讀取試作設定，已載入預設值')}
 }
 function applyPack(data){
- const parsed=validatePack(data);opts=parsed.opts;rigs=parsed.rigs;
+ const parsed=validatePack(data);
+ // Replay restores its camera bank on stop, but a style remap writes song cues immediately.
+ if(typeof session!=='undefined'&&session.play){print('packMsg','請先停止重播分鏡，再套用風格。');return}
+ opts=parsed.opts;rigs=parsed.rigs;
  window.ProShow?.drop('palette');
  reindexCameras();remapShowCams();
  makeShow(true);release();rebuildSources();syncControls();$('packs').close();notice('已套用風格')
@@ -303,6 +312,7 @@ function initPacks(){
        const id=localStorage.key(i);if(!id.startsWith(storePrefix+'user.'))continue;
        const name=id.slice((storePrefix+'user.').length);
        const row=el('div'),use=el('button',name),del=el('button','移除');
+       use.setAttribute('translate','no'); // The user-authored style name is data, not UI copy.
        use.onclick=()=>{try{applyPack(JSON.parse(localStorage.getItem(id)))}catch{print('packMsg','無法讀取這份風格')}};
        del.onclick=()=>{if(confirm('從這個瀏覽器移除「'+name+'」？')){localStorage.removeItem(id);savedItems()}};
        row.append(use,del);list.append(row)

@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, waitForTermination } = require('../utils/owned-process');
 const ffmpegProvider = require('./ffmpeg-provider');
 const { createLogger } = require('../utils/logger');
 
@@ -75,9 +75,16 @@ function decodePeaks(sourcePath) {
     const acc = createPeakAccumulator(Math.round(SAMPLE_RATE / RATE));
     let total = 0;
     const limit = MAX_SECONDS * SAMPLE_RATE * 2;
-    const child = spawn(ffmpegProvider.getFfmpegPath(),
-      ['-hide_banner', '-nostats', '-i', sourcePath, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', '-'],
-      { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let child;
+    try {
+      child = spawn(ffmpegProvider.getFfmpegPath(),
+        ['-hide_banner', '-nostats', '-i', sourcePath, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', '-'],
+        { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (error) {
+      // The shared manager rejects queued work after graceful shutdown starts.
+      if (error?.code === 'IMPORT_CANCELLED') return resolve(null);
+      throw error;
+    }
     const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
     let aborted = false;
     child.stdout.on('data', (chunk) => {
@@ -87,9 +94,11 @@ function decodePeaks(sourcePath) {
       acc.push(chunk);
     });
     child.on('error', () => { clearTimeout(timer); resolve(null); });
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       clearTimeout(timer);
-      if (aborted || code !== 0) { resolve(null); return; }
+      const termination = await waitForTermination(child);
+      // An owned shutdown can leave partial PCM even if the decoder exits with code 0.
+      if (termination || aborted || code !== 0) { resolve(null); return; }
       const peaks = acc.finish();
       resolve(peaks.length ? peaks : null);
     });

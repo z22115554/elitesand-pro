@@ -64,6 +64,10 @@ function toUnreachableErrorIfAll(attemptErrors, fallback) {
   return error;
 }
 
+function makeRestoreTargetChangedError() {
+  return Object.assign(new Error('The original audio repair target is no longer current'), { code: 'RESTORE_TARGET_CHANGED' });
+}
+
 function classifyImportError(error, options) {
   const result = classifyFailure(error);
   if (!options?.useAccount && !options?.cookieBrowser) return result;
@@ -95,6 +99,12 @@ function classifyFailure(error) {
 function classifyOne(error) {
   const technical = String(error?.message || error || '').trim();
   const code = String(error?.code || '').toUpperCase();
+  if (code === 'RESTORE_TARGET_CHANGED') {
+    return { code, status: 409, message: '原本要補回的歌曲紀錄已移除或更換，未補回音檔。請重新選擇歌曲。', retryable: false, technical: '' };
+  }
+  if (code === 'SHARED_AUDIO_REPAIR_ENDED') {
+    return { code, status: 409, message: '共用的音檔補回已中止，本次操作未完成。需要時請重新提交。', retryable: true, technical: '' };
+  }
   if (error?.ffmpegStage === 'convert' && Object.hasOwn(FFMPEG_CONVERT_MESSAGES, code)) {
     const [status, message, recovery] = FFMPEG_CONVERT_MESSAGES[code];
     return { code, status, message, recovery, retryable: true, technical: '' };
@@ -177,6 +187,8 @@ function classifyOne(error) {
  */
 const TELEMETRY_CODE_BY_IMPORT_CODE = {
   IMPORT_CANCELLED: null,
+  RESTORE_TARGET_CHANGED: null,
+  SHARED_AUDIO_REPAIR_ENDED: null,
   DISK_FULL: 'disk_full',
   YOUTUBE_AUTH_REQUIRED: 'ytdlp_auth_required',
   YOUTUBE_ACCOUNT_REQUIRED: 'ytdlp_auth_required',
@@ -199,4 +211,4 @@ function toImportTelemetryCode(classifiedCode) {
   return classifiedCode; // 未知碼原樣交給 mapError()，會被歸類 'other'
 }
 
-module.exports = { makeFfmpegConversionError, classifyImportError, toImportTelemetryCode, isNetworkOfflineError, isYouTubeUnreachable, toUnreachableErrorIfAll };
+module.exports = { makeRestoreTargetChangedError, makeFfmpegConversionError, classifyImportError, toImportTelemetryCode, isNetworkOfflineError, isYouTubeUnreachable, toUnreachableErrorIfAll };

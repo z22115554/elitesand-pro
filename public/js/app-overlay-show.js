@@ -12,6 +12,7 @@
   const outputSelect = el('overlay-show-output');
   const sourceUrl = el('overlay-show-source-url');
   let savedOutput = 'lyrics';
+  let confirmedRaidEnabled = null;
 
   const fields = {
     raidEnabled: el('overlay-show-raid-enabled'),
@@ -33,7 +34,11 @@
     if (!settings) return;
     savedOutput = settings.output === 'standalone' ? 'standalone' : 'lyrics';
     if (outputSelect) outputSelect.value = savedOutput;
-    if (fields.raidEnabled) fields.raidEnabled.checked = !!settings.raid?.enabled;
+    if (fields.raidEnabled) {
+      const enabled = settings.raid?.enabled;
+      confirmedRaidEnabled = typeof enabled === 'boolean' ? enabled : null;
+      fields.raidEnabled.checked = !!enabled;
+    }
     if (fields.raidMin && document.activeElement !== fields.raidMin) fields.raidMin.value = settings.raid?.minViewers ?? 1;
     if (fields.raidSeconds && document.activeElement !== fields.raidSeconds) fields.raidSeconds.value = settings.raid?.durationSec ?? 7;
     if (fields.postcardSeconds && document.activeElement !== fields.postcardSeconds) fields.postcardSeconds.value = settings.postcard?.durationSec ?? 10;
@@ -62,14 +67,22 @@
   }
 
   function save(patch) {
-    SocketClient.sendWithCallback('overlay-show:settings:update', patch, (result) => {
+    const disablingConfirmedRaid = patch.raid?.enabled === false && confirmedRaidEnabled === true;
+    let sending = true;
+    SocketClient.sendWithCallback('overlay-show:settings:update', patch, (result, transport) => {
       if (!result?.ok) {
+        // Only the local, synchronous not-sent reply can restore the confirmed switch.
+        if (sending && transport?.code === 'DISCONNECTED' && disablingConfirmedRaid
+            && confirmedRaidEnabled === true && fields.raidEnabled?.checked === false) {
+          fields.raidEnabled.checked = true;
+        }
         if (outputSelect && patch.output) outputSelect.value = savedOutput;
         toast(t('overlayShow.saveFailed'), 'error');
         return;
       }
       render(result.settings); // 伺服器夾過範圍後的值才是真值
     });
+    sending = false;
   }
 
   function load() {

@@ -42,13 +42,19 @@
       ? document.querySelector(`#player-mode-screen ${playerSelector}`) : liveButton;
   }
 
+  function seekShortcut(seconds) {
+    const player = window.PlayerMode;
+    if (player?.handleSeekShortcut?.(seconds) || player?.isActive?.()) return;
+    shared.seekBy?.(seconds);
+  }
+
   const RUN = {
     'play-toggle': (event) => event && typeof shared.clickPlayFromControl === 'function'
       ? shared.clickPlayFromControl(event) : click(dom.btnPlay),
     next: () => click(dom.btnNext),
     prev: () => click(dom.btnPrev),
-    'seek-forward': () => shared.seekBy && shared.seekBy(5),
-    'seek-back': () => shared.seekBy && shared.seekBy(-5),
+    'seek-forward': () => seekShortcut(5),
+    'seek-back': () => seekShortcut(-5),
     'volume-up': () => showVolume(shared.adjustVolume && shared.adjustVolume(10)),
     'volume-down': () => showVolume(shared.adjustVolume && shared.adjustVolume(-10)),
     'mute-toggle': () => showVolume(shared.toggleMute && shared.toggleMute()),
@@ -174,6 +180,13 @@
     const typing = H.isTypingTarget(event.target);
     // 正在打字時，只有帶 Ctrl/Alt/Win 的組合鍵有效；空白鍵、方括號這類單鍵要留給輸入框。
     if (typing && !(parsed.mods.has('Ctrl') || parsed.mods.has('Alt') || parsed.mods.has('Meta'))) return;
+    // 直播清單的「清除全部」要走原生按鈕與現有確認，不觸發播放快捷鍵。
+    const clear = dom.btnPlaylistClear;
+    if (combo === 'Space' && !event.repeat && clear &&
+        event.target === clear && document.activeElement === clear &&
+        clear.matches('button:enabled') && clear.closest('.view.is-active[data-view="karaoke"]') &&
+        !clear.closest('[hidden], [inert]') && clear.getClientRects().length > 0 &&
+        findInApp(combo) === 'play-toggle') return;
     // 在批次選取的勾選框上，空白鍵交給瀏覽器勾選，不要讓直播意外起播或暫停。
     if (combo === 'Space' && event.target?.type === 'checkbox'
         && event.target.classList?.contains('pi-select') && dom.playlist?.contains(event.target)) return;
@@ -186,6 +199,9 @@
         (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight') &&
         event.target === document.activeElement && event.target?.matches?.('#pc-view-body .pc-layout-canvas')) return;
     if (isVocalAction(id) && (!vocalAvailable || (typing && !roleSelector(event.target)))) return;
+    // 讓主播用空白鍵勾選或取消「留言上畫面」，不切換直播播放狀態。
+    if (combo === 'Space' && id === 'play-toggle' && event.target === document.activeElement &&
+        event.target?.matches?.('#public-request-pending-list input[type="checkbox"][data-postcard-toggle]:enabled')) return;
     // 焦點在緊急隱藏時，Space 要按下這顆原生按鈕，不能誤觸播放／暫停。
     if (combo === 'Space' && id === 'play-toggle' && dom.btnEmergency && event.target === dom.btnEmergency) return;
     // The card theatre focuses native Flip / Skip buttons as its phase changes.

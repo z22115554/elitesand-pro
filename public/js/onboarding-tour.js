@@ -368,6 +368,9 @@
   }));
   const ADVANCED_STEPS = [...ADVANCED_LYRICS_STEPS, ...ADVANCED_OBS_STEPS, ...ADVANCED_LIVE_STEPS];
 
+  // A modeless dialog can also have [open]. Only a top-layer modal should take the tour's focus.
+  const blockingModalSelector = root.CSS?.supports?.('selector(dialog:modal)')
+    ? '[aria-modal="true"], dialog:modal' : '[aria-modal="true"]';
   const dom = {};
   let basicState = loadState();
   let advancedLyricsState = loadAdvancedLyricsState();
@@ -599,7 +602,7 @@
       modalObserver.observe(document.body, {
         subtree: true,
         attributes: true,
-        attributeFilter: ['hidden', 'class', 'aria-hidden'],
+        attributeFilter: ['hidden', 'class', 'aria-hidden', 'open'],
       });
     }
     maybeStartPageTour();
@@ -642,14 +645,7 @@
   function isSafeToInterrupt() {
     const audio = document.getElementById('audio-player');
     if (audio && !audio.paused && !audio.ended) return false;
-    // :not([hidden]) only checks the element itself; dormant modal templates
-    // are usually hidden via an ancestor wrapper instead, so this must match
-    // findBlockingModal()'s actual-visibility check or it always sees "blocked".
-    const blocking = Array.from(document.querySelectorAll('[aria-modal="true"]'))
-      .some((el) => !el.closest('#tour-welcome, #tour-root, #tour-complete')
-        && !el.hidden
-        && el.getClientRects().length);
-    return !blocking;
+    return !findBlockingModal();
   }
 
   function postponeWelcome() {
@@ -1492,14 +1488,16 @@
   }
 
   function findBlockingModal() {
-    return Array.from(document.querySelectorAll('[aria-modal="true"]')).find((element) => (
+    return Array.from(document.querySelectorAll(blockingModalSelector)).find((element) => (
       !element.closest('#tour-welcome, #tour-root, #tour-complete')
       && !element.hidden
       && element.getClientRects().length
     )) || null;
   }
 
-  function handleBlockingModalChange() {
+  function handleBlockingModalChange(records) {
+    // The same open attribute also toggles ordinary <details> sections.
+    if (records?.length && records.every(r => r.attributeName === 'open' && r.target.tagName !== 'DIALOG')) return;
     maybeStartPageTour();
     if (!active) return;
     const editingPortrait = tourKind === 'cardPool' && document.querySelector('#pc-view-tabs[data-pool-edit]');

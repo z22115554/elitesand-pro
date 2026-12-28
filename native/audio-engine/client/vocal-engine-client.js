@@ -13,10 +13,11 @@ const { EventEmitter } = require('events');
 const PROTOCOL_VERSION = 1;
 
 class EngineError extends Error {
-  constructor(code, message) {
+  constructor(code, message, deviceReason) {
     super(message || code);
     this.name = 'EngineError';
     this.code = code;
+    if (code === 'device_error' && typeof deviceReason === 'string') this.deviceReason = deviceReason;
   }
 }
 
@@ -150,7 +151,7 @@ class VocalEngineClient extends EventEmitter {
       entry.resolve(msg.result);
     } else {
       const e = msg.error || {};
-      entry.reject(new EngineError(e.code || 'error', e.message));
+      entry.reject(new EngineError(e.code || 'error', e.message, e.deviceReason));
     }
   }
 

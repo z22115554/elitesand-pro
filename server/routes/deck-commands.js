@@ -33,6 +33,12 @@ function createDeckCommands(io, ctx) {
     }
     switch (action) {
       case 'play-toggle': {
+        // With an authoritative empty queue there is nothing the panel can start.
+        // Keep Pause available even if an older client reported playing with no track.
+        if (playState.isPlaying === false && playState.currentTrack === null
+          && Array.isArray(playState.playlist) && playState.playlist.length === 0) {
+          return { ok: false, message: 'no track playing' };
+        }
         playState.isPlaying = !playState.isPlaying;
         if (playState.isPlaying && playState.currentTrack) {
           playState.currentTrackStarted = true;

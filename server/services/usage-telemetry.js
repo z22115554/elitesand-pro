@@ -167,11 +167,11 @@ function createUsageTelemetry(options = {}) {
     return dependencies.randomBytes(32).toString('hex');
   }
 
-  function defaultState() {
+  function defaultState(enabled = dependencies.config.anonymousUsageEnabled !== false) {
     return {
       schemaVersion: STATE_SCHEMA_VERSION,
-      enabled: dependencies.config.anonymousUsageEnabled !== false,
-      localSecret: newSecret(),
+      enabled,
+      localSecret: enabled ? newSecret() : null,
       coreUseAttemptDay: null,
       firstSeenDay: null,
       pending: {},
@@ -197,9 +197,16 @@ function createUsageTelemetry(options = {}) {
         // 舊版 state 沒有這個欄位，缺少時視為空，不觸發 schema 不符
         pending: sanitizePending(parsed.pending, fields),
       };
-    } catch (_) {
-      stateCache = defaultState();
-      atomicWrite(dependencies.fs, stateFile, stateCache);
+    } catch (error) {
+      // 只有檔案不存在才是第一次使用。暫時讀不到或格式不相容時，保留原檔供下次啟動重讀。
+      if (error.code !== 'ENOENT') {
+        stateCache = defaultState(false);
+        dependencies.log.warn('匿名統計設定讀取失敗，本次暫停記錄');
+      } else {
+        const initial = defaultState();
+        atomicWrite(dependencies.fs, stateFile, initial);
+        stateCache = initial;
+      }
     }
     return stateCache;
   }
@@ -240,15 +247,15 @@ function createUsageTelemetry(options = {}) {
   function setEnabled(enabled) {
     if (typeof enabled !== 'boolean') throw new TypeError('enabled must be boolean');
     const state = loadState();
-    state.enabled = enabled;
-    state.coreUseAttemptDay = null;
-    if (enabled && !/^[a-f0-9]{64}$/.test(state.localSecret || '')) state.localSecret = newSecret();
-    if (!enabled) state.localSecret = null;
-    // 關閉統計＝連同尚未送出的當日彙總一起丟棄，不可留在磁碟等下次開啟才送
-    state.pending = {};
+    // 重複開啟不重設當日彙總與啟動旗標。關閉則允許重試上一次失敗的存檔。
+    if (enabled && state.enabled) return getSettings();
+    const next = { ...defaultState(enabled), firstSeenDay: state.firstSeenDay };
+    // 開啟先存檔才生效。關閉則立即停用並丟棄待送彙總，即使磁碟暫時無法寫入。
+    if (enabled) atomicWrite(dependencies.fs, stateFile, next);
+    stateCache = next;
     deferredUntilConsent = [];
     startupSent = false;
-    saveState();
+    if (!enabled) saveState();
     return getSettings();
   }
 
@@ -333,24 +340,20 @@ function createUsageTelemetry(options = {}) {
     saveState();
   }
 
-  /**
-   * 唯一的計數入口。不在白名單內的 key 直接丟棄，不記錄、不回報。
-   *
-   * deferFlush：一次要記多個計數時（例如 attempt + fail 一組）必須設 true，
-   * 否則第一筆觸發的送出仍在進行中，後面幾筆會被 flushing 擋掉而滯留在本機，
-   * 要等下一次觸發才送得出去。由呼叫端在記完整組後自行 flush 一次。
-   */
+  // 同一筆任務的所有欄位都通過同意版本與白名單檢查，才取得同一個 UTC 日的計數。
+  function recordingBucket(...keys) {
+    const state = loadState();
+    if (!state.enabled || !dependencies.eulaAccepted() || !isAvailable()) return null;
+    if (!dailyDisclosed() || !keys.every(keyDisclosed)) return null;
+    return ensureBucket(state);
+  }
+
+  // deferFlush 讓呼叫端記完整組後再觸發日報，例如 AI 分離的各個後端與最終結果。
   function record(key, amount, deferFlush) {
     const step = Math.floor(Number(amount === undefined ? 1 : amount));
-    const state = loadState();
-    if (!state.enabled || !dependencies.eulaAccepted() || !isAvailable()) return false;
-    if (!dailyDisclosed()) return false;
-    if (!fields.isAllowedKey(key)) return false;
-    const since = fields.disclosedSince(key);
-    if (since && !versionAtLeast(dependencies.eulaAcceptedVersion(), since)) return false;
     if (!Number.isFinite(step) || step <= 0) return false;
-
-    const bucket = ensureBucket(state);
+    const bucket = recordingBucket(key);
+    if (!bucket) return false;
     // 「當天是否發生」的欄位只能是 0 或 1：EULA §7.9 明講這類欄位「不含使用
     // 次數」，用跟其他欄位一樣的累加邏輯會讓文件承諾變假的。已經是 1 就不用
     // 再寫一次、也不用觸發 persist／flush。
@@ -476,6 +479,8 @@ function createUsageTelemetry(options = {}) {
     let sent = 0;
     try {
       for (const entry of due) {
+        // 等待上一筆回應期間若關閉又重新開啟，不可拿新的識別資料補送舊彙總。
+        if (state !== stateCache) break;
         const key = entry[0];
         const bucket = entry[1];
         const separator = key.indexOf('#');
@@ -501,13 +506,19 @@ function createUsageTelemetry(options = {}) {
 
   function recordOutcome(family, ok, code, deferFlush) {
     if (!fields.OUTCOME_FAMILIES.includes(family)) return false;
-    // attempt 是分母、ok/fail 是分子，兩者必須同一批送出才算得出正確的成功率
-    record(family + '.attempt', 1, true);
-    const recorded = ok
-      ? record(family + '.ok', 1, true)
-      : record(family + '.fail.' + fields.mapError(family, code), 1, true);
+    const attempt = family + '.attempt';
+    const result = ok ? family + '.ok' : family + '.fail.' + fields.mapError(family, code);
+    const bucket = recordingBucket(attempt, result);
+    if (!bucket) return false;
+    const { counters } = bucket;
+    if (counters[attempt] >= fields.MAX_COUNTER_VALUE || counters[result] >= fields.MAX_COUNTER_VALUE) return false;
+
+    // 兩個欄位一起寫進同一份原子快照。略過五秒存檔節流，重啟補送才不會漏掉連續完成的任務。
+    counters[attempt] = (counters[attempt] || 0) + 1;
+    counters[result] = (counters[result] || 0) + 1;
+    persistSoon(true);
     if (!deferFlush) flushSoon();
-    return recorded;
+    return true;
   }
 
   function recordIncident(name) {
@@ -749,10 +760,10 @@ function createUsageTelemetry(options = {}) {
   return {
     getSettings, setEnabled, start, markCoreUsed, isAvailable,
     flushPending, dailyDisclosed,
-    recordFeature, recordOutcome, recordIncident, recordSocketReconnects,
+    recordFeature, recordOutcome: safely(recordOutcome), recordIncident, recordSocketReconnects,
     recordPanelReport: safely(recordPanelReport),
     recordLyricSource, recordAutoResultEdited, recordDependency: safely(recordDependency),
-    recordUpdateResult, recordAiSeparation, recordPracticeScore, recordPracticeVerdict,
+    recordUpdateResult, recordAiSeparation: safely(recordAiSeparation), recordPracticeScore, recordPracticeVerdict,
     recordUpdateFailure: safely(recordUpdateFailure),
     recordUpdateEvent: safely(recordUpdateEvent),
     recordUpdateMarker: safely(recordUpdateMarker),

@@ -138,11 +138,14 @@
     }
   }
 
+  // 換曲時 localPlaying 可能沿用上首的狀態，只有本次 play() 成功才接手後續媒體錯誤。
+  let playingSource = '';
   function loadTrack(index, autoplay) {
     const track = tracks[index];
     if (!track || !track.filename) return false;
     currentIndex = index;
     applyTrackLoudness(track);
+    playingSource = '';
     audioEl.src = `/audio/${encodeURIComponent(track.filename)}`;
     renderTrackList();
     if (autoplay) startPlayback({ automaticSwitch: localPlaying });
@@ -168,7 +171,7 @@
     pauseAfterFadeTimer = null;
     ensureAudioGraph();
     if (currentIndex === -1 || !audioEl.src) loadTrack(0, false);
-    const automaticSource = automaticSwitch ? audioEl.src : '';
+    const source = audioEl.src;
     const attempt = audioEl.play();
     pendingPlay = attempt;
     renderTransportState();
@@ -182,21 +185,28 @@
         reportStatus(false);
         return;
       }
+      playingSource = source;
       fadeTo(1);
       reportStatus(true);
     }).catch(() => {
       if (pendingPlay !== attempt) return;
       pendingPlay = null;
       renderTransportState();
-      // 自動接續保留上首的播放中狀態。只有本次來源確定失敗才撤掉，不處理手動操作或載入中斷。
-      if (!automaticSource || !localPlaying || !audioEl.paused
-        || audioEl.src !== automaticSource || audioEl.currentSrc !== automaticSource
-        || ![2, 3, 4].includes(audioEl.error?.code)) return;
-      reportStatus(false);
-      const reason = SharedUtils.getAudioErrorMessage(audioEl.error, 'media');
-      AppShared.showToast?.(t('bgm.trackStopped', { reason }), 'error');
+      if (automaticSwitch) reportTrackError(source);
     });
   }
+
+  // 只有這次的來源確定失敗才撤掉播放中狀態，不處理手動操作或載入中斷。
+  function reportTrackError(source) {
+    if (!source || !localPlaying || !audioEl.paused
+      || audioEl.src !== source || audioEl.currentSrc !== source
+      || ![2, 3, 4].includes(audioEl.error?.code)) return;
+    reportStatus(false);
+    const reason = SharedUtils.getAudioErrorMessage(audioEl.error, 'media');
+    AppShared.showToast?.(t('bgm.trackStopped', { reason }), 'error');
+  }
+
+  audioEl.addEventListener('error', () => reportTrackError(playingSource));
 
   function pausePlayback() {
     const wasStarting = pendingPlay !== null;
@@ -391,6 +401,33 @@
     `).join('');
   }
 
+  // The Library's authoritative push can rename a BGM member without changing audio or membership.
+  function syncLibraryTitles(libraryById) {
+    if (!tracks.length) return;
+    const list = el('bgm-track-list');
+    let nextTracks = null;
+    let repaint = false;
+    for (let index = 0; index < tracks.length; index++) {
+      const track = tracks[index];
+      const id = String(track.id);
+      const title = libraryById.get(id)?.title;
+      if (typeof title !== 'string' || !title.trim() || title === track.title) continue;
+      if (!nextTracks) nextTracks = tracks.slice();
+      nextTracks[index] = { ...track, title };
+      const row = list?.children?.[index];
+      const label = row?.dataset.id === id ? row.querySelector('.bgm-track-title') : null;
+      if (label) label.textContent = title;
+      else if (list) repaint = true;
+      if (index === currentIndex) {
+        const nowPlaying = el('bgm-now-playing');
+        if (nowPlaying) nowPlaying.textContent = title;
+      }
+    }
+    if (!nextTracks) return;
+    tracks = nextTracks;
+    if (repaint) renderTrackList();
+  }
+
   function renderSettingsUi() {
     const volumeSlider = el('bgm-volume-slider');
     const volumeVal = el('bgm-volume-val');
@@ -487,8 +524,16 @@
       }
       AppShared.showToast?.(ready.warning, 'warning');
     }
+    const uploadFiles = ready?.files || files;
+    // Match the /api/upload multipart limit after the existing size filter.
+    const limit = 20;
+    if (uploadFiles.length > limit) {
+      const message = AppShared.getAudioUploadFailure({ code: 'LOCAL_AUDIO_UPLOAD_TOO_MANY', limit });
+      AppShared.showToast?.(t('bgm.uploadFailed', { message }), 'error');
+      return;
+    }
     const formData = new FormData();
-    Array.from(ready?.files || files).forEach((file) => formData.append('files', file));
+    Array.from(uploadFiles).forEach((file) => formData.append('files', file));
     try {
       const res = await PinAuth.fetchWithPin('/api/upload', { method: 'POST', body: formData });
       const data = await res.json();
@@ -608,6 +653,7 @@
   window.AppBgm = {
     syncWithPlayback,
     observeLivePlayback,
+    syncLibraryTitles,
     holdAfterRendererLoss: holdPlayback,
     isPlaying: () => localPlaying,
     // 只讀：給自動化測試確認「演出時 BGM 讓路」有生效

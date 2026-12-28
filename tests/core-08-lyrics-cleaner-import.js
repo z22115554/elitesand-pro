@@ -465,7 +465,7 @@ test('AI 分離取消：進行中／排隊中都能停，狀態回 none 不算�
   ok(client.includes("payload.stage === 'cancelled'") && client.includes('states.delete(trackId)'), 'ingest 收到 cancelled 要清狀態讓按鈕翻回: ');
   ok(library.includes('lib-separate-cancel') && library.includes('function cancelSeparation') && library.includes('window.AiSeparation.cancel(item.id)'));
   ok(library.includes("data.stage === 'cancelled'") && library.includes("cached.separationStatus = 'none'"), '媒體庫收到 cancelled 廣播要重畫: ');
-  ok(youtube.includes("data.stage === 'cancelled'") && youtube.includes("code = 'SEPARATION_CANCELLED'"), '匯入流程：取消分離不當成匯入失敗: ');
+  ok(youtube.includes("data.stage === 'cancelled'") && youtube.includes("code: 'SEPARATION_CANCELLED'"), '匯入流程：取消分離不當成匯入失敗: ');
   ok(youtube.includes("workAction === 'cancel-separation'") && youtube.includes('window.AiSeparation?.cancel(job.separationTrackId)'));
 
   // i18n：新字串五語齊全
@@ -506,7 +506,23 @@ test('AI 分離：卡死／崩潰的隱藏引擎視窗會被重開', () => {
 
   // Electron 主程序：輪詢 runtime-status，讀到新的重開時間戳或連續離線就 restart()
   ok(shell.includes('fetchWebgpuEngineHealth') && shell.includes('engineRestartRequestedAt'));
-  ok(shell.includes('webgpuLastHandledRestartAt') && shell.includes('webgpuEngineWindow.restart()'));
+  const healthStart = shell.indexOf('async function runWebgpuHealthCheck()');
+  const healthEnd = shell.indexOf('function startWebgpuEngineHealthLoop()', healthStart);
+  ok(healthStart >= 0 && healthEnd > healthStart, '健康檢查須接到既有輪詢: ');
+  const healthCheck = shell.slice(healthStart, healthEnd);
+  const capture = healthCheck.indexOf('const output = webgpuEngineWindow;');
+  const read = healthCheck.indexOf('await fetchWebgpuEngineHealth()');
+  const guard = healthCheck.indexOf('if (output !== webgpuEngineWindow || !health) return;');
+  const newerMarker = healthCheck.indexOf('if (health.engineRestartRequestedAt > webgpuLastHandledRestartAt)');
+  const handledMarker = healthCheck.indexOf('webgpuLastHandledRestartAt = health.engineRestartRequestedAt');
+  const offline = healthCheck.indexOf('else if (++webgpuOfflineStrikes >= WEBGPU_OFFLINE_STRIKES_BEFORE_RESTART)');
+  const idle = healthCheck.indexOf('if (health.jobActive)');
+  ok(capture >= 0 && capture < read && read < guard && guard < newerMarker && newerMarker < handledMarker,
+    '丟棄舊引擎回覆後才可記錄已處理的重開請求: ');
+  const restarts = [...healthCheck.matchAll(/\bawait output\.restart\(\)/g)].map(match => match.index);
+  ok(restarts.length === 2 && handledMarker < restarts[0] && restarts[0] < offline
+    && offline < restarts[1] && restarts[1] < idle && !healthCheck.includes('webgpuEngineWindow.restart()'),
+    '伺服器要求重開與離線自我修復，都要重開這一輪擁有的引擎: ');
   ok(shell.includes('WEBGPU_OFFLINE_STRIKES_BEFORE_RESTART'), '連續離線幾次才動手，給正常啟動留餘裕: ');
   ok(shell.includes('startWebgpuEngineHealthLoop()') && shell.includes('stopWebgpuEngineHealthLoop()'));
   ok(shell.slice(shell.indexOf('stopWebgpuEngineWindow')).includes('stopWebgpuEngineHealthLoop()'), '關視窗要一併停輪詢: ');

@@ -30,6 +30,9 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
       verify(saved);
       if ((await withApi(async ask => parse(await ask('CurrentModelRequest')))).id !== saved.id)
         throw Error('角色已切換，請切回原角色並還原視窗。');
+      // A preset can capture an existing pose without entering withModel.
+      // Reject a replacement window that appeared while the API opened.
+      verify(saved);
       return;
     }
     if (!canBegin()) throw Error('已有視窗還原紀錄，請先按「還原視窗」。');
@@ -87,6 +90,10 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
         return current.position;
       }
       const first = await check();
+      // The window could restart while the new API socket authenticates,
+      // including loading the same model ID. Recheck the journal owner
+      // once on this connected socket before granting any framing moves.
+      verify(saved);
       return run(first, async ({ positionX, positionY, size }, beforeSend) => {
         if (![positionX,positionY,size].every(Number.isFinite) || Math.abs(positionX)>3 ||
             Math.abs(positionY)>3 || Math.abs(size)>100) throw Error('取景範圍無效。');

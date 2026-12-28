@@ -33,9 +33,10 @@ const { autoParseLyrics, parseOffset } = require('../services/lrc-parser');
 const requirePin = require('../middleware/require-pin');
 const { isYouTubeUrl } = require('../utils/youtube-url');
 const { getClientAddress, isLoopbackAddress } = require('../utils/pin-setup-policy');
-const { classifyImportError, toImportTelemetryCode } = require('../utils/import-error');
+const { classifyImportError, toImportTelemetryCode, makeRestoreTargetChangedError } = require('../utils/import-error');
 const { decodeUploadedText } = require('../utils/decode-text');
 const libraryStore = require('../services/library-store');
+const { beginLocalAudioUpload } = require('../services/media-storage');
 const usageTelemetry = require('../services/usage-telemetry');
 const macBetaDiagnostics = require('../services/mac-beta-diagnostics');
 
@@ -74,15 +75,32 @@ const upload = multer({
 
 const parseAudioUpload = upload.array('files', 50);
 function receiveAudioUpload(req, res, next) {
-  parseAudioUpload(req, res, (error) => {
-    // Multer invokes its callback after rolling back files for the rejected batch.
-    const code = error?.code === 'LIMIT_FILE_COUNT' ? 'LOCAL_AUDIO_UPLOAD_TOO_MANY'
-      : error?.code === 'LIMIT_FILE_SIZE' ? 'LOCAL_AUDIO_UPLOAD_FILE_TOO_LARGE' : '';
-    if (!code) return next(error);
-    const limit = error.code === 'LIMIT_FILE_COUNT' ? MAX_AUDIO_UPLOAD_FILES : MAX_AUDIO_UPLOAD_FILE_MIB;
-    log.warn(code);
-    res.status(413).json({ error: '請求內容超過允許大小', code, limit });
+  const release = beginLocalAudioUpload();
+  if (!release) return res.status(409).json({
+    error: '媒體位置已變更，重新啟動後再匯入音檔',
+    code: 'MEDIA_MIGRATION_RESTART_REQUIRED',
   });
+  try {
+    parseAudioUpload(req, res, (error) => {
+      if (!error) {
+        // Keep the guard through library/cover writes even if the client closes
+        // after sending the body. The route's finally releases it.
+        req.releaseLocalAudioUpload = release;
+        return next();
+      }
+      // Multer has rolled back files for the rejected batch.
+      release();
+      const code = error.code === 'LIMIT_FILE_COUNT' ? 'LOCAL_AUDIO_UPLOAD_TOO_MANY'
+        : error.code === 'LIMIT_FILE_SIZE' ? 'LOCAL_AUDIO_UPLOAD_FILE_TOO_LARGE' : '';
+      if (!code) return next(error);
+      const limit = error.code === 'LIMIT_FILE_COUNT' ? MAX_AUDIO_UPLOAD_FILES : MAX_AUDIO_UPLOAD_FILE_MIB;
+      log.warn(code);
+      res.status(413).json({ error: '請求內容超過允許大小', code, limit });
+    });
+  } catch (error) {
+    release();
+    next(error);
+  }
 }
 
 // ─── Multer 設定（歌詞檔案上傳）───
@@ -95,7 +113,8 @@ const lyricsStorage = multer.diskStorage({
   filename: (req, file, cb) => {
     // path.basename 防止 originalname 帶路徑穿越（如 "../../evil.lrc"）逃出 downloads/lyrics 目錄
     const safeName = path.basename(Buffer.from(file.originalname, 'latin1').toString('utf8'));
-    cb(null, `${Date.now()}-${safeName}`);
+    // Same-name lyric imports need independent temporary files, just like audio uploads.
+    cb(null, `${crypto.randomBytes(9).toString('base64url')}-${safeName}`);
   },
 });
 
@@ -280,6 +299,8 @@ router.post('/upload', requirePin, receiveAudioUpload, async (req, res) => {
     log.error(`LOCAL_AUDIO_UPLOAD_FAILED (${duration}ms)`, err);
     macBetaDiagnostics.milestone('local_import', 'failed');
     res.status(500).json({ error: '檔案處理失敗' });
+  } finally {
+    req.releaseLocalAudioUpload();
   }
 });
 
@@ -319,6 +340,7 @@ function liveYouTubeAuth(req, res, playlist = false) {
 
 router.post('/youtube', requirePin, async (req, res) => {
   const start = Date.now();
+  let repairTarget;
   try {
     const { url } = req.body;
     const auth = liveYouTubeAuth(req, res);
@@ -337,9 +359,13 @@ router.post('/youtube', requirePin, async (req, res) => {
     // 音檔遺失後的重新下載：只接受「網址的影片 id 就是那筆紀錄的影片」，避免拿別支影片
     // 蓋掉一首歌的歌詞與設定。驗證細節見 routes/api/audio-restore.js。
     const restoreTrackId = req.body.restoreTrackId ? String(req.body.restoreTrackId) : '';
-    if (restoreTrackId) {
-      const check = require('./api/audio-restore').validateRestoreTarget(restoreTrackId, url);
+    const restoreApi = restoreTrackId ? require('./api/audio-restore') : null;
+    let restoreTargetCurrent;
+    if (restoreApi) {
+      const check = restoreApi.validateRestoreTarget(restoreTrackId, url);
       if (!check.ok) return res.status(check.status).json({ error: check.error, code: check.code });
+      repairTarget = libraryStore.captureAudioRepairTarget(restoreTrackId);
+      restoreTargetCurrent = () => repairTarget?.isCurrent() === true && restoreApi.validateRestoreTarget(restoreTrackId, url).ok;
     }
 
     if (auth.useAccount) usageTelemetry.recordFeature('youtube_account_backup');
@@ -355,12 +381,14 @@ router.post('/youtube', requirePin, async (req, res) => {
       isBatch: req.body.isBatch === true,
       forceReplace: req.body.forceReplace === true,
       ...auth,
-      ...(restoreTrackId ? { restoreTrackId } : {}),
+      ...(restoreTrackId ? { restoreTrackId, restoreTargetCurrent } : {}),
     });
+    // A shared or cached import result must not make this no-longer-authorized repair succeed.
+    if (restoreTrackId && !restoreTargetCurrent()) throw makeRestoreTargetChangedError();
     // 快取命中（媒體庫那份音檔其實還在、只是清單那列的檔名過期）或併入同一支影片進行中的匯入：
     // 沒走到下載收尾，這裡補一次「掛回」，清單那幾列才會改指到現在的檔案。
     if (restoreTrackId && result && !result.duplicate && !result.restore) {
-      result = require('./api/audio-restore').relinkExisting(restoreTrackId, result);
+      result = restoreApi.relinkExisting(restoreTrackId, result);
     }
     // 落地前去重：伺服器發現這是「歌手+歌名」已存在的另一個 YouTube 上傳，交回客戶端問
     // 使用者要取代還是略過（批次匯入不會走到這裡，見 audio-processor.js 的 findByIdentity）。
@@ -403,6 +431,8 @@ router.post('/youtube', requirePin, async (req, res) => {
       accountFallback: classified.browserCookieFallback === true && canUseLiveAuth(req),
       details: classified.technical,
     });
+  } finally {
+    repairTarget?.release();
   }
 });
 

@@ -14,7 +14,7 @@ test('暫停後從主條或快捷鍵定位只重畫一次，先前的波形落�
   const position = playback.match(/  AppShared\.getPausedWaveSeconds = [^]*?\n  }/)?.[0] || '';
   const track = { id: 'A', entryId: 'a' }, other = { id: 'A', entryId: 'b' };
   const state = { currentTrackIndex: 0, playlist: [track, other], lastPlayTimeMs: 800 };
-  const calls = [], packets = [], cursors = [], waveDrag = { active: false, sec: 5 };
+  const calls = [], packets = [], cursors = [], waveDrag = { active: false, sec: 5, trackId: track.id, filename: '' };
   const waveCache = new Map([['A', { status: 'ok', data: { peaks: [80], duration: 25 } }]]);
   const canvas = { clientWidth: 100, clientHeight: 30, getContext: () => ({
     clearRect() {},
@@ -274,4 +274,152 @@ test('the prepared timing toggle follows shared song status, clear, and the usua
   f.click(); // Even a retained node cannot emit a command once no target exists.
   assert.equal(f.packets.length, 1);
   assert.equal(encore.pressed, 'true');
+});
+
+function waveformSourceFixture() {
+  const cut = (begin, end) => {
+    const first = source.indexOf(begin), last = source.indexOf(end, first);
+    assert.ok(first >= 0 && last > first);
+    return source.slice(first, last);
+  };
+  let target = { id: 'same', filename: 'old.mp3' }, now = 1000;
+  let fills = [], clears = 0;
+  const requests = [], pointer = new Map(), note = {};
+  const canvas = {
+    clientWidth: 100, clientHeight: 20, width: 100, height: 20,
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    addEventListener: (name, fn) => pointer.set(name, fn),
+    getContext: () => ({
+      clearRect() { fills = []; clears++; },
+      fillRect(x, y, width, height) { if (width === 2 && height === 20) fills.push(x); },
+      fillText() {},
+    }),
+  };
+  const code = [
+    cut('  const waveCache =', '  function cssVar('),
+    cut('  function drawWave()', '  // 播放中讓播放位置線跟著走'),
+    '({drawWave,waveCache,waveDrag})',
+  ].join('\n');
+  const api = vm.runInNewContext(code, {
+    PinAuth: { fetchWithPin(url) { return new Promise((resolve, reject) => requests.push({ url, filename: target.filename, resolve, reject })); } },
+    Date: { now: () => now },
+    waveEls: { canvas, note, wrap: {} }, targetTrack: () => target, targetIndex: () => 0,
+    state: { currentTrackIndex: 0, lastPlayTimeMs: 15000 }, window: { devicePixelRatio: 1 },
+    AppShared: { bindSeekTrack() {}, isPlaying: () => false },
+    cssVar: (_key, fallback) => fallback, T: key => key,
+  });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  return {
+    ...api, requests, tick, note, pointer, canvas,
+    select(filename, id = 'same') { target = { id, filename }; },
+    advance(ms) { now += ms; },
+    cursor: () => fills.at(-1),
+    renders: () => clears,
+    succeed(index, duration) { requests[index].resolve({ json: async () => ({ ok: true, peaks: [64, 255], duration }) }); return tick(); },
+    fail(index) { requests[index].reject(new Error('synthetic waveform source unavailable')); return tick(); },
+  };
+}
+
+test('the same library row with a replacement file does not render or drag against the previous waveform', async () => {
+  const f = waveformSourceFixture();
+  f.drawWave();
+  await f.succeed(0, 30);
+  assert.equal(f.cursor(), 50);
+  f.select('replacement.mp3');
+  f.pointer.get('pointerdown')({ clientX: 50 });
+  assert.equal(f.waveDrag.sec, null); // The painted previous source cannot supply a preview seek coordinate.
+  // End the preview drag without a pointer coordinate for the still-loading waveform.
+  f.pointer.get('pointerup')({ clientX: 50 });
+  assert.equal(f.note.textContent, 'livePrep.waveLoading');
+  assert.equal(f.cursor(), undefined);
+  f.drawWave();
+  assert.deepEqual(f.requests.map(request => [request.url, request.filename]), [
+    ['/api/library/same/waveform', 'old.mp3'], ['/api/library/same/waveform', 'replacement.mp3'],
+  ]);
+  await f.succeed(1, 60);
+  assert.equal(f.cursor(), 25);
+  f.pointer.get('pointerdown')({ clientX: 50 });
+  assert.equal(f.waveDrag.sec, 30);
+  f.pointer.get('pointerup')({ clientX: 50 });
+  assert.equal(f.requests.length, 2); // Same ID and same file use the existing rendered waveform.
+});
+
+test('a superseded waveform success cannot paint before or after the new owner finishes', async () => {
+  for (const oldFirst of [true,false]) {
+    const f = waveformSourceFixture();
+    f.drawWave();
+    f.select('replacement.mp3');f.drawWave();
+    assert.equal(f.requests.length, 2);
+    if (!oldFirst) await f.succeed(1, 60);
+    const paints = f.renders();
+    await f.succeed(0, 30);
+    assert.equal(f.renders(), paints);
+    assert.equal(f.cursor(), oldFirst ? undefined : 25);
+    if (oldFirst) await f.succeed(1, 60);
+    assert.equal(f.waveCache.get('same').data.duration, 60);
+    assert.equal(f.cursor(), 25);
+  }
+});
+
+test('late failure cannot poison the new waveform; current file failure still has the same bounded retry', async () => {
+  const f = waveformSourceFixture();
+  f.drawWave();
+  f.select('replacement.mp3');f.drawWave();
+  assert.equal(f.requests.length, 2);
+  await f.succeed(1, 60);
+  const paints = f.renders();
+  await f.fail(0);
+  assert.equal(f.renders(), paints);
+  assert.equal(f.waveCache.get('same').data.duration, 60);
+  f.select('third.mp3');f.drawWave();
+  await f.fail(2);
+  assert.equal(f.note.textContent, 'livePrep.waveNone');
+  f.advance(30000);f.drawWave();
+  assert.equal(f.requests.length, 3);
+  f.advance(1);f.drawWave();f.drawWave();
+  assert.equal(f.requests.length, 4);
+  await f.succeed(3, 75);
+  assert.equal(f.cursor(), 20);
+});
+
+test('hidden replacement waits for visibility and changing tracks preserves each owned waveform', async () => {
+  const f = waveformSourceFixture();
+  f.drawWave();
+  f.canvas.clientHeight = 0;f.select('replacement.mp3');f.drawWave();
+  await f.succeed(0, 30);
+  assert.deepEqual(f.requests.map(request => request.filename), ['old.mp3']);
+  f.canvas.clientHeight = 20;f.drawWave();
+  assert.deepEqual(f.requests.map(request => request.filename), ['old.mp3','replacement.mp3']);
+  f.select('other.mp3', 'other');f.drawWave();
+  await f.succeed(2, 75);
+  const paints = f.renders();
+  await f.succeed(1, 60);
+  assert.equal(f.renders(), paints);
+  assert.equal(f.cursor(), 20);
+  f.select('replacement.mp3');f.drawWave();
+  assert.equal(f.cursor(), 25);
+  assert.equal(f.requests.length, 3);
+});
+
+test('a drag preview started on the previous file cannot draw an old coordinate on a new waveform', async () => {
+  const f = waveformSourceFixture();
+  f.drawWave();await f.succeed(0, 30);
+  f.pointer.get('pointerdown')({ clientX: 80 });
+  assert.equal(f.waveDrag.sec, 24);
+  assert.equal(f.cursor(), 80);
+  f.select('replacement.mp3');f.drawWave();
+  assert.equal(f.requests.length, 2);
+  await f.succeed(1, 60);
+  assert.equal(f.waveDrag.active, true);
+  assert.equal(f.cursor(), undefined);
+  f.pointer.get('pointermove')({ clientX: 70 });
+  assert.equal(f.cursor(), undefined);
+  f.pointer.get('pointerup')({ clientX: 70 });
+  assert.equal(f.waveDrag.active, false);
+  assert.equal(f.cursor(), 25); // Authoritative 15s, not a preview coordinate from the old gesture.
+  f.pointer.get('pointerdown')({ clientX: 50 });
+  assert.equal(f.waveDrag.sec, 30);
+  assert.equal(f.cursor(), 50);
+  f.pointer.get('pointerup')({ clientX: 50 });
+  assert.equal(f.cursor(), 50); // Existing paused preview, still owned by the same song and file.
 });

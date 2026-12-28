@@ -126,13 +126,23 @@
       }
     }
 
+    const limit = 20; // Match the /api/upload multipart limit after local filtering.
+    if (files.length > limit) {
+      const message = AppShared.getAudioUploadFailure({ code: 'LOCAL_AUDIO_UPLOAD_TOO_MANY', limit })
+        || t('import.audioUploadTooMany', { limit });
+      AppShared.showToast(t('import.uploadFailed', { message }), 'error');
+      return;
+    }
+
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
     const keys = files.map(fileKey);
     const showUploading = uploadingKeys.size === 0;
     keys.forEach((key) => uploadingKeys.add(key));
     // 讓畫面立刻有回應（直播頁在清單尾端顯示「正在加入」列）
-    document.dispatchEvent(new CustomEvent('upload:start', { detail: { names: files.map((file) => file.name) } }));
+    // 兩個本機事件共用同一個 detail，讓畫面依批次結束，不依順序或名稱。
+    const uploadDetail = { names: files.map((file) => file.name) };
+    document.dispatchEvent(new CustomEvent('upload:start', { detail: uploadDetail }));
 
     let importedToLibrary = false;
     try {
@@ -186,7 +196,7 @@
       AppShared.showToast(t(importedToLibrary ? 'import.localPlaylistUnconfirmed' : 'import.localUploadUnconfirmed'), 'warning');
     } finally {
       keys.forEach((key) => uploadingKeys.delete(key));
-      document.dispatchEvent(new CustomEvent('upload:end', { detail: { names: files.map((file) => file.name) } }));
+      document.dispatchEvent(new CustomEvent('upload:end', { detail: uploadDetail }));
       // A different dropped batch can still be uploading after this one ends.
       if (uploadingKeys.size === 0) {
         dom.dropZone.innerHTML = `
@@ -637,7 +647,7 @@
   dom.youtubeSearchMore?.addEventListener('click', loadMoreYouTubeSearch);
   dom.youtubeSearchQuery?.addEventListener('keydown', (event) => {
     // IME 選字的 Enter 不是送出；部分瀏覽器在組字結束時只回報 229。
-    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) searchYouTube();
+    if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229) searchYouTube();
   });
 
   dom.ytFetchBtn.addEventListener('click', fetchYouTube);
@@ -654,7 +664,7 @@
   let ytUrlEditRevision = 0;
   dom.ytUrl.addEventListener('input', () => { ytUrlEditRevision++; });
   dom.ytUrl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) fetchYouTube();
+    if (e.key === 'Enter' && !e.repeat && !e.isComposing && e.keyCode !== 229) fetchYouTube();
   });
 
   function postPlaylist(url, consent) {
@@ -763,7 +773,7 @@
         // 是常態，不是需要使用者判斷的例外——inspectImport() 靠這個旗標決定要不要
         // 為了純技術性失敗跳出確認視窗卡住後面所有還沒處理的歌。
         isBatch: true,
-      }));
+      }, index === 0 || index === entries.length - 1));
       if (dom.ytUrl === field && ytUrlEditRevision === draftRevision && field.value === originalDraft) {
         field.value = '';
       }
@@ -1149,6 +1159,7 @@
 
   function displayJobState(job, queueIndex) {
     if (job.status === 'queued') return t('import.job.queued', { position: formatNumber(queueIndex + 1) });
+    if (job.cancelSeparationPreparation) return t('import.separation.starting');
     if (job.progressStage) return progressStatus(job.progressStage, job.percent, job.progressError);
     if (job.postActionKey) return t(job.postActionKey, formatImportVars(job.postActionVars));
     if (job.completedPlacement) return t('import.job.completed', { placement: t(job.completedPlacement), title: job.completedTitle || '' });
@@ -1264,7 +1275,11 @@
 
   async function cancelImportJob(job) {
     if (job.status === 'queued') { cancelQueuedJob(job); return; }
-    if (job !== activeImportJob || !job.requestId || job.status === 'placing') return;
+    if (job !== activeImportJob || !job.requestId || job.status === 'placing' || job.status === 'separating') return;
+    if (job.cancelSeparationPreparation) {
+      job.cancelSeparationPreparation();
+      return;
+    }
     job.cancelRequested = true;
     const confirmation = job.riskConfirmController || job.duplicateConfirmController || job.cookieConfirmController;
     if (confirmation) {
@@ -1355,7 +1370,21 @@
   }
 
   async function separateImportedTrack(job, track) {
-    if (!await window.AiSeparation.ensureReady()) {
+    const cancelledError = () => Object.assign(new Error(t('import.separation.cancelled')), { code: 'SEPARATION_CANCELLED' });
+    const readiness = window.AiSeparation.ensureReady();
+    // The song is already in the queue. Cancel only this caller's wait, not the
+    // shared readiness check or install prompt, and don't cancel the finished download.
+    const cancelled = new Promise((_, reject) => {
+      job.cancelSeparationPreparation = () => reject(cancelledError());
+    });
+    let ready;
+    try {
+      updateJob(job, { stage: '', percent: 0 });
+      ready = await Promise.race([readiness, cancelled]);
+    } finally {
+      job.cancelSeparationPreparation = null;
+    }
+    if (!ready) {
       throw new Error(window.AiSeparation.installingText?.() || t('import.separation.notEnabled'));
     }
     updateJob(job, {
@@ -1365,6 +1394,7 @@
     let finished = false;
     let accepted = false;
     let acceptedJobId = null;
+    const earlyTerminals = new Map();
     let connectionEpoch = 0;
     let needRecovery = !SocketClient.connected();
     let checkingEpoch = -1;
@@ -1375,11 +1405,18 @@
       resolveCompletion = resolve;
       rejectCompletion = reject;
     });
-    // A terminal event can arrive before the HTTP response settles.
+    // Timeout or progress can settle completion while the HTTP request is still pending.
     completion.catch(() => {});
     const onProgress = (data) => {
       if (!data || String(data.trackId) !== String(track.id) || finished) return;
-      if (acceptedJobId && data.jobId && String(data.jobId) !== acceptedJobId) return;
+      const progressJobId = data.jobId ? String(data.jobId) : null;
+      if (acceptedJobId && progressJobId && progressJobId !== acceptedJobId) return;
+      if (!accepted && ['done', 'error', 'cancelled'].includes(data.stage)) {
+        // The previous separation of this same song can finish before our POST returns.
+        // Keep the first terminal per identity until the response confirms which job we started.
+        if (!earlyTerminals.has(progressJobId)) earlyTerminals.set(progressJobId, data);
+        return;
+      }
       if (data.stage === 'done') {
         finished = true;
         resolveCompletion();
@@ -1396,9 +1433,7 @@
       if (data.stage === 'cancelled') {
         // 使用者取消了分離——歌曲本身已經匯入成功，不當成匯入失敗。
         finished = true;
-        const cancelledError = new Error(t('import.separation.cancelled'));
-        cancelledError.code = 'SEPARATION_CANCELLED';
-        rejectCompletion(cancelledError);
+        rejectCompletion(cancelledError());
         return;
       }
       if (data.stage === 'queued') {
@@ -1468,17 +1503,25 @@
       }
       accepted = true;
       acceptedJobId = data.jobId == null ? null : String(data.jobId);
+      for (const [jobId, result] of earlyTerminals) {
+        // A queued ACK or legacy terminal may have no identity. Keep first-terminal behavior there.
+        if (acceptedJobId && jobId && jobId !== acceptedJobId) continue;
+        onProgress(result);
+        break;
+      }
+      earlyTerminals.clear();
       void checkAfterReconnect();
       await completion;
     } finally {
       finished = true;
+      earlyTerminals.clear();
       if (timer) clearTimeout(timer);
       unsubscribe();
       SocketClient.off('connection-change', onConnectionChange);
     }
   }
 
-  function queueYouTubeImport(url, options = {}) {
+  function queueYouTubeImport(url, options = {}, paintEnqueue = true) {
     return new Promise((resolve, reject) => {
       const job = {
         id: `work-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -1536,8 +1579,12 @@
         if (options.signal.aborted) { setTimeout(() => cancelImportJob(job), 0); }
         else options.signal.addEventListener('abort', () => cancelImportJob(job), { once: true });
       }
-      renderWorkCenter();
-      if (ytImportActive) updateYtQueueProgress();
+      // A playlist scan enqueues its rows in one synchronous loop. Keep its
+      // first paint and final totals without rebuilding the same UI in between.
+      if (paintEnqueue) {
+        renderWorkCenter();
+        if (ytImportActive) updateYtQueueProgress();
+      }
       if (!ytImportActive) drainYtImportQueue();
     });
   }
@@ -1595,6 +1642,12 @@
         throwIfImportCancelled(job);
         let allowed;
         if (assessment?.warning && !riskWarningsDisabled()) {
+          // 後續批次項目仍檢查影片，但既然這輪無法下載，就不再要求確認風險。
+          if (job.isBatch && audioSetupDeclined && window.AudioComponentSetup) {
+            const skipped = new Error(t('audioSetup.importSkipped'));
+            skipped.code = 'IMPORT_SKIPPED';
+            throw skipped;
+          }
           const confirmation = new AbortController();
           job.riskConfirmController = confirmation;
           try {

@@ -295,13 +295,16 @@ const ObsWs = (() => {
    * 最底層可能在不透明的背景圖下面而看不到，所以完成訊息會請使用者把它拉到背景圖之上、角色之下。
    */
   async function ensureBackSource(sceneName, back, width, height) {
-    let inputName = back.name;
+    let list;
     try {
-      const list = await request('GetInputList', { inputKind: 'browser_source' });
-      const names = new Set((list.inputs || []).map((i) => i.inputName));
-      const existing = (back.allNames || []).find((n) => names.has(n));
-      if (existing) inputName = existing;
-    } catch (_) { /* 查不到清單就用目前語言的名稱 */ }
+      list = await request('GetInputList', { inputKind: 'browser_source' });
+    } catch (_) { /* 未確認清單，不能把目前語言的名稱當成新來源。 */ }
+    if (!Array.isArray(list?.inputs) || list.inputs.some((input) => typeof input?.inputName !== 'string' || !input.inputName)) {
+      const code = 'OBS_BACK_SOURCE_LIST_UNCONFIRMED';
+      throw Object.assign(new Error(code), { code });
+    }
+    const names = new Set(list.inputs.map((i) => i.inputName));
+    const inputName = (back.allNames || []).find((n) => names.has(n)) || back.name;
     const result = await ensureBrowserSource(sceneName, inputName, back.url, width, height);
     let bottom = false;
     if (result === 'created' || result === 'added') {
@@ -486,6 +489,15 @@ const ObsWs = (() => {
     createBtn.disabled = true;
     showMsg('建立中…');
     const result = ObsWs.createBrowserSources(urls).catch((error) => {
+      if (error?.code === 'OBS_BACK_SOURCE_LIST_UNCONFIRMED') {
+        const key = 'system.obsBackSourceListUnconfirmed';
+        const translated = window.I18n?.t?.(key);
+        const message = translated && translated !== key ? translated
+          : '歌詞與歌單來源已設定。無法確認後景來源清單，這次未變更後景。請再按一次「一鍵建立歌詞＋歌單來源」。';
+        showMsg(message);
+        AppShared.showToast(message, 'warning');
+        return null;
+      }
       if (error?.code !== 'OBS_SOURCE_GROUP_MEMBERSHIP_UNCONFIRMED') throw error;
       const name = error.sourceName;
       const key = 'system.obsSourceGroupUnconfirmed';

@@ -139,3 +139,93 @@ test('opt-in diagnostics report the classic-script socket status without relying
   assert.equal((await missing.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: true })).clientDiagnostics.socketConnected, null);
   assert.equal(Object.hasOwn(await normal.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: false }), 'clientDiagnostics'), false);
 });
+
+for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const failure of ['request rejection', 'HTTP failure', 'unreadable JSON']) {
+    test('feedback preview shows its retry message in ' + locale + ' after ' + failure, async () => {
+      const fields = new Map(), saved = new Map(), requests = [], copies = [];
+      const field = name => {
+        if (!fields.has(name)) fields.set(name, {
+          hidden: ['form-error', 'modal', 'preview-panel', 'submit-btn'].includes(name),
+          value: '', textContent: '', checked: false, classList: { remove() {}, toggle() {} },
+          focus() {}, addEventListener(event, cb) { this[event] = cb; },
+        });
+        return fields.get(name);
+      };
+      const localStorage = {
+        getItem: key => saved.get(key) || null,
+        setItem: (key, value) => saved.set(key, value),
+        removeItem: key => saved.delete(key),
+      };
+      const listeners = new Map();
+      const window = {
+        localStorage,
+        addEventListener: (event, cb) => listeners.set(event, cb),
+        dispatchEvent: event => listeners.get(event.type)?.(event),
+      };
+      const CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options?.detail; } };
+      // Use the actual i18n resolver, not a stub accepting null keys.
+      vm.runInNewContext(source('public/js/i18n.js'), { window, CustomEvent });
+      const i18n = window.I18n;
+      i18n.setLocale(locale, { persist: false });
+      assert.equal(i18n.current(), locale);
+      let outcome = failure;
+      vm.runInNewContext(source('public/js/app-feedback.js'), {
+        window, localStorage,
+        document: { getElementById: id => field(id.replace(/^feedback-/, '')), querySelectorAll: () => [], addEventListener() {} },
+        navigator: { clipboard: { writeText: async text => copies.push(text) } },
+        fetch: async url => { assert.equal(url, '/api/feedback/status'); return { ok: true, json: async () => ({ enabled: false }) }; },
+        PinAuth: { fetchWithPin: async (url, options) => {
+          assert.equal(url, '/api/feedback/preview');
+          assert.equal(options.method, 'POST');
+          requests.push(JSON.parse(options.body));
+          if (outcome === 'request rejection') throw new Error('synthetic private failure detail');
+          if (outcome === 'HTTP failure') return { ok: false, status: 503, json: async () => ({ detail: 'synthetic private failure detail' }) };
+          if (outcome === 'unreadable JSON') return { ok: true, json: async () => { throw new SyntaxError('synthetic private failure detail'); } };
+          if (outcome === 'invalid form') return { ok: false, status: 422, json: async () => ({ ok: false, errors: [
+            { field: 'title', code: 'TOO_SHORT', minLength: 5 },
+          ] }) };
+          assert.equal(outcome, 'preview');
+          return { ok: true, json: async () => ({ ok: true, canSubmit: false, preview: 'Synthetic reviewed text', byteLength: 23 }) };
+        } },
+      });
+      field('launch-btn').click();
+      assert.equal(field('modal').hidden, false);
+      field('title').value = 'Synthetic title';
+      field('title').input();
+      field('description').value = 'Synthetic report description';
+      field('description').input();
+      const before = saved.get('elitesand-feedback-draft-v1');
+      assert.ok(before);
+      await field('preview-btn').click();
+      assert.equal(field('form-error').hidden, false);
+      assert.equal(field('form-error').textContent, i18n.t('feedback.previewFailed'));
+      assert.equal(field('preview-btn').disabled, false);
+      assert.equal(field('preview-panel').hidden, true);
+      assert.equal(field('submit-btn').hidden, true);
+      assert.equal(saved.get('elitesand-feedback-draft-v1'), before);
+      assert.equal(requests.length, 1);
+      // A genuine locale change repaints the retained error without submitting or retrying.
+      const oldText = field('form-error').textContent;
+      i18n.setLocale(locale === 'en' ? 'ja' : 'en', { persist: false });
+      assert.notEqual(field('form-error').textContent, oldText);
+      assert.equal(field('form-error').textContent, i18n.t('feedback.previewFailed'));
+      assert.equal(requests.length, 1);
+      outcome = 'invalid form';
+      await field('preview-btn').click();
+      assert.equal(field('form-error').textContent, i18n.t('feedback.errorMinLength', { field: i18n.t('feedback.fieldTitle'), count: 5 }));
+      outcome = 'preview';
+      await field('preview-btn').click();
+      assert.equal(field('form-error').hidden, true);
+      assert.equal(field('preview-panel').hidden, false);
+      assert.equal(field('submit-btn').hidden, true);
+      assert.equal(field('status').textContent, i18n.t('feedback.relayDisabled'));
+      assert.equal(saved.get('elitesand-feedback-draft-v1'), before);
+      assert.deepEqual(requests.map(r => [r.title, r.description, r.includeDiagnostics, r.clientDiagnostics]), Array.from({ length: 3 }, () => [
+        'Synthetic title', 'Synthetic report description', false, undefined,
+      ]));
+      field('copy-btn').click();
+      assert.deepEqual(copies, ['Synthetic reviewed text']);
+    });
+  }
+}

@@ -42,6 +42,7 @@ class JapaneseG2PProvider {
     this.stdoutBuffer = '';
     this.pendingRequests = new Map(); // id -> { resolve, reject, timeoutHandle }
     this.readyPromise = null;
+    this.inputFailure = null;
     this.nextRequestId = 1;
   }
 
@@ -55,7 +56,10 @@ class JapaneseG2PProvider {
    * 而不是等第一筆真實請求逾時才發現。
    */
   async start() {
-    if (this.isRunning()) return this.readyPromise;
+    if (this.isRunning()) {
+      if (this.inputFailure) throw this.inputFailure;
+      return this.readyPromise;
+    }
     if (this.readyPromise) return this.readyPromise;
 
     const scriptPath = path.join(resolveScriptDir(), 'haqumei_sidecar.py');
@@ -70,7 +74,11 @@ class JapaneseG2PProvider {
     });
 
     const proc = this.proc;
+    this.inputFailure = null;
     this.stdoutBuffer = '';
+    // ChildProcess 'error' does not cover a failed stdin write. Keep even a
+    // retired child's pipe listener so its late EPIPE cannot crash the server.
+    proc.stdin.on('error', () => this._failInput(proc));
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => {
       if (this.proc === proc) this._onStdoutData(chunk);
@@ -195,6 +203,16 @@ class JapaneseG2PProvider {
     this.pendingRequests.clear();
   }
 
+  _failInput(proc) {
+    if (this.proc !== proc || this.inputFailure) return;
+    const error = Object.assign(new Error('G2P sidecar input unavailable'), { code: 'ENGINE_CRASHED' });
+    this.inputFailure = error;
+    this._rejectAllPending(error);
+    this._failReadyIfPending(error);
+    // Do not start another worker while this one is still alive. Its existing
+    // exit/error handler retires it; a later song may then start a fresh one.
+  }
+
   /**
    * 整批送一首歌（或一段）的所有句子，一次 IPC 拿回全部結果——鐵則等級的
    * 原則：不可每一字都 IPC 一次，優先整句或整首批次處理。
@@ -219,16 +237,28 @@ class JapaneseG2PProvider {
       throw Object.assign(new Error('G2P sidecar stopped before request'), { code: 'ENGINE_CRASHED' });
     }
 
+    if (this.inputFailure) throw this.inputFailure;
+    if (proc.stdin.destroyed || proc.stdin.writableEnded) {
+      this._failInput(proc);
+      throw this.inputFailure;
+    }
+
     const id = String(this.nextRequestId++);
+    const request = { id, texts };
+    if (Array.isArray(wordLengths)) request.wordLengths = wordLengths;
+    const raw = JSON.stringify(request) + '\n';
     return new Promise((resolve, reject) => {
       const timeoutHandle = setTimeout(() => {
         this.pendingRequests.delete(id);
         reject(Object.assign(new Error('G2P sidecar 請求逾時'), { code: 'ENGINE_TIMEOUT' }));
       }, timeoutMs);
       this.pendingRequests.set(id, { resolve, reject, timeoutHandle });
-      const request = { id, texts };
-      if (Array.isArray(wordLengths)) request.wordLengths = wordLengths;
-      proc.stdin.write(JSON.stringify(request) + '\n');
+      try {
+        proc.stdin.write(raw, (error) => { if (error) this._failInput(proc); });
+      } catch (_) {
+        // Only a synchronous stream write exception reaches this catch.
+        this._failInput(proc);
+      }
     });
   }
 }

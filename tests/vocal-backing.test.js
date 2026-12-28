@@ -18,6 +18,7 @@ function fakeObs(...inputs) {
   obs.request = async (type,data) => {
     obs.requests++;
     if (!obs.up) throw Error('offline');
+    if (type === 'GetSourceFilterKindList') return {sourceFilterKinds:[]};
     if (type === 'GetInputList') return {inputs:obs.inputs.map(i => ({inputUuid:'id-'+i.name,inputName:i.name,inputKind:i.kind,unversionedInputKind:i.kind}))};
     if (type === 'GetPersistentData') return {slotValue:JSON.parse(obs.slot)};
     if (type === 'SetPersistentData') { if (obs.full) throw Error('disk full'); obs.slot = JSON.stringify(data.slotValue); return {}; }
@@ -51,6 +52,119 @@ function rig(obs,{own=false}={}) {
     async pass(ms) { for (const [t,x] of [...timers]) if (x.ms===ms) { timers.delete(t); x.fn(); } await settle(); obs.play(); },
     async off() { b.update(0,false); await settle(); await this.pass(2500); }};
 }
+
+
+function filterObs(offset=20) {
+  const obs = fakeObs(desktop('桌面',offset));
+  const sourceUuid = 'id-桌面', original = obs.request;
+  obs.filters=[];
+  obs.pulses=[];
+  obs.request=async(type,data)=>{
+    if (type==='GetSourceFilterKindList') return {sourceFilterKinds:['elitesand_backing_delay']};
+    if (!type.includes('SourceFilter')) return original(type,data);
+    assert.equal(data.sourceUuid,sourceUuid);
+    if (type==='GetSourceFilterList') return {filters:obs.filters};
+    if (type==='CreateSourceFilter') {
+      if (obs.rejectCreate) throw Error('unavailable');
+      assert.equal(data.filterSettings.target_uuid,sourceUuid);
+      assert.equal(data.filterKind,'elitesand_backing_delay');
+      assert.equal(obs.filters.length,0);
+      obs.filters.push({...data,filterEnabled:true});
+      if (obs.hold) await obs.hold.promise;
+      return {};
+    }
+    assert.equal(data.filterName,obs.filters[0]?.filterName);
+    if (type==='SetSourceFilterSettings') {
+      assert.equal(data.overlay,true);
+      obs.pulses.push(data.filterSettings.delay_ms);
+    } else {
+      assert.equal(type,'RemoveSourceFilter');
+      assert.equal(obs.pulses.at(-1),0);
+      obs.filters=[];
+    }
+    return {};
+  };
+  return obs;
+}
+
+test('新版 OBS 只用伴奏濾鏡，續期不累加，關修音與自己調過的偏移互不干涉',async()=>{
+  for (const base of [0,20,-35]) {
+    const obs=filterObs(base), r=rig(obs);
+    await r.go(35,false);
+    assert.deepEqual(obs.pulses,[]);
+    await r.go(35);
+    assert.equal(r.b.state().way,'obs');
+    assert.equal(obs.get('桌面').offset,base);
+    obs.get('桌面').offset=71;
+    await r.pass(2000);
+    assert.deepEqual(obs.pulses,[35,35]);
+    await r.go(0,true);
+    assert.deepEqual(obs.pulses,[35,35,0]);
+    assert.equal(obs.filters.length,0);
+    assert.equal(obs.get('桌面').offset,71);
+    assert.deepEqual(obs.writes,[]);
+    assert.deepEqual(r.journal(),[]);
+  }
+});
+
+test('OBS 重新連線沿用同一個濾鏡，切雙路時卸下，切回只補一次',async()=>{
+  const obs=filterObs(), r=rig(obs);
+  await r.go(35);
+  r.b.refresh(true); await settle();
+  assert.equal(obs.filters.length,1);
+  r.dual.on=true;await r.go(35);
+  assert.equal(r.dual.sent.at(-1),35);
+  assert.equal(obs.filters.length,0);
+  r.dual.on=false;await r.go(35);
+  assert.equal(r.dual.sent.at(-1),0);
+  assert.equal(obs.filters.length,1);
+  r.b.leave();await settle();
+  assert.equal(obs.pulses.at(-1),0);
+  const next=rig(obs);
+  next.b.refresh(true);await settle();
+  assert.equal(obs.filters.length,0);
+  assert.deepEqual(next.journal(),[]);
+  assert.deepEqual(obs.writes,[]);
+});
+
+test('遲到的建立回應、同名其他濾鏡、使用者停用及建立失敗都不強制改偏移',async()=>{
+  const obs=filterObs(),r=rig(obs);
+  obs.hold=Promise.withResolvers();
+  await r.go(35);assert.equal(obs.filters.length,1);
+  await r.go(0,true);
+  obs.hold.resolve();await settle();
+  assert(!obs.pulses.includes(35));
+  assert.equal(obs.filters.length,0);
+  const other=filterObs(), q=rig(other);
+  other.filters.push({filterName:'Elitesand Pro · 35 ms',filterKind:'gain_filter',filterSettings:{}});
+  await q.go(35);
+  assert.equal(q.b.state().way,'manual');
+  assert.deepEqual(other.pulses,[]);
+  assert.equal(other.filters.length,1);
+  assert.deepEqual(other.writes,[]);
+  const bad=filterObs(), z=rig(bad);bad.rejectCreate=true;
+  await z.go(35);
+  assert.equal(z.b.state().way,'manual');
+  assert.deepEqual(bad.writes,[]);
+  bad.rejectCreate=false;await z.pass(2000);
+  assert.equal(bad.filters.length,1);
+  bad.filters[0].filterEnabled=false;
+  await z.pass(2000);
+  assert.equal(z.b.state().way,'manual');
+  assert.deepEqual(bad.pulses,[35]);
+});
+
+test('舊外掛還原負偏移期間中斷，重開後不再次扣除',async()=>{
+  const obs=fakeObs(desktop('桌面',-35)),r=rig(obs);
+  await r.go(35);
+  obs.before=(_,ms)=>{if(ms===-35){obs.before=null;throw Error('gone')}};
+  await r.off();
+  assert.equal(obs.get('桌面').offset,1);
+  const again=rig(obs);
+  again.b.refresh(true);await settle();
+  assert.equal(obs.get('桌面').offset,-35);
+  assert.deepEqual(again.journal(),[]);
+});
 
 test('只認得聲嶼自己的視窗', () => {
   assert.ok(isPanel(PANEL));

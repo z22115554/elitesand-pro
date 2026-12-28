@@ -10,35 +10,42 @@ const stateClause=/    if \(state\.emergencyHide && !isPreview\) \{\s*applyEmerg
 const snapshots=[...raw.matchAll(stateClause)];
 assert.ok(snapshots.length>=1);
 const source=[
- ...(raw.match(/^  let (?:metronomeEnabled|emergencyOverlayHidden)\b.*$/gm)||[]),
+ ...(raw.match(/^  let (?:metronomeEnabled|emergencyOverlayHidden|missedEmergencyShow)\b.*$/gm)||[]),
  // 前奏倒數現在預設關閉；這裡測的是「使用者打開倒數時，緊急隱藏蓋得住」
  'metronomeEnabled = true;',
  excerpt('  let animFrameId', '  // ─── Socket 事件處理'),
  excerpt('  function applyBackgroundSettings', '  // 排版模式拖動中'),
  excerpt('  function applyEmergencyHide', '  // ─── 羅馬化完成推播'),
+ excerpt("  SocketClient.on('play:toggle'", '  // 播放清單播完'),
+ excerpt("  SocketClient.on('metronome:update'", '  // ─── 啟動動畫迴圈'),
  'function snapshot(state){'+snapshots[0][0]+'}',
 ].join('\n');
 function node(){
  const set=new Set();
  return {set,style:{},textContent:'',classList:{add(...v){v.forEach(x=>set.add(x));},remove(...v){v.forEach(x=>set.delete(x));}}};
 }
-function fixture({isPreview=false,withBackground=true,currentOffsetMs=0,firstLine=10000}={}){
- const events=new Map(),body=node(),metronomeEl=node(),lyricsContainer=node(),obsProgressFill=node(),metronomeCountdown=node();
+function fixture({isPreview=false,withBackground=true,withCountdown=true,currentOffsetMs=0,firstLine=10000}={}){
+ const events=new Map(),body=node(),metronomeEl=withCountdown?node():null,lyricsContainer=node(),obsProgressFill=node(),metronomeCountdown=node();
  const backgroundEl=withBackground?node():null;
  const counts={karaoke:0,raf:0};
  let time=9000;
  const box={isPreview,window:{},document:{body},SocketClient:{on:(event,handler)=>events.set(event,handler)},
   metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,backgroundEl,
   lastDisplayBgOpacity:0.4,currentTrackData:{id:'a'},currentOffsetMs,isControllerPlaying:true,seekDriving:false,
-  audioDuration:20,lastRafWall:0,performance:{now:()=>300},getSmoothTimeMs:()=>time,
-  KaraokeEngine:{getFirstLineTime:()=>firstLine,getLyricsEndTime:()=>20000,update(){counts.karaoke++;}},
+  audioDuration:20,currentPlaybackRate:1,lastRafWall:0,syncTimeMs:0,lastSyncTimestamp:0,previewSampleActive:false,isBackLayer:false,isSpoutBack:false,performance:{now:()=>300},getSmoothTimeMs:()=>time,
+  KaraokeEngine:{getFirstLineTime:()=>firstLine,getLyricsEndTime:()=>20000,getLyrics:()=>[{time:firstLine,text:'Synthetic lyric'}],
+    setOffset(){},loadLyrics(){},update(){counts.karaoke++;}},
+  syncTrackLabelDataset(){},syncTrackMetaDataset(){},
   requestAnimationFrame(){counts.raf++;},
-  console:{warn(...args){throw Error(args.join(' '));}}
+  console:{log(){},warn(...args){throw Error(args.join(' '));}}
  };
+ box.setPlayerTime=ms=>{box.syncTimeMs=ms;box.lastSyncTimestamp=300;time=ms;};
  vm.runInNewContext(source,box);
- return {emit:(event)=>events.get(event)(),frame:(ms=9000)=>{time=ms;box.animationLoop();},
+ return {emit:(event,data)=>events.get(event)(data),frame:(ms=9000)=>{time=ms;box.animationLoop();},
   snapshot:box.snapshot,background:box.applyBackgroundSettings,body,metronomeEl,metronomeCountdown,lyricsContainer,obsProgressFill,
-  backgroundEl,counts,shown:()=>metronomeEl.set.has('metronome-visible')};
+  backgroundEl,counts,
+  playing:()=>box.isControllerPlaying,timeMs:()=>box.syncTimeMs,currentEntry:()=>box.currentTrackData?.entryId,
+  shown:()=>!!metronomeEl?.set.has('metronome-visible')};
 }
 function emergencyControl(file) {
  const code=fs.readFileSync(path.join(__dirname,'../public/js',file),'utf8');
@@ -142,4 +149,60 @@ test('intro countdown follows the visible first line, not the unadjusted timesta
  }
  const empty=fixture({currentOffsetMs:-2500,firstLine:-1});
  empty.frame(500);assert.equal(empty.shown(),false);
+});
+
+const countdownSnapshot = {
+ currentTrack:{id:'a',entryId:'entry-a',title:'Synthetic A',duration:20,lyrics:'[00:10.00]Synthetic lyric',lyricsType:'lrc'},
+ currentTime:8.5,currentOffset:0,currentTrackStarted:true,isPlaying:false,emergencyHide:false,
+};
+
+for(const event of ['state:sync','state:recovery']){
+ test(event+': a confirmed OFF hides the already visible intro countdown of a still-paused song',()=>{
+  const f=fixture();
+  f.frame(8500);
+  assert.equal(f.shown(),true);
+  assert.equal(f.metronomeCountdown.textContent,'2');
+  f.emit('play:toggle',{playing:false});
+  assert.equal(f.shown(),true,'pause alone retains the existing countdown');
+  const before={...f.counts};
+  f.emit(event,{...countdownSnapshot,metronomeEnabled:false});
+  assert.equal(f.shown(),false,'the explicit disabled setting takes effect without a play frame');
+  assert.equal(f.metronomeEl.set.has('metronome-hidden'),true);
+  assert.equal(f.playing(),false);
+  assert.equal(f.timeMs(),8500);
+  assert.deepEqual(f.counts,before);
+  f.frame(8500);
+  assert.equal(f.shown(),false);
+  const next=event==='state:recovery' ? {id:'b',entryId:'entry-b'} : {entryId:'entry-a-reprise'};
+  f.emit(event,{...countdownSnapshot,currentTrack:{...countdownSnapshot.currentTrack,...next},
+   currentTime:6.5,isPlaying:true,metronomeEnabled:true});
+  assert.equal(f.currentEntry(),next.entryId);
+  assert.equal(f.shown(),false,'a confirmed enable does not paint before its usual frame');
+  f.frame(6500);
+  assert.equal(f.shown(),true);
+  assert.equal(f.metronomeCountdown.textContent,'4');
+ });
+}
+
+test('missing, unconfirmed or enabled settings do not clear a paused intro countdown',()=>{
+ const f=fixture();
+ f.frame(8500);
+ f.emit('play:toggle',{playing:false});
+ for(const event of ['state:sync','state:recovery']){
+  for(const state of [countdownSnapshot,{...countdownSnapshot,metronomeEnabled:'false'},
+   {...countdownSnapshot,metronomeEnabled:null},{...countdownSnapshot,metronomeEnabled:true}]){
+   f.emit(event,state);
+   assert.equal(f.shown(),true);
+   assert.equal(f.metronomeCountdown.textContent,'2');
+  }
+ }
+ f.emit('metronome:update',false);
+ assert.equal(f.shown(),false,'a direct confirmed OFF still hides immediately');
+});
+
+test('both confirmed disabled snapshots are safe without a countdown element',()=>{
+ const f=fixture({withCountdown:false});
+ f.emit('state:sync',{...countdownSnapshot,metronomeEnabled:false});
+ f.emit('state:recovery',{...countdownSnapshot,metronomeEnabled:false});
+ assert.equal(f.shown(),false);
 });

@@ -329,3 +329,216 @@ for (const mode of ['立即清空', '延遲儲存失敗後', '無變更唯讀救
     }
   });
 }
+
+// 本機讀取失敗與真正空庫的跨層唯讀合約。
+{
+  const vm = require('node:vm');
+  const {catalogs, LOCALES} = require('../public/js/i18n.js');
+  const read = file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+  const source = Object.fromEntries([
+    'server/services/json-store.js','server/services/atomic-store-file.js',
+    'server/services/song-notes.js','server/routes/handlers/song-notes.js','public/js/prompter.js',
+  ].map(file=>[file,read(file)]));
+  const page=read('public/prompter.html');
+  assert.match(page,/id="pt-notes-song"|id="pt-song-note"/);
+  assert.match(page,/id="pt-notes-retry"/);
+  const id='synthetic-notes-A', legacyId='synthetic-notes-B';
+  const stored = text => JSON.stringify({schemaVersion:1,notes:{[id]:{songNote:text,lines:[{text:'Fixture line',time:123,note:'Local line note'}],updatedAt:1700000000000}}});
+  const emptyJson = JSON.stringify({schemaVersion:1,notes:{}});
+  const cut=(hay,a,b)=>{const l=hay.indexOf(a),r=hay.indexOf(b,l+a.length);assert.ok(l>=0&&r>l,a);return hay.slice(l,r);};
+  const clientScript = [
+    cut(source['public/js/prompter.js'],'  function lineNoteHtml(', '  function sendNotes('),
+    cut(source['public/js/prompter.js'],'  function ensureNotesFor(', '  // 點「＋ 筆記」'),
+  ].join('\n');
+
+  function fixture(t, {primary, backup, readFault, recoverWriteFault=false}={}) {
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'n688-only-synth-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const file=path.join(dir,'song-notes.json'), lastGood=file+'.last-good';
+    if(primary!==undefined)fs.writeFileSync(file,primary);
+    if(backup!==undefined)fs.writeFileSync(lastGood,backup);
+    let readFails=readFault, writeFails=recoverWriteFault;
+    const failure = code => Object.assign(new Error('inert synthetic I/O failure'),{code});
+    const uses={read:[],renames:[]};
+    const fakeFs=Object.assign(Object.create(fs),{
+      readFileSync(p,...args){
+        uses.read.push(p);
+        if(p===file&&readFails)throw failure(readFails);
+        return fs.readFileSync(p,...args);
+      },
+      renameSync(a,b){
+        uses.renames.push(b);
+        if(b===file&&writeFails)throw failure('EROFS');
+        return fs.renameSync(a,b);
+      }
+    });
+    const opts={inputFile:file,lastGood,uses,repair(){readFails=false;writeFails=false;}};
+    function start(locale = 'zh-TW') {
+      let actualJsonStore;
+      const noteEvents=new Map(), logs=[];
+      const compile=(p, imports, extra={})=>{
+        const module={exports:{}};
+        vm.runInNewContext(source[p],{
+          module,
+          require(name){
+            if(name==='path')return path;
+            if(name==='fs')return fakeFs;
+            if(name==='crypto')return require('node:crypto'); // built-in unique temp file names, unchanged
+            if(name in imports)return imports[name];
+            assert.fail('unexpected dependency: '+name);
+          },...extra
+        },{filename:'canonical '+p});
+        return module.exports;
+      };
+      const atomic=compile('server/services/atomic-store-file.js',{}, {process});
+      const primitive=compile('server/services/json-store.js',{'./atomic-store-file':atomic});
+      const notes=compile('server/services/song-notes.js',{
+        '../utils/logger':{createLogger:()=>({info(){},warn(...x){logs.push(x);}})},
+        '../utils/app-paths':{dataDir:dir},
+        './json-store':{createJsonStore(args){actualJsonStore=primitive.createJsonStore(args);return actualJsonStore;}},
+      },{setTimeout:()=>1,clearTimeout(){}});
+      const route=compile('server/routes/handlers/song-notes.js',{
+        '../../services/song-notes':notes,
+        '../../utils/socket-broadcast':{emitToControlClients(){assert.fail('read-only path may not broadcast');}},
+      });
+      route({}, {on:(kind,handler)=>noteEvents.set(kind,handler)});
+      const sends=[], clientListeners=new Map(), retry={}, input={value:''}, ackQueue=[];
+      let defer=false;
+      const tr=k=>catalogs[locale][k]||k;
+      const ctx=vm.createContext({
+        escapeHtml:value=>String(value),
+        currentTrackId:null, notesTrackId:null, notesSongVisit:0, notesRequestSeq:0,
+        notes: {songNote:'',lines:[]}, songNoteDirty:false,songNoteRead:'',
+        notesDom:{song:input,retry:{addEventListener(kind,fn){retry[kind]=fn;}},status:{textContent:''}},
+        t:tr, flushSongNote(){assert.equal(ctx.songNoteDirty,false);},
+        matchLineNotes(){return {orphans:[]};},
+        document:{activeElement:null},
+        renderLyricsSkeleton(){ctx.renderNotesPanel([]);},
+        updateLyricsHighlight(){},
+        SocketClient:{
+          on(kind,fn){clientListeners.set(kind,fn);},
+          sendWithCallback(kind,body,cb){
+            assert.equal(kind,'song-notes:get');
+            sends.push({kind,id:body.trackId});
+            noteEvents.get(kind)(body,ack=>{ if(defer)ackQueue.push([ack,cb]); else cb(ack); opts.lastAck=ack; });
+          }
+        }
+      });
+      vm.runInContext(clientScript,ctx,{filename:'canonical prompter note read/render block'});
+      return {opts, ctx, input, retry, sends, logs, notes,
+        stale:ackQueue, status:()=>actualJsonStore.getStatus(),
+        defer(){defer=true;},
+        pick(track=id){ctx.currentTrackId=track;ctx.ensureNotesFor(track);},
+        resume(){clientListeners.get('connection-change')(true);},
+        push(data){clientListeners.get('song-notes:updated')(data);},
+        observe(){return {readOnly:input.readOnly,retry:!ctx.notesDom.retry.hidden,value:input.value,placeholder:input.placeholder,lines:ctx.notes.lines.length};},
+        ack(){return {ok:opts.lastAck.ok,id:opts.lastAck.trackId,notes:!!opts.lastAck.notes,error:opts.lastAck.error};}
+      };
+    }
+    return {start,...opts};
+  }
+  test('本機讀取：主檔啟動未讀到時不是空筆記，原檔仍保持且只能真正重讀後恢復',t=>{
+    const raw=stored('Synthetic retained local note');
+    const older=stored('Synthetic older local note');
+    const f=fixture(t,{primary:raw,backup:older,readFault:'EIO'});
+    const key='prompter.notes.startupReadUnavailable';
+    for(const locale of LOCALES){
+      const a=f.start(locale);
+      a.pick();
+      assert.equal(a.status().writeBlocked,true);
+      assert.deepEqual(a.ack(),{ok:false,id,notes:false,error:'NOTE_READ_UNAVAILABLE'});
+      assert.equal(typeof catalogs[locale][key],'string',locale);
+      assert.deepEqual(a.observe(), {readOnly:true,retry:false,value:'',placeholder:catalogs[locale][key],lines:0});
+      assert.equal(a.ctx.lineNoteHtml(0,null),'','a per-line Add control must not appear while read is unavailable');
+      a.push({trackId:id,notes:{songNote:'unconfirmed cached note',lines:[]}});
+      assert.equal(a.observe().readOnly,true);
+      assert.equal(a.observe().value,'');
+    }
+    assert.equal(fs.readFileSync(f.inputFile,'utf8'),raw);
+    assert.equal(fs.readFileSync(f.lastGood,'utf8'),older);
+    assert.equal(f.uses.read.includes(f.lastGood),false,'transient primary fault cannot use stale backup');
+    const blocked=f.start();
+    blocked.pick();
+    f.repair();
+    blocked.resume();
+    assert.equal(blocked.sends.length,2);
+    assert.equal(blocked.observe().readOnly,true,'reconnecting to same instance never reopens the file');
+    assert.equal(blocked.status().writeBlocked,true);
+    assert.equal(blocked.notes.saveNow(),false);
+    const reopened=f.start();
+    reopened.pick();
+    assert.equal(reopened.observe().value,'Synthetic retained local note');
+    assert.equal(reopened.observe().lines,1);
+    assert.equal(reopened.status().writeBlocked,false);
+    assert.equal(reopened.observe().readOnly,false);
+    assert.equal(fs.readFileSync(f.inputFile,'utf8'),raw);
+    assert.equal(fs.readFileSync(f.lastGood,'utf8'),older);
+  });
+
+  test('本機讀取：真空、首次缺檔與可讀整首及逐句仍是成功',t=>{
+    for(const [raw,text,lines] of [[undefined,'',0],[emptyJson,'',0],[stored('Synthetic saved note'),'Synthetic saved note',1]]){
+      const f=fixture(t,{primary:raw});
+      const a=f.start(); a.pick();
+      assert.equal(a.status().writeBlocked,false);
+      assert.equal(a.ack().ok,true);
+      assert.equal(a.observe().value,text);
+      assert.equal(a.observe().lines,lines);
+      assert.equal(a.observe().readOnly,false);
+      assert.equal(a.observe().retry,false);
+    }
+  });
+  test('本機讀取：可讀 last-good 不因回寫失敗變成讀取失敗，含真空',t=>{
+    for(const [raw,expected] of [[stored('Synthetic last-good note'),'Synthetic last-good note'],[emptyJson,'']]){
+      const f=fixture(t,{backup:raw,recoverWriteFault:true});
+      const a=f.start(); a.pick();
+      assert.equal(a.status().writeBlocked,true);
+      assert.equal(a.ack().ok,true);
+      assert.equal(a.observe().value,expected);
+      assert.equal(a.observe().lines, expected?1:0);
+      assert.equal(fs.existsSync(f.inputFile),false);
+      assert.equal(fs.readFileSync(f.lastGood,'utf8'),raw);
+      assert.ok(f.uses.renames.includes(f.inputFile));
+    }
+  });
+  test('本機讀取：上一首讀取失敗回覆不凍結新的一首',t=>{
+    const f=fixture(t,{primary:stored('Synthetic owned A note')});
+    const a=f.start();
+    a.defer();a.pick(id);a.pick(legacyId);
+    const [older,newer]=a.stale;
+    newer[1](newer[0]);
+    assert.equal(a.observe().value,'');
+    older[1]({ok:false,trackId:id,error:'NOTE_READ_UNAVAILABLE'});
+    assert.equal(a.observe().value,'');
+    assert.equal(a.ctx.notesTrackId,legacyId);
+    assert.equal(a.observe().readOnly,false);
+  });
+  test('本機讀取：普通無回覆仍可重試，不等同程序初啟讀不到',t=>{
+    const f=fixture(t,{primary:stored('Synthetic loaded note')});
+    const a=f.start();
+    a.defer(); a.pick();
+    a.stale[0][1](null);
+    assert.equal(a.observe().readOnly,true);
+    assert.equal(a.observe().retry,true);
+    a.retry.click();
+    assert.equal(a.sends.length,2);
+    a.stale[1][1](a.stale[1][0]);
+    assert.equal(a.observe().value,'Synthetic loaded note');
+    assert.equal(a.observe().retry,false);
+    assert.equal(a.observe().readOnly,false);
+  });
+
+  test('本機讀取：同曲原已讀成功、有未儲存文字時，不清掉目前輸入',t=>{
+    const f=fixture(t,{primary:stored('Synthetic loaded note')});
+    const a=f.start();
+    a.pick();
+    a.input.value='Synthetic local typed draft';
+    a.ctx.songNoteDirty=true;
+    a.defer();
+    a.resume();
+    a.stale[0][1]({ok:false,trackId:id,error:'NOTE_READ_UNAVAILABLE'});
+    assert.equal(a.observe().value,'Synthetic local typed draft');
+    assert.equal(a.observe().lines,1);
+    assert.equal(a.observe().readOnly,false);
+    assert.equal(a.ctx.songNoteDirty,true);
+  });
+}

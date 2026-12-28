@@ -29,7 +29,14 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  const obs=new ObsDesk();
  obs.report=report;
  const goneHint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。';
- obs.checkEnterOutput=()=>{if(outputGone())throw Error(goneHint)};
+ const checkOutputWindow=()=>{if(outputGone())throw Error(goneHint)};
+ obs.checkEnterOutput=()=>{
+   checkOutputWindow();
+   // The OBS scan awaits several requests. Check the same native readiness
+   // used at entry, immediately before sending SetCurrentProgramScene.
+   const status=output();
+   if(!status?.framesSent||status.stopped)throw Error('舞台輸出狀態已變更，未切換 OBS 場景。請先在 OBS 預覽確認。');
+ };
  const fullBody=require('./full-body.cjs');
  const samples=fullBody.sampler();
  // The last size VTS sent, and since when. A resize is over once it holds still.
@@ -241,7 +248,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(!obs.state().canReturn)throw Error('沒有可返回的原場景，請確認 OBS 目前正在播出舞台。');
    if(plain){
      // A lost output has no picture left to close. Getting out comes first.
-     if(outputGone())return obs.switchScene(true);
+     if(outputGone()||output()?.stopped)return obs.switchScene(true);
      await stage('cover').catch(()=>{});
      let landed=true;
      try{landed=await leave()}
@@ -433,7 +440,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  async function perform(key,value){
    if(poll)await poll;
    if(closing||desk.isDestroyed())throw Error('導播台關閉中。');
-   if(key==='enter'&&outputRequested())obs.checkEnterOutput();
+   if(key==='enter'&&outputRequested())checkOutputWindow();
    if(key==='allowVtsChanges'){
      if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
      if(!consent){

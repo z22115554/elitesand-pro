@@ -63,7 +63,7 @@ class EngineSession {
 
   bool listDevices(std::vector<DeviceInfo>& out, std::string& error);
   bool selectDevices(const std::string& inputId, const std::string& outputId, std::string& error);
-  bool start(std::string& error);
+  bool start(std::string& error, DeviceFailure* reason = nullptr);
   void stop();
   bool confirmUnmute(std::uint64_t generation, std::string& error);
   void setUserMute(bool muted);

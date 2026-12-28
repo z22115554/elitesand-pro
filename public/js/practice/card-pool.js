@@ -12,6 +12,9 @@
   const savedRow = (pool, id) => pool?.entries.find(e => e.profileId === id)
     || pool?.removed?.find(e => e.profileId === id);
   const member = profileId => ({ profileId, weight: 10, minGrade: 'N', series: 'all', limit: 0, hidden: false });
+  let saveSequence = 0;
+  const editorPools = new WeakMap();
+  const sameRevision = (a, b) => a?.id === b?.id && a?.revision === b?.revision;
   let draft, baseline, trialGrade = 'LR', trialSeries = '0';
   // Stock belongs to the account and active event, never to a copied draft.
   const stockLifetime = 60_000;
@@ -26,6 +29,7 @@
     if (Number.isFinite(next)) periodTimer = setTimeout(schedulePeriod, Math.min(2147483647, Math.max(1, next - Date.now())));
   }
   if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', schedulePeriod);
+  const imports = new WeakMap();
   function reusableStock(stock, pool, account, now = Date.now()) {
     return !!stock && !!pool && stock.pool === pool.id && stock.revision === pool.revision &&
       !!account?.bound && !!account.login && account.login === stock.login &&
@@ -130,6 +134,7 @@
     const rows = el('div', 'pc-art-rows');
     const actions = el('div','pc-controls-row');
     const group = el('div', 'pc-pool-card pc-art-editor');
+    editorPools.set(group, saved);
     const choices = el('div', 'pc-controls-row pc-art-tools');
     const notes = el('span', 'pc-card-sub');
     notes.setAttribute('role', 'status');
@@ -234,8 +239,16 @@
       if (draft.entries.some(e => !profile(e))) throw Error(tr('missing'));
       return true;
     }
+    let trialRequest = 0;
     async function tryOne() {
-      if (needsCheck || !valid() || (inventory && !await verifyStock(inventory))) return;
+      const ticket = ++trialRequest;
+      const ownsTheatre = helpers.captureTrial();
+      const current = () => ticket === trialRequest && group.isConnected && ownsTheatre();
+      if (!current() || needsCheck || !valid()) return;
+      if (inventory) {
+        try { if (!await verifyStock(inventory) || !current()) return; }
+        catch (err) { if (current()) throw err; return; }
+      }
       const list = matches();
       const counts = simulateRemaining(list, 1);
       const row = list.find(e => counts.get(e.profileId));
@@ -243,8 +256,10 @@
       const designs = meta.catalogue.filter(d => String(d.b) === trialSeries);
       const d = designs[Math.floor(Math.random() * designs.length)];
       const score = meta.grades.find(g => g.id === trialGrade).min;
-      const portrait = await engine.resolvePortrait(p, d.code, asset);
-      if (!group.isConnected) return;
+      let portrait;
+      try { portrait = await engine.resolvePortrait(p, d.code, asset); }
+      catch (err) { if (current()) throw err; return; }
+      if (!current()) return;
       const rec = engine.buildPreviewRecord({
         designIdx: d.idx, song: d.song || draft.name, singer: state.settings.singer || p.name, score: Math.max(score, 55),
         sample: true, portrait, signature: p.signature,
@@ -261,34 +276,80 @@
       draft.entries.splice(prior?.index ?? draft.entries.length, 0, original ? { ...original } : member(p.id));
       removed.delete(p.id);
     }
+    // The header is outside the inert editor. A reopened tab can also share the same draft.
+    const owner = draft;
+    const canApply = () => group.isConnected && draft === owner && !imports.has(owner);
+    function importing(on) {
+      group.inert = quickSave.disabled = mainSave.disabled = on;
+    }
+    async function finishImport() {
+      if (draft !== owner || !group.isConnected) return;
+      importing(false);
+      await reload().catch(notify);
+    }
     const files = input('file', '', { multiple: true, hidden: true, accept: 'image/png,image/jpeg,image/webp' });
     const importButton = makeBtn(tr('import'), () => files.click());
     files.addEventListener('change', async () => {
       const selected = Array.from(files.files);
       files.value = '';
+      if (!selected.length || !canApply()) return;
       if (selected.length > max - draft.entries.length) return notify(tr('max'));
       const current = draft;
-      group.inert = true;
+      const batch = { finish: finishImport };
+      imports.set(owner, batch);
+      importing(true);
       try {
         for (const [i, file] of selected.entries()) {
           if (draft !== current || !group.isConnected) break;
           if (file.size > 15 * 1024 * 1024) throw Error(t('artTooLarge'));
           importButton.textContent = tr('importing', { n: i + 1, total: selected.length });
           await engine.decodePortrait(file);
+          // A replacement draft cannot own the remaining writes from this import.
+          if (draft !== current) break;
           const { assetId } = await upload(file);
+          if (draft !== current) break;
           const p = await rpc('save-profile', { name: file.name.replace(/\.[^.]+$/, '').trim().slice(0,32) || tr('image'), assetId });
           if (draft === current) add(p);
         }
-      } catch (err) { notify(err); }
+      } catch (err) { if (draft === current) notify(err); }
       finally {
-        group.inert = false;
-        if (group.isConnected) await reload().catch(notify);
+        imports.delete(owner);
+        await batch.finish();
       }
     });
 
+    // Keep only the six current row canvases, including any in-flight thumbnails.
+    const pictures = new Map();
+    function picture(id, p) {
+      const assetId = p?.assetId;
+      const previous = pictures.get(id);
+      if (p && previous && previous.assetId === assetId) return previous.pic;
+      const pic = el('canvas','pc-art-picture');
+      pic.width = 100;
+      pic.height = 120;
+      if (!p) { pictures.delete(id); return pic; }
+      pictures.set(id, { assetId, pic });
+      const owns = () => group.isConnected && pictures.get(id)?.pic === pic;
+      asset(assetId).then(async blob => {
+        if (!owns()) return;
+        const bitmap = await createImageBitmap(blob);
+        try {
+          if (!owns()) return;
+          const scale = Math.max(pic.width / bitmap.width, pic.height / bitmap.height);
+          const w = bitmap.width * scale;
+          pic.getContext('2d').drawImage(bitmap, (pic.width - w) / 2, 0, w, bitmap.height * scale);
+        } finally { bitmap.close(); }
+      }).catch(() => {
+        if (pictures.get(id)?.pic !== pic) return;
+        pictures.delete(id); // A later row edit may retry this thumbnail.
+        if (group.isConnected) pic.title = t('loadArtFailed');
+      });
+      return pic;
+    }
     function renderRows() {
       confirm.hidden = true;
       rows.replaceChildren();
+      for (const id of pictures.keys()) if (!draft.entries.some(row => row.profileId === id)) pictures.delete(id);
       rates.clear();
       const unused = profiles.filter(p => !draft.entries.some(e => p.id === e.profileId));
       const picker = makeSelect(tr('add'), [['', tr('add')], ...unused.map(p => [p.id, p.name])], '', id => {
@@ -306,15 +367,7 @@
       if (!draft.entries.length) rows.append(el('div','pc-art-empty',tr('empty')));
       for (const row of draft.entries) {
         const p = profile(row);
-        const pic = el('canvas','pc-art-picture');
-        pic.width = 100;
-        pic.height = 120;
-        if (p) asset(p.assetId).then(blob => createImageBitmap(blob)).then(bitmap => {
-          const scale = Math.max(pic.width / bitmap.width, pic.height / bitmap.height);
-          const w = bitmap.width * scale;
-          pic.getContext('2d').drawImage(bitmap, (pic.width - w) / 2, 0, w, bitmap.height * scale);
-          bitmap.close();
-        }).catch(() => { pic.title = t('loadArtFailed'); });
+        const pic = picture(row.profileId, p);
         const weight = input('number', row.weight, { min:1, max:1000, required:true });
         const limit = input('number', row.limit, { min:0, max:500, required:true });
         limit.disabled = !!draft.id && !!savedRow(saved, row.profileId);
@@ -368,12 +421,26 @@
     }
     const saving = async patch => {
       if (conflicted) return showConflict(saved);
+      const writer = ++saveSequence, submitted = draft;
       group.inert = header.inert = true;
       try {
-        await rpc('update', { ...patch, artPoolId:saved?.id || '', artPoolRevision:saved?.revision ?? 0 });
-        if (patch.artPool) draft = null;
+        const confirmed = await rpc('update', { ...patch, artPoolId:saved?.id || '', artPoolRevision:saved?.revision ?? 0 });
+        let refreshHere = group.isConnected;
+        if (patch.artPool) {
+          // A second editor can share the same object after returning from another tab.
+          // Clear only this confirmed snapshot, never a new draft or a newer save.
+          const unchanged = writer === saveSequence && draft === submitted &&
+            JSON.stringify(draft) === JSON.stringify(patch.artPool);
+          const editor = unchanged && (group.isConnected ? group : root.querySelector('.pc-art-editor'));
+          const currentPool = editor && editorPools.get(editor);
+          const owned = unchanged && (!editor || editor === group || (!editor.inert &&
+            (sameRevision(currentPool, saved) || (confirmed?.artPool && sameRevision(currentPool, confirmed.artPool)))));
+          if (owned) draft = null;
+          // Reread a pristine reopened form instead of guessing its next revision.
+          refreshHere = owned && !!editor;
+        }
         notify(tr(patch.artPool ? 'saved' : patch.artPoolPaused ? 'off' : 'resumed'), 'success');
-        if (group.isConnected) await reload();
+        if (refreshHere) await reload();
       } catch (err) {
         const current = (await rpc('summary')).settings.artPool;
         if (current?.id === saved?.id && current?.revision === saved?.revision) throw err;
@@ -419,15 +486,17 @@
     };
     const saveLabel = saved && draft.id ? tr('apply') : tr('activate');
     const apply = async () => {
+      if (!canApply()) return;
       for (const f of [name,start,end]) if (!f.reportValidity()) return;
       if (draft.startAt && draft.endAt && draft.startAt >= draft.endAt) throw Error(t('invalidPeriod'));
       if (!valid()) return;
       const snapshot = { artPool: structuredClone(draft) };
-      if (saved && !draft.id) return ask('replace', () => saving(snapshot));
+      if (saved && !draft.id) return ask('replace', () => canApply() && saving(snapshot));
       return saving(snapshot);
     };
     const quickSave = makeBtn(saveLabel, apply, primary);
-    actions.append(makeBtn(saveLabel, apply, primary));
+    const mainSave = makeBtn(saveLabel, apply, primary);
+    actions.append(mainSave);
     if (saved && draft.id) {
       actions.append(makeBtn(tr(saved.paused ? 'resume' : 'stop'),
         () => ask(saved.paused ? 'resumeCheck' : 'stopCheck',
@@ -460,6 +529,8 @@
     const header = el('div','pc-section-head', el('div','pc-section-title-group',el('h3','pc-section-title',tr('title')),activity),
       el('div','pc-controls-row',quickSave, query, revert, duplicate, newPool));
     root.append(header, group);
+    const batch = imports.get(owner);
+    if (batch) { batch.finish = finishImport; importing(true); }
     renderRows();
     schedulePeriod();
     if (lastStock) {

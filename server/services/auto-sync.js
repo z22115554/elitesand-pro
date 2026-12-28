@@ -14,7 +14,7 @@
  * 偏移語義與顯示端相同：adjustedTime = audioTime + offset。
  */
 
-const { spawn } = require('child_process');
+const { spawn, waitForTermination } = require('../utils/owned-process');
 const { getFfmpegPath } = require('./ffmpeg-provider');
 
 const SAMPLE_RATE = 16000;
@@ -56,11 +56,11 @@ function decodeMono(file, { ffmpeg = getFfmpegPath(), spawnImpl = spawn, timeout
     child.stdout.on('data', (chunk) => chunks.push(chunk));
     child.stderr.on('data', () => {});
     child.on('error', (error) => { if (settled) return; settled = true; clearTimeout(timer); reject(error); });
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       clearTimeout(timer);
       if (settled) return;
       settled = true;
-      if (code !== 0) return reject(new Error(`DECODE_FAILED`));
+      if (await waitForTermination(child) || code !== 0) return reject(new Error(`DECODE_FAILED`));
       const buf = Buffer.concat(chunks);
       const usableBytes = buf.length - (buf.length % Float32Array.BYTES_PER_ELEMENT);
       // FFmpeg 長音檔合併後通常已有完整且獨立的緩衝；直接沿用，不複製第二份 PCM。

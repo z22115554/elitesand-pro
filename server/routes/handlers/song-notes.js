@@ -10,6 +10,10 @@ function registerSongNotesHandlers(io, socket) {
     if (typeof ack !== 'function') return;
     const trackId = data && data.trackId;
     if (trackId == null || trackId === '') { ack({ ok: false, error: 'invalid' }); return; }
+    if (songNotes.readUnavailableAtStartup) {
+      ack({ ok: false, trackId: String(trackId), error: 'NOTE_READ_UNAVAILABLE' });
+      return;
+    }
     ack({ ok: true, trackId: String(trackId), notes: songNotes.get(trackId) });
   });
 

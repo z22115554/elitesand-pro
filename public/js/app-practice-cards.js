@@ -45,6 +45,7 @@
   let profilePreviewDesign = 4;
 
   // 試抽表單狀態（完整調整表單，保留切頁不遺失）
+  const inheritedDemoArt = new WeakMap();
   const demoState = {
     song: '夜行頻率',
     singer: '',
@@ -63,11 +64,15 @@
   // ─── RPC 與 HTTP 立繪存取 ───
   function rpc(action, payload = {}) {
     return new Promise((resolve, reject) => {
-      SocketClient.sendWithCallback('practice-card:' + action, payload, (reply) => {
+      SocketClient.sendWithCallback('practice-card:' + action, payload, (reply, transport) => {
         if (reply?.ok) resolve(reply.data);
         else if (action === 'project-report' && reply?.error === '目前為緊急隱藏。若要投影戰報，請先解除隱藏，再按一次投影。')
           reject(new Error(t('report.emergencyHidden')));
-        else reject(new Error(reply?.error || t('failed')));
+        else {
+          const error = new Error(reply?.error || t('failed'));
+          if (action === 'issue' && !reply) error.issueTransport = transport?.code;
+          reject(error);
+        }
       }, { notifyIfDisconnectedAfterSend: true, reportTransportError: false,
         ...(action === 'show-reward' ? { timeoutMs: 30000 } : {}) });
     });
@@ -76,7 +81,11 @@
   const PORTRAIT_ENDPOINT = '/api/practice-cards/portrait';
   async function asset(id) {
     const response = await PinAuth.fetchWithPin(PORTRAIT_ENDPOINT + '/' + encodeURIComponent(id));
-    if (!response.ok) throw new Error(t('failed'));
+    if (!response.ok) {
+      const error = new Error(t('failed'));
+      if (response.status === 404) error.code = 'CARD_ART_NOT_FOUND';
+      throw error;
+    }
     return response.blob();
   }
   async function upload(file) {
@@ -227,13 +236,21 @@
     mode: 'mode', obs: 'obs', hold: 'holdSeconds',
   };
 
-  function updateSummaryUI(data) {
+  // Both snapshot readers call this only after their latest reply wins.
+  let layoutStateRead = 0, layoutSummaryRead = 0;
+  function updateSummaryUI(data, source = 'state') {
+    if (source === 'summary') layoutSummaryRead = summaryId;
+    else layoutStateRead = stateId;
     settings = data.settings;
     const profileSel = ui('profile');
     if (profileSel) {
       profileSel.replaceChildren(
         new Option(t('default'), ''),
-        ...(data.profiles || []).map((p) => new Option(p.name, p.id)),
+        ...(data.profiles || []).map((p) => {
+          const option = new Option(p.name, p.id);
+          option.setAttribute('data-i18n-skip', '');
+          return option;
+        }),
       );
     }
     for (const [name, key] of Object.entries(sideFields)) {
@@ -284,7 +301,7 @@
     if (!SocketClient.connected()) return;
     const data = await rpc('summary');
     if (id !== summaryId) return;
-    updateSummaryUI(data);
+    updateSummaryUI(data, 'summary');
   }
 
   async function refreshFullState(rerender = true) {
@@ -294,8 +311,33 @@
     if (id !== stateId || !SocketClient.connected()) return null;
     // Cards are immutable once opened. A settings broadcast must not reset the
     // user's search, loaded batches, or focus just to refresh the top bar.
-    listChanged ||= !fullState || fullState.records.length !== data.records.length ||
-      fullState.pending !== data.pending || fullState.canPublish !== data.canPublish ||
+    let recordsChanged = !listChanged && (!fullState || fullState.records.length !== data.records.length ||
+      fullState.pending !== data.pending);
+    // A same-count reconnect can update fullState without updating the mounted cards.
+    if (recordsChanged && fullState && activePage === 'collection' &&
+        data.records.length - fullState.records.length === data.pending - fullState.pending) {
+      const body = ui('view-body');
+      const before = body?.querySelector('.pc-collection-tools')?._openedCards;
+      // Bound synchronous comparison to the tested collection size. Retry failed art by redrawing.
+      if (before?.length && before.length <= 1200 && !body.querySelector('.pc-no-art')) {
+        // These are JSON records. Check all nested metadata without serializing both snapshots.
+        function sameSnapshot(a, b) {
+          if (a === b) return true;
+          if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+          const keys = Object.keys(a);
+          if (keys.length !== Object.keys(b).length) return false;
+          for (const key of keys) {
+            if (!Object.hasOwn(b, key) || !sameSnapshot(a[key], b[key])) return false;
+          }
+          return true;
+        }
+        const after = data.records.filter(c => c.opened && c.spec);
+        if (before.length === after.length && before.every((c, i) =>
+          c.id && c.id === after[i].id && sameSnapshot(c, after[i])
+        )) recordsChanged = false;
+      }
+    }
+    listChanged ||= recordsChanged || fullState.canPublish !== data.canPublish ||
       fullState.settings.singer !== data.settings.singer ||
       (activePage === 'packs' && fullState.settings.enabled !== data.settings.enabled);
     fullState = data;
@@ -565,28 +607,32 @@
           content.replaceChildren(identity);
           return;
         }
+        const current = () => dialog.open && ticket === requestId;
         const data = await call(['publish', 'close'].includes(action) ? action : 'lookup', args);
-        if (!dialog.open) return;
+        if (!current()) return;
         content.replaceChildren(identity);
         if (data.state === 'new') {
           const card = await rpc('prepare', { id });
+          if (!current()) return;
           const select = makeSelect(t('dropLength'), [5, 15, 30, 60, 1440].map(n => [n, n + ' ' + t('dropMin')]), '15');
           const limit = el('input','input');
           Object.assign(limit, { type:'number', min:1, max:500, step:1, required:true, value:500 });
           limit.style.width = '7em';
           const publish = makeBtn(t('dropStart'), async b => {
-            if (!limit.reportValidity()) return;
+            if (!current() || !limit.reportValidity()) return;
             b.textContent = t('dropLoading');
             try {
               const renderer = window.PracticeCardEngine;
               const materials = data.artPool
                 ? await window.PracticeArtPool.compose(renderer, data, asset, (n, total) => {
-                  if (!dialog.open) return false;
+                  if (!current()) return false;
                   b.textContent = t('art.composing', { n, total });
                   return true;
                 })
                 : await renderer.audienceMaterials(card, data.variants, asset);
-              if (dialog.open) await draw('publish', { materials, minutes: Number(select.value), claimLimit: limit.valueAsNumber });
+              if (current()) await draw('publish', { materials, minutes: Number(select.value), claimLimit: limit.valueAsNumber });
+            } catch (err) {
+              if (current()) throw err;
             } finally { b.textContent = t('dropStart'); }
           }, 'btn btn-primary');
           content.append(el('strong', '', card.song + ' · ' + card.grade),
@@ -632,7 +678,9 @@
     const relaying = !!engine?.isRelaying?.();
     b.hidden = !settings?.obs;
     b.setAttribute('aria-pressed', relaying ? 'true' : 'false');
-    b.textContent = relaying ? t('stopObsShow') : t('showOnObs');
+    b.disabled = !canRelay();
+    b.textContent = obsHidden ? t('obsEmergencyHidden') : !SocketClient.connected() ? t('offlineTitle')
+      : relaying ? t('stopObsShow') : t('showOnObs');
   }
 
   // 從載入卡面開始保留主播舞台，包含沒有同步到 OBS 的本機開封。
@@ -645,6 +693,19 @@
     pendingCollectionInspect = null;
     theatreRequest++;
     returnFocus = null;
+  }
+  let obsHidden = false, obsEpoch = 0, hostRelaySession = '';
+  function canRelay() { return !obsHidden && SocketClient.connected(); }
+  function endLocalRelay() {
+    hostRelaySession = ''; // The server already ended this session; don't echo another stop.
+    window.PracticeCardEngine?.stopRelay?.();
+    updateTheatreObsButton();
+  }
+  function setObsHidden(hidden) {
+    if (obsHidden === hidden) return;
+    obsHidden = hidden;
+    if (hidden) { obsEpoch++; endLocalRelay(); }
+    else updateTheatreObsButton();
   }
   let hostBusy = false;
   function setHostBusy(busy) {
@@ -680,7 +741,7 @@
   }
 
   async function openTheatreRecord(record, options = {}) {
-    const request = ++theatreRequest;
+    const request = ++theatreRequest, relayEpoch = canRelay() ? obsEpoch : -1;
     pendingCollectionInspect = options.collectionInspect && !theatreOpen ? request : null;
     pendingAlbumCard = options.fromAlbum === true && viewActive && !theatreOpen;
     if (!theatreOpen) returnFocus = document.activeElement;
@@ -693,7 +754,16 @@
       if (request !== theatreRequest) return;
       pendingCollectionInspect = null;
       pendingAlbumCard = false; // from here the theatre, not the originating page, owns it
-      await mountRecord(engine, resolved, options);
+      if (options.afterTake) {
+        // Preparing the portrait can outlast a confirmed change to the post-song opening mode.
+        if (settings.mode === 'queue') {
+          setHostBusy(false);
+          notify(t('earned'), 'success');
+          return;
+        }
+        options = { ...options, auto: settings.mode === 'auto' };
+      }
+      await mountRecord(engine, resolved, options, relayEpoch);
     } catch (err) {
       if (request !== theatreRequest) return;
       closeTheatre();
@@ -701,7 +771,7 @@
     }
   }
 
-  async function mountRecord(engine, record, { play = false, auto = false, drawAgain = null, initialBack = false }) {
+  async function mountRecord(engine, record, { play = false, auto = false, drawAgain = null, initialBack = false }, relayEpoch) {
     clearTimeout(holdTimer);
     holdTimer = 0;
     engine.unmountPreview();
@@ -723,7 +793,16 @@
 
     engine.mountTheatre(theatreRefs(), {
       isObs: false,
-      onRelay: (message) => SocketClient.send('practice-card:relay', message),
+      onRelay(message) {
+        if (message.kind === 'start') {
+          // A slow automatic reveal must not undo a cut. A new manual inspection
+          // uses play:false and is allowed after the host explicitly restores.
+          if (!canRelay() || (message.play !== false && relayEpoch !== obsEpoch)) { endLocalRelay(); return; }
+          hostRelaySession = message.session;
+        } else if (message.session !== hostRelaySession) return;
+        if (message.kind === 'stop') hostRelaySession = '';
+        SocketClient.send('practice-card:relay', message);
+      },
       onNotice: (msg) => notify(msg, 'info'),
       onStatus: (text) => { if (ui('theatre-live')) ui('theatre-live').textContent = text; },
       onState: (mode, rec, isBack) => {
@@ -769,18 +848,27 @@
       play,
       initialBack,
       auto: play ? (auto ?? settings?.mode === 'auto') : false,
-      relayObs: !!(play && settings?.obs),
+      relayObs: !!(play && settings?.obs && canRelay() && relayEpoch === obsEpoch),
       depth,
     });
     updateTheatreObsButton();
   }
 
-  async function playCardById(id, play = true, auto = false, { collectionInspect = false, fromAlbum = false } = {}) {
+  async function playCardById(id, play = true, auto = false, { collectionInspect = false, fromAlbum = false, afterTake = false } = {}) {
     return openTheatreRecord(async (engine, current) => {
       const card = await rpc('prepare', { id });
       if (fromAlbum && !current()) return; // skip unpacking assets after a confirmed departure
-      return engine.unpackCard(card, asset);
-    }, { play, auto, collectionInspect, fromAlbum });
+      try {
+        return await engine.unpackCard(card, asset);
+      } catch (error) {
+        // The shared image cache may be loading this art for another view.
+        // Add recovery guidance only at the explicit inspection boundary.
+        if (!play && card.opened && error?.code === 'CARD_ART_NOT_FOUND') {
+          throw new Error(t('missingCardArtwork'));
+        }
+        throw error;
+      }
+    }, { play, auto, collectionInspect, fromAlbum, afterTake });
   }
 
   function updateNextPack() {
@@ -823,7 +911,7 @@
   });
   ui('theatre-obs')?.addEventListener('click', () => {
     const engine = window.PracticeCardEngine;
-    if (!engine || !theatreRecord) return;
+    if (!engine || !theatreRecord || !canRelay()) return;
     clearTimeout(holdTimer);
     holdTimer = 0;
     if (engine.isRelaying?.()) engine.stopRelay();
@@ -961,13 +1049,15 @@
       toggle('sound'),
       el('div', 'pc-controls-row pc-shows-layout', el('span', 'pc-section-sub', t('shows.position')),
         makeBtn(t('navLayout'), () => selectPage('layout', { forceState: true }))));
+    const help = el('p', 'pc-section-sub');
+    help.setAttribute('role', 'status');
     const why = el('span', 'pc-record-badge');
     why.setAttribute('role', 'status');
     const account = makeBtn('', () => manageDrop(null), 'btn btn-sm btn-ghost');
     const header = el('div', 'pc-section-head',
       el('div', 'pc-section-title-group',
         el('div', 'pc-controls-row', el('h3', 'pc-section-title', t('navShows')), why),
-        el('p', 'pc-section-sub', t('shows.hint'))),
+        help),
       el('div', 'pc-controls-row', account, toggle('enabled')));
     const action = (name, id) => rpc('show-action', { action: name, id }).then(acceptShows);
     const pause = makeBtn('', () => action(snapshot.paused ? 'resume' : 'pause'));
@@ -1007,6 +1097,8 @@
       if (rewardChanged || queueKey === undefined) syncReward();
       if (changed || queueKey === undefined) syncFields();
       why.textContent = t('shows.' + (next.recovered && next.paused ? 'recovered' : next.reason));
+      const hint = t(next.paused && next.loadTimedOut ? 'shows.loadTimedOut' : 'shows.hint');
+      if (help.textContent !== hint) help.textContent = hint;
       account.textContent = t(next.bound ? 'shows.account' : 'shows.link');
       pause.textContent = t(next.paused ? 'shows.resume' : 'shows.pause');
       title.textContent = t('shows.queue') + ' · ' + next.queue.length + ' / ' + next.settings.maxQueue;
@@ -1195,21 +1287,29 @@
       else series.querySelector('button').click();
       search.focus({ preventScroll: true });
     }, 'btn btn-sm btn-ghost');
-    root.append(el('div', 'pc-collection-tools', series, count, clear), listHost);
+    const tools = el('div', 'pc-collection-tools', series, count, clear);
+    tools._openedCards = h.opened;
+    root.append(tools, listHost);
 
     // Retain a small set of finished thumbnails only while this page is mounted.
     // Re-sorting or narrowing a search should not recompose the full 3D artwork.
     const thumbs = new Map();
-    let searchTimer;
-    search.addEventListener('input', (event) => {
+    let searchTimer, paintedSearch;
+    function queueSearch(event) {
       clearTimeout(searchTimer);
       if (event.isComposing) return;
       filters.search = search.value;
+      // Cancelling composition can restore the visible query or a still-pending one.
+      if (filters.search === paintedSearch) return;
       searchTimer = setTimeout(() => { if (search.isConnected) paintList(); }, 130);
-    });
+    }
+    search.addEventListener('input', queueSearch);
+    // Chromium can finish with only a composing input before compositionend.
+    search.addEventListener('compositionend', queueSearch);
 
     function paintList() {
       clearTimeout(searchTimer);
+      paintedSearch = filters.search;
       stopThumbs();
       listHost.replaceChildren();
       const q = filters.search.trim().toLowerCase();
@@ -1505,14 +1605,48 @@
       pointer = null;
       refresh(); preview();
     };
-    panel.ontoggle = () => { if (panel.open) preview(); };
+    let recovery, reading = false;
+    function offerRecovery() {
+      if (!recovery) {
+        const label = (node, key) => { node.dataset.i18n = 'practice.cards.' + key; return node; };
+        const retry = makeBtn(t('retry'), async () => { if (await readInk() && panel.open && panel.isConnected) preview(); });
+        const blank = makeBtn(t('inkStartBlank'), () => {
+          if (ready) return;
+          // Only a later explicit profile save unlinks the old artwork.
+          ready = dirty = true; ink = false;
+          ctx.clearRect(0, 0, pad.width, pad.height);
+          recovery.hidden = true; refresh(); preview();
+        });
+        recovery = el('div', 'pc-controls-row',
+          label(el('span', 'pc-card-sub', t('inkReadFailed')), 'inkReadFailed'),
+          label(retry, 'retry'), label(blank, 'inkStartBlank'));
+        panel.append(recovery);
+      }
+      recovery.hidden = false;
+      panel.open = true;
+    }
+    async function readInk() {
+      if (ready || reading) return false;
+      reading = true;
+      try {
+        const bitmap = await createImageBitmap(await asset(id));
+        try {
+          if (ready) return false; // The operator already chose to start blank.
+          ctx.drawImage(bitmap, 0, 0);
+        } finally { bitmap.close(); }
+        ready = ink = true;
+        if (recovery) recovery.hidden = true;
+        refresh(); return true;
+      } catch (err) {
+        if (ready) return false;
+        offerRecovery(); if (!panel.isConnected) return false;
+        throw err;
+      } finally { reading = false; }
+    }
+    panel.ontoggle = () => { if (panel.open && panel.isConnected) preview(); };
     refresh();
-    if (id) asset(id).then(blob => createImageBitmap(blob)).then(bitmap => {
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      ready = ink = true;
-      refresh();
-      if (panel.open && panel.isConnected) preview();
+    if (id) readInk().then(loaded => {
+      if (loaded && panel.open && panel.isConnected) preview();
     }).catch(err => { if (panel.isConnected) notify(err, 'error'); });
     return {
       panel,
@@ -1762,18 +1896,30 @@
       if (!draft.assetId) throw new Error(t('needArt'));
       if (!nameInput.value.trim()) { nameInput.focus(); throw new Error(t('needProfileName')); }
       formCard.inert = true;
+      const owner = profileEditor, view = renderToken;
+      const currentForm = () => profileEditor === owner && view === renderToken &&
+        viewActive && activePage === 'profiles' && formCard.isConnected;
       let saved;
       try {
         saved = await rpc('save-profile', {
           ...draft, name: nameInput.value.trim(), signature: sigInput.value.trim(),
           autographId: await autograph.save(),
         });
+        // Bind this form (never a replacement editor) as soon as its save is acknowledged.
+        // A manual retry of activation must update that portrait, not create another one.
+        draft.id = saved.id;
+        if (activate) {
+          try { await rpc('update', { profileId: saved.id }); }
+          catch { throw new Error(t('profileActivationUnconfirmed', { name: saved.name })); }
+        }
+        if (!currentForm()) return;
+        try { await refreshFullState(false); }
+        catch { throw new Error(t('profileRefreshFailed', { name: saved.name })); }
       } finally { formCard.inert = false; }
+      if (!currentForm()) return;
       if (demoState.customArt?.assetId) demoState.customArt = null;
       profileEditor = null;
       editingProfileId = saved.id;
-      if (activate) await rpc('update', { profileId: saved.id });
-      await refreshFullState(false);
       notify(t(activate ? 'profileSaved' : 'art.profileSaved'), 'success');
       if (fromPool && editingPoolPortrait && editingProfileId === saved.id) return backToPool();
       await renderActivePage({ forceState: false });
@@ -1861,13 +2007,22 @@
       const endAt = toIso(endInput);
       if (startAt && endAt && startAt >= endAt) throw new Error(t('invalidPeriod'));
       const patch = { pool: poolSel.value, startAt, endAt };
+      const shownStart = startInput.value, shownEnd = endInput.value;
       await rpc('update', patch);
-      Object.assign(cfg, patch);
-      if (profileEditor?.nodes.includes(poolPanel)) profileEditor.version = version();
-      describePool(patch);
-      startInput.value = localTimeInput(startAt);
-      endInput.value = localTimeInput(endAt);
-      notify(t('poolSaved'), 'success');
+      let newerDraft = false;
+      if (profileEditor?.nodes.includes(poolPanel)) {
+        Object.assign(cfg, patch);
+        profileEditor.version = version();
+        if (viewActive && activePage === 'profiles' && poolPanel.isConnected) {
+          describePool(patch);
+          newerDraft = poolSel.value !== patch.pool || startInput.value !== shownStart || endInput.value !== shownEnd;
+          if (!newerDraft) {
+            startInput.value = localTimeInput(startAt);
+            endInput.value = localTimeInput(endAt);
+          }
+        }
+      }
+      notify(t('poolSaved') + (newerDraft ? ' ' + t('art.draft') : ''), 'success');
     }, 'btn btn-sm btn-primary');
 
     updatePoolUI();
@@ -1905,6 +2060,11 @@
   async function renderDemoPage(root, engine, state, h, isCurrent) {
     if (!demoState.stats) demoState.stats = engine.detailsFromTotal(demoState.score, demoState.song);
     const activeProfile = (state.profiles || []).find((p) => p.id === state.settings.profileId);
+    // Only inherited art follows the equipped profile; a desk-only upload stays the user's choice.
+    const profileSource = activeProfile ? JSON.stringify([activeProfile.id, activeProfile.assetId,
+      activeProfile.autographId, activeProfile.signature]) : '';
+    if (demoState.customArt && inheritedDemoArt.has(demoState.customArt) &&
+        inheritedDemoArt.get(demoState.customArt) !== profileSource) demoState.customArt = null;
     if (!demoState.initializedSinger) {
       demoState.singer = state.settings.singer || activeProfile?.name || '演唱者';
       demoState.initializedSinger = true;
@@ -1912,11 +2072,17 @@
     if (!demoState.customArt && activeProfile?.assetId) {
       let resolved;
       try {
-        resolved = await engine.resolvePortrait(activeProfile, h.meta.catalogue[demoState.designIdx].code, asset);
+        // Keep the profile-wide crop as the fallback, not the first design's override.
+        resolved = await engine.resolvePortrait({ ...activeProfile, overrides: null }, h.meta.catalogue[demoState.designIdx].code, asset);
       } catch (_) { /* 退回內建立繪 */ }
       // The local portrait can finish after the page that requested it was replaced.
       if (!isCurrent()) return;
-      if (resolved) demoState.customArt = { ...resolved, overrides: activeProfile.overrides, signature: activeProfile.signature, name: activeProfile.name };
+      if (resolved) {
+        demoState.customArt = { ...resolved, signature: activeProfile.signature, name: activeProfile.name,
+          overrides: Object.fromEntries(Object.entries(activeProfile.overrides || {}).map(([code, crop]) => [code, { ...crop }])),
+        };
+        inheritedDemoArt.set(demoState.customArt, profileSource);
+      }
     }
 
     // 左欄表單元件
@@ -2037,6 +2203,7 @@
     const depthWrap = el('label', 'pc-demo-depth', el('span', '', t('depth')), depthRange, depthOut);
     depthWrap.hidden = !h.meta.hasWebGL;
 
+    let tempPortraitIntent = 0;
     const artFileInput = document.createElement('input');
     artFileInput.type = 'file';
     artFileInput.accept = 'image/png,image/webp,image/jpeg';
@@ -2050,6 +2217,7 @@
 
     // 臨時立繪裁切面板
     const tempFileLabel = el('span', '', demoState.customArt?.name || '');
+    const demoCrop = () => demoState.customArt?.overrides?.[h.meta.catalogue[demoState.designIdx].code] || demoState.customArt;
     const adjustControls = [
       ['zoom', t('zoom'), 35, 300, 100],
       ['x', t('offsetX'), -80, 80, 0],
@@ -2058,20 +2226,22 @@
       const range = document.createElement('input');
       range.type = 'range';
       range.min = String(min); range.max = String(max);
-      const val = demoState.customArt
-        ? Math.round((demoState.customArt[key] ?? (key === 'zoom' ? 1 : 0)) * (key === 'zoom' ? 100 : 1))
-        : def;
-      range.value = String(val);
+      const scale = key === 'zoom' ? 100 : 1;
       const out = document.createElement('output');
-      out.textContent = val + (key === 'zoom' ? '%' : '');
+      function syncCrop() {
+        const extent = demoState.customArt?.assetId && (key === 'x' ? 150 : key === 'y' ? 250 : 0);
+        range.min = String(extent ? -extent : min); range.max = String(extent || max);
+        const value = Math.round((demoCrop()?.[key] ?? def / scale) * scale);
+        range.value = String(value);
+        out.textContent = value + (key === 'zoom' ? '%' : '');
+      }
       range.addEventListener('input', () => {
-        out.textContent = range.value + (key === 'zoom' ? '%' : '');
-        if (demoState.customArt) {
-          demoState.customArt[key] = Number(range.value) / (key === 'zoom' ? 100 : 1);
+        if (demoCrop()) {
+          demoCrop()[key] = Number(range.value) / scale;
           refresh3DPreview(60);
         }
       });
-      return { key, range, out, def, row: el('label', 'pc-slider-row', el('span', '', labelText), range, out) };
+      return { key, range, out, def, syncCrop, row: el('label', 'pc-slider-row', el('span', '', labelText), range, out) };
     });
 
     const adjustBox = el('div', 'pc-demo-adjust',
@@ -2082,11 +2252,12 @@
             for (const c of adjustControls) {
               c.range.value = String(c.def);
               c.out.textContent = c.def + (c.key === 'zoom' ? '%' : '');
-              if (demoState.customArt) demoState.customArt[c.key] = c.key === 'zoom' ? 1 : 0;
+              if (demoCrop()) demoCrop()[c.key] = c.key === 'zoom' ? 1 : 0;
             }
             refresh3DPreview(30);
           }, 'btn btn-sm btn-ghost'),
           makeBtn(t('removeArt'), () => {
+            ++tempPortraitIntent;
             demoState.customArt = null;
             adjustBox.hidden = true;
             uploadTempBtn.textContent = t('uploadArt');
@@ -2170,6 +2341,7 @@
     let previewDebounce = 0;
     function refresh3DPreview(delay = 0) {
       clearTimeout(previewDebounce);
+      for (const c of adjustControls) c.syncCrop();
       const d = h.meta.catalogue[demoState.designIdx];
       captionEl.replaceChildren(el('small', '', h.meta.series[d.b].title), el('span', '', d.title));
       previewDebounce = setTimeout(() => {
@@ -2229,8 +2401,11 @@
 
     async function loadTempPortrait(file) {
       if (!file) return;
+      const intent = ++tempPortraitIntent;
+      const stillCurrent = () => intent === tempPortraitIntent && isCurrent();
       try {
         const pic = await engine.decodePortrait(file);
+        if (!stillCurrent()) return;
         demoState.customArt = pic;
         tempFileLabel.textContent = pic.name || file.name;
         uploadTempBtn.textContent = t('replaceArt');
@@ -2241,7 +2416,7 @@
         }
         refresh3DPreview(30);
       } catch (err) {
-        notify(err, 'error');
+        if (stillCurrent()) notify(err, 'error');
       }
     }
 
@@ -2726,6 +2901,11 @@
       else if (activePage === 'profiles') renderProfilesPage(body, engine, state, h);
       else if (activePage === 'artpool') window.PracticeArtPool.render(body, engine, state, {
         el, t, makeBtn, makeSelect, localTimeInput, notify, asset, rpc, upload, openTheatreRecord, manageDrop,
+        // A hidden album stays connected; starting practice also cancels a pending reveal.
+        captureTrial() {
+          const request = theatreRequest;
+          return () => viewActive && renderToken === token && theatreRequest === request;
+        },
         reload: () => renderActivePage({ forceState: true }),
         edit(id) { editingPoolPortrait = true; editingProfileId = id; selectPage('profiles').catch(notify); },
       });
@@ -2742,6 +2922,45 @@
     }
   }
 
+  // Only confirm the outcome of an already-sent request. A lookup performs no
+  // draw even if the campaign, portrait, song or opening mode has changed.
+  const unconfirmedIssues = new Map();
+  let receiptConnection = 0;
+  function warnIssue(entry) {
+    if (!entry.warned) notify(t('issueUnconfirmed'), 'warning');
+    entry.warned = true;
+  }
+  async function checkIssueReceipt(entry) {
+    if (unconfirmedIssues.get(entry.eventId) !== entry || entry.checking || !SocketClient.connected()) return;
+    entry.checking = true;
+    const epoch = receiptConnection, connection = SocketClient.getId?.();
+    try {
+      if (!connection) { warnIssue(entry); return; }
+      const receipt = await rpc('issue-receipt', { eventId: entry.eventId });
+      if (unconfirmedIssues.get(entry.eventId) !== entry) return;
+      if (epoch !== receiptConnection || connection !== SocketClient.getId?.() || !SocketClient.connected() ||
+          receipt?.committed !== true) { warnIssue(entry); return; }
+      notify(t('issueRecovered'), 'success');
+      refreshSummary().catch(() => {});
+    } catch {
+      if (unconfirmedIssues.get(entry.eventId) === entry) warnIssue(entry);
+    } finally {
+      if (unconfirmedIssues.get(entry.eventId) === entry) unconfirmedIssues.delete(entry.eventId);
+    }
+  }
+  function confirmLater(eventId) {
+    if (unconfirmedIssues.has(eventId)) return;
+    if (unconfirmedIssues.size >= 16) {
+      const oldest = unconfirmedIssues.values().next().value;
+      unconfirmedIssues.delete(oldest.eventId);
+      warnIssue(oldest);
+    }
+    const entry = { eventId, checking: false, warned: false };
+    unconfirmedIssues.set(eventId, entry);
+    if (SocketClient.connected()) return checkIssueReceipt(entry);
+    warnIssue(entry);
+  }
+
   // ─── 練唱結算發卡（契約維持與既有測試一致）───
   async function issue(take, { trackId, song }) {
     if (!settings?.enabled || !trackId || take.source !== 'mic' || take.scope?.type !== 'full' ||
@@ -2749,16 +2968,18 @@
         !(take.observedSeconds >= 2 && take.voicedSeconds >= 0.5)) return;
     const attempt = generation;
     const { at, source, score, key, seconds, lines, scoreMode, tech, maxCombo, tiers, mixedContext } = take;
+    const eventId = trackId + ':' + at;
     try {
       const { card, reused } = await rpc('issue', {
-        eventId: trackId + ':' + at, trackId, song,
+        eventId, trackId, song,
         result: { source, scope: { type: 'full' }, score, key, seconds, lines, scoreMode, tech, maxCombo, tiers, mixedContext },
       });
+      unconfirmedIssues.delete(eventId);
       if (reused) return;
       if (settings.mode === 'queue' || attempt !== generation || theatreOpen) {
         notify(t('earned'), 'success');
       } else {
-        const opening = playCardById(card.id, true, settings.mode === 'auto');
+        const opening = playCardById(card.id, true, settings.mode === 'auto', { afterTake: true });
         // openTheatreRecord assigns its ticket synchronously before preparing the art.
         const ticket = theatreRequest;
         pendingEarned = ticket;
@@ -2766,7 +2987,10 @@
         finally { if (pendingEarned === ticket) pendingEarned = null; }
       }
     } catch (e) {
-      notify(e, 'error');
+      if (e.issueTransport === 'TIMEOUT' || e.issueTransport === 'DISCONNECTED_AFTER_SEND') {
+        await confirmLater(eventId);
+      } else if (e.issueTransport === 'DISCONNECTED') notify(t('issueOfflineUnconfirmed'), 'warning');
+      else notify(e, 'error');
     }
   }
 
@@ -2802,7 +3026,23 @@
     playbackStarted() { generation++; closeTheatre(); },
   };
 
+  function acceptLayoutChange(event) {
+    if (event?.action !== 'update' || !event.layoutV1 || Object.keys(event).length !== 2 ||
+        !viewActive || activePage !== 'layout' ||
+        !SocketClient.connected() || !fullState?.settings || !settings ||
+        layoutStateRead !== stateId || layoutSummaryRead !== summaryId) return false;
+    const { x, y, scale } = event.layoutV1;
+    if (Object.keys(event.layoutV1).length !== 3 || ![x,y].every(n => Number.isFinite(n) && Math.abs(n) <= 50 && Math.round(n*10)/10 === n) ||
+        !Number.isInteger(scale) || scale < 40 || scale > 140) return false;
+    // The open editor owns its working position. Update the next mount, not its controls or undo history.
+    const delta = { obsX:x, obsY:y, obsScale:scale };
+    fullState = { ...fullState, settings:{ ...fullState.settings, ...delta } };
+    settings = { ...settings, ...delta };
+    return true;
+  }
+
   function sync(event) {
+    if (acceptLayoutChange(event)) return;
     if (event?.action === 'restore' && viewActive && !theatreOpen) {
       renderActivePage({ forceState:true }).catch(notify);
       return;
@@ -2816,15 +3056,28 @@
     if (session === layoutTestSession) stopLayoutTestObs(false);
   });
   SocketClient.on('practice-card:shows', acceptShows);
+  SocketClient.on('practice-card:relay-ended', session => {
+    if (session && session === hostRelaySession) endLocalRelay();
+  });
+  SocketClient.on('emergency:hide', () => setObsHidden(true));
+  SocketClient.on('emergency:show', () => setObsHidden(false));
+  SocketClient.on('state:sync', state => {
+    if (typeof state?.emergencyHide === 'boolean') setObsHidden(state.emergencyHide);
+  });
   SocketClient.on('connection-change', (connected) => {
+    receiptConnection++;
     if (connected) {
+      updateTheatreObsButton();
       if (hostBusy) SocketClient.send('practice-card:host-busy', true);
       sync();
+      for (const entry of unconfirmedIssues.values()) void checkIssueReceipt(entry);
       if (viewActive && activePage === 'shows') {
         if (updateShows) rpc('show-state').then(acceptShows).catch(notify);
         else renderActivePage({ forceState: true }).catch(notify);
       }
     } else {
+      obsEpoch++;
+      endLocalRelay();
       stopLayoutTestObs(false);
       for (const name of Object.keys(sideFields)) {
         const input = ui(name);

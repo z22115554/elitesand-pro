@@ -58,6 +58,45 @@ function restoreArtPool(pool, profiles, limits = {}) {
   return { ...pool, revision: pool.revision ?? 0, paused: pool.paused === true, removed };
 }
 
+// A deleted shape normally has no local configuration left. Restoring its
+// profile from a vault may reintroduce the same immutable slot, though. Recover
+// only missing limits from the actual historical prints of this one campaign.
+function historicalPoolRows(pool, profiles, records) {
+  const rows = new Map(), dates = new Map();
+  if (!pool) return rows;
+  const used = new Set([...pool.entries, ...pool.removed].map(e => e.profileId));
+  const candidates = new Map(profiles.filter(p => !used.has(p.id)).map(p => [p.id, slotOf(p.id)]));
+  if (!candidates.size) return rows;
+  for (const card of records) {
+    if (card.artPool?.id !== pool.id || !Array.isArray(card.artPool.entries) ||
+        card.spec?.source !== 'practice' || card.spec.sample !== false) continue;
+    for (const entry of card.artPool.entries) {
+      if (!entry) continue;
+      const { profileId, slot, weight, minGrade, series, hidden, limit } = entry;
+      if (!candidates.has(profileId) || candidates.get(profileId) !== slot) continue;
+      const prior = rows.get(profileId);
+      if ((rows.has(profileId) && (!prior || prior.limit !== limit)) ||
+          !Number.isInteger(limit) || limit < 0 || limit > 500 ||
+          !Number.isInteger(weight) || weight < 1 || weight > 1000 ||
+          !rules.GRADES.some(g => g.id === minGrade) || !families.includes(series) ||
+          typeof hidden !== 'boolean') {
+        rows.set(profileId, null); // Conflicting history cannot establish the original cap.
+        continue;
+      }
+      const at = Date.parse(card.spec?.createdAt) || 0;
+      if (!prior || at > dates.get(profileId)) {
+        rows.set(profileId, { profileId, weight, minGrade, series, hidden, limit });
+        dates.set(profileId, at);
+      }
+    }
+  }
+  return rows;
+}
+function recoverHistoricalPool(pool, profiles, records) {
+  const added = [...historicalPoolRows(pool, profiles, records).values()].filter(Boolean);
+  return added.length ? { ...pool, revision: pool.revision + 1, removed: [...pool.removed, ...added] } : pool;
+}
+
 function validateArtPool(input, current, profiles) {
   if (input === null) return null;
   if (!Array.isArray(input?.entries) || input.entries.length < 1 || input.entries.length > 6) {
@@ -164,13 +203,29 @@ function createPracticeCards({
   try { loaded = storage.load(); } catch (error) { storage.close(); throw error; }
   let settings = { ...SETTINGS_DEFAULT, ...loaded.meta?.settings };
   let profiles = loaded.meta?.profiles || [];
-  settings.artPool = restoreArtPool(settings.artPool, profiles, loaded.meta?.artLimits);
+  settings.artPool = recoverHistoricalPool(
+    restoreArtPool(settings.artPool, profiles, loaded.meta?.artLimits), profiles, loaded.records);
   const poolPrints = new Map();
   const byId = new Map(), byEvent = new Map(), best = new Map(), stock = new Map(), bestSong = new Map();
   let pending = 0, dry = 0;
 
+  // Most vaults are already chronological. Build a display-only index lazily
+  // when an older backup is added, without changing issuance or storage order.
+  let newestTime = -Infinity, displayDirty = false, chronological;
   function remember(card) {
     const { spec } = card;
+    if (newestTime !== null) {
+      const time = Date.parse(card.createdAt);
+      if (!Number.isFinite(time) || byId.has(card.id)) {
+        // An existing legacy collection has no unambiguous chronological order.
+        newestTime = null; displayDirty = false; chronological = undefined;
+      } else if (time < newestTime) {
+        displayDirty = true; chronological = undefined;
+      } else {
+        newestTime = time;
+        chronological?.push(card);
+      }
+    }
     byId.set(card.id, card);
     if (card.artPool) poolPrints.set(spec.createdAt + '/' + spec.seed, card);
     byEvent.set(card.eventId, card.id);
@@ -229,6 +284,15 @@ function createPracticeCards({
     next.obsScale = Math.round(bounded(patch.obsScale, 40, 140, next.obsScale));
     if (patch.artPool !== undefined) {
       next.artPool = validateArtPool(patch.artPool, settings.artPool, profiles);
+      if (patch.artPool?.id) {
+        const proposed = new Set(next.artPool.entries.map(e => e.profileId));
+        const history = historicalPoolRows(settings.artPool, profiles.filter(p => proposed.has(p.id)), byId.values());
+        for (const {profileId, limit} of next.artPool.entries) {
+          if (history.has(profileId) && history.get(profileId)?.limit !== limit) {
+            fail('同一活動的形象限量不可變更，請另建活動。');
+          }
+        }
+      }
     }
     persist(next);
     return structuredClone(settings);
@@ -239,7 +303,25 @@ function createPracticeCards({
     const file = path.resolve(dir, 'portraits', assetId);
     return fs.existsSync(file) && fs.lstatSync(file).isFile() ? file : null;
   }
-  function putAsset(buffer, mime) {
+  // Checking the content address in the filename is not enough after local disk damage.
+  // Only compare during an explicit upload/restore, never during playback or album reads.
+  function matchesAsset(assetId, bytes) {
+    const file = assetPath(assetId);
+    if (!file) return false;
+    const fd = fs.openSync(file, 'r'); // A read error isn't evidence that replacement is safe.
+    try {
+      if (fs.fstatSync(fd).size !== bytes.length) return false;
+      const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, bytes.length));
+      for (let offset = 0; offset < bytes.length;) {
+        const length = Math.min(chunk.length, bytes.length - offset);
+        const n = fs.readSync(fd, chunk, 0, length, offset);
+        if (!n || !chunk.subarray(0, n).equals(bytes.subarray(offset, offset + n))) return false;
+        offset += n;
+      }
+      return true;
+    } finally { fs.closeSync(fd); }
+  }
+  function putAsset(buffer, mime, { refreshUpload = false } = {}) {
     if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > MAX_PORTRAIT_BYTES) fail('立繪須在 15 MB 以內。');
     const ext = PORTRAIT_TYPES[mime];
     const match = (ext === 'png' && buffer.subarray(0, 8).toString('hex') === '89504e470d0a1a0a')
@@ -247,7 +329,16 @@ function createPracticeCards({
       || (ext === 'webp' && buffer.toString('latin1', 0, 4) === 'RIFF' && buffer.toString('latin1', 8, 12) === 'WEBP');
     if (!match) fail('請選擇 PNG、WebP 或 JPEG 立繪。');
     const assetId = createHash('sha256').update(buffer).digest('hex') + '.' + ext;
-    if (!assetPath(assetId)) atomicWriteRaw(path.join(dir, 'portraits', assetId), buffer);
+    if (!matchesAsset(assetId, buffer)) atomicWriteRaw(path.join(dir, 'portraits', assetId), buffer);
+    if (refreshUpload) {
+      // A new explicit upload may reuse bytes from an abandoned draft. Renew
+      // the existing recent-upload grace even when no bytes needed writing.
+      // Restoring a backup is not an upload and does not renew healthy files.
+      const file = assetPath(assetId);
+      const stat = fs.statSync(file);
+      const uploaded = new Date(now());
+      if (stat.mtimeMs < uploaded.getTime()) fs.utimesSync(file, stat.atime, uploaded);
+    }
     return { assetId };
   }
   function saveProfile(input = {}) {
@@ -324,9 +415,16 @@ function createPracticeCards({
     };
   }
 
+  const validEventId = eventId => typeof eventId === 'string' && !!eventId.trim() && eventId.length <= 512;
+  function issueReceipt(eventId) {
+    if (!validEventId(eventId)) fail('需要有效的演唱編號。');
+    // Never reissue a pack to confirm an acknowledgement that may have been
+    // lost. The index is populated only after a successful durable insert.
+    return { committed: byEvent.has(eventId) };
+  }
   function issue(input = {}) {
     const { eventId, result } = input;
-    if (input.test || typeof eventId !== 'string' || !eventId.trim() || eventId.length > 512) fail('需要有效的演唱編號。');
+    if (input.test || !validEventId(eventId)) fail('需要有效的演唱編號。');
     if (result?.source !== 'mic' || result.scope?.type !== 'full' || !Number.isFinite(result.score)
         || result.score < 0 || result.score > 100) fail('完整演唱並取得分數後才能領取卡包。');
     if (byEvent.has(eventId)) return { card: get(byEvent.get(eventId)), reused: true };
@@ -410,9 +508,24 @@ function createPracticeCards({
     return { settings: structuredClone(settings), profiles: structuredClone(profiles), pending, owned: byId.size - pending, dry };
   }
   function state() {
-    const records = Array.from(byId.values(), ({ spec, portrait, artPool, ...card }) =>
+    if (displayDirty) {
+      // Stable ascending timestamps; reversing below preserves the original
+      // newest-inserted-first tie break.
+      chronological = [...byId.values()].map(card => ({ card, time: Date.parse(card.createdAt) }))
+        .sort((a, b) => a.time - b.time).map(item => item.card);
+      displayDirty = false;
+    }
+    const records = Array.from(chronological || byId.values(), ({ spec, portrait, artPool, ...card }) =>
       card.opened ? { ...card, spec, portrait } : card).reverse();
     return { ...summary(), records: structuredClone(records) };
+  }
+  function countPerformances(from, to) {
+    let n = 0;
+    for (const card of byId.values()) {
+      const at = Date.parse(card.createdAt);
+      if (at >= from && at < to) n++;
+    }
+    return n;
   }
   // Match an old signed fan edition to its immutable local performance, never to
   // the current avatar. Nothing in a viewer payload selects a file or asset ID.
@@ -439,16 +552,21 @@ function createPracticeCards({
           card.spec.seed === spec.seed && card.score === spec.score && card.song === spec.song &&
           assetPath(card.portrait.assetId)) {
         const { assetId, zoom, x, y, autographId } = displayedPortrait(card.portrait, spec.seriesId);
+        // Ordinary signed editions need their immutable autograph too. Refuse
+        // this request before it can stall the whole OBS audience queue.
+        if (autographId && !assetPath(autographId)) fail('本機缺少原卡手簽。');
         return { spec, portrait: { assetId, zoom, x, y, ...(autographId ? { autographId } : {}) } };
       }
     }
     fail('本機缺少原卡立繪。');
   }
   const vault = require('./practice-card-vault').createVault({
-    dir, rules, now, putAsset, assetPath, validateArtPool, defaults: SETTINGS_DEFAULT,
+    dir, rules, now, putAsset, assetPath, matchesAsset, validateArtPool, defaults: SETTINGS_DEFAULT,
     snapshot: () => ({ settings, profiles, records: [...byId.values()] }),
     merge(next, list, added) {
-      const pool = next.artPool;
+      const history = function* () { yield* byId.values(); yield* added; };
+      const pool = recoverHistoricalPool(next.artPool, list, history());
+      if (pool !== next.artPool) next = { ...next, artPool: pool };
       const artLimits = pool ? Object.fromEntries([...pool.entries, ...pool.removed].map(e => [e.profileId, e.limit])) : {};
       storage.merge({ settings: next, profiles: list, artLimits }, added);
       settings = next;
@@ -456,7 +574,7 @@ function createPracticeCards({
       for (const card of added) remember(card);
     },
   });
-  return { state, summary, update, issue, open, get, showCard, saveProfile, removeProfile, putAsset, assetPath, vault, close: storage.close };
+  return { state, summary, countPerformances, update, issue, issueReceipt, open, get, showCard, saveProfile, removeProfile, putAsset, assetPath, vault, close: storage.close };
 }
 
 let shared;

@@ -105,7 +105,7 @@ test('settings search counts only cards available on this device', () => {
     ${vmSource}
     ({ search(value) { query = value; render(); } })
   `, {
-    cardCat, heading, sub, empty, overview, rows: [], catButtons: [],
+    dualAudioCard: null, cardCat, heading, sub, empty, overview, rows: [], catButtons: [],
     T: (_key, values) => values?.n ?? values?.q ?? '-',
     haystack: (node) => node.text.toLowerCase(),
   });

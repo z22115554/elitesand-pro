@@ -146,7 +146,7 @@ function createPracticeGuideService(options = {}) {
     if (job.controller.signal.aborted || disposed) throw new PracticeGuideError('GUIDE_CANCELLED', '音高分析已取消。', 409);
   }
 
-  async function sourceFor(trackId) {
+  async function sourceFor(trackId, onVocalSelected) {
     if (!validTrackId(trackId)) throw new PracticeGuideError('INVALID_TRACK_ID', '歌曲識別碼無效。');
     const track = await getTrack(trackId);
     if (!track) throw new PracticeGuideError('TRACK_NOT_FOUND', '找不到這首歌。', 404);
@@ -159,6 +159,9 @@ function createPracticeGuideService(options = {}) {
     }
     const filenamePath = path.resolve(downloadsDir, filename);
     if (!isInside(downloadsDir, filenamePath)) throw new PracticeGuideError('INVALID_VOCAL_PATH', '人聲檔案路徑無效。');
+    // Bind cleanup to the source this accepted job actually selected, before
+    // yielding to filesystem reads. The existing source validation still runs.
+    onVocalSelected?.(filename);
     let stat; let realRoot; let realFile;
     try {
       stat = await fs.promises.lstat(filenamePath);
@@ -313,7 +316,7 @@ function createPracticeGuideService(options = {}) {
     try {
       job.status = 'processing'; job.stage = 'hashing'; job.progress = 1; job.startedAt = new Date().toISOString(); emitJob(job);
       checkCancelled(job);
-      const source = await sourceFor(job.trackId);
+      const source = await sourceFor(job.trackId, (filename) => { job.vocalsFileForCleanup = filename; });
       const sourceFingerprint = await fingerprint(source, job.controller.signal);
       const lyrics = await lyricsFor(job.trackId);
       checkCancelled(job);
@@ -463,7 +466,15 @@ function createPracticeGuideService(options = {}) {
     fingerprints.clear();
   }
 
-  return { get, start, cancel, dispose, events, getActiveJobs: () => [...jobs.values()].filter((job) => ACTIVE_STATES.has(job.status)).map(publicJob) };
+  // For in-process media cleanup only. The selected filename is not exposed
+  // in job status or over HTTP. Queued jobs have not selected their source yet.
+  function getCleanupClaims() {
+    return [...jobs.values()].filter((job) => ACTIVE_STATES.has(job.status))
+      .map((job) => ({ trackId: job.trackId, vocalsFile: job.vocalsFileForCleanup || null }));
+  }
+
+  return { get, start, cancel, dispose, events, getCleanupClaims,
+    getActiveJobs: () => [...jobs.values()].filter((job) => ACTIVE_STATES.has(job.status)).map(publicJob) };
 }
 
 module.exports = { createPracticeGuideService, PracticeGuideError, validateGuide, validTrackId, lyricsKeyFor, sanitizeLyrics,

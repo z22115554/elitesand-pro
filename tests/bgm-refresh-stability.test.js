@@ -260,6 +260,7 @@ function withPendingMedia(controls) {
     src: '', style: {}, pauses: 0, ended: false,
     addEventListener(name, callback) {
       if (name === 'ended') this.end = () => { this.ended = true; callback(); };
+      if (name === 'error') this.onError = callback;
     },
     play() {
       this.ended = false;
@@ -339,6 +340,7 @@ test('only a failed automatic BGM handoff clears its own status and logs a safe 
     f.audio.error = { code: scenario === 'aborted' ? 1 : 4, message: 'private filename' };
     f.attempts[1].reject(new Error('private URL'));
     await new Promise(resolve => setImmediate(resolve));
+    f.audio.onError?.(); // a rejected start can also emit a media error
     const automaticFailure = scenario === 'current' || scenario === 'removed';
     assert.deepEqual(f.statuses, automaticFailure || scenario === 'paused' ? [true, false] : [true], scenario);
     if (!automaticFailure) {
@@ -493,4 +495,47 @@ test('BGM follows normalization without restarting, replacing the loaded measure
   assert.equal(gain.value, LoudnessGain.dbToLinear(-5));
   ctx.applyTrackLoudness({ loudnessLufs: null });
   assert.equal(gain.value, 1);
+});
+
+test('a BGM source that fails after playback starts reports stopped once and Next can recover', async () => {
+  const controls = { notices: [] }, f = withPendingMedia(controls);
+  f.receive([{ id: 'a', filename: 'a.wav' }, { id: 'b', filename: 'b.wav' }]);
+  f.attempts[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true]);
+  Object.assign(f.audio, { paused: true, currentSrc: f.audio.src, error: { code: 2, message: 'private path' } });
+  f.audio.onError?.();
+  f.audio.onError?.();
+  assert.deepEqual(f.statuses, [true, false]);
+  assert.equal(f.attempts.length, 1);
+  assert.equal(controls.notices.length, 1);
+  assert.equal(controls.notices[0].type, 'error');
+  assert.match(controls.notices[0].message, /AUDIO_FETCH_FAILED.*下一首/);
+  assert.doesNotMatch(controls.notices[0].message, /private/);
+  controls.next();
+  assert.equal(f.attempts[1].src, '/audio/b.wav');
+  f.attempts[1].resolve();
+  await Promise.resolve();
+  assert.deepEqual(f.statuses, [true, false, true]);
+  Object.assign(f.audio, { currentSrc: f.audio.src, error: { code: 3 } });
+  f.audio.onError?.();
+  assert.deepEqual(f.statuses, [true, false, true, false]);
+  assert.match(controls.notices[1].message, /AUDIO_DECODE_FAILED/);
+});
+
+test('BGM media errors ignore paused, cleared, superseded, still playing and aborted sources', async () => {
+  for (const scenario of ['pause', 'clear', 'next pending', 'stale', 'playing', 'abort']) {
+    const controls = { notices: [] }, f = withPendingMedia(controls);
+    f.attempts[0].resolve();
+    await Promise.resolve();
+    if (scenario === 'pause') f.play();
+    if (scenario === 'clear') f.receive([]);
+    if (scenario === 'next pending') controls.next(); // one-track loop reuses the same URL
+    f.audio.currentSrc = scenario === 'stale' ? '/audio/old.wav' : f.audio.src;
+    f.audio.paused = scenario !== 'playing';
+    f.audio.error = { code: scenario === 'abort' ? 1 : 2 };
+    f.audio.onError?.();
+    assert.deepEqual(f.statuses, ['pause', 'clear'].includes(scenario) ? [true, false] : [true], scenario);
+    assert.deepEqual(controls.notices, [], scenario);
+  }
 });

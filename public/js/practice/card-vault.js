@@ -59,6 +59,7 @@
     failed: ['操作失敗，請檢查檔案和磁碟空間。','Check your file and disk space.','ファイルと空き容量を確認してください。','파일과 여유 공간을 확인하세요.','操作失败，请检查文件和磁盘空间。'],
     downloaded: ['已送出加密檔下載，請確認儲存完成。','Download started. Check that the file was saved.','ダウンロードを開始しました。保存を確認してください。','다운로드를 시작했습니다. 저장을 확인하세요.','已开始下载加密文件，请确认保存完成。'],
     done: ['還原完成','Restore complete','復元完了','복원 완료','恢复完成'],
+    usageUnavailable: ['空間用量未更新，請重新開啟卡冊備份查看。','Storage usage could not be refreshed. Reopen album backup to check it.','使用容量を更新できませんでした。カードのバックアップを開き直して確認してください。','저장 공간 사용량을 갱신하지 못했습니다. 앨범 백업을 다시 열어 확인하세요.','空间用量未更新，请重新打开卡册备份查看。'],
     invalid: ['請選擇有效的 .escards 備份。','Choose a valid .escards file.','正しい .escards を選んでください。','올바른 .escards 파일을 선택하세요.','请选择有效的 .escards 备份。'],
     large: ['備份超過 128 MB，請先單獨匯出紀錄。','Backup exceeds 128 MB. Export records only first.','128 MB 超。まず記録のみ保存してください。','128 MB 초과. 먼저 기록만 내보내세요.','备份超过 128 MB，请先单独导出记录。'],
     missing: ['缺少原始檔，請先補回素材或取消包含原檔。','Restore missing files or export without artwork.','不足素材を復元するか、素材を除外してください。','누락된 파일을 복구하거나 원본을 제외하세요.','缺少原文件，请先补回素材或取消包含原文件。'],
@@ -178,17 +179,37 @@
           const info = await call('preview',bytes);
           body.replaceChildren(el('strong','',summaryOf(info)),el('small','sub',t('preserve')));
           if (info.missing) body.append(el('small','sub',t('noArt')));
-          body.append(btn('apply',()=>run(async()=>{
-            const result = await call('restore',bytes);
-            bytes && new Uint8Array(bytes).fill(0);
-            update(await call('status'));
-            form(true);
-            return t('done')+' · '+summaryOf(result);
-          }),'btn-primary'),btn('cancel',()=>form(true),'btn-ghost'));
+          const apply = btn('apply',() => {
+            if (!dialog.open || !body.contains(apply)) return;
+            run(async () => {
+              const result = await call('restore',bytes);
+              new Uint8Array(bytes).fill(0);
+              body.replaceChildren(); // The host has committed this preview. Never offer it again.
+              const done = t('done')+' · '+summaryOf(result);
+              if (!dialog.open) return done;
+              let status;
+              try { status = await call('status'); }
+              catch {
+                summary.replaceChildren();
+                actions.replaceChildren(); // Usage and the old cleanup action are no longer current.
+                return done+' · '+t('usageUnavailable');
+              }
+              update(status);
+              form(true);
+              return done;
+            });
+          },'btn-primary');
+          body.append(apply,btn('cancel',()=>form(true),'btn-ghost'));
         }),'btn-primary'));
       }
     }
-    run(async()=>{ update(await call('status')); form(false); });
+    // On entry the form is still empty. A slow read must not lock the host's live controls behind this dialog.
+    note.textContent = t('busy');
+    call('status').then(result => {
+      if (!dialog.open) return;
+      update(result);
+      form(false);
+    }).catch(e => { if (dialog.open) note.textContent = t(Object.hasOwn(copy,e.message) ? e.message : 'failed'); });
   }
   function button() {
     const b = btn('title',open,'pc-vault-entry');

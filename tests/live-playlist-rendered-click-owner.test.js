@@ -18,7 +18,7 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({rows=[live,a,b],active=live,playing=false}={}){
   const events=new Map(), socket=new Map(), frames=[], asks=[], plays=[], toasts=[], clears=[];
   let stops=0;
-  const preps=[],pickers=[];
+  const preps=[],pickers=[],removals=[];
   function node(){
     const classes=new Set();
     return {dataset:{},children:[],textContent:'',setAttribute(){}, querySelector:()=>null,
@@ -43,7 +43,9 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
   const ctx=vm.createContext({dom,AppShared:shared,state:shared.state,PlaylistState,
     requestAnimationFrame(cb){frames.push(cb);return frames.length;},
     SocketClient:{on:(e,h)=>socket.set(e,h),send(){assert.fail('unexpected outbound fire-and-forget');},
-      sendWithCallback(event,data,ack){assert.equal(event,'playlist:update');assert.equal(data.length,0);clears.push(event);ack({ok:true});}},
+      sendWithCallback(event,data,ack){
+        if(event==='playlist:remove-row'){removals.push(data.entryId);ack({ok:true});return;}
+        assert.equal(event,'playlist:update');assert.equal(data.length,0);clears.push(event);ack({ok:true});}},
     window:{LivePrep:{select:(id,entryId)=>preps.push([id,entryId])},
       LyricPicker:{open:track=>pickers.push([track.id,track.entryId])},
       PanelConfirm:{request(opts){ return new Promise(resolve=>asks.push({opts,resolve})); }}},
@@ -59,7 +61,7 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
    cut(src,'  let remainingEstimate =','  // 搜尋／篩選與批次選取'),
    cut(src,"  let playlistFilterQuery = '';",'  function normalizeFilterText('),
    cut(src,'  function setSelectionMode(','  // ── 拖曳排序'),
-   cut(src,'  function setMarqueeText(','  const pendingPlaylistRowRemovals'),
+   cut(src,'  function setMarqueeText(','  // ── 清單搜尋'),
    'AppShared.renderPlaylist = renderPlaylist;',
    cut(src,'  function performClearPlaylist()','  // 一鍵清除整個播放清單'),
    cut(app,"  SocketClient.on('state:sync'",'  // Phase 5: 歌詞更新（手動覆蓋後）'),
@@ -85,7 +87,7 @@ function fixture({rows=[live,a,b],active=live,playing=false}={}){
   }
   function frame(){for(const cb of frames.splice(0))cb();}
   publish(rows);frame();
-  return {publish,move,frame,dom,frames,asks,plays,toasts,shared,clears,preps,pickers,stopCount:()=>stops,
+  return {publish,move,frame,dom,frames,asks,plays,toasts,shared,clears,preps,pickers,removals,stopCount:()=>stops,
     click(target){events.get('click')({target,stopPropagation(){}});},
   };
 }
@@ -229,6 +231,54 @@ test('a removed, ambiguous or unidentifiable painted lyric row cannot open a dif
     clickLyrics(f,node);
     assert.deepEqual(f.preps,[]);
     assert.deepEqual(f.pickers,[]);
+    assert.deepEqual(f.plays,[]);
+  }
+});
+
+function clickRemove(f,node) {
+  f.click({dataset:{remove:node.dataset.index},closest(sel){return sel==='.pi-remove'?this:node.closest(sel);}});
+}
+
+test('remove confirms the displayed song when another panel reorders before repaint',async()=>{
+  const f=fixture({playing:true}), node=f.dom.playlist.children[1];
+  f.move(1,2);
+  assert.equal(node.markup,a.title);
+  assert.equal(f.shared.state.playlist[1].entryId,b.entryId);
+  clickRemove(f,node);
+  assert.match(f.asks[0].opts.title,/曲目甲/);
+  f.asks[0].resolve(false);await settle();
+  assert.deepEqual(f.removals,[]);
+  assert.deepEqual(f.plays,[]);
+});
+
+test('remove follows the clicked occurrence even with identical titles and a second move during confirmation',async()=>{
+  const encore=row(a.id,'entry-encore',a.title);
+  const f=fixture({rows:[live,a,encore],playing:true}), node=f.dom.playlist.children[1];
+  f.move(1,2);
+  clickRemove(f,node);
+  f.move(2,1);
+  f.frame();
+  f.asks[0].resolve(true);await settle();
+  assert.deepEqual(f.removals,[a.entryId]);
+  assert.equal(f.shared.state.currentTrackIndex,0);
+  assert.deepEqual(f.plays,[]);
+  assert.equal(f.stopCount(),0);
+});
+
+test('remove warns without prompting for a missing, ambiguous, reused or stale legacy row',()=>{
+  const legacy=row(a.id,null,a.title);
+  for(const [initial,after] of [
+    [[live,a,b],[live,b]],
+    [[live,a,b],[live,a,{...a}]],
+    [[live,a,b],[live,{...b,entryId:a.entryId}]],
+    [[live,legacy,b],[live,b,legacy]],
+  ]){
+    const f=fixture({rows:initial}), node=f.dom.playlist.children[1];
+    f.publish(after);
+    clickRemove(f,node);
+    assert.equal(f.asks.length,0);
+    assert.deepEqual(f.toasts,[['playlist.removeRow.changed','warning']]);
+    assert.deepEqual(f.removals,[]);
     assert.deepEqual(f.plays,[]);
   }
 });

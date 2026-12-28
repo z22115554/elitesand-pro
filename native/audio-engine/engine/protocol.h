@@ -60,7 +60,8 @@ class Protocol {
 
  private:
   void respondOk(const Json* id, Json result);
-  void respondError(const Json* id, const std::string& code, const std::string& message);
+  void respondError(const Json* id, const std::string& code, const std::string& message,
+                    DeviceFailure reason = DeviceFailure::unknown);
   void emitEvent(Json ev);
   void dispatch(const Json& msg, const Json* id, const std::string& cmd);
 

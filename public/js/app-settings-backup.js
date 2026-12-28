@@ -77,6 +77,8 @@
   let statusRequest = 0;
   let cancelWarning = null;
   let restoreCompletionBlocked = false;
+  let restartInFlight = false;
+  let stageRestartCheck = null;
 
   function fetchApi(url, opts) {
     return typeof PinAuth !== 'undefined' ? PinAuth.fetchWithPin(url, opts) : fetch(url, opts);
@@ -304,7 +306,13 @@
         showToast(`已完成換機備份還原（歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份）`, 'success');
       }
     } else {
-      const msg = `上次排程的備份還原未完成${result.rolledBack ? '（已自動回復原本資料）' : ''}：${result.error || '未知錯誤'}`;
+      const msg = result.error === 'BACKUP_RESTORE_PREFLIGHT_INCOMPLETE'
+        ? (window.I18n?.t?.('backup.restorePreflightIncomplete')
+          || '無法確認原資料已完整備份，已在覆寫前中止還原。請檢查磁碟空間與檔案權限後重新匯入。')
+        : result.error === 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE'
+        ? (window.I18n?.t?.('backup.restoreRollbackIncomplete')
+          || '上次換機還原失敗，原本資料未能完整回復。請保留還原前備份，檢查磁碟空間與檔案權限；確認資料前不要再次匯入。')
+        : `上次排程的備份還原未完成${result.rolledBack === true ? '（已自動回復原本資料）' : ''}：${result.error || '未知錯誤'}`;
       if (lastResultText) lastResultText.textContent = msg;
       lastResultBox.classList.add('is-error');
       lastResultBox.hidden = false;
@@ -325,6 +333,7 @@
   async function refreshStatus() {
     // Load/auth and the reply after staging or cancelling can overlap.
     const request = ++statusRequest;
+    const settledStage = stageRestartCheck?.settled ? stageRestartCheck : null;
     const includeSummary = summaryIsVisible();
     if (includeSummary && !summaryWasVisible && summaryEl) {
       summaryEl.removeAttribute?.('data-i18n');
@@ -349,6 +358,13 @@
       else if (includeSummary) showSummaryUnavailable(request);
       restoreCompletionBlocked = data.pendingRestoreBlocked === true;
       renderPending(data.pendingRestore);
+      // A status read started before the stage response may still report the old plan.
+      const plan = data.pendingRestore;
+      if (data.ok === true && settledStage && stageRestartCheck === settledStage
+        && (plan === null || (plan && typeof plan === 'object' && !Array.isArray(plan)))) {
+        stageRestartCheck = null;
+        syncRestoreRestartButton();
+      }
       if (isLoopbackClient && data.pendingClientPrefs) {
         await applyPendingClientPrefsIfAny(data.pendingClientPrefs);
       }
@@ -376,16 +392,26 @@
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (err.code === 'BACKUP_EXPORT_BGM_SAVE_FAILED' && typeof window.I18n?.t === 'function') {
+          throw new Error(window.I18n.t('backup.bgmSaveFailed'));
+        }
+        if (err.code === 'BACKUP_EXPORT_NOTES_READ_FAILED' && typeof window.I18n?.t === 'function') {
+          throw new Error(window.I18n.t('backup.songNotesReadFailed'));
+        }
         if (err.code === 'BACKUP_EXPORT_STATE_READ_FAILED' && typeof window.I18n?.t === 'function') {
           throw new Error(window.I18n.t('backup.stateReadFailed'));
         }
         if (err.code === 'BACKUP_EXPORT_PLAYER_MODE_READ_FAILED' && typeof window.I18n?.t === 'function') {
           throw new Error(window.I18n.t('backup.playerModeReadFailed'));
         }
-        const readFailureKey = err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED' ? 'backup.libraryReadFailed'
+        const failureKey = err.code === 'BACKUP_EXPORT_LIBRARY_SAVE_FAILED' ? 'backup.librarySaveFailed'
+          : err.code === 'BACKUP_EXPORT_LIBRARY_READ_FAILED' ? 'backup.libraryReadFailed'
           : err.code === 'BACKUP_EXPORT_LYRICS_READ_FAILED' ? 'backup.libraryLyricsReadFailed' : '';
-        const message = readFailureKey && typeof window.I18n?.t === 'function'
-          ? window.I18n.t(readFailureKey) : err.error;
+        const message = failureKey && typeof window.I18n?.t === 'function'
+          ? window.I18n.t(failureKey) : err.error;
+        if (err.code === 'BACKUP_EXPORT_PLAYLIST_READ_FAILED' && typeof window.I18n?.t === 'function') {
+          throw new Error(window.I18n.t('backup.playlistReadFailed'));
+        }
         throw new Error(message || '匯出備份檔失敗，請稍後再試。');
       }
       const blob = await res.blob();
@@ -460,6 +486,9 @@
     if (!accepted || generation !== previewGeneration || previewStageBtn?.disabled) return;
 
     const warningAtSubmit = cancelWarning;
+    const restartCheck = { settled: false };
+    stageRestartCheck = restartCheck;
+    syncRestoreRestartButton();
     if (previewStageBtn) previewStageBtn.disabled = true;
     setStatus('正在驗證並暫存備份檔…', false);
     try {
@@ -485,18 +514,26 @@
       }
       if (cancelWarning === warningAtSubmit) cancelWarning = null;
       showToast('已排程換機還原，重新啟動後生效', 'success');
+      restartCheck.settled = true;
       await refreshStatus();
     } catch (err) {
       const msg = err?.message || '排程還原失敗。';
       if (generation === previewGeneration) setStatus(msg, true);
       showToast(msg, 'error');
     } finally {
+      restartCheck.settled = true;
       if (previewStageBtn) previewStageBtn.disabled = false;
     }
   }
 
+  function syncRestoreRestartButton() {
+    if (restartBtn) restartBtn.disabled = restartInFlight || stageRestartCheck !== null || cancelPendingBtn?.disabled === true;
+  }
+
   async function handleCancelPending() {
+    if (cancelPendingBtn?.disabled) return;
     if (cancelPendingBtn) cancelPendingBtn.disabled = true;
+    syncRestoreRestartButton();
     try {
       const res = await fetchApi('/api/backup/cancel-restore', { method: 'POST' });
       const data = await res.json().catch(() => ({}));
@@ -517,22 +554,21 @@
       showToast(err?.message || '無法取消排程。', 'error');
     } finally {
       if (cancelPendingBtn) cancelPendingBtn.disabled = false;
+      syncRestoreRestartButton();
     }
   }
 
   async function handleRestartNow() {
-    if (restoreCompletionBlocked || !canDesktopRestart()) return;
-    if (restartBtn) restartBtn.disabled = true;
+    // The cancellation request and the desktop restart use separate channels.
+    if (restoreCompletionBlocked || !canDesktopRestart() || !pendingBox || pendingBox.hidden || !restartBtn || restartBtn.hidden || restartBtn.disabled) return;
+    restartInFlight = true;
+    syncRestoreRestartButton();
     try {
-      const ok = await window.ElitesandShell.restartAfterMediaMigration();
-      if (!ok) {
-        showToast('無法自動重新啟動，請手動關閉並重新開啟 Elitesand Pro。', 'warning');
-        if (restartBtn) restartBtn.disabled = false;
-      }
-    } catch (_) {
-      showToast('無法自動重新啟動，請手動關閉並重新開啟 Elitesand Pro。', 'warning');
-      if (restartBtn) restartBtn.disabled = false;
-    }
+      if (await window.ElitesandShell.restartAfterMediaMigration()) return;
+    } catch (_) { /* Keep the existing manual-restart fallback. */ }
+    showToast('無法自動重新啟動，請手動關閉並重新開啟 Elitesand Pro。', 'warning');
+    restartInFlight = false;
+    syncRestoreRestartButton();
   }
 
   async function handleDismissLastResult() {

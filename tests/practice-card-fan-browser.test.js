@@ -12,6 +12,56 @@ const executablePath = process.env.ELITESAND_TEST_CHROMIUM || playwright?.chromi
 const host = 'https://cards.example';
 const hex = (n, digits = 40) => n.toString(16).padStart(digits,'0');
 
+test('a claimed drop link reopens only its current local card on explicit click',async()=>{
+  const src=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const page=fs.readFileSync(path.join(viewer,'index.html'),'utf8');
+  const a=hex(1),b=hex(2);
+  async function setup(drop=a,existing=true,forward=null){
+    const entries=new Map([a,b].map(id=>[id,{drop:id,opened:false,payload:{spec:{song:'同一首歌',singer:'同一位歌手'}}}]));
+    if(!existing)entries.delete(a);
+    const nodes={},shown=[],requests=[],gets=[],restored=[];
+    const $=id=>nodes[id]??={hidden:['event','openClaimed'].includes(id),disabled:false,textContent:''};
+    let nextRead,fail=false;
+    const cards=async(op,id)=>{
+      assert.equal(op,'get');gets.push(id);
+      if(nextRead){const p=nextRead;nextRead=null;await p;}
+      if(fail)throw Error('讀取失敗');
+      return entries.get(id);
+    };
+    const show=async(row,play)=>shown.push([row.drop,play]);
+    const request=async url=>{requests.push(url);return {json:async()=>({state:'active',expires:0})}};
+    const start=src.lastIndexOf('\n(async () => {')+1;
+    assert.ok(start>0);
+    const boot=src.slice(start).replace('(async () => {','const boot=(async () => {');
+    const run=src.slice(src.indexOf('async function run(action'),src.indexOf('// Only decode'));
+    const api=Function('$','cards','show','request','drop','history','restoreCard','refresh',
+      'let active=null, navigation=0, db, busy=false, retryTimer, guarded=false, token, widget;'+
+      'const notice=s=>{$("notice").textContent=s}, openDB=async()=>({}),claim=()=>{};'+
+      run+boot+';return {boot,leave(){navigation++},setActive(v){active=v}};')($,cards,show,request,drop,
+        {state:forward?{viewerCard:forward}:null},async id=>restored.push(id),async()=>{});
+    await api.boot;
+    return {api,$,shown,requests,gets,restored,entries,fail:v=>{fail=v},waitRead:p=>{nextRead=p}};
+  }
+  const f=await setup();assert.equal(f.$('openClaimed').hidden,false);
+  assert.match(page,/<button\b[^>]*\bid="openClaimed"[^>]*\bhidden[^>]*>[^<]+<\/button>/);
+  assert.deepEqual(f.shown,[]);assert.deepEqual(f.requests,[]);assert.deepEqual(f.gets,[a]);
+  const click=()=>f.$('openClaimed').onclick();
+  await click();f.entries.get(a).opened=true;await click();
+  assert.deepEqual(f.shown,[[a,true],[a,false]]);assert.deepEqual(f.gets,[a,a,a]);
+  let release;f.waitRead(new Promise(resolve=>release=resolve));const pending=click();f.api.leave();release();await pending;
+  f.api.setActive({drop:b});await click();f.api.setActive(null);
+  assert.equal(f.shown.length,2);
+  f.fail(true);f.waitRead(new Promise(resolve=>release=resolve));const staleError=click();f.api.leave();release();await staleError;
+  assert.notEqual(f.$('notice').textContent,'無法讀取本機卡冊，請再試一次。');
+  await click();assert.equal(f.$('notice').textContent,'無法讀取本機卡冊，請再試一次。');assert.equal(f.$('openClaimed').disabled,false);
+  f.fail(false);await click();assert.equal(f.shown.length,3);
+  f.entries.delete(a);await click();assert.equal(f.$('openClaimed').hidden,true);assert.match(f.$('notice').textContent,/不在本機卡冊/);
+  assert.deepEqual(f.shown,[[a,true],[a,false],[a,false]]);assert.deepEqual(f.requests,[]);assert.deepEqual([...f.entries.keys()],[b]);
+  const album=await setup(null);assert.equal(album.$('openClaimed').hidden,true);assert.deepEqual(album.requests,[]);
+  const fresh=await setup(a,false);assert.equal(fresh.$('openClaimed').hidden,true);assert.deepEqual(fresh.requests,['/v1/drops/'+a]);
+  const history=await setup(a,true,b);assert.deepEqual(history.restored,[b]);assert.deepEqual(history.shown,[]);assert.deepEqual(history.requests,[]);
+});
+
 function entry(i) {
   const spec = rules.makeSpec({source:'practice',sample:false,song:'測試曲目 ' + i,score:99.8,singer:i%2?'冬音':'夏音',
     stats:[100,98,99],createdAt:'2026-12-01T01:23:45Z',seriesId:rules.SERIES[i%4].id,editionId:'ST',number:0});
@@ -19,6 +69,40 @@ function entry(i) {
     variant:{pool:hex(9,32),slot:hex(i,32),number:i===1?1:0,limit:i===1?5:0,hidden:i===1}});
   return {payload:{drop:hex(i),spec},signature:hex(i,64),received:Date.now()-i*1000,opened:true};
 }
+
+test('claiming a pack already saved by another tab uses its committed opening state',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
+  const handlers=section('async function claim()', 'let retryTimer;') + section('async function run(action', '// Only decode') +
+    section("$('claim').onclick = () => run(claim);",'(async () => {');
+  async function click({first=null,winner=null,error,failRead=false}={}){
+    const drop='synthetic-pack', shown=[], reads=[], notices=[], nodes={claim:{},event:{hidden:true}};
+    const stored={drop,opened:!!winner?.opened,payload:{spec:{mintId:'winner'}}};
+    let claims=0,adds=0;
+    const cards=async (op,arg)=>{
+      if(op==='get'){assert.equal(arg,drop);reads.push(arg);if(reads.length===1)return first;if(failRead)throw Error('read failed');return winner?stored:null;}
+      assert.equal(op,'add');adds++;if(error)throw error;if(winner||failRead)throw Object.assign(Error('duplicate'),{name:'ConstraintError'});
+    };
+    const request=async()=>{claims++;return {json:async()=>({payload:{spec:{mintId:'incoming'}},signature:'local-fixture'})};};
+    const show=(row,play)=>shown.push([row.payload.spec.mintId,row.opened,play]);
+    const runClick=Function('drop','cards','request','show','$','notice','localStorage','guestId','refresh',`
+      let busy=false,retryTimer,guarded=false,token='',widget=null;
+      `+handlers+'return $("claim").onclick;')(drop,cards,request,show,id=>nodes[id],s=>notices.push(s),{setItem(){},removeItem(){}},()=> 'local',async()=>{});
+    assert.equal(claims,0);assert.equal(shown.length,0);
+    await runClick();
+    return {shown,claims,adds,reads:reads.length,notice:notices.at(-1)};
+  }
+  for(const opened of [false,true]){
+    assert.deepEqual(await click({winner:{opened}}),{shown:[['winner',opened,!opened]],claims:1,adds:1,reads:2,notice:''});
+    assert.deepEqual(await click({first:{opened,payload:{spec:{mintId:'cached'}}}}),
+      {shown:[['cached',opened,!opened]],claims:0,adds:0,reads:1,notice:''});
+  }
+  assert.deepEqual(await click(),{shown:[['incoming',false,true]],claims:1,adds:1,reads:1,notice:''});
+  for(const [config,notice,reads] of [[{error:Error('write failed')},'write failed',1],[{failRead:true},'read failed',2],
+    [{error:Object.assign(Error('duplicate'),{name:'ConstraintError'})},'duplicate',2]]){
+    assert.deepEqual(await click(config),{shown:[],claims:1,adds:1,reads,notice});
+  }
+});
 
 test('mobile album: batch restore and resume, controls, share and status', {
   skip:!playwright || !fs.existsSync(executablePath) || !fs.existsSync(path.join(viewer,'viewer.js')), timeout:90000,
@@ -160,4 +244,527 @@ test('mobile album: batch restore and resume, controls, share and status', {
   assert.match(await page.textContent('#award'),/隱藏款揭曉.*首張限定/);
   await page.click('#back');
   assert.deepEqual(errors,[]);
+});
+
+// Run the deployed album rendering and input handlers with a synthetic DOM.
+// This fixture has no account, server calls, WebGL or decoded artwork.
+function inputFixture() {
+  const vm = require('node:vm');
+  const source = fs.readFileSync(path.join(viewer, 'viewer.js'), 'utf8');
+  const start = source.indexOf('const thumbs = new IntersectionObserver');
+  const end = source.indexOf('const options =', start);
+  assert.ok(start >= 0 && end > start);
+  let madeCanvases = 0, repaints = 0;
+  class Element {
+    constructor(tag, id) { Object.assign(this, {tag,id,children:[],value:'',checked:false}); }
+    append(...children) { this.children.push(...children); }
+    prepend(...children) { this.children.unshift(...children); }
+    replaceChildren(...children) {
+      if (this.id === 'list') repaints++;
+      this.children = children;
+    }
+    set textContent(value) { this.text = String(value); this.children = []; }
+    get textContent() { return this.text || ''; }
+    add(option) { this.append(option); }
+    get selectedIndex() { return this.children.findIndex(option => option.value === this.value); }
+    set selectedIndex(index) { this.value = this.children[index]?.value || ''; }
+    setAttribute() {}
+  }
+  const ids = new Map();
+  const $ = id => {
+    if (!ids.has(id)) ids.set(id, new Element('control', id));
+    return ids.get(id);
+  };
+  const entries = Array.from({length:1200}, (_,i) => ({
+    drop: 'fixture-'+i, opened:true, received:i,
+    payload:{spec:{song:'Synthetic song '+i,singer:['冬音','夏音','秋音'][i%3],seriesId:'S01-001',
+      grade:'SR',createdAt:'2026-01-01T00:00:00Z'}},
+    materials:{print:{id:i}},
+  }));
+  const ctx = {
+    $, cardTitles:{'S01-001':'synthetic design'}, drop:null,
+    IntersectionObserver:class { observe() {} disconnect() {} },
+    document:{createElement(tag){if (tag === 'canvas') madeCanvases++; return new Element(tag);},
+      createTextNode:String},
+    localStorage:{getItem:()=>null}, Option:class {constructor(label,value){Object.assign(this,{label,value});}},
+    cards:async action=>{assert.equal(action,'getAll');return entries;},
+  };
+  const refresh = vm.runInNewContext(source.slice(start,end)+'\nrefresh',ctx);
+  return { $, refresh, counters:()=>({repaints,madeCanvases}), entries,
+    input(value,isComposing=false) { $('search').value=value; $('search').oninput({isComposing}); } };
+}
+
+test('audience album never rebuilds thumbnails for uncommitted IME input, and commits once', async () => {
+  const f=inputFixture();
+  await f.refresh();
+  const search=f.$('search'), list=f.$('list');
+  assert.equal(list.children.length,1200);
+  const begin=f.counters();
+  search.oncompositionstart?.();
+  for(const preedit of ['s','su','s','冬','to','冬音','冬','冬音']) {
+    f.input(preedit,true);
+    assert.equal(list.children.length,1200,'retain the committed album during composition');
+    assert.deepEqual(f.counters(),begin);
+  }
+  search.value='冬音';
+  search.oncompositionend?.();
+  assert.equal(list.children.length,400);
+  assert.equal(f.$('count').textContent,'400 / 1200');
+  assert.deepEqual(f.counters(),{repaints:begin.repaints+1,madeCanvases:begin.madeCanvases+400});
+  // Some browsers send an ordinary input immediately after compositionend.
+  f.input('冬音');
+  assert.deepEqual(f.counters(),{repaints:begin.repaints+1,madeCanvases:begin.madeCanvases+400});
+  f.input('Synthetic song');
+  assert.equal(list.children.length,1200,'ordinary keyboard search remains immediate');
+});
+
+test('an album refresh, sort, or composition cancel keeps the committed query until a new word is accepted', async () => {
+  const f=inputFixture();
+  await f.refresh();
+  const search=f.$('search'), list=f.$('list');
+  f.input('冬音'); assert.equal(list.children.length,400);
+  search.oncompositionstart?.();
+  f.input('partial',true);
+  f.$('sort').value='rarity'; f.$('sort').onchange();
+  assert.equal(list.children.length,400);
+  await f.refresh(); assert.equal(list.children.length,400);
+  search.value='冬音'; search.oncompositionend?.(); // canceled composition
+  assert.equal(list.children.length,400);
+  search.oncompositionstart?.();
+  f.input('summer',true);
+  search.value='夏音'; search.oncompositionend?.();
+  assert.equal(list.children.length,400);
+  assert.match(list.children[0].children[1].children[1].textContent,/夏音/);
+  f.$('clear').onclick();
+  assert.equal(search.value,'');
+  assert.equal(list.children.length,1200);
+  f.input('秋音',true); // composition input emitted without compositionstart
+  assert.equal(list.children.length,1200);
+  f.input('秋音'); assert.equal(list.children.length,400);
+});
+
+test('viewer share composes the complete public front at its native dimensions', async () => {
+  // Run the shipped engine and viewer button handler without browser/GPU.
+  // Canvas records drawing operations; the fixture does not claim pixel fidelity.
+  const vm = require('node:vm');
+  const objects=new Map(), exported=[], sizes=new WeakMap(), unreadable=new Set();
+  let nextUrl=0, poster;
+  const objectURL={createObjectURL(value){const id='blob:fixture-'+ ++nextUrl;objects.set(id,value);return id},
+    revokeObjectURL(id){objects.delete(id)}};
+  class Node {
+    width=300; height=150; children=[]; dataset={};
+    style={setProperty(){},removeProperty(){}};
+    classList={toggle(){},add(){},remove(){}};
+    addEventListener(){} removeEventListener(){}
+    append(...nodes){this.children.push(...nodes)}
+    appendChild(child){this.append(child);return child}
+    getBoundingClientRect(){return {x:0,y:0,width:320,height:448}}
+    getContext(type){
+      if(type!=='2d')return null;
+      const gradient=()=>({addColorStop(){}});
+      return this.context ||= new Proxy({canvas:this,draws:[],text:[],
+        drawImage(input,...coords){this.draws.push({input,coords})},
+        fillText(s){this.text.push(String(s))},strokeText(s){this.text.push(String(s))},
+        getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4).fill(255)}),
+        createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4).fill(255)}),
+        measureText:s=>({width:String(s).length*9}),
+        createLinearGradient:gradient,createRadialGradient:gradient,createConicGradient:gradient,
+        createPattern:()=>({setTransform(){}}),
+      },{get:(target,key)=>key in target?target[key]:()=>{}});
+    }
+    toBlob(callback){poster=this;callback(new Blob(['fixture'],{type:'image/png'}))}
+    toDataURL(type='image/webp'){exported.push(this);return 'data:'+type+';base64,RklGRg=='}
+  }
+  const create=()=>new Node();
+  const document={createElement:create,createElementNS:create,documentElement:create(),body:create(),
+    fonts:{load:async()=>[],ready:Promise.resolve()},addEventListener(){},removeEventListener(){}};
+  const context={document,Blob,URL:objectURL,performance:{now:()=>0},crypto,devicePixelRatio:1,
+    innerWidth:1920,innerHeight:1080,navigator:{userAgent:'fixture'},setTimeout,clearTimeout,
+    requestAnimationFrame(){return 1},cancelAnimationFrame(){},addEventListener(){},removeEventListener(){},
+    matchMedia:()=>({matches:false}),console:{log(){},error(){},warn(){}},Path2D:class{},DOMMatrix:class{},
+    Image:class {
+      width=16;height=16;naturalWidth=16;naturalHeight=16;
+      set src(value){this.blob=objects.get(value);this.path=value;
+        if(sizes.has(this.blob))[this.width,this.height,this.naturalWidth,this.naturalHeight]=sizes.get(this.blob);
+        if(this.onload)queueMicrotask(()=>this.onload())}
+      async decode(){if(unreadable.has(this.blob))throw Error('fixture unreadable image')}
+    }};
+  context.window=context.self=context;
+  vm.runInNewContext(fs.readFileSync(path.join(assets,'card-engine.js'),'utf8'),context);
+  const engine=context.PracticeCardEngine;
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const handlers=source.slice(source.indexOf('async function poster(entry)'),source.indexOf("$('send').onclick"));
+  function trace(canvas,seen=new Set()){
+    if(!canvas||seen.has(canvas))return {draws:[],text:[]};
+    seen.add(canvas);
+    const draws=[], text=[...(canvas.context?.text||[])];
+    for(const {input} of canvas.context?.draws||[]){
+      draws.push(input);const nested=trace(input,seen);
+      draws.push(...nested.draws);text.push(...nested.text);
+    }
+    return {draws,text};
+  }
+  const specFor=seriesId=>rules.makeSpec({song:'Synthetic song',singer:'Fixture singer',score:97.4,key:'+0',
+    stats:[80,95,90],seriesId,editionId:'ST',number:0,seed:42,mintId:'PRIVATE-MINT-FIXTURE',
+    createdAt:'2026-12-01T01:23:45Z',sample:false,source:'audience'});
+  const modern=specFor(rules.SERIES[0].id);
+  // A real engine publication intentionally bakes base + subject, not the
+  // foreground frame. The saved front is reconstructed from the public spec.
+  await engine.audienceMaterials({portrait:{assetId:'fixture-portrait'}},
+    [{...modern,source:'practice'}],async()=>new Blob(['synthetic portrait'],{type:'image/png'}));
+  const baked=exported[0];
+  assert(baked);
+  assert(!trace(baked).text.includes('97.40'),'the baked base has no score text');
+  async function share(spec,withArt,dim,damaged=false){
+    const print=new Blob(['synthetic print'],{type:'image/webp'}),depth=new Blob(['unused depth']),stamp=new Blob(['unused signature']);
+    sizes.set(print,[...dim,...dim]);
+    if(damaged)unreadable.add(print);
+    const entry={payload:{spec},received:Date.now(),materials:withArt?{print,depth,stamp}:undefined};
+    const nodes={},$=key=>nodes[key]||=create();
+    vm.runInNewContext(handlers,{document,Blob,File,URL:objectURL,
+      createImageBitmap:async blob=>({blob,width:dim[0],height:dim[1],close(){}}),
+      engine,$,cardTitles:{[spec.seriesId]:'Title'},serial:v=>v.number+'/'+v.limit,active:entry,
+      shareGeneration:0,shareURL:null,shareFile:null,options:{open:true},navigator:{}});
+    await $('share').onclick();
+    if(damaged){
+      assert.notEqual($('sharePreview').hidden,false);
+      assert.match($('shareHint').textContent,/圖片製作失敗/);
+      assert.equal($('share').disabled,false);
+      return;
+    }
+    assert.equal($('sharePreview').hidden,false,$('shareHint').textContent);
+    assert.deepEqual([poster.width,poster.height],[1080,1600]);
+    const [placement]=poster.context.draws;
+    const card=placement.input, all=trace(card);
+    if(spec.seriesId===modern.seriesId)assert(all.text.includes('97.40'),'the exported face must contain the performance score');
+    assert.deepEqual([card.width,card.height],dim);
+    assert(Math.abs(placement.coords[2]/placement.coords[3]-dim[0]/dim[1])<1e-8);
+    assert.equal(all.draws.filter(x=>x.blob===print).length,withArt?1:0);
+    if(withArt)assert(!all.draws.some(x=>/\/art\/(neon|koi|cloud|forest|ember|arcade)\.webp$/.test(x.path||'')),
+      'a custom card must never substitute a built-in portrait');
+    assert(!all.draws.some(x=>x.blob===depth||x.blob===stamp));
+    assert(!all.text.some(s=>s.includes('PRIVATE-MINT-FIXTURE')));
+    assert.equal(card.context.draws.length,withArt?2:3);
+    const frame=card.context.draws.at(-1).input;
+    assert(frame.context.text.includes('Synthetic song'),'same decorated frame as the normal front');
+    return frame.context.text;
+  }
+  for(const [spec,dim] of [[modern,[720,1040]],[specFor(rules.SERIES[9].id),[950,1330]]]){
+    const custom=await share(spec,true,dim);
+    const standard=await share(spec,false,dim);
+    assert.deepEqual(custom,standard,'the claimed image must be drawn under its own card frame');
+    if(spec===modern)assert(custom.includes('97.40'));
+  }
+  await share(modern,true,[950,1330]); // preserve another accepted legacy print resolution
+  await share(modern,true,[720,1040],true); // unreadable material must not substitute different artwork
+});
+
+function fanMetaTab(src, db, active) {
+  const section = (start,end) => {
+    const a = src.indexOf(start), b = src.indexOf(end,a);
+    if (a < 0 || b < a) throw Error('missing viewer section: '+start);
+    return src.slice(a,b);
+  };
+  // Use the shipped mark handlers and the actual theatre reveal callback.
+  return Function('db','active', `
+    const nodes = {}, $ = id => nodes[id] ||= {setAttribute(){}};
+    const hints = [], notice = text => hints.push(text), markButtons = () => {};
+    let failRefresh=false, refresh = async () => { if (failRefresh) throw Error("read failed"); };
+    let engine, reveal, navigation=1, skipped=false, zoom=1;
+    const main={}, clearTouches=()=>{}, highlights=()=>{};
+    const window={PracticeCardEngine:{unpackCard:async()=>({}),openInTheatre:async()=>{},
+      mountTheatre:(refs,cbs)=>{reveal=cbs.onReveal;}}};
+    ` + section('function cards(method','function endMessage(') +
+    section("for (const key of ['pinned','favorite'])", "$('eventName').onsubmit") +
+    section('async function displayCard(', 'function hide()') +
+    'return {active,$,hints,failRefresh:()=>{failRefresh=true;},mark:k=>$(k).onclick(),reveal:async()=>{await displayCard(active,true,1);await reveal();}};'
+  )(db,active);
+}
+
+// Store reads and writes are structured clones. Like overlapping IndexedDB
+// readwrite transactions on one object store, each turn starts after the prior
+// turn commits. A failed commit discards the entire turn, including its put.
+function fanMetaStore(entry) {
+  let row=structuredClone(entry), tail=Promise.resolve(), abortNext=false, writes=0;
+  const db={transaction(name,mode) {
+    assert.equal(name,'cards');
+    assert.equal(mode,'readwrite');
+    const tx={}, requests=[];
+    let working, wrote=false;
+    tx.objectStore=()=>({
+      get(id){const req={};requests.push(()=>{req.result=working?.drop===id?structuredClone(working):undefined;req.onsuccess?.();});return req;},
+      put(value){working=structuredClone(value);wrote=true;return {};},
+    });
+    // Baseline puts before the transaction's turn (unlike the candidate, which
+    // puts in get.onsuccess). Save that staged write rather than losing it.
+    tail=tail.then(()=>{
+      if (!wrote) working=structuredClone(row);
+      for (const op of requests) op();
+      if (abortNext) {abortNext=false;tx.error=Error('write aborted');tx.onabort();return;}
+      if (wrote) {row=working;writes++;}
+      tx.oncomplete();
+    });
+    return tx;
+  }};
+  return {db,read:()=>structuredClone(row),fail:()=>{abortNext=true;},del:()=>{row=undefined;},writes:()=>writes};
+}
+
+test('viewer commits only the intended card mark across stale tabs, including late reveals',async()=>{
+  const src=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const card={drop:'local-dummy',payload:{spec:{mintId:'sample'}},materials:{front:'existing'},
+    annotation:'preserve other fields',opened:true,pinned:false,favorite:false};
+  for (const order of [['favorite','pin'],['pin','favorite']]) {
+    const store=fanMetaStore(card), a=fanMetaTab(src,store.db,structuredClone(card)), b=fanMetaTab(src,store.db,structuredClone(card));
+    await Promise.all([a.mark(order[0]),b.mark(order[1])]);
+    assert.deepEqual(store.read(),{...card,pinned:true,favorite:true});
+  }
+  const store=fanMetaStore({...card,opened:false});
+  const slow=fanMetaTab(src,store.db,store.read()), live=fanMetaTab(src,store.db,store.read());
+  await live.reveal();
+  const other=fanMetaTab(src,store.db,store.read());
+  await live.mark('favorite');
+  await other.mark('favorite'); // both buttons said "add"; the second is not a toggle of the DB value
+  await live.mark('pin');
+  await slow.reveal();
+  assert.deepEqual(store.read(),{...card,pinned:true,favorite:true});
+  assert.equal(store.writes(),3); // opened, favorite, pinned; repeated reveal/mark were no-ops
+  await live.mark('favorite'); await live.mark('pin'); // explicit removals still work
+  assert.deepEqual(store.read(),card);
+  const stale=fanMetaTab(src,store.db,{...card,opened:false});
+  store.del(); await stale.reveal(); assert.equal(store.read(),undefined); assert.equal(stale.active.opened,false);
+});
+
+test('viewer does not confirm an aborted card write or resurrect a missing card',async()=>{
+  const src=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const card={drop:'local-dummy',opened:false,payload:{spec:{}}}, store=fanMetaStore(card);
+  const tab=fanMetaTab(src,store.db,store.read());
+  store.fail(); await tab.reveal();
+  assert.equal(tab.active.opened,false);
+  assert.deepEqual(store.read(),card);
+  assert.match(tab.hints.at(-1),/未儲存/);
+  await tab.reveal(); assert.equal(tab.active.opened,true);
+  store.fail(); await tab.mark('favorite');
+  assert.equal(tab.active.favorite,undefined);
+  assert.equal(store.read().favorite,undefined);
+  assert.match(tab.$('shareHint').textContent,/未能儲存/);
+  tab.failRefresh(); await tab.mark('favorite'); assert.equal(store.read().favorite,true);
+  assert.match(tab.$('shareHint').textContent,/^已儲存/);
+  store.del(); await tab.mark('pin');
+  assert.equal(store.read(),undefined);
+  assert.equal(tab.active.pinned,undefined);
+  assert.equal(tab.$('pin').disabled,false);
+});
+
+test('viewer marks from two same-origin pages commit to the real IndexedDB', {
+  skip:!playwright || !fs.existsSync(executablePath) || !fs.existsSync(path.join(viewer,'viewer.js')),
+  timeout:30000,
+}, async t => {
+  const browser=await playwright.chromium.launch({executablePath,headless:true,args:['--disable-background-networking']});
+  t.after(()=>browser.close());
+  const ctx=await browser.newContext(), url=host+'/album';
+  await ctx.route('**/*',route=>route.request().url()===url
+    ? route.fulfill({contentType:'text/html',body:'<!doctype html><title>offline album</title>'}) : route.abort());
+  const a=await ctx.newPage(), b=await ctx.newPage(), src=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const card={drop:'dummy',opened:true,payload:{spec:{}},pinned:false,favorite:false};
+  for (const [i,page] of [a,b].entries()) {
+    await page.goto(url);
+    await page.evaluate(async ({factory,src,card,seed})=>{
+      const db=await new Promise((resolve,reject)=>{
+        const r=indexedDB.open('local-test',1);
+        r.onupgradeneeded=()=>r.result.createObjectStore('cards',{keyPath:'drop'});
+        r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+      });
+      if(seed) await new Promise((resolve,reject)=>{
+        const tx=db.transaction('cards','readwrite');tx.objectStore('cards').add(card);
+        tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+      });
+      window.fixture=Function('return ('+factory+')')()(src,db,card);
+      window.read=()=>new Promise((resolve,reject)=>{
+        const get=db.transaction('cards').objectStore('cards').get(card.drop);
+        get.onsuccess=()=>resolve(get.result);get.onerror=()=>reject(get.error);
+      });
+    },{factory:fanMetaTab.toString(),src,card,seed:i===0});
+  }
+  await Promise.all([a.evaluate(()=>fixture.mark('favorite')),b.evaluate(()=>fixture.mark('pin'))]);
+  assert.deepEqual(await a.evaluate(()=>read()),{...card,pinned:true,favorite:true});
+});
+
+// An optional display preference must not hide a readable local album.
+// Exercise the shipped viewer script and its request/transaction callbacks;
+// DOM, IndexedDB storage and picture output are inert synthetic equivalents.
+async function optionalEventLabelViewer({denyRead=false, absent=false}={}){
+  const vm=require('node:vm');
+  const poolA=hex(101,32),poolB=hex(102,32);
+  const make=(i,pool)=>{
+    const {payload,signature,received,opened}=entry(i);
+    if(pool) payload.spec.variant.pool=pool;
+    else delete payload.spec.variant;
+    return {drop:payload.drop,payload,signature,received,opened};
+  };
+  const initial=[make(1,poolA),make(2,poolB),make(3,null)];
+  const stores=new Map(initial.map(x=>[x.drop,structuredClone(x)]));
+  const labels=new Map([['es-event-'+poolB,'Other custom event']]);
+  if(!absent)labels.set('es-event-'+poolA,'Original custom title');
+  const reads=[],writes=[],dbOps=[];
+  let failRead=denyRead,failWrite=false,external=0,previews=0,openings=0;
+  const nodes=new Map(),history={state:null,pushState(v){this.state=v},replaceState(v){this.state=v},back(){}};
+  class N{
+    constructor(tag='',id=''){Object.assign(this,{tag,id,hidden:false,checked:false,disabled:false,value:'',children:[],
+      selectedIndex:0,style:{},open:false,classList:{add(){},remove(){},toggle(){}}});this._text='';}
+    get isConnected(){return true}
+    set textContent(v){this._text=String(v);this.children=[]}
+    get textContent(){return this._text+this.children.map(n=>typeof n==='string'?n:n.textContent).join('')}
+    append(...args){this.children.push(...args)}
+    prepend(...args){this.children.unshift(...args)}
+    replaceChildren(...args){this._text='';this.children=[...args]}
+    add(node){this.append(node)}
+    setAttribute(){}
+    removeAttribute(name){delete this[name]}
+    remove(){}
+    addEventListener(){}
+    closest(){return null}
+    querySelector(){return new N('button')}
+    showModal(){this.open=true}
+    close(){if(this.open){this.open=false;this.onclose?.()}}
+    getContext(){return {createLinearGradient:()=>({addColorStop(){}}),fillRect(){},strokeRect(){},fillText(){},save(){},restore(){},
+      beginPath(){},roundRect(){},clip(){},drawImage(){}}}
+    toBlob(done){previews++;done(new Blob(['mock PNG output'],{type:'image/png'}));}
+  }
+  const by=id=>{if(!nodes.has(id))nodes.set(id,new N('node',id));return nodes.get(id)};
+  const main=new N('main'),body=new N('body');
+  const document={getElementById:by,createElement:tag=>new N(tag),createTextNode:text=>String(text),querySelector:()=>main,body,head:new N('head')};
+  by('albumTools').hidden=by('export').hidden=true;by('sort').value='recent';by('event').hidden=true;by('eventLabelWarning').hidden=true;
+  const db={transaction(){
+    let pending=0;
+    const tx={objectStore(){return {
+      getAll(){dbOps.push('getAll');return req(()=>[...stores.values()])},
+      get(k){dbOps.push('get');return req(()=>stores.get(k))},
+      put(value){dbOps.push('put');return req(()=>{stores.set(value.drop,structuredClone(value));return value})}
+    }}};
+    function req(op){
+      const r={};
+      pending++;
+      queueMicrotask(()=>{
+        r.result=structuredClone(op());
+        r.onsuccess?.();
+        pending--;
+        if(pending===0)queueMicrotask(()=>tx.oncomplete?.());
+      });
+      return r;
+    }
+    return tx;
+  }};
+  const indexedDB={open(){const r={result:db};queueMicrotask(()=>r.onsuccess());return r}};
+  const localStorage={
+    getItem(k){
+      reads.push(k);assert.ok(k.startsWith('es-event-'),'Stored cards never need a guest identity or claim to browse');
+      if(failRead&&k==='es-event-'+poolA)throw Object.assign(Error('fixture optional name access denied'),{name:'SecurityError'});
+      return labels.get(k)||null
+    },
+    setItem(k,v){
+      assert.ok(k.startsWith('es-event-'));writes.push([k,v]);
+      if(failWrite)throw Error('fixture storage denied');
+      labels.set(k,v)
+    }
+  };
+  const engine={unpackCard:async()=>({}),mountTheatre(){},openInTheatre:async()=>{openings++},cancelSpin(){},unmountTheatre(){},
+    renderThumb:async canvas=>{canvas.width=950;canvas.height=1330;},renderShareFront:async canvas=>{canvas.width=950;canvas.height=1330;}};
+  const window={PracticeCardEngine:engine,matchMedia:()=>({matches:true}),addEventListener(){},scrollTo(){}};
+  const ctx={window,document,indexedDB,localStorage,history,location:{href:'https://fixture.invalid/'},
+    navigator:{canShare:()=>false,share:()=>{external++;throw Error('No share outside fixture');}},
+    URL,Blob,File,Option:class{constructor(text,value){Object.assign(this,{text,value});}},
+    IntersectionObserver:class{observe(){}disconnect(){}unobserve(){}},scrollY:0,innerHeight:600,performance,
+    setTimeout,clearTimeout,setInterval,clearInterval,console,fetch:()=>{external++;throw Error('No external requests');}};
+  const titles=Object.fromEntries(rules.SERIES.map(s=>[s.id,s.name]));
+  const script=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8').replace('/*CATALOGUE*/{}',JSON.stringify(titles));
+  vm.runInNewContext(script,ctx);
+  const settle=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r))};
+  await settle();
+  const openA=async()=>{const button=by('list').children.find(n=>n.tag==='button'&&n.textContent.includes('測試曲目 1'));assert.ok(button);await button.onclick();};
+  return {by,poolA,poolB,labels,reads,writes,dbOps,stores,initial,openA,settle,
+    readAllowed:v=>{failRead=!v},writeAllowed:v=>{failWrite=!v},counts:()=>({external,previews,openings})};
+}
+
+test('an unreadable optional activity label never hides other stored cards, favorites or local share preview',async()=>{
+  const html=fs.readFileSync(path.join(viewer,'index.html'),'utf8');
+  assert.match(html,/<button id="saveEventLabel">/);
+  assert.match(html,/<p id="eventLabelWarning" role="status" hidden>/);
+  const f=await optionalEventLabelViewer({denyRead:true});
+  assert.deepEqual(f.dbOps,['getAll']);
+  assert.equal(f.by('count').textContent,'3');
+  assert.equal(f.by('list').children.filter(n=>n.tag==='button').length,3);
+  assert.match(f.by('list').textContent,/冬音 · 活動 00065/);
+  assert.match(f.by('list').textContent,/Other custom event/);
+  assert.equal(f.by('export').hidden,false);
+  assert.equal(f.by('notice').textContent,'');
+  assert.equal(f.writes.length,0);
+  // Both activity filters are selectable when only one optional label fails.
+  f.by('campaign').value=f.poolA;f.by('campaign').onchange();
+  assert.equal(f.by('count').textContent,'1 / 3');
+  f.by('clear').onclick();f.by('viewMode').onclick();
+  assert.equal(f.by('guide').hidden,false);
+  f.by('viewMode').onclick();
+  assert.equal(f.by('count').textContent,'3');
+  await f.openA();
+  f.by('options').onclick();
+  assert.equal(f.by('optionsDialog').open,true);
+  assert.equal(f.by('eventLabel').disabled,true);
+  assert.equal(f.by('saveEventLabel').disabled,true);
+  assert.equal(f.by('eventLabelWarning').hidden,false);
+  f.by('eventLabel').value='';await f.by('eventName').onsubmit({preventDefault(){}});
+  assert.equal(f.writes.length,0);assert.equal(f.labels.get('es-event-'+f.poolA),'Original custom title');
+  await f.by('favorite').onclick();
+  assert.equal(f.stores.get(f.initial[0].drop).favorite,true);
+  await f.by('share').onclick();
+  assert.equal(f.by('sharePreview').hidden,false);assert.match(f.by('download').href,/^blob:/);
+  assert.equal(f.by('send').hidden,true);
+  assert.equal(f.by('eventLabelWarning').hidden,false);
+  f.by('closeOptions').onclick();
+  assert.equal(f.by('sharePreview').hidden,true);
+  assert.deepEqual(f.counts(),{external:0,previews:1,openings:1});
+  assert.equal(f.stores.size,3);assert.equal(f.writes.length,0);
+});
+
+test('a display label recovers only after a readable reopen; explicit known-empty rename and write errors retain the old name',async()=>{
+  const f=await optionalEventLabelViewer();
+  assert.match(f.by('list').textContent,/Original custom title/);
+  await f.openA();f.readAllowed(false);
+  f.by('options').onclick();assert.equal(f.by('optionsDialog').open,true);
+  assert.equal(f.by('eventLabel').disabled,true);
+  f.readAllowed(true);
+  // Recovery alone must not rewrite or silently enable a blank field.
+  await f.by('eventName').onsubmit({preventDefault(){}});
+  assert.equal(f.writes.length,0);
+  f.by('closeOptions').onclick();f.by('options').onclick();
+  assert.equal(f.by('eventLabelWarning').hidden,true);
+  assert.equal(f.by('eventLabel').disabled,false);
+  assert.equal(f.by('saveEventLabel').disabled,false);
+  assert.equal(f.by('eventLabel').value,'Original custom title');
+  // A later read failure just before submitting must not overwrite the old name.
+  f.by('eventLabel').value='Unconfirmed rename';f.readAllowed(false);
+  await f.by('eventName').onsubmit({preventDefault(){}});
+  assert.equal(f.writes.length,0);
+  assert.equal(f.by('saveEventLabel').disabled,true);
+  assert.equal(f.labels.get('es-event-'+f.poolA),'Original custom title');
+  f.readAllowed(true);f.by('closeOptions').onclick();f.by('options').onclick();
+  assert.equal(f.by('eventLabel').value,'Original custom title');
+  f.by('eventLabel').value='Explicit rename';f.writeAllowed(false);
+  await f.by('eventName').onsubmit({preventDefault(){}});
+  assert.match(f.by('shareHint').textContent,/未能儲存/);
+  assert.equal(f.labels.get('es-event-'+f.poolA),'Original custom title');
+  f.writeAllowed(true);await f.by('eventName').onsubmit({preventDefault(){}});
+  assert.equal(f.labels.get('es-event-'+f.poolA),'Explicit rename');
+  assert.match(f.by('list').textContent,/Explicit rename/);
+  assert.equal(f.dbOps.includes('put'),false);
+  assert.equal(f.counts().external,0);
+
+  const empty=await optionalEventLabelViewer({absent:true});
+  await empty.openA();empty.by('options').onclick();
+  assert.equal(empty.by('eventLabel').value,'');
+  assert.equal(empty.by('eventLabel').disabled,false);
+  assert.equal(empty.writes.length,0);
+  empty.by('eventLabel').value='New custom title';await empty.by('eventName').onsubmit({preventDefault(){}});
+  assert.equal(empty.labels.get('es-event-'+empty.poolA),'New custom title');
+  assert.equal(empty.writes.length,1);
+  assert.equal(empty.dbOps.includes('put'),false);assert.equal(empty.counts().external,0);
 });

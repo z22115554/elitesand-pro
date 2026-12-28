@@ -21,6 +21,7 @@
   let lastStatus = { configured: false, enabled: false, connected: false, connecting: false, publicSlug: '', shareUrl: '', publishedPlaylistId: '', isCustomSlug: false, customSlugAttemptsRemaining: 3 };
   let pendingRequests = [];
   let playlists = [];
+  let catalogSelectionRevision = 0;
   const busy = new Set();
   // 主播逐筆勾選「留言上畫面」；預設不勾，核准時才送給伺服器。
   const postcardChecked = new Set();
@@ -134,7 +135,7 @@
             <div class="label">${escapeHtml(request.title)}</div>
             ${meta ? `<div class="sub">${meta}</div>` : ''}
             ${request.note ? `<div class="sub">${escapeHtml(request.note)}</div>` : ''}
-            ${request.note ? `<label class="field-hint"><input type="checkbox" data-postcard-toggle ${postcardChecked.has(request.requestId) ? 'checked' : ''}> ${escapeHtml(t('overlayShow.postcardToggle'))}</label>` : ''}
+            ${request.note ? `<label class="field-hint"><input type="checkbox" data-postcard-toggle ${postcardChecked.has(request.requestId) ? 'checked' : ''}${isBusy ? ' disabled' : ''}> ${escapeHtml(t('overlayShow.postcardToggle'))}</label>` : ''}
           </div>
           <div class="twitch-live-actions">
             <button class="btn btn-sm" type="button" data-action="reject" ${isBusy ? 'disabled' : ''}>${escapeHtml(t('publicRequest.reject'))}</button>
@@ -214,7 +215,9 @@
     const box = event.target.closest('[data-postcard-toggle]');
     const row = event.target.closest('[data-request-id]');
     if (!box || !row) return;
-    if (box.checked) postcardChecked.add(row.dataset.requestId); else postcardChecked.delete(row.dataset.requestId);
+    const requestId = row.dataset.requestId;
+    if (busy.has(requestId)) return;
+    if (box.checked) postcardChecked.add(requestId); else postcardChecked.delete(requestId);
   });
 
   el('public-request-pending-list')?.addEventListener('click', (event) => {
@@ -273,10 +276,12 @@
       AppShared.showToast(t('publicRequest.linkCopied'), 'success');
     } catch (_) {
       el('public-request-share-url')?.select();
+      AppShared.showToast(t('overlayShow.copyFailed'), 'warning');
     }
   });
 
   el('public-request-catalog-select')?.addEventListener('change', (event) => {
+    catalogSelectionRevision += 1;
     SocketClient.sendWithCallback('public-request:set-catalog', { playlistId: event.target.value }, (result) => {
       if (!result?.ok) {
         AppShared.showToast(result?.error || t('publicRequest.catalogFailed'), 'error');
@@ -297,6 +302,7 @@
       return;
     }
     button.disabled = true;
+    const selectionAtCreate = catalogSelectionRevision;
     const baseName = t('publicRequest.catalogDefaultName');
     const existingNames = new Set(playlists.map((playlist) => playlist.name));
     let name = baseName;
@@ -313,6 +319,11 @@
       }
       playlists = playlists.filter((playlist) => playlist.id !== created.playlist.id).concat([created.playlist]);
       renderCatalogOptions();
+      // Keep the saved collection, but do not publish it over a newer choice.
+      if (catalogSelectionRevision !== selectionAtCreate) {
+        AppShared.showToast(t('library.playlists.created', { name: created.playlist.name }), 'success');
+        return;
+      }
       const select = el('public-request-catalog-select');
       if (select) select.value = created.playlist.id;
       SocketClient.sendWithCallback('public-request:set-catalog', { playlistId: created.playlist.id }, (result) => {

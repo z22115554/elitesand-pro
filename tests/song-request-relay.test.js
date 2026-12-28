@@ -64,6 +64,7 @@ function makeFakeLibraryStore(entries) {
     getEntry: (id) => entries[id] || null,
     getLibrary: () => Object.values(entries),
     getAudioExistsLookup: () => () => true,
+    audioExists: () => true,
   };
 }
 
@@ -244,6 +245,7 @@ test('approve()：核准前音檔已從本機消失時回傳錯誤，不會核�
   let audioExists = true;
   const libraryStore = makeFakeLibraryStore(entries);
   libraryStore.getAudioExistsLookup = () => () => audioExists;
+  libraryStore.audioExists = () => audioExists;
   const service = makeService({ libraryStore });
   service.setCatalogPlaylistId(ALL_CATALOG_PLAYLIST_ID);
   service._handleMessage({ type: 'song-request', request: { catalogTrackId: 'track1' } });
@@ -808,4 +810,99 @@ test('the public pending-save warning uses the existing desktop toast and five l
   assert.equal(translated.size, 5);
   callbacks.get('server:alert')({ area: 'existing area', message: 'existing message' });
   assert.deepEqual(toasts.at(-1), ['existing area失敗：existing message', 'error']);
+});
+
+function pendingShutdownFixture(ids = ['a', 'b', 'c']) {
+  let disk = ids.map(id => ({ requestId: id, catalogTrackId: id, title: 'Synthetic ' + id }));
+  let failure = null;
+  const attempts = [], changes = [], warnings = [];
+  const store = {
+    load: () => relayStore.emptyState(),
+    loadPending: () => disk.map(request => ({ ...request })),
+    savePending(rows) {
+      attempts.push(rows.map(request => request.requestId));
+      if (failure === 'throw') throw new Error('synthetic pending-store error');
+      if (failure === 'false') return false;
+      disk = rows.map(request => ({ ...request }));
+      return true;
+    },
+  };
+  const create = () => makeService({
+    store,
+    fetchImpl: () => assert.fail('shutdown must not contact the relay'),
+    createWebSocket: () => assert.fail('shutdown must not open a connection'),
+    onPendingRequestsChanged: () => changes.push(true),
+    extra: { onPendingStorageFailure: () => warnings.push(true) },
+  });
+  const service = create();
+  service.start();
+  const keys = instance => instance.getPendingRequests().map(request => request.requestId);
+  return { service, attempts, changes, warnings, current: () => keys(service), restart: () => keys(create()),
+    fail: value => { failure = value; } };
+}
+
+function runPendingShutdown(service) {
+  // Execute the production shutdown call without starting the server or other services.
+  const source = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
+  const line = source.split('\n').find(text => text.trim().startsWith('try { songRequestRelay.stop('));
+  assert.ok(line, 'gracefulShutdown must stop the current relay instance');
+  require('node:vm').runInNewContext(line, { songRequestRelay: service, log: { warn: assert.fail } });
+}
+
+test('graceful shutdown retries a failed pending removal once after storage recovers', () => {
+  const f = pendingShutdownFixture();
+  f.fail('false');
+  assert.deepEqual(f.service.reject('b'), { ok: true });
+  assert.deepEqual(f.current(), ['a', 'c']);
+  assert.deepEqual(f.restart(), ['a', 'b', 'c']);
+  f.fail(null);
+  runPendingShutdown(f.service);
+  assert.deepEqual(f.restart(), ['a', 'c']);
+  assert.deepEqual(f.attempts, [['a', 'c'], ['a', 'c']]);
+  assert.deepEqual(f.changes, [true]);
+  assert.deepEqual(f.warnings, [true]);
+});
+
+test('graceful shutdown saves the current empty queue, never the earlier failed snapshot', () => {
+  const f = pendingShutdownFixture(['a', 'b']);
+  f.fail('throw');
+  assert.equal(f.service.reject('a').ok, true);
+  assert.equal(f.service.reject('b').ok, true);
+  assert.deepEqual(f.current(), []);
+  f.fail(null);
+  runPendingShutdown(f.service);
+  assert.deepEqual(f.restart(), []);
+  assert.deepEqual(f.attempts, [['b'], [], []]);
+  assert.deepEqual(f.changes, [true, true]);
+  assert.deepEqual(f.warnings, [true]);
+});
+
+test('ordinary stop does not retry; a permanent shutdown failure already has one warning', () => {
+  const f = pendingShutdownFixture();
+  f.fail('false');
+  assert.equal(f.service.reject('b').ok, true);
+  f.service.stop();
+  assert.deepEqual(f.attempts, [['a', 'c']]);
+  f.service.start();
+  runPendingShutdown(f.service);
+  assert.deepEqual(f.attempts, [['a', 'c'], ['a', 'c']]);
+  assert.deepEqual(f.restart(), ['a', 'b', 'c']);
+  assert.deepEqual(f.changes, [true]);
+  assert.deepEqual(f.warnings, [true]);
+});
+
+test('clean shutdown and shutdown after a newer successful decision do not rewrite pending storage', () => {
+  const clean = pendingShutdownFixture();
+  runPendingShutdown(clean.service);
+  assert.deepEqual(clean.attempts, []);
+  assert.deepEqual(clean.restart(), ['a', 'b', 'c']);
+  const f = pendingShutdownFixture();
+  f.fail('false');
+  assert.equal(f.service.reject('b').ok, true);
+  f.fail(null);
+  assert.equal(f.service.reject('a').ok, true);
+  runPendingShutdown(f.service);
+  assert.deepEqual(f.attempts, [['a', 'c'], ['c']]);
+  assert.deepEqual(f.restart(), ['c']);
+  assert.deepEqual(f.warnings, [true]);
 });

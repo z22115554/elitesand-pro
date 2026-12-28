@@ -14,6 +14,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QTimer>
+#include <algorithm>
 #include <vector>
 #include "transport/bridge_layout.h"
 
@@ -116,11 +117,20 @@ bool audible(obs_source_t *source)
 // Only this plugin's setup action creates a receipt. UUIDs and scene item IDs
 // survive renames/restarts, while OBS-generated duplicates receive new IDs.
 constexpr auto receiptKey = "elitesand_vocal_setup_v1";
+// Further scenes the voice was added to. Kept apart, so a receipt written by an
+// older plugin restores as before and an older plugin can still read ours.
+constexpr auto scenesKey = "elitesand_vocal_scenes_v1";
 
 QJsonObject readRecord(obs_source_t *source)
 {
 	OBSDataAutoRelease data = obs_source_get_private_settings(source);
 	return QJsonDocument::fromJson(obs_data_get_string(data, receiptKey)).object();
+}
+
+QJsonArray readScenes(obs_source_t *source)
+{
+	OBSDataAutoRelease data = obs_source_get_private_settings(source);
+	return QJsonDocument::fromJson(obs_data_get_string(data, scenesKey)).array();
 }
 
 QJsonObject settingsOf(obs_source_t *source)
@@ -153,53 +163,146 @@ QJsonObject snapshot(obs_sceneitem_t *item)
 		{"hotkeys", keys ? QJsonDocument::fromJson(obs_data_get_json(keys)).object() : QJsonObject{}}};
 }
 
+struct Place {
+	OBSSource in;
+	OBSSceneItem item;
+};
+
+std::vector<Place> itemsOf(obs_source_t *container)
+{
+	std::vector<Place> list;
+	if (auto scene = obs_group_or_scene_from_source(container)) {
+		obs_scene_enum_items(scene, [](obs_scene_t *owner, obs_sceneitem_t *item, void *param) {
+			static_cast<std::vector<Place> *>(param)->push_back({obs_scene_get_source(owner), item});
+			return true;
+		}, &list);
+	}
+	return list;
+}
+
+// OBS keeps a deleted scene alive while another scene still shows it. Only the
+// clean-up looks there (`deleted`), or a removed voice source would linger.
+std::vector<OBSSource> containers(bool deleted = false)
+{
+	std::vector<OBSSource> list;
+	obs_enum_all_sources([](void *param, obs_source_t *src) {
+		if (obs_group_or_scene_from_source(src)) static_cast<std::vector<OBSSource> *>(param)->emplace_back(src);
+		return true;
+	}, &list);
+	if (!deleted)
+		list.erase(std::remove_if(list.begin(), list.end(),
+					  [](const OBSSource &src) { return obs_source_removed(src); }), list.end());
+	return list;
+}
+
+// Every scene and group that directly holds this source.
+std::vector<Place> places(obs_source_t *source, bool deleted = false)
+{
+	std::vector<Place> list;
+	for (auto &container : containers(deleted))
+		for (auto &place : itemsOf(container))
+			if (obs_sceneitem_get_source(place.item) == source) list.push_back(place);
+	return list;
+}
+
+bool globalAudio(obs_source_t *source)
+{
+	for (uint32_t i = 0; i < MAX_CHANNELS; ++i) {
+		OBSSourceAutoRelease slot = obs_get_output_source(i);
+		if (slot == source) return true;
+	}
+	return false;
+}
+
+// Whether showing this scene plays the source, through nested scenes and groups too.
+bool plays(obs_source_t *container, obs_source_t *source, bool hidden = false)
+{
+	for (auto &place : itemsOf(container)) {
+		if (!hidden && !obs_sceneitem_visible(place.item)) continue;
+		auto child = obs_sceneitem_get_source(place.item);
+		if (child == source || plays(child, source, hidden)) return true;
+	}
+	return false;
+}
+
 // Reject references from a second scene, a group, a duplicated item, or a
 // global OBS audio slot. Never unlink another part of the scene collection.
 bool uniqueItem(obs_source_t *source)
 {
-	for (uint32_t i = 0; i < MAX_CHANNELS; ++i) {
-		OBSSourceAutoRelease slot = obs_get_output_source(i);
-		if (slot == source) return false;
-	}
-	std::vector<OBSSource> containers;
-	obs_enum_all_sources([](void *param, obs_source_t *src) {
-		if (obs_group_or_scene_from_source(src) && !obs_source_removed(src))
-			static_cast<std::vector<OBSSource> *>(param)->emplace_back(src);
-		return true;
-	}, &containers);
-	struct Count { obs_source_t *src; int refs; } count{source, 0};
-	for (auto &container : containers) {
-		auto scene = obs_group_or_scene_from_source(container);
-		if (!scene) continue;
-		obs_scene_enum_items(scene, [](obs_scene_t *, obs_sceneitem_t *item, void *param) {
-			auto &c = *static_cast<Count *>(param);
-			if (obs_sceneitem_get_source(item) == c.src) ++c.refs;
-			return c.refs <= 1;
-		}, &count);
-		if (count.refs > 1) return false;
-	}
-	return count.refs == 1;
+	return !globalAudio(source) && places(source).size() == 1;
 }
 
-bool unchanged(obs_sceneitem_t *item, const QJsonObject &saved)
+// Was this item added by addScenes()? `key` is "item" for the voice, "mic" for its backup.
+bool addedHere(const QJsonArray &scenes, const Place &place, const char *key)
 {
-	if (!item || saved.isEmpty()) return false;
-	auto source = obs_sceneitem_get_source(item);
-	return !obs_source_filter_count(source) && snapshot(item) == saved && uniqueItem(source);
+	for (const auto &value : scenes) {
+		const auto entry = value.toObject();
+		if (entry["scene"] == id(place.in) && entry[key].toInteger(-1) == obs_sceneitem_get_id(place.item)) return true;
+	}
+	return false;
 }
 
-bool restorable(obs_source_t *program, obs_source_t *bridge, obs_source_t *mic, const QJsonObject &record)
+// Only for sources this setup created: placing them in more scenes, or deleting the
+// first scene, is not an edit to the source itself.
+bool unchanged(obs_source_t *source, obs_sceneitem_t *home, const QJsonObject &saved)
 {
-	if (record.isEmpty() || record["scene"] != id(program) || record["bridge"] != id(bridge) ||
+	if (saved.isEmpty() || obs_source_filter_count(source) || globalAudio(source)) return false;
+	if (home) return snapshot(home) == saved;
+	const auto where = places(source);
+	if (where.empty()) return false;
+	auto now = snapshot(where.front().item), then = saved;
+	for (auto key : {"item", "visible", "locked"}) {
+		now.remove(key);
+		then.remove(key);
+	}
+	return now == then;
+}
+
+// The scene that was wired first. It may be another one than the scene on air.
+OBSSource homeOf(const QJsonObject &record)
+{
+	OBSSourceAutoRelease home = obs_get_source_by_uuid(record["scene"].toString().toUtf8().constData());
+	return home && obs_scene_from_source(home) && !obs_source_removed(home) ? OBSSource(home.Get()) : OBSSource();
+}
+
+obs_sceneitem_t *homeItem(obs_source_t *home, obs_source_t *source)
+{
+	auto scene = home ? obs_scene_from_source(home) : nullptr;
+	return scene ? obs_scene_find_source(scene, obs_source_get_name(source)) : nullptr;
+}
+
+// The copies addScenes() made that are still there.
+std::vector<OBSSceneItem> additions(obs_source_t *bridge, obs_source_t *mic)
+{
+	const auto scenes = readScenes(bridge);
+	std::vector<OBSSceneItem> list;
+	for (auto &place : places(bridge, true))
+		if (addedHere(scenes, place, "item")) list.push_back(place.item);
+	if (mic)
+		for (auto &place : places(mic, true))
+			if (addedHere(scenes, place, "mic")) list.push_back(place.item);
+	return list;
+}
+
+bool restorable(obs_source_t *bridge, obs_source_t *mic, const QJsonObject &record)
+{
+	// Wired by hand, then shown in more scenes from the panel: only those copies are ours.
+	if (bridge && record.isEmpty()) return !additions(bridge, mic).empty();
+	if (record.isEmpty() || record["bridge"] != id(bridge) ||
 	    record["channel"] != setting(bridge, "channel") || record["backup"] != setting(bridge, "backup_uuid") ||
 	    record["backup"] != (mic ? id(mic) : QString())) return false;
-	auto scene = obs_scene_from_source(program);
-	auto item = obs_scene_find_source(scene, obs_source_get_name(bridge));
-	if (!item || record["item"].toInteger(-1) != obs_sceneitem_get_id(item)) return false;
+	const auto home = homeOf(record);
+	auto item = homeItem(home, bridge);
+	if (item && record["item"].toInteger(-1) != obs_sceneitem_get_id(item)) return false;
 	if (record.contains("newBridge")) {
-		if (!unchanged(item, record["newBridge"].toObject())) return false;
-	} else if (!record["before"].isObject() || !uniqueItem(bridge)) {
-		return false;
+		if (!unchanged(bridge, item, record["newBridge"].toObject())) return false;
+	} else {
+		// The user's own source: beyond the first one, only placements made here may exist.
+		if (!item || !record["before"].isObject() || globalAudio(bridge)) return false;
+		const auto scenes = readScenes(bridge);
+		int own = 0;
+		for (auto &place : places(bridge)) own += !addedHere(scenes, place, "item");
+		if (own != 1) return false;
 	}
 	if (!mic) return !record.contains("newMic");
 	if (qstrcmp(obs_source_get_unversioned_id(mic), micId) != 0 ||
@@ -208,22 +311,32 @@ bool restorable(obs_source_t *program, obs_source_t *bridge, obs_source_t *mic, 
 	const auto saved = obs_data_get_int(s, "saved_mixers");
 	const auto tracks = record["tracks"].toInt(-1);
 	if (saved && (saved != tracks || setting(bridge, "saved_for_uuid") != id(mic))) return false;
-	if (record.contains("newMic")) {
-		return !tracks && unchanged(obs_scene_find_source(scene, obs_source_get_name(mic)), record["newMic"].toObject());
-	}
+	if (record.contains("newMic"))
+		return !tracks && unchanged(mic, homeItem(home, mic), record["newMic"].toObject());
 	const auto current = int(obs_source_get_audio_mixers(mic));
 	return tracks > 0 && (current == tracks || (!current && saved == tracks));
 }
 
-QJsonObject restore(obs_source_t *program, obs_source_t *bridge, obs_source_t *mic, const QJsonObject &record,
-		    bool allowLive)
+QJsonObject restore(obs_source_t *bridge, obs_source_t *mic, const QJsonObject &record, bool allowLive)
 {
-	if (record.isEmpty()) return result("no_restore");
-	if (!restorable(program, bridge, mic, record)) return result("conflict");
-	if (needsConfirm(allowLive)) return liveResult(!mic || record.contains("newMic"));
-	auto scene = obs_scene_from_source(program);
-	OBSSceneItem bridgeItem = obs_scene_find_source(scene, obs_source_get_name(bridge));
-	OBSSceneItem micItem = mic ? obs_scene_find_source(scene, obs_source_get_name(mic)) : nullptr;
+	if (!restorable(bridge, mic, record)) return result(record.isEmpty() ? "no_restore" : "conflict");
+	if (needsConfirm(allowLive)) return liveResult(!record.isEmpty() && (!mic || record.contains("newMic")));
+	if (record.isEmpty()) {
+		obs_frontend_save();
+		for (auto &item : additions(bridge, mic)) obs_sceneitem_remove(item);
+		OBSDataAutoRelease own = obs_source_get_private_settings(bridge);
+		obs_data_erase(own, scenesKey);
+		obs_frontend_save();
+		return result("restored");
+	}
+	// Sources created here leave every scene. Of the user's own, only the copies added here.
+	const auto scenes = readScenes(bridge);
+	std::vector<OBSSceneItem> remove;
+	for (auto &place : places(bridge, true))
+		if (record.contains("newBridge") || addedHere(scenes, place, "item")) remove.push_back(place.item);
+	if (mic)
+		for (auto &place : places(mic, true))
+			if (record.contains("newMic") || addedHere(scenes, place, "mic")) remove.push_back(place.item);
 	obs_frontend_save();
 	// Unbind synchronously before removing anything. The bridge returns the
 	// original source's tracks via its normal unbind path, even with references held.
@@ -237,9 +350,8 @@ QJsonObject restore(obs_source_t *program, obs_source_t *bridge, obs_source_t *m
 	}
 	OBSDataAutoRelease data = obs_source_get_private_settings(bridge);
 	obs_data_erase(data, receiptKey);
-	if (record.contains("newBridge")) {
-		obs_sceneitem_remove(bridgeItem);
-	} else {
+	obs_data_erase(data, scenesKey);
+	if (!record.contains("newBridge")) {
 		const auto before = record["before"].toObject();
 		for (auto key : {"backup_uuid", "saved_for_uuid", "saved_mixers"}) {
 			if (!before.contains(key)) obs_data_unset_user_value(settings, key);
@@ -248,9 +360,121 @@ QJsonObject restore(obs_source_t *program, obs_source_t *bridge, obs_source_t *m
 		}
 		obs_source_update(bridge, nullptr);
 	}
-	if (record.contains("newMic")) obs_sceneitem_remove(micItem);
+	for (auto &item : remove) obs_sceneitem_remove(item);
 	obs_frontend_save();
 	return result("restored");
+}
+
+// A microphone viewers would hear. The backup counts while it waits with no tracks.
+bool openMic(obs_source_t *source, obs_source_t *backup)
+{
+	return qstrcmp(obs_source_get_unversioned_id(source), micId) == 0 && obs_source_enabled(source) &&
+	       !obs_source_muted(source) && obs_source_get_volume(source) > 0 &&
+	       (source == backup || obs_source_get_audio_mixers(source));
+}
+
+// The one voice source on this channel, or nothing if that is ambiguous.
+obs_source_t *findBridge(const Inputs &inputs, const QString &channel)
+{
+	obs_source_t *bridge = nullptr;
+	for (auto &item : inputs.bridges) {
+		if (setting(item, "channel") != channel) continue;
+		if (bridge) return nullptr;
+		bridge = item;
+	}
+	return bridge;
+}
+
+OBSSource backupOf(obs_source_t *bridge)
+{
+	const auto uuid = bridge ? setting(bridge, "backup_uuid") : QString();
+	OBSSourceAutoRelease mic = uuid.isEmpty() ? nullptr : obs_get_source_by_uuid(uuid.toUtf8().constData());
+	return mic && !obs_source_removed(mic) ? OBSSource(mic.Get()) : OBSSource();
+}
+
+// Read-only. `voice` is whether the scene has an open microphone today: the panel
+// never suggests opening one in a scene that was silent on purpose.
+QJsonObject listScenes(obs_source_t *program, const QString &channel)
+{
+	Inputs inputs;
+	obs_enum_sources(Inputs::collect, &inputs);
+	auto bridge = findBridge(inputs, channel);
+	const auto mic = backupOf(bridge);
+	QJsonArray list;
+	obs_frontend_source_list scenes = {};
+	obs_frontend_get_scenes(&scenes);
+	for (size_t i = 0; i < scenes.sources.num; ++i) {
+		auto source = scenes.sources.array[i];
+		bool voice = false;
+		for (auto &input : inputs.mics)
+			if (openMic(input, mic) && (globalAudio(input) || plays(source, input))) voice = true;
+		const char *state = !bridge ? "off" : plays(source, bridge) ? "on" : plays(source, bridge, true) ? "hidden" : "off";
+		list.append(QJsonObject{{"id", id(source)}, {"name", obs_source_get_name(source)}, {"state", state}, {"voice", voice}});
+	}
+	obs_frontend_source_list_free(&scenes);
+	return {{"code", "ready"}, {"id", id(program)}, {"scene", obs_source_get_name(program)}, {"scenes", list}};
+}
+
+// Show the same voice source, and its backup unless that is global, in more scenes.
+// One source in several scenes keeps playing across a scene change.
+QJsonObject addScenes(const QString &channel, const QJsonArray &wanted, bool allowLive)
+{
+	Inputs inputs;
+	obs_enum_sources(Inputs::collect, &inputs);
+	auto bridge = findBridge(inputs, channel);
+	if (!bridge) return result("conflict");
+	const auto mic = backupOf(bridge);
+	if (!mic && !setting(bridge, "backup_uuid").isEmpty()) return result("check_mic");
+	if (wanted.isEmpty() || wanted.size() > 200) return result("invalid");
+	std::vector<OBSSource> targets;
+	bool active = false;
+	for (const auto &value : wanted) {
+		OBSSourceAutoRelease source = obs_get_source_by_uuid(value.toString().toUtf8().constData());
+		if (!source || obs_source_removed(source) || !obs_scene_from_source(source)) return result("changed");
+		active = active || obs_source_active(source);
+		targets.emplace_back(source.Get());
+	}
+	if (active && needsConfirm(allowLive)) return liveResult();
+	// A scene used inside another one goes first, so the outer scene inherits it.
+	std::vector<OBSSource> ordered, rest;
+	for (auto &inner : targets) {
+		const bool nested = std::any_of(targets.begin(), targets.end(),
+						[&](const OBSSource &outer) { return plays(outer, inner); });
+		(nested ? ordered : rest).push_back(inner);
+	}
+	ordered.insert(ordered.end(), rest.begin(), rest.end());
+	const bool withMic = mic && !globalAudio(mic);
+	int added = 0;
+	QJsonArray skipped;
+	obs_frontend_save();
+	OBSDataAutoRelease data = obs_source_get_private_settings(bridge);
+	for (auto &target : ordered) {
+		if (plays(target, bridge)) continue;
+		bool busy = plays(target, bridge, true); // Switched off by the user in OBS.
+		for (auto &input : inputs.mics)
+			if (input.Get() != mic.Get() && openMic(input, nullptr) && plays(target, input)) busy = true;
+		for (auto &input : inputs.bridges)
+			if (input.Get() != bridge && plays(target, input)) busy = true;
+		// Some scene already plays the voice and also shows this one: it would be heard twice there.
+		for (auto &outer : containers())
+			if (plays(outer, target) && plays(outer, bridge)) busy = true;
+		auto scene = obs_scene_from_source(target);
+		auto item = busy ? nullptr : obs_scene_add(scene, bridge);
+		if (!item) {
+			skipped.append(obs_source_get_name(target));
+			continue;
+		}
+		QJsonObject entry{{"scene", id(target)}, {"item", obs_sceneitem_get_id(item)}};
+		if (withMic && !plays(target, mic, true))
+			if (auto spare = obs_scene_add(scene, mic)) entry["mic"] = obs_sceneitem_get_id(spare);
+		// Written after each scene, so a run that stops halfway can still be undone.
+		auto scenes = readScenes(bridge);
+		scenes.append(entry);
+		obs_data_set_string(data, scenesKey, QJsonDocument(scenes).toJson(QJsonDocument::Compact).constData());
+		++added;
+	}
+	obs_frontend_save();
+	return {{"code", "added"}, {"added", added}, {"skipped", skipped}};
 }
 
 QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool undo, bool allowLive = false)
@@ -280,7 +504,7 @@ QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool u
 	const auto record = bridge ? readRecord(bridge) : QJsonObject{};
 	if (undo) {
 		if (matching > 1 || shared) return result("conflict");
-		return restore(program, bridge, mic, record, allowLive);
+		return restore(bridge, mic, record, allowLive);
 	}
 
 	const bool monitoring = bridge && obs_source_get_monitoring_type(bridge) != OBS_MONITORING_TYPE_NONE;
@@ -322,7 +546,9 @@ QJsonObject inspectRouting(obs_source_t *program, const QString &channel, bool u
 		{"live", !running.isEmpty()}, {"outputs", running},
 		{"rate", int(info.samples_per_sec)}, {"streamTrack", track}, {"bridge", state}, {"trackOk", routed},
 		{"duplicate", duplicate}, {"backup", backup}, {"backupLevelDb", level}, {"backupDevice", device}, {"backupGaps", double(gaps)},
-		{"canRestore", matching == 1 && !shared && restorable(program, bridge, mic, record)}};
+		{"canRestore", matching == 1 && !shared && restorable(bridge, mic, record)},
+		{"multi", true}, {"here", !bridge ? "off" : plays(program, bridge) ? "on" : plays(program, bridge, true) ? "hidden" : "off"},
+		{"places", bridge ? int(places(bridge).size()) : 0}};
 }
 
 QJsonObject setup(const QJsonObject &request)
@@ -337,9 +563,11 @@ QJsonObject setup(const QJsonObject &request)
 	const auto channel = request["channel"].toString().toUtf8();
 	if (!es::bridge::validChannelName(channel.constData()) || channel.contains('\0')) return result("invalid");
 	if (action == "check") return inspectRouting(program, QString::fromUtf8(channel), false);
+	if (action == "scenes") return listScenes(program, QString::fromUtf8(channel));
 	if (request["id"] != id(program) || request["scene"] != sceneName) return result("changed");
 	const bool allowLive = request["allowLive"].toBool();
 	if (action == "restore") return inspectRouting(program, QString::fromUtf8(channel), true, allowLive);
+	if (action == "add") return addScenes(QString::fromUtf8(channel), request["scenes"].toArray(), allowLive);
 	if (action != "setup") return result("invalid");
 	const auto primary = request["input"].toString();
 	const auto selected = request["backup"].toString();
@@ -458,7 +686,7 @@ void acceptSetup()
 			socket->deleteLater();
 			continue;
 		}
-		socket->setReadBufferSize(4096);
+		socket->setReadBufferSize(65536); // "add" names every chosen scene by UUID.
 		QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
 		QTimer::singleShot(4000, socket, &QLocalSocket::abort);
 		auto handle = [socket] {

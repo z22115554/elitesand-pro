@@ -145,8 +145,10 @@
  <div class="controlTitle"><h2>歌詞分鏡</h2><button class="link" id="findLine">定位目前歌詞</button></div>
  <div class="scorePlay"><button id="prevLine" aria-label="上一句">‹</button><select id="lineSelect" aria-label="選擇歌詞"></select><button id="nextLine" aria-label="下一句">›</button></div>
  <canvas id="textSwatch" width="576" height="324" aria-label="獨立文字層預覽"></canvas>
+ <small id="lineEditHint" role="status" hidden>已固定編輯這一句；預覽仍跟隨主控台。按「定位目前歌詞」可恢復跟隨。</small>
  <div class="options" id="lineControls"></div>
  <div class="scorePlay"><button id="resetLine">還原這一句</button><small id="lineStatus"></small><button id="audition" class="primary">從句首播放</button></div>
+ <small id="lineAuditionHint" role="status" hidden>試聽請在主控台定位並播放；預覽會跟隨主控台。</small>
  </div>
  </section></div>
  <div class="scorePlay"><button id="prevCue">上一鏡</button><strong id="shotInfo"></strong><button id="nextCue">下一鏡</button></div>

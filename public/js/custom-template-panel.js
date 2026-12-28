@@ -96,10 +96,12 @@
     e_INSPECT_UNAVAILABLE: ['無法完成模板檢查，尚未送出安裝。請確認聲嶼已連線，再重新匯入。', 'The template could not be checked. No install request was sent. Reconnect to Elitesand Pro and try importing again.', 'テンプレートを確認できませんでした。インストール要求は送信されていません。接続してから再度読み込んでください。', '템플릿을 확인하지 못해 설치 요청을 보내지 않았습니다. 연결 후 다시 가져오세요.', '无法完成模板检查，尚未发送安装。请确认声屿已连接，再重新导入。'],
     e_REPLACEMENT_NEEDS_APP_UPDATE: ['已保留可用的舊版模板。請先更新聲嶼，再匯入這個新版模板。', 'Your working template was kept. Update Elitesand Pro, then import the new template again.', '使用できる既存のテンプレートは保持しました。アプリを更新してから、新しいテンプレートをもう一度読み込んでください。', '사용 가능한 기존 템플릿을 유지했습니다. 앱을 업데이트한 뒤 새 템플릿을 다시 가져오세요.', '已保留可用的旧版模板。请先更新声屿，再导入这个新版模板。'],
     e_REPLACEMENT_NEEDS_TEMPLATE_UPDATE: ['已保留可用的舊版模板。請向作者取得支援目前聲嶼版本的模板。', 'Your working template was kept. Ask the author for a template that supports this app version.', '使用できる既存のテンプレートは保持しました。このアプリのバージョンに対応するテンプレートを作者に依頼してください。', '사용 가능한 기존 템플릿을 유지했습니다. 현재 앱 버전을 지원하는 템플릿을 제작자에게 요청하세요.', '已保留可用的旧版模板。请向作者获取支持当前声屿版本的模板。'],
+    e_INDEX_READ_UNAVAILABLE: ["已安裝的模板清單暫時無法讀取。本次不會安裝或移除模板。請排除檔案占用或讀取權限問題，重新啟動聲嶼後再試。", "The installed template list could not be read. No templates will be installed or removed. Resolve any file locks or read permission issues, restart Elitesand Pro, and try again.", "インストール済みテンプレート一覧を読み込めません。テンプレートのインストールや削除は行いません。ファイルの使用状況や読み取り権限を確認し、Elitesand Pro を再起動してからお試しください。", "설치된 템플릿 목록을 읽을 수 없습니다. 템플릿을 설치하거나 제거하지 않습니다. 파일 사용 여부 또는 읽기 권한 문제를 해결한 후 Elitesand Pro를 다시 시작하여 시도하세요.", "已安装的模板列表暂时无法读取。本次不会安装或移除模板。请解决文件占用或读取权限问题，重新启动声屿后重试。"],
     e_INSTALL_WRITE_FAILED: ['模板已通過檢查，但無法寫入安裝資料。請確認本機儲存空間和寫入權限後再匯入。', 'The template passed inspection, but the installation could not be written. Check local storage space and write permissions before importing again.', 'テンプレートの検査は通りましたが、インストールデータを書き込めません。空き容量と書き込み権限を確認してください。', '템플릿 검사는 통과했지만 설치 데이터를 쓰지 못했습니다. 저장 공간과 쓰기 권한을 확인하세요.', '模板已通过检查，但无法写入安装数据。请确认本机存储空间和写入权限后再导入。'],
     e_INSTALL_UNCONFIRMED: ['無法確認模板是否已安裝。請先查看模板清單，再決定是否重新匯入。', 'The template installation could not be confirmed. Check the template list before importing again.', 'インストールを確認できませんでした。再度読み込む前にテンプレート一覧を確認してください。', '템플릿 설치를 확인할 수 없습니다. 다시 가져오기 전에 템플릿 목록을 확인하세요.', '无法确认模板是否已安装。请先查看模板列表，再决定是否重新导入。'],
     e_PIN_RATE_LIMITED: ['PIN 嘗試次數過多，請稍後再試。', 'Too many PIN attempts. Try again later.', 'PIN の試行回数が多すぎます。しばらくしてからお試しください。', 'PIN 시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.', 'PIN 尝试次数过多，请稍后再试。'],
     e_CONTROLLER_PAIRING_REQUIRED: ['請先完成控制面板配對，再匯入模板。', 'Pair the control panel before importing a template.', 'テンプレートを読み込むには、先に操作パネルをペアリングしてください。', '템플릿을 가져오기 전에 제어 패널을 페어링하세요.', '请先完成控制面板配对，再导入模板。'],
+    e_INSTALL_TARGET_CHANGED: ['確認期間模板的安裝狀態已變更。本次未安裝，請重新匯入並確認版本。', 'This import was canceled because the template’s installation status changed. Import again and check the version.', '確認中にテンプレートのインストール状態が変わったため、今回はインストールしませんでした。もう一度読み込んでバージョンを確認してください。', '확인 중에 템플릿 설치 상태가 변경되어 설치하지 않았습니다. 다시 가져와서 버전을 확인하세요.', '确认期间模板的安装状态已更改。本次未安装，请重新导入并确认版本。'],
     e_INSTALL_TOKEN_EXPIRED: ['確認逾時，請重新匯入一次。', 'The confirmation expired. Please import again.', '確認の有効期限が切れました。もう一度読み込んでください。', '확인 시간이 지났습니다. 다시 가져오세요.', '确认超时，请重新导入一次。'],
     e_PIN_REQUIRED: ['需要正確的 PIN 才能執行此操作', 'The correct PIN is required for this action.', 'この操作には正しい PIN が必要です。', '이 작업에는 올바른 PIN이 필요합니다.', '需要正确的 PIN 才能执行此操作'],
     e_DEV_LOCAL_ONLY: ['開發者模式只能在這台電腦上的面板設定。', 'Developer mode can only be set from the panel on this computer.', '開発者モードはこのパソコンのパネルからのみ設定できます。', '개발자 모드는 이 컴퓨터의 패널에서만 설정할 수 있습니다.', '开发者模式只能在这台电脑上的面板设置。'],
@@ -149,6 +151,7 @@
   // ─── 狀態 ───
   let list = Array.isArray(window.ElitesandCustomTemplateList) ? window.ElitesandCustomTemplateList : [];
   let devState = null;
+  let indexReadUnavailable = false;
   const faulted = new Set();
   let ready = false;
 
@@ -205,6 +208,8 @@
     return card;
   }
   function renderCards() {
+    const hint = document.getElementById('ct-drop-hint');
+    if (hint) hint.textContent = indexReadUnavailable ? errorText('INDEX_READ_UNAVAILABLE') : tr('dropHint');
     const picker = document.getElementById('template-buttons');
     if (!picker) return;
     const visible = list.filter((t) => !t.shadowedByDev);
@@ -436,7 +441,8 @@
     if (!box) return;
     box.textContent = '';
     const installed = list.filter((t) => !t.dev);
-    if (!installed.length) box.appendChild(h('p', { class: 'field-hint', text: tr('none') }));
+    if (indexReadUnavailable) box.appendChild(h('p', { class: 'field-hint ct-error', text: errorText('INDEX_READ_UNAVAILABLE') }));
+    else if (!installed.length) box.appendChild(h('p', { class: 'field-hint', text: tr('none') }));
     for (const t of installed) {
       const status = statusLabel(t);
       box.appendChild(h('div', { class: 'ct-manage-row', 'data-ct-row': t.id },
@@ -507,13 +513,17 @@
     try {
       const res = await fetch('/api/custom-templates', { cache: 'no-store' });
       const data = await res.json();
-      if (data && data.ok) { devState = data.dev; applyList(data.templates); }
+      if (data && data.ok) {
+        indexReadUnavailable = data.indexReadUnavailable === true;
+        devState = data.dev;
+        applyList(data.templates);
+      }
     } catch (_) { /* 伺服器暫時連不上：維持目前清單 */ }
   }
 
   // ─── 匯入：上傳檢查 → 確認框 → 安裝 ───
   let busy = false;
-  const installRejections = new Set(['INSTALL_TOKEN_EXPIRED', 'INSTALL_WRITE_FAILED', 'REPLACEMENT_NEEDS_APP_UPDATE', 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE', 'PIN_REQUIRED', 'PIN_RATE_LIMITED', 'CONTROLLER_PAIRING_REQUIRED']);
+  const installRejections = new Set(['INSTALL_TOKEN_EXPIRED', 'INSTALL_TARGET_CHANGED', 'INDEX_READ_UNAVAILABLE', 'INSTALL_WRITE_FAILED', 'REPLACEMENT_NEEDS_APP_UPDATE', 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE', 'PIN_REQUIRED', 'PIN_RATE_LIMITED', 'CONTROLLER_PAIRING_REQUIRED']);
   async function reportUnconfirmedInstall() {
     toastWarn(errorText('INSTALL_UNCONFIRMED'));
     await refreshList(); // Read-only: an equal version may already have been installed. Do not assume or retry.

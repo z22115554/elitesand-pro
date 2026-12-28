@@ -1356,7 +1356,7 @@
             </aside>
           </div>
 
-          <dialog id="practice-calibration" class="practice-dialog" aria-labelledby="practice-calibration-title">
+          <dialog id="practice-calibration" class="practice-dialog" aria-modal="true" aria-labelledby="practice-calibration-title">
             <h2 id="practice-calibration-title" data-i18n="practice.calibrationTitle">校準麥克風延遲</h2>
             <p data-i18n="practice.calibrationIntro">喇叭會播放 8 聲短音，請讓麥克風收得到，並保持安靜。戴耳機的話請用滑桿手動調整。</p>
             <p id="practice-calibration-status" role="status"></p>
@@ -5565,6 +5565,7 @@
           <select id="vx-role" aria-label="演唱與講話切換" data-i18n-aria-label="vocal.ui.change" hidden>
             <option value="auto" data-i18n="vocal.ui.auto">跟隨歌曲</option><option value="talk" data-i18n="vocal.ui.talkOnly">固定講話</option><option value="sing" data-i18n="vocal.ui.singOnly">固定演唱</option>
           </select>
+          <span class="sub" id="vx-auto-note" data-i18n="vocal.ui.autoNote">講話和唱歌用不同音色，跟著歌曲自動換。</span>
         </div>
       </div>
       <div id="vx-tune" role="group" aria-labelledby="vx-tune-title" data-new-feature="vocal-tune">
@@ -5577,14 +5578,16 @@
         <span class="sub" id="vx-tune-note" role="status"></span>
         <button type="button" class="btn btn-sm" id="vx-tune-go" hidden></button>
         <p class="sub" id="vx-tune-delay" hidden></p>
+        <p id="vx-tune-plugin" hidden><span data-i18n="vocal.tune.oldPlugin">OBS 外掛是舊版，開關修音時伴奏可能會斷一下。</span> <button type="button" class="btn btn-sm" id="vx-tune-update" data-i18n="vocal.warn.update">更新外掛</button></p>
         <label class="vx-pick" id="vx-tune-source-row" for="vx-tune-source" hidden><span data-i18n="vocal.ui.tuneSource">收伴奏的來源</span><select id="vx-tune-source"></select></label>
       </div>
       <div class="vx-grid">
         <section class="vx-bank" aria-label="音色" data-i18n-aria-label="vocal.ui.tone">
           <h3 data-i18n="vocal.ui.stock">內建音色</h3>
           <div id="vx-stock"></div>
-          <h3 data-i18n="vocal.ui.user">個人預設</h3>
-          <select aria-label="個人預設" data-i18n-aria-label="vocal.ui.user" id="vx-user"></select>
+          <h3 id="vx-user-title" data-i18n="vocal.ui.user">個人預設</h3>
+          <select aria-label="個人預設" data-i18n-aria-label="vocal.ui.user" aria-describedby="vx-user-warning" id="vx-user"></select>
+          <p id="vx-user-warning" class="sub" role="status" hidden></p>
           <div class="vx-row">
             <button class="btn btn-sm" id="vx-save" data-i18n="vocal.ui.saveAs">另存</button>
             <button class="btn btn-sm btn-ghost" id="vx-update" data-i18n="vocal.ui.update">更新</button>
@@ -5694,8 +5697,12 @@
         </section>
       </div>
     </div>
+    <div id="vx-next" class="vx-row vx-edge" hidden>
+      <span id="vx-next-text" role="status"></span>
+      <button type="button" class="btn btn-sm btn-primary" id="vx-next-go" hidden></button>
+    </div>
     <footer class="vx-row vx-edge">
-      <span id="vx-notice" role="status"></span>
+      <div><span id="vx-notice" role="status"></span><div id="vx-scene-unsaved" role="status"></div></div>
       <button type="button" class="btn btn-sm" id="vx-how" aria-haspopup="dialog" data-i18n="vocal.ui.check">開播檢查</button>
       <button id="vx-arm" class="btn btn-primary">送到 OBS</button>
     </footer>
@@ -5705,9 +5712,33 @@
       <h2 id="vx-guide-title" data-i18n="vocal.ui.check">開播檢查</h2>
       <button class="btn btn-ghost btn-sm" type="button" id="vx-guide-close" autofocus data-i18n="vocal.ui.close">關閉</button>
     </header>
+    <section id="vx-steps" aria-labelledby="vx-guide-title">
+      <p class="vx-flow" aria-hidden="true"><span data-i18n="vocal.ui.mic">麥克風</span><i></i><span data-i18n="vocal.flow.app">聲嶼（音色、修音）</span><i></i><span>OBS</span><i></i><span data-i18n="vocal.flow.viewers">觀眾</span></p>
+      <p class="sub"><span id="vx-step-count" role="status"></span></p>
+      <ol>
+        <li id="vx-step-plugin"><div class="vx-step-main"><div class="vx-step-head"><strong id="vx-step-name-plugin"></strong><span class="sub" id="vx-step-said-plugin"></span></div></div></li>
+        <li id="vx-step-voice"><div class="vx-step-main"><div class="vx-step-head"><strong id="vx-step-name-voice"></strong><span class="sub" id="vx-step-said-voice"></span></div></div></li>
+        <li id="vx-step-obs"><div class="vx-step-main"><div class="vx-step-head"><strong id="vx-step-name-obs"></strong><span class="sub" id="vx-step-said-obs"></span></div></div></li>
+        <li id="vx-step-send"><div class="vx-step-main"><div class="vx-step-head"><strong id="vx-step-name-send"></strong><span class="sub" id="vx-step-said-send"></span></div></div></li>
+      </ol>
+      <div id="vx-step-body">
+        <p id="vx-step-text" role="status"></p>
+        <div id="vx-step-pick" hidden>
+          <label for="vx-step-mic"><span data-i18n="vocal.ui.mic">麥克風</span><select id="vx-step-mic"></select></label>
+          <label for="vx-step-tone"><span data-i18n="vocal.ui.tone">音色</span><select id="vx-step-tone"></select></label>
+        </div>
+        <div id="vx-step-level" aria-hidden="true" hidden><i></i></div>
+        <button type="button" class="btn btn-sm btn-ghost" id="vx-step-alt" hidden></button>
+      </div>
+    </section>
+    <footer id="vx-steps-foot" class="vx-row">
+      <button type="button" class="btn btn-ghost" id="vx-step-skip" data-i18n="vocal.setup.skip">先進混音台</button>
+      <button type="button" class="btn btn-primary" id="vx-step-go"></button>
+    </footer>
     <div class="vx-guide-body">
       <div class="vx-row vx-edge vx-check-heading">
         <strong id="vx-check-summary" role="status" data-i18n="vocal.ui.checking">正在檢查</strong>
+        <button type="button" class="btn btn-sm" id="vx-again" data-i18n="vocal.setup.again">一步一步設定</button>
         <button type="button" class="btn btn-ghost btn-sm" id="vx-recheck" data-i18n="vocal.ui.recheck">重新檢查</button>
       </div>
       <dl id="vx-signal" aria-label="目前訊號" data-i18n-aria-label="vocal.ui.signal">
@@ -5751,6 +5782,11 @@
         </div>
         <div id="vx-wiring" hidden>
           <p id="vx-target" class="sub"></p>
+          <fieldset id="vx-scenes" hidden>
+            <legend data-i18n="vocal.scenes.title">哪些場景要用混音？</legend>
+            <div id="vx-scenes-list"></div>
+            <p class="sub" data-i18n="vocal.scenes.rest">沒勾的場景維持原樣。</p>
+          </fieldset>
           <div class="vx-row">
             <select id="vx-spare" aria-label="獨佔模式的備援麥克風" data-i18n-aria-label="vocal.ui.spare" hidden></select>
             <button class="btn btn-sm btn-primary" id="vx-wire" type="button" aria-describedby="vx-target vx-wire-note"><span id="vx-wire-label">設定來源與備援</span></button>
@@ -5758,8 +5794,38 @@
           <p id="vx-wire-note" role="status"></p>
         </div>
       </section>
+      <details id="vx-flow">
+        <summary data-i18n="vocal.help.flow">聲音怎麼走</summary>
+        <p class="vx-flow"><span data-i18n="vocal.ui.mic">麥克風</span><i></i><span data-i18n="vocal.flow.app">聲嶼（音色、修音）</span><i></i><span>OBS</span><i></i><span data-i18n="vocal.flow.viewers">觀眾</span></p>
+        <ul>
+          <li data-i18n="vocal.help.voice">歌聲：按「送到 OBS」後，觀眾才會聽到混音。</li>
+          <li data-i18n="vocal.help.backing">伴奏：照你原本的方式進 OBS，不經過混音台。</li>
+          <li data-i18n="vocal.help.spare">備援：聲嶼中斷時，OBS 會自動換回你原本的麥克風。</li>
+          <li data-i18n="vocal.help.exclusive">開「獨佔低延遲監聽」時不一樣：伴奏會跟歌聲一起送出，不用另外收。</li>
+        </ul>
+      </details>
+      <details id="vx-trouble">
+        <summary data-i18n="vocal.help.trouble">聽起來不對時</summary>
+        <h3 data-i18n="vocal.help.silent">觀眾聽不到歌聲</h3>
+        <ol>
+          <li data-i18n="vocal.help.silent1">看混音台右上角：要顯示「處理中」，觀眾聽到的才是混音。</li>
+          <li data-i18n="vocal.help.silent2">到 OBS 混音器，確認「聲嶼人聲」沒有靜音，音量也沒有拉到底。</li>
+          <li data-i18n="vocal.help.silent3">確認目前的場景裡有「聲嶼人聲」。沒有的話，混音台會出現「加到這個場景」。</li>
+        </ol>
+        <h3 data-i18n="vocal.help.double">聲音重複或有回音</h3>
+        <ol>
+          <li data-i18n="vocal.help.double1">在 OBS 混音器看看，是不是原本的麥克風和「聲嶼人聲」同時在動。備援麥克風的音軌不用自己勾回來。</li>
+          <li data-i18n="vocal.help.double2">伴奏只留一種收法：桌面音訊，或應用程式音訊擷取。</li>
+          <li data-i18n="vocal.help.double3">用聲嶼監聽時，請關掉 OBS 裡人聲的音訊監聽。</li>
+        </ol>
+        <h3 data-i18n="vocal.help.late">伴奏和歌聲對不上</h3>
+        <ol>
+          <li data-i18n="vocal.help.late1">修音會讓歌聲晚一點點送出。到「設定」連上 OBS，再到修音選好收伴奏的來源，聲嶼就會自動對齊。</li>
+          <li data-i18n="vocal.help.late2">以前為了修音自己加過同步偏移的話，先改回原本的數字，再聽一次。</li>
+        </ol>
+      </details>
       <details id="vx-manual">
-        <summary data-i18n="vocal.ui.manual">OBS 接線教學與手動安裝</summary>
+        <summary data-i18n="vocal.help.advanced">進階：手動安裝、手動接線與移除外掛</summary>
         <p data-i18n="vocal.ui.source">在 OBS 直播場景按「來源」下方的 ＋，選「聲嶼人聲（處理後，含自動備援）」。</p>
         <p><span data-i18n="vocal.ui.cmd1">關閉 OBS 後執行</span> <code>install-plugin.cmd</code><span data-i18n="vocal.ui.cmd2">。可攜版請用安裝腳本的</span> <code>-PortableObs</code> <span data-i18n="vocal.ui.cmd3">指定 OBS 資料夾。若曾停用外掛，請在 OBS「工具 → 外掛管理員」啟用 Elitesand Vocal Bridge。</span></p>
         <button class="btn btn-sm" id="vx-install" type="button" hidden data-i18n="vocal.ui.show">顯示安裝檔</button>
@@ -5775,9 +5841,7 @@
         <h3 data-i18n="vocal.ui.record">先在 OBS 錄一段確認</h3>
         <p data-i18n="vocal.ui.verify">引擎穩定滿 10 秒後，停頓一下。等外掛切至引擎路徑，在 OBS 錄一段確認人聲與伴奏都能聽見，沒有重複擷取。</p>
         <p id="vx-backup-check"></p>
-      </details>
-      <details>
-        <summary data-i18n="vocal.ui.issues">無法送出、沒聲音、重複收音或移除外掛</summary>
+        <h3 data-i18n="vocal.help.still">還是不行</h3>
         <p data-i18n="vocal.ui.fix">到「聲嶼人聲 → 屬性」按「重新整理狀態」，核對頻道與取樣率。確認已啟動引擎，並讓 OBS 和聲嶼使用相同的執行權限。聲嶼人聲或備援麥克風被靜音時，兩路都可能無聲。若已鎖定備援，確認引擎穩定後按「重新啟用自動切換」。</p>
         <p data-i18n="vocal.ui.remove">用聲嶼監聽時，請在 OBS 關閉人聲的音訊監聽。移除外掛前先刪除「聲嶼人聲」來源，確認原麥克風的音軌已還原。</p>
         <p data-i18n="vocal.ui.rescue">外掛被停用、刪除，或更新 OBS 後載不進來時，原麥克風可能沒有聲音。請在 OBS「編輯 → 進階音訊屬性」找到原麥克風，把音軌勾回來（通常是 1）。</p>
@@ -5920,6 +5984,7 @@
   <script src="/js/vocal-preflight.js"></script>
   <script src="/js/vocal-tune.js"></script>
   <script src="/js/vocal-backing.js"></script>
+  <script src="/js/vocal-setup.js"></script>
   <script src="/js/vocal-desk.js"></script>
   <script src="/js/player-mode-switch.js"></script>
   <script src="/js/player-mode-motion.js"></script>

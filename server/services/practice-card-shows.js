@@ -49,6 +49,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
   }
   let settings = sanitize(defaults, initial);
   let paused = false, active = null, wake, revision = 0, lastOwner = owner();
+  let loadTimeoutId = ''; // Transient diagnostic only; the queued request and scheduling rules stay unchanged.
   let after = 0, cooldown = 0, lastBlocked = false;
   const hosts = new Set(), queue = [], listeners = new Set(), pending = new Set(), codes = new Set();
   const users = new Map(), seen = new Set();
@@ -120,6 +121,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
   }
   function snapshot() {
     return { settings: { ...settings }, paused, recovered, reason: reason(), bound: !!owner(),
+      ...(paused && loadTimeoutId && queue.some(item => item.id === loadTimeoutId) ? { loadTimedOut: true } : {}),
       queue: queue.map(view), active: active && view(active.item) };
   }
   function notify() {
@@ -162,6 +164,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     }
   }
   function clear() {
+    loadTimeoutId = '';
     if (recovered) recovered = paused = false;
     revision++;
     finish(false);
@@ -211,8 +214,10 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
         else {
           // No renderer could load this card. Stop instead of repeatedly
           // consuming points or cycling a broken source forever.
+          loadTimeoutId = active.item.id;
           finish(true);
           paused = true;
+          log.warn('OBS 練唱來源在 20 秒內未確認秀卡載入，已暫停佇列。');
         }
       }
     }
@@ -236,6 +241,14 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     const next = sanitize(settings, patch);
     if (save(next) === false) throw Error('秀卡設定無法儲存。');
     if (patch.confirm === true && !settings.confirm) {
+      // An audience prepare has not been presented until the source ACK is
+      // accepted and readyToShow runs. Apply the new approval requirement to
+      // that unshown item too, without consuming or refunding its request.
+      if (active && !active.visible) {
+        active.item.approved = false;
+        // A due load timeout must still take its normal pause path in tick().
+        if (now() < active.until) finish(true);
+      }
       for (const item of queue) item.approved = false;
       if (Array.isArray(saved?.items)) {
         for (const item of saved.items) if (item && typeof item === 'object') item.approved = false;
@@ -253,12 +266,13 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
   }
   function action({ action, id }) {
     if (action === 'clear') {
+      loadTimeoutId = '';
       if (saved) forget();
       revision++;
       for (const item of queue.splice(0)) settle(item, false);
     }
-    else if (action === 'pause') paused = true;
-    else if (action === 'resume') recovered = paused = false;
+    else if (action === 'pause') { loadTimeoutId = ''; paused = true; }
+    else if (action === 'resume') { loadTimeoutId = ''; recovered = paused = false; }
     else if (action === 'stop') {
       if (active && active.item.id === id) finish(false);
     }
@@ -354,6 +368,21 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     host(id, busy) { if (busy) hosts.add(id); else hosts.delete(id); tick(); },
     result() { after = Math.max(after, now() + 4000); tick(); },
+    practiceFramePlaying() {
+      if (disposed || !settings.enabled || !online()) return;
+      // Real main playback already owns this gate. Only catch a still-active
+      // presentation now; do not keep refreshing timers during a normal song.
+      if (playing()) { if (active) tick(); return; }
+      const t = now();
+      const quiet = after <= t;
+      // The broadcast has already removed any audience card at the source,
+      // even if its clock was out of sync with the authoritative main player. Reuse
+      // the existing settling/requeue rule instead of fulfilling an unseen
+      // remainder. A continuing frame stream extends the quiet window; it
+      // must not trigger repeated loads or reschedule a timer for every frame.
+      after = Math.max(after, t + 2000);
+      if (active || quiet) tick();
+    },
     offline(session) { if (active?.session === session) finish(true); tick(); },
     async dispose() {
       cancel(wake);

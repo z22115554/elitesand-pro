@@ -63,7 +63,15 @@ function save(name, data) {
   const cleanName = sanitizeName(name) || `播放清單-${new Date().toISOString().slice(0, 10)}`;
   let filename = `${cleanName}.json`;
   let counter = 2;
-  while (fs.existsSync(path.join(EXPORT_DIR, filename))) {
+  while (true) {
+    try {
+      fs.lstatSync(path.join(EXPORT_DIR, filename));
+    } catch (error) {
+      // Only confirmed absence permits this filename. A temporary filesystem
+      // error is not evidence that an existing export may be replaced.
+      if (error?.code === 'ENOENT') break;
+      throw Object.assign(new Error('無法確認同名匯出檔是否存在，未儲存。請排除檔案占用或資料夾權限問題後重試。'), { code: 'PLAYLIST_EXPORT_NAME_UNVERIFIED' });
+    }
     filename = `${cleanName} (${counter}).json`;
     counter++;
   }

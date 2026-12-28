@@ -14,9 +14,10 @@ const he = require('he');
 /**
  * 解析 TTML 歌詞為 KRC 逐字格式
  * @param {string} ttmlText - TTML XML 文字
+ * @param {(startMs: number, endMs: number|null) => void} [onLineTiming] 接收輸出行的起點及明確端點（不含推估）
  * @returns {string|null} KRC 逐字格式文字
  */
-function parseTTML(ttmlText) {
+function parseTTML(ttmlText, onLineTiming) {
   try {
     if (!ttmlText || typeof ttmlText !== 'string') return null;
     if (!ttmlText.includes('<tt') && !ttmlText.includes('xmlns')) return null;
@@ -109,6 +110,9 @@ function parseTTML(ttmlText) {
       let pEnd = endAttr ? parseTTMLTime(endAttr) : -1;
       const durationAttr = getAttr(attrs, 'dur');
       if (!endAttr && pBegin >= 0 && durationAttr) pEnd = pBegin + parseTTMLTime(durationAttr);
+      // Capture an explicitly declared line end before inferring a window from words.
+      const declaredEnd = typeof onLineTiming === 'function'
+        ? explicitLineEnd(attrs, beginAttr, endAttr, durationAttr, pBegin, pEnd) : null;
 
       // 先解析逐字 <span>（連同各自的 begin/end）
       // 注意：英文逐字 TTML（Apple/BetterLyrics）真正的詞間空白是 <span> 標籤「之間」的
@@ -204,6 +208,12 @@ function parseTTML(ttmlText) {
       if (fullText.trim() && words.length > 0) {
         const adjustedTime = Math.round(pBegin + globalOffsetMs);
         const timeTag = msToKrcTime(adjustedTime);
+        // The KRC parser would discard a non-finite time/duration. Do not let
+        // such a row invalidate matching the other surviving source timings.
+        if (typeof onLineTiming === 'function' && Number.isFinite(adjustedTime) && Number.isFinite(pDuration)) {
+          const absoluteEnd = declaredEnd == null || adjustedTime < 0 ? null : Math.round(declaredEnd + globalOffsetMs);
+          onLineTiming(Math.max(0, adjustedTime), Number.isFinite(absoluteEnd) ? absoluteEnd : null);
+        }
 
         let krcLine = `[${timeTag}]<${pDuration}>`;
         for (const word of words) {
@@ -297,6 +307,21 @@ function wordEndFromDuration(attrs, beginValue, lineBegin, lineEnd) {
   const duration = parseTTMLTime(times.get('dur'));
   return begin >= lineBegin && begin < lineEnd && Number.isFinite(duration)
     ? Math.min(lineEnd, begin + duration) : -1;
+}
+
+// The inferred KRC window may be kept as before, but don't promote an
+// inferred value, data-* attribute, or text inside another attribute to an end marker.
+function explicitLineEnd(attrs, beginValue, endValue, durValue, begin, end) {
+  if (!beginValue || !Number.isFinite(begin) || !Number.isFinite(end) || begin < 0 || end <= begin) return null;
+  const timings = new Map();
+  for (const [, name, quoted] of attrs.matchAll(/(?:^|\s)([^\s='"]+)\s*=\s*("[^"]*"|'[^']*')/g)) {
+    if (name !== 'begin' && name !== 'end' && name !== 'dur') continue;
+    if (timings.has(name)) return null;
+    timings.set(name, quoted.slice(1, -1));
+  }
+  if (timings.get('begin') !== beginValue) return null;
+  if (endValue) return timings.get('end') === endValue ? end : null;
+  return !timings.has('end') && durValue && timings.get('dur') === durValue ? end : null;
 }
 
 function getAttr(attrStr, name) {

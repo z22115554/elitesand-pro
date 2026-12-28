@@ -118,6 +118,11 @@
 
   // 收到伺服器清單→存快取後套用目前的搜尋/排序再渲染
   function render(list) {
+    const focused = document.activeElement;
+    const row = focused?.matches?.('.lib-select') && !focused.disabled && listEl.contains(focused)
+      ? focused.closest('.lib-row[data-id]') : null;
+    const view = row ? listEl.closest('.view') : null;
+    const id = view?.classList.contains('is-active') ? row.dataset.id : null;
     cache = Array.isArray(list) ? list : [];
     sortedLibrary = null;
     if (selectedIds.size) {
@@ -127,6 +132,18 @@
       }
     }
     applyView();
+    // A full snapshot replaces rows. Retain only the same mounted keyboard target.
+    if (id && !focused.isConnected && document.activeElement === document.body
+        && listEl.closest('.view') === view && view.classList.contains('is-active')) {
+      for (const nextRow of listEl.querySelectorAll('.lib-row[data-id]')) {
+        if (nextRow.dataset.id !== id) continue;
+        const checkbox = nextRow.querySelector('.lib-select');
+        if (checkbox && !checkbox.disabled && checkbox.getClientRects().length) {
+          checkbox.focus({ preventScroll: true });
+        }
+        break;
+      }
+    }
   }
 
   function sortView(arr) {
@@ -163,17 +180,21 @@
   // 格狀模式一列 cols 首，換算都在這裡做，呼叫端不用分兩套。
   function getVirtualRange() {
     if (!viewCache.length) return { start: 0, end: 0, firstVisible: 0, lastVisible: 0 };
-    const { cols, step } = layoutMetrics();
+    const { cols, step, gap } = layoutMetrics();
     const totalRows = Math.ceil(viewCache.length / cols);
     const rect = listEl.getBoundingClientRect();
     const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 720);
-    const firstRow = Math.max(0, Math.min(totalRows - 1, Math.floor(Math.max(0, -rect.top) / step)));
+    // 視窗上緣若只剩列間距，上一列的卡片已完全離開畫面。
+    const firstRow = Math.min(totalRows - 1, Math.floor(Math.max(0, gap - rect.top) / step));
     const visibleRows = Math.max(1, Math.ceil(viewportHeight / step) + 2);
     const lastRow = Math.min(totalRows, firstRow + visibleRows);
     const overscan = viewMode === 'grid' ? Math.max(2, Math.ceil(VIRTUAL_OVERSCAN_ROWS / cols)) : VIRTUAL_OVERSCAN_ROWS;
     const maxRows = viewMode === 'grid' ? Math.max(4, Math.floor(VIRTUAL_MAX_ROWS / cols)) : VIRTUAL_MAX_ROWS;
-    const targetRows = Math.min(maxRows, visibleRows + overscan * 2);
-    let startRow = Math.max(0, firstRow - overscan);
+    // 優先放入實際可見的列。只有可見卡片本身超過上限時才擴充，不為預載擴充。
+    const viewportEndRow = Math.min(totalRows, Math.max(firstRow + 1, Math.ceil((viewportHeight - rect.top) / step)));
+    const requiredRows = viewportEndRow - firstRow;
+    const targetRows = Math.max(requiredRows, Math.min(maxRows, visibleRows + overscan * 2));
+    let startRow = Math.max(0, firstRow - Math.min(overscan, targetRows - requiredRows));
     let endRow = Math.min(totalRows, startRow + targetRows);
     if (endRow - startRow < targetRows) startRow = Math.max(0, endRow - targetRows);
     return {
@@ -237,7 +258,7 @@
       <div class="lib-cover">${coverUrl ? '' : '♪'}${compact && hasBacking(item) ? `<span class="lib-cover-badge">${escapeHtml(tx('library.grid.backingBadge'))}</span>` : ''}${compact ? coverProgressHtml(item) : ''}${compact && item.audioMissing ? `<div class="lib-audio-line lib-audio-line--cover">${missingAudioHtml(item)}</div>` : ''}${compact ? `<div class="lib-cover-tools">${editButtonHtml(tagNew)}${playlistButtonHtml()}${removeButtonHtml()}</div>` : ''}</div>
       <div class="lib-meta">
         <div class="lib-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-        <div class="lib-sub">${escapeHtml(item.artist || tr('未知歌手'))}${item.duration ? ' · ' + fmtDuration(item.duration) : ''}</div>
+        <div class="lib-sub" data-i18n-skip>${escapeHtml(item.artist || tr('未知歌手'))}${item.duration ? ' · ' + fmtDuration(item.duration) : ''}</div>
         <div class="lib-stats">▶ ${tr(`${item.playCount || 0} 次`)} · ${!compact && item.lastPlayed ? `${fmtDate(item.lastPlayed)} · ` : ''}<button type="button" class="lib-lyrics-state lib-lyrics-state--${level}" data-lib-lyrics title="${escapeHtml(tx(item.lyricsLocked ? 'library.lyrics.manualHint' : 'library.lyrics.change'))}">${escapeHtml(tx(`library.lyrics.${level}`))}${item.lyricsLocked && item.hasLyrics ? escapeHtml(tx('library.lyrics.manualSuffix')) : ''}</button>${item.lyricsSuspect ? ` <button type="button" class="lib-lyrics-flag" data-lib-lyrics title="${escapeHtml(tx('library.lyrics.suspectHint'))}">${escapeHtml(tx('library.lyrics.suspect'))}</button>` : ''}</div>${!compact && item.audioMissing ? `<div class="lib-audio-line">${missingAudioHtml(item)}</div>` : ''}
       </div>
       <div class="lib-actions">
@@ -716,23 +737,24 @@
     });
   }
 
-  const pendingSeparationStarts = new Set();
+  const pendingSeparationStarts = new Map();
 
   async function startSeparation(item, row) {
     const btn = row.querySelector('.lib-separate');
     const key = String(item.id);
     // A virtualized row can be replaced while waiting for the component or HTTP reply.
     if (!btn || btn.disabled || pendingSeparationStarts.has(key)) return;
-    pendingSeparationStarts.add(key);
+    const start = { sent: false, cancelledJobIds: new Set() };
+    pendingSeparationStarts.set(key, start);
     btn.disabled = true;
     try {
-      await startSeparationRequest(item, btn);
+      await startSeparationRequest(item, btn, start);
     } finally {
       pendingSeparationStarts.delete(key);
     }
   }
 
-  async function startSeparationRequest(item, btn) {
+  async function startSeparationRequest(item, btn, start) {
     try {
       if (!await window.AiSeparation.ensureReady()) {
         btn.disabled = false;
@@ -745,6 +767,7 @@
     }
     btn.textContent = viewMode === 'grid' ? tx('library.grid.making') : tx('aiJob.preparing');
     try {
+      start.sent = true;
       const res = await PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(item.id)}/separate`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -768,6 +791,8 @@
         btn.textContent = tx('aiJob.action');
         return;
       }
+      // The start reply can arrive after the same job has already been cancelled.
+      if (start.cancelledJobIds.has(data.jobId)) return;
       const cached = cache.find((x) => x.id === item.id);
       if (cached) cached.separationStatus = 'processing';
       if (viewMode === 'grid') applyView();
@@ -793,6 +818,11 @@
   // SocketClient 跟 PinAuth 一樣是頂層 const 宣告，不會掛在 window 上（見上面
   // fetchWithPin 那個 bug 的教訓）；直接用裸變數，不要再用 window.SocketClient 判斷，
   // 那個判斷式恆假，等於整段訂閱從沒真的執行過。
+  window.AiSeparation?.subscribeCancelledIdentity?.((trackId, jobId) => {
+    const start = pendingSeparationStarts.get(trackId);
+    if (start?.sent) start.cancelledJobIds.add(jobId);
+  });
+
   window.AiSeparation?.subscribe((data) => {
     if (!data || !data.trackId) return;
     const row = listEl.querySelector(`.lib-row[data-id="${CSS.escape(String(data.trackId))}"]`);
@@ -908,7 +938,10 @@
   // scroll 不會 bubble，但 capture 可以接到視窗與內層可捲容器；用單一 RAF 合併同一幀
   // 的多個 scroll 事件。resize 也只需重新算一次 window。
   document.addEventListener('scroll', () => scheduleVirtualRender(), true);
-  window.addEventListener('resize', () => scheduleVirtualRender(true));
+  window.addEventListener('resize', () => {
+    closePlaylistPopover();
+    scheduleVirtualRender(true);
+  });
 
   function openEditDialog(item) {
     if (!window.TrackEditDialog) return;
@@ -986,7 +1019,8 @@
           restorePendingIds.delete(itemKey);
           setButton(tr('已加入'), true);
         } else {
-          fail(tr(`重新匯入失敗：${final.status === 'done' ? (added?.error || tr('伺服器沒有確認')) : window.MissingAudio.failureText(final.category)}`));
+          fail(again?.error === 'audio_storage_unavailable' ? tx('missingAudio.failure.sourceFailed')
+            : tr(`重新匯入失敗：${final.status === 'done' ? (added?.error || tr('伺服器沒有確認')) : window.MissingAudio.failureText(final.category)}`));
         }
       } else if (resp?.needsDownload && resp.url && window.VKState.importYouTubeUrl) {
         restorePendingIds.set(itemKey, tr('排隊下載中…'));
@@ -1000,7 +1034,8 @@
           fail(tr(`重新匯入失敗：${err.message}`));
         }
       } else {
-        fail(tr('無法重新匯入：無本機音檔也無 YouTube 網址'));
+        fail(resp?.error === 'audio_storage_unavailable' ? tx('missingAudio.failure.sourceFailed')
+          : tr('無法重新匯入：無本機音檔也無 YouTube 網址'));
       }
       }
     } finally {
@@ -1028,7 +1063,8 @@
         await AppShared.queueYouTubeImport(resp.url, { skipPlaylistInsert: true, source: 'BGM', sourceKey: 'bgm.importSource' });
         toast(tr(`已加入 BGM 清單：${item.title}`), 'success');
       } else {
-        toast(tr('無法重新匯入：無本機音檔也無 YouTube 網址'), 'error');
+        toast(resp?.error === 'audio_storage_unavailable' ? tx('missingAudio.failure.sourceFailed')
+          : tr('無法重新匯入：無本機音檔也無 YouTube 網址'), 'error');
         btn.disabled = false;
         btn.textContent = originalLabel;
         return;
@@ -1153,6 +1189,8 @@
     }
     const stages = {
       MEDIA_MIGRATION_SOURCE: 'library.storage.sourceFailed',
+      MEDIA_MIGRATION_LOCAL_AUDIO_UPLOAD: 'library.storage.localAudioUploadInProgress',
+      MEDIA_MIGRATION_RESTART_REQUIRED: 'library.storage.finishRestart',
       MEDIA_MIGRATION_PREPARE: 'library.storage.prepareFailed',
       MEDIA_MIGRATION_COPY: 'library.storage.copyFailed',
       MEDIA_MIGRATION_SETTINGS: 'library.storage.settingsFailed',
@@ -1249,10 +1287,16 @@
   const searchInput = document.getElementById('lib-search');
   const sortSelect = document.getElementById('lib-sort');
 
-  if (searchInput) searchInput.addEventListener('input', () => {
-    searchQuery = searchInput.value;
-    scheduleSearchView();
-  });
+  if (searchInput) {
+    // 重建結果會停掉兩軌試聽；選字中不套用，內容有變才重畫。
+    const applySearch = (event) => {
+      if (event.isComposing || searchInput.value === searchQuery) return;
+      searchQuery = searchInput.value;
+      scheduleSearchView();
+    };
+    searchInput.addEventListener('input', applySearch);
+    searchInput.addEventListener('compositionend', applySearch);
+  }
   if (sortSelect) sortSelect.addEventListener('change', () => { sortBy = sortSelect.value; applyView(); });
   // 清單／格狀切換：純顯示偏好，記在這台裝置（不是歌詞／歌單設定，不涉及鐵則 4）
   const viewToggle = document.getElementById('lib-view-toggle');
@@ -1640,10 +1684,10 @@
     return `<button class="btn btn-sm btn-ghost lib-playlist-add" type="button" title="${escapeHtml(tx('library.playlists.addTo'))}">＋</button>`;
   }
 
-  function renderPlaylistChips() {
+  function renderPlaylistChips(libraryById) {
     if (!chipsEl) return;
     chipsEl.innerHTML = '';
-    const libraryIds = new Set(cache.map((it) => String(it.id)));
+    const libraryIds = libraryById || new Set(cache.map((it) => String(it.id)));
     const mk = (label, id, active) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -1960,6 +2004,7 @@
         });
       });
       const text = document.createElement('span');
+      text.dataset.i18nSkip = '1';
       text.textContent = p.name;
       label.appendChild(cb);
       label.appendChild(text);
@@ -1990,11 +2035,23 @@
     bgmLabel.appendChild(bgmCb);
     bgmLabel.appendChild(bgmText);
     pop.appendChild(bgmLabel);
-    // 定位在按鈕下方；用 fixed 讓 virtual window 重繪／捲動時直接關掉而不是漂走
+    // 放進頁面後再量實際大小，視窗底部空間不夠時改往上展開。
     const rect = anchor.getBoundingClientRect();
-    pop.style.top = `${Math.round(rect.bottom + 6)}px`;
-    pop.style.left = `${Math.round(Math.max(8, rect.right - 220))}px`;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const margin = 8;
+    pop.style.top = pop.style.left = '0px';
+    pop.style.maxWidth = `${Math.max(1, clientWidth - margin * 2)}px`;
     document.body.appendChild(pop);
+    let { width, height } = pop.getBoundingClientRect();
+    const maxHeight = Math.max(1, clientHeight - margin * 2);
+    if (height > maxHeight) {
+      pop.style.maxHeight = `${maxHeight}px`;
+      ({ width, height } = pop.getBoundingClientRect());
+    }
+    const below = rect.bottom + 6;
+    const top = below + height <= clientHeight - margin ? below : rect.top - height - 6;
+    pop.style.top = `${Math.round(Math.max(margin, Math.min(clientHeight - margin - height, top)))}px`;
+    pop.style.left = `${Math.round(Math.max(margin, Math.min(clientWidth - margin - width, rect.right - width)))}px`;
     playlistPopover = pop;
     requestAnimationFrame(() => pop.querySelector('input')?.focus());
   }
@@ -2003,7 +2060,11 @@
     if (playlistPopover && !playlistPopover.contains(e.target) && !e.target.closest('.lib-playlist-add')) closePlaylistPopover();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && playlistPopover) closePlaylistPopover(); });
-  document.addEventListener('scroll', () => closePlaylistPopover(), true);
+  document.addEventListener('scroll', (e) => {
+    // 捲動選單本身不會改變按鈕位置，只有外部捲動才需要收起。
+    if (e.target instanceof Node && playlistPopover?.contains(e.target)) return;
+    closePlaylistPopover();
+  }, true);
 
   if (chipsEl) chipsEl.addEventListener('click', (e) => {
     const chip = e.target.closest('.lib-playlist-chip');
@@ -2031,6 +2092,9 @@
   document.addEventListener('player-mode:confirmed-entry', closePreviewPanels);
   document.addEventListener('view:change', (e) => {
     if (e.detail && e.detail.view === 'library') {
+      // An explicit click on the already-visible tab is not a refresh.
+      // Keep the live preview and its controls; Refresh and new entries still reload.
+      if (e.detail.reselected === true) return;
       scheduleVirtualRender(true);
       refresh();
       refreshStorage();
@@ -2041,7 +2105,33 @@
       closePreviewPanels();
     }
   });
-  SocketClient.on('library:list', (list) => { render(list || []); renderPlaylistChips(); renderMissingBatch(); });
+  SocketClient.on('library:list', (list) => {
+    render(list || []);
+    let libraryById;
+    if (Array.isArray(list) && typeof window.AppBgm?.syncLibraryTitles === 'function') {
+      // Use the same membership lookup for the chips; do not walk the Library twice.
+      libraryById = new Map();
+      for (const item of cache) libraryById.set(String(item.id), item);
+      window.AppBgm.syncLibraryTitles(libraryById);
+    }
+    renderPlaylistChips(libraryById);
+    renderMissingBatch();
+  });
+  // 導播台、迷你播放器或遙控器都能在其他頁起播。等 SoundTouch 確認新一輪播放，
+  // 只收起已藏到背景且仍在播的試聽，保留前景操作與已暫停的試聽。
+  let libraryLivePlaying = false;
+  window.AppShared?.subscribePracticePlayback?.(snapshot => {
+    const playing = snapshot?.valid === true && snapshot.playing === true;
+    const started = playing && !libraryLivePlaying;
+    libraryLivePlaying = playing;
+    if (!started || listEl.closest('.view')?.classList.contains('is-active') !== false) return;
+    for (const panel of listEl.querySelectorAll('.lib-separate-preview-panel')) {
+      const tracks = Array.from(panel.querySelectorAll('audio'));
+      if (!tracks.some(audio => audio.paused === false)) continue;
+      tracks.forEach(audio => audio.pause());
+      panel.remove();
+    }
+  });
   // 語系切換時重繪：render() 只在收到伺服器資料才會跑，光切語言不會自動更新已經畫出來的列。
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('i18n:change', () => { renderPlaylistChips(); if (cache.length) applyView(); });

@@ -227,6 +227,81 @@ test('viewer cancellation cannot refund a request whose import already completed
   assert.deepEqual(f.replies, ['requestCancelFailed']);
 });
 
+for (const [key, command, okReply] of [
+  ['adminReject', '!拒絕點歌', 'adminRequestRejected'],
+  ['adminRemove', '!移除點歌', 'adminRequestRemoved'],
+]) {
+  async function moderate(f) {
+    const rules = f.service.requestSettings;
+    f.service.setRequestSettings({ ...rules, commands: {
+      ...rules.commands, [key]: { ...rules.commands[key], enabled: true },
+    } });
+    await f.service.handleChatMessage({
+      message_id: 'mod-action', chatter_user_id: 'mod', chatter_user_login: 'mod',
+      badges: [{ set_id: 'moderator' }], message: { text: command + ' abc123' },
+    });
+  }
+
+  test(key + ' does not report rejection or touch an already imported reward awaiting settlement', async () => {
+    const f = fixture();
+    f.service.helix = async () => response(503, { message: 'temporary outage' });
+    await assert.rejects(f.service.completeSongRequest({ requestId: f.id, success: true, title: 'Imported' }));
+    const pending = f.service.pendingRequests.get(f.id);
+    const timer = f.service.requestExpiryTimers.get(f.id);
+    assert.equal(pending.importResult.success, true);
+    assert.ok(timer);
+    f.service.helix = async (_url, options) => { f.calls.push(options.body.status); return response(200); };
+
+    await moderate(f);
+    assert.deepEqual(f.replies, ['adminActionFailed']);
+    assert.deepEqual(f.calls, [], 'a rejection must not trigger a fulfillment or refund');
+    assert.equal(f.service.pendingRequests.get(f.id), pending);
+    assert.equal(f.service.requestExpiryTimers.get(f.id), timer);
+    assert.equal(f.saved()[0].importResult.success, true);
+
+    await f.service.completeSongRequest({ requestId: f.id, success: true });
+    assert.deepEqual(f.calls, ['FULFILLED']);
+    assert.deepEqual(f.replies, ['adminActionFailed', 'rewardFulfilled']);
+    assert.equal(f.service.pendingRequests.size, 0);
+  });
+
+  test(key + ' rejects cancellation during an imported ordinary chat reply without implying a points settlement', async () => {
+    const f = fixture(), pending = f.service.pendingRequests.get(f.id);
+    pending.source = 'chat';
+    pending.rewardRedemption = null;
+    let signal, release;
+    const entered = new Promise(resolve => { signal = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    const observed = [];
+    f.service.sendConfiguredReply = async (_event, replyKey, values) => {
+      observed.push({ key: replyKey, reason: values?.reason || '' });
+      if (replyKey === 'importSuccess') { signal(); await held; }
+      return { sent: true };
+    };
+    f.service.helix = async () => { f.calls.push('unexpected'); throw new Error('unexpected Helix call'); };
+    const accepting = f.service.completeSongRequest({ requestId: f.id, success: true });
+    await entered;
+    try {
+      await moderate(f);
+      assert.deepEqual(observed.map(reply => reply.key), ['importSuccess', 'adminActionFailed']);
+      assert.match(observed[1].reason, /已匯入/);
+      assert.doesNotMatch(observed[1].reason, /點數|退款|Twitch|結算/);
+      assert.deepEqual(f.calls, []);
+      assert.equal(f.service.pendingRequests.get(f.id), pending);
+    } finally { release(); await accepting; }
+    assert.equal(f.service.pendingRequests.has(f.id), false);
+  });
+
+  test(key + ' still refunds a pending, unimported reward', async () => {
+    const f = fixture();
+    f.service.helix = async (_url, options) => { f.calls.push(options.body.status); return response(200); };
+    await moderate(f);
+    assert.deepEqual(f.calls, ['CANCELED']);
+    assert.deepEqual(f.replies, ['rewardRefunded', okReply]);
+    assert.equal(f.service.pendingRequests.size, 0);
+  });
+}
+
 test('duplicate simultaneous settlements are blocked per request', async () => {
   const f = fixture();
   let resume;

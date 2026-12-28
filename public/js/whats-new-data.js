@@ -15,6 +15,66 @@
 
   const RELEASES = [
     {
+      version: '1.4.1',
+      date: '2026-12-27',
+      items: [
+        {
+          feature: 'vocal-tune',
+          title: ["即時修音", "Live pitch correction", "リアルタイム音程補正", "실시간 음정 보정", "实时修音"],
+          desc: [
+            "人聲混音多了「修音」，可選關閉、輕修或重修。它會跟著歌曲的旋律修正送給觀眾的歌聲，你的耳機裡仍是原音，伴奏也會自動對齊。第一次用請先在混音面板按「建立旋律」；沒有旋律的歌不會修。僅支援 Windows 桌面版。",
+            "The vocal mixer now has pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound. The backing is aligned automatically. Choose Build melody in the mixer first; songs without a melody are left as they are. Windows desktop app only.",
+            "ボーカルミキサーに「音程補正」が加わりました。オフ・弱め・強めから選べます。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンの音は元のままです。伴奏のタイミングも自動でそろいます。最初にミキサーで「メロディーを作成」を押してください。メロディーがない曲は補正しません。Windows デスクトップ版のみ。",
+            "보컬 믹서에 음정 보정이 추가되었습니다. 끄기, 약하게, 강하게 중에서 고를 수 있습니다. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰에서는 원음이 그대로 들립니다. 반주 타이밍도 자동으로 맞춰집니다. 먼저 믹서에서 ‘멜로디 만들기’를 누르세요. 멜로디가 없는 곡은 보정하지 않습니다. Windows 데스크톱 앱 전용입니다.",
+            "人声混音新增「修音」，可选关闭、轻修或重修。它会跟着歌曲的旋律修正送给观众的歌声，你的耳机里仍是原声，伴奏也会自动对齐。第一次用请先在混音面板按「建立旋律」；没有旋律的歌不会修。仅支持 Windows 桌面版。",
+          ],
+        },
+        {
+          feature: 'vocal-desk',
+          title: ["請更新混音的 OBS 外掛", "Update the mixer’s OBS plugin", "ミキサーの OBS プラグインを更新してください", "믹서의 OBS 플러그인을 업데이트하세요", "请更新混音的 OBS 插件"],
+          desc: [
+            "有用人聲混音的話，這版要另外更新 OBS 外掛：先完全關閉 OBS，再到人聲混音的「開播檢查」更新。沒有更新仍可使用，但切換修音時伴奏可能短暫斷音。",
+            "If you use the vocal mixer, this version needs a separate OBS plugin update. Close OBS completely, then update it from Stream check in the vocal mixer. The old plugin still works, but the backing may drop out briefly when you switch pitch correction.",
+            "ボーカルミックスをお使いの場合は、OBS プラグインも更新してください。OBS を完全に終了してから、ボーカルミックスの「配信前チェック」で更新します。旧版のままでも使えますが、音程補正を切り替えるときに伴奏が一瞬途切れることがあります。",
+            "보컬 믹싱을 사용한다면 OBS 플러그인도 따로 업데이트해야 합니다. OBS를 완전히 종료한 뒤 보컬 믹싱의 ‘방송 전 점검’에서 업데이트하세요. 이전 플러그인도 쓸 수 있지만, 음정 보정을 전환할 때 반주가 잠깐 끊길 수 있습니다.",
+            "有用人声混音的话，这版要另外更新 OBS 插件：先完全关闭 OBS，再到人声混音的「开播检查」更新。没有更新仍可使用，但切换修音时伴奏可能短暂断音。",
+          ],
+        },
+        {
+          feature: 'live-stage',
+          title: ["Live Stage：在自己的場景和舞台間切換", "Live Stage: switch between your scene and the stage", "Live Stage：自分のシーンとステージを切り替え", "Live Stage: 내 장면과 무대 전환", "Live Stage：在自己的场景和舞台间切换"],
+          desc: [
+            "連接 OBS 後，節目上方多一顆按鈕，可以來回切換自己的場景與舞台，附浪潮、布幕、星星、斜切等動畫轉場。聊天模式的鏡頭和燈光會慢慢變化，也多了臉部特寫，人物大小與高低都能微調。",
+            "Once OBS is connected, a button above the program view switches between your own scene and the stage, with animated transitions such as Tide, curtains, stars and a diagonal wipe. In chat mode the camera and lights now drift slowly. There is a new face close-up, and you can fine-tune the avatar’s size and height.",
+            "OBS に接続すると、番組画面の上に自分のシーンとステージを切り替えるボタンが表示されます。波、幕、星、斜めカットなどのアニメーション付きです。雑談モードではカメラと照明がゆっくり変化し、顔アップも選べます。アバターの大きさと高さも微調整できます。",
+            "OBS에 연결하면 프로그램 화면 위 버튼으로 내 장면과 무대를 오갈 수 있습니다. 파도, 커튼, 별, 사선 등 애니메이션 전환이 함께 제공됩니다. 채팅 모드에서는 카메라와 조명이 천천히 변하고, 얼굴 클로즈업이 추가되었으며 캐릭터 크기와 높이도 미세 조정할 수 있습니다.",
+            "连接 OBS 后，节目上方多一颗按钮，可以来回切换自己的场景与舞台，附浪潮、布幕、星星、斜切等动画转场。聊天模式的镜头和灯光会慢慢变化，也多了脸部特写，人物大小与高低都能微调。",
+          ],
+        },
+        {
+          feature: 'live-stage',
+          title: ["Live Stage 更順", "Smoother Live Stage", "Live Stage がより滑らかに", "더 매끄러운 Live Stage", "Live Stage 更流畅"],
+          desc: [
+            "所有舞台都能選「高效能」，也可以改成 30 FPS，燈光、特效和歌詞都保留。顯示卡忙的時候，畫面不會再越來越慢。副歌的燈改成分組輪流轉動，最後一次副歌才全部一起動。",
+            "Every stage now offers Performance quality and a 30 FPS option, with lights, effects and lyrics intact. The picture no longer falls further behind when your graphics card is busy. In choruses the lights now move in groups, and all move together only in the final chorus.",
+            "すべてのステージで画質「軽量」と 30 FPS を選べます。照明、エフェクト、歌詞はそのままです。GPU の負荷が高いときに映像がどんどん遅れることもなくなりました。サビの照明はグループごとに動き、最後のサビだけ全体が一斉に動きます。",
+            "모든 무대에서 ‘고성능’ 화질과 30 FPS를 선택할 수 있으며 조명, 효과, 가사는 그대로 유지됩니다. 그래픽 카드가 바쁠 때 화면이 점점 늦어지지 않습니다. 후렴에서는 조명이 그룹별로 번갈아 움직이고, 마지막 후렴에서만 모두 함께 움직입니다.",
+            "所有舞台都能选「高性能」，也可以改成 30 FPS，灯光、特效和歌词都保留。显卡忙的时候，画面不会再越来越慢。副歌的灯改成分组轮流转动，最后一次副歌才全部一起动。",
+          ],
+        },
+        {
+          title: ["修正與改善", "Fixes and improvements", "修正と改善", "수정 및 개선", "修正与改善"],
+          desc: [
+            "緊急隱藏現在會一起藏住歌單、練唱和觀眾演出。雙路音訊延後觀眾聽到的音樂時，歌詞和舞台會跟著延後。換機備份在還原前會先確認原資料完整。也改善了混音裝置的錯誤說明、耳機重連、歌曲庫捲動與輸入法選字。",
+            "Emergency hide now also covers the setlist, practice and audience shows. When dual audio delays the music for viewers, lyrics and stage follow. Restoring a backup first checks that your current data is safely copied. Mixer device messages, headphone reconnection, song library scrolling and typing with an input method are improved too.",
+            "緊急非表示で、セットリスト、練習、視聴者演出もまとめて隠れるようになりました。デュアルオーディオで視聴者側の音楽を遅らせると、歌詞とステージも合わせて遅れます。バックアップの復元前に、今のデータを完全に控えられたか確認します。ミキサーのデバイスエラーの説明、ヘッドホンの再接続、曲ライブラリのスクロール、日本語入力の確定も改善しました。",
+            "긴급 숨기기가 세트리스트, 연습, 시청자 연출까지 함께 숨깁니다. 듀얼 오디오로 시청자가 듣는 음악을 늦추면 가사와 무대도 함께 늦춰집니다. 백업을 복원하기 전에 현재 데이터가 온전히 복사되었는지 확인합니다. 믹서 장치 오류 안내, 헤드폰 재연결, 곡 라이브러리 스크롤, 입력기 사용도 개선했습니다.",
+            "紧急隐藏现在会一起藏住歌单、练唱和观众演出。双路音频延后观众听到的音乐时，歌词和舞台会跟着延后。换机备份在还原前会先确认原资料完整。也改善了混音设备的错误说明、耳机重连、歌曲库滚动与输入法选字。",
+          ],
+        },
+      ],
+    },
+    {
       version: '1.4.0',
       date: '2026-12-25',
       items: [
@@ -521,17 +581,6 @@
   ];
 
   const UNRELEASED = [
-    {
-      feature: 'vocal-tune',
-      title: ["即時修音", "Live pitch correction", "リアルタイム音程補正", "실시간 음정 보정", "实时修音"],
-      desc: [
-        "人聲混音多了「修音」，可選關閉、輕修或重修。它會跟著這首歌的旋律修正送給觀眾的歌聲，你的耳機裡仍是原音。歌曲要先有練唱旋律，沒有的歌不會修。僅支援 Windows 桌面版。",
-        "The vocal mixer now has pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound. The song needs a practice melody first; songs without one are left as they are. Windows desktop app only.",
-        "ボーカルミキサーに「音程補正」が加わりました。オフ・弱め・強めから選べます。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンの音は元のままです。先に練習用メロディーが必要で、ない曲は補正しません。Windows デスクトップ版のみ。",
-        "보컬 믹서에 음정 보정이 추가되었습니다. 끄기, 약하게, 강하게 중에서 고를 수 있습니다. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰에서는 원음이 그대로 들립니다. 먼저 연습용 멜로디가 필요하며, 없는 곡은 보정하지 않습니다. Windows 데스크톱 앱 전용입니다.",
-        "人声混音新增「修音」，可选关闭、轻修或重修。它会跟着这首歌的旋律修正送给观众的歌声，你的耳机里仍是原声。歌曲要先有练唱旋律，没有的歌不会修。仅支持 Windows 桌面版。",
-      ],
-    },
   ];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4 };

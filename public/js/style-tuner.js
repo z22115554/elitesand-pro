@@ -70,13 +70,18 @@
   [speed, yfrom, blur, stagger].forEach((s) => s.addEventListener('input', onInput));
   if (particles) particles.addEventListener('change', onInput);
 
+  // 未覆寫的動畫欄位仍使用目前 preset，不承接上次收到的滑桿值。
+  function syncAnimationSliders(b, le = {}) {
+    speed.value = typeof le.duration === 'number' && le.duration > 0
+      ? Math.max(0.5, Math.min(2, b.lineEnter.duration / le.duration)) : 1;
+    yfrom.value = typeof le.yFrom === 'number' ? le.yFrom : b.lineEnter.yFrom;
+    blur.value = typeof le.blurFrom === 'number' ? le.blurFrom : b.lineEnter.blurFrom;
+    stagger.value = typeof le.stagger === 'number' ? le.stagger : b.lineEnter.stagger;
+  }
+
   // 把滑桿重置為「當前 preset 的 base」並清空覆蓋
   function syncToPreset(broadcast) {
-    const b = baseAnim();
-    speed.value = 1;
-    yfrom.value = b.lineEnter.yFrom;
-    blur.value = b.lineEnter.blurFrom;
-    stagger.value = b.lineEnter.stagger;
+    syncAnimationSliders(baseAnim());
     if (particles) particles.checked = true; // 預設粒子開
     updateLabels();
     StylePresets.setOverrides({});
@@ -89,19 +94,14 @@
     if (particles) particles.checked = !(o && Array.isArray(o.effects) && !o.effects.includes('particle'));
     if (!o || !o.animation || (!o.animation.lineEnter && !o.animation.wordActive)) {
       // 沒有動畫覆寫但可能只有 effects 覆寫（純粒子開關）→ 仍套用
-      if (o && o.effects) StylePresets.setOverrides(o);
-      else syncToPreset(false);
+      if (o && o.effects) {
+        StylePresets.setOverrides(o);
+        syncAnimationSliders(baseAnim());
+        updateLabels();
+      } else syncToPreset(false);
       return;
     }
-    const b = baseAnim();
-    const le = o.animation.lineEnter || {};
-    const wa = o.animation.wordActive || {};
-    if (typeof le.duration === 'number' && le.duration > 0) {
-      speed.value = Math.max(0.5, Math.min(2, b.lineEnter.duration / le.duration));
-    }
-    if (typeof le.yFrom === 'number') yfrom.value = le.yFrom;
-    if (typeof le.blurFrom === 'number') blur.value = le.blurFrom;
-    if (typeof le.stagger === 'number') stagger.value = le.stagger;
+    syncAnimationSliders(baseAnim(), o.animation.lineEnter || {});
     updateLabels();
     StylePresets.setOverrides(o);
   }

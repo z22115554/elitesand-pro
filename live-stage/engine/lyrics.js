@@ -108,6 +108,10 @@ async function mountPV(){
 function feed(t,seek=false){
  cur=Math.round(t*1000);
  if(window.LiveLyrics?.prepare())seek=true;
- if(seek)pv.onSeek(cur,ctxt);else pv.onFrame(cur,ctxt);
+ // onSeek in this template only forces a redraw at the supplied current
+ // time. An explicit line edit must bypass the same-frame artwork cache,
+ // without seeking audio or rebuilding the choreography.
+ if(seek||lineArtworkDirty){pv.onSeek(cur,ctxt);lineArtworkDirty=false}
+ else pv.onFrame(cur,ctxt);
  return pvCanvas
 }

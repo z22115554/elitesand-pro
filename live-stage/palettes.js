@@ -47,6 +47,7 @@ window.StagePalettes=(()=>{
        const items=[['auto',studio?'白棚固定':'依歌曲'],...choices];
        if(custom(current)&&!saved.includes(current))items.push([current,custom(current).label+' · 快照']);
        fill(node,items);
+       for(const option of node.options)if(custom(option.value))option.setAttribute('translate','no');
        node.value=studio?'auto':current
      }
      const edit=$(id+'-edit');
@@ -96,6 +97,7 @@ window.StagePalettes=(()=>{
    const row=id=>{
      const p=get(id),btn=el('button',undefined,'toneRow');
      btn.type='button';btn.dataset.tone=id;btn.title=p.label;
+     if(custom(id))btn.setAttribute('translate','no');
      const bars=el('span',undefined,'toneBars');
      for(const k of channels){
        const swatch=el('i');swatch.style.backgroundColor=color(p[k]);bars.append(swatch)

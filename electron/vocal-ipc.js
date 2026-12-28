@@ -11,6 +11,7 @@ const { createObsInstaller, hasObsKit } = require('./obs-plugin-installer');
 const fields = new Map(Object.entries({
   obs_guide: [], reveal_obs_plugin: [], install_obs_plugin: [], obs_target: [],
   check_obs_scene: [], restore_obs_scene: ['target','allowLive'],
+  list_obs_scenes: [], add_obs_scenes: ['target','scenes','allowLive'],
   setup_obs_scene: ['target','input','backup','exclusive','allowLive','createMic'],
   open: [], shutdown: [], list_devices: [], start: [], stop: [],
   select_devices: ['input', 'inputChannel', 'output'], confirm_unmute: ['generation'],
@@ -52,8 +53,11 @@ function sharedCableKey(device, direction) {
   return (m[1] + ':' + m[3]).toLowerCase();
 }
 
-function fail(code, message = code) {
-  return { ok: false, error: { code, message } };
+const deviceReasons = new Set(['device_scan','input_open','output_open','bridge_busy','exclusive_unavailable']);
+function fail(code, message = code, deviceReason) {
+  const error = { code, message };
+  if (code === 'device_error' && deviceReasons.has(deviceReason)) error.deviceReason = deviceReason;
+  return { ok: false, error };
 }
 
 function validArgs(cmd, args) {
@@ -117,7 +121,7 @@ function validArgs(cmd, args) {
 }
 
 function createVocalHost({
-  shellRoot, resourcesPath, platform = process.platform, channel = 'main', exists = fs.existsSync,
+  shellRoot, resourcesPath, packagedResourceIntegrity, platform = process.platform, channel = 'main', exists = fs.existsSync,
   now = () => performance.now(),
   reveal = file => require('electron').shell.showItemInFolder(file),
   makeSetup = require('./obs-scene-setup').createObsSetup,
@@ -138,7 +142,12 @@ function createVocalHost({
   const installer = path.join(kit,'install-plugin.cmd');
   const obs = makeInstaller(kit);
   const setup = makeSetup(channel);
-  const hasInstaller = () => platform === 'win32' && hasObsKit(kit, exists);
+  // Incremental updates replace their payload, not optional files omitted
+  // by a later release. In a packaged app, the startup-verified manifest
+  // decides what this release actually bundles. Development stays file-based.
+  const bundled = file => (!resourcesPath ||
+    Object.hasOwn(packagedResourceIntegrity?.files || {}, path.relative(resourcesPath,file).split(path.sep).join('/'))) && exists(file);
+  const hasInstaller = () => platform === 'win32' && hasObsKit(kit, bundled);
   let client = null;
   let generation = 0;
   let pending = 0;
@@ -223,7 +232,7 @@ function createVocalHost({
     }
     if (cmd === 'open') {
       if (platform !== 'win32') return fail('unsupported', '目前僅支援 Windows 桌面版');
-      if (!exists(enginePath)) return fail('engine_missing', '找不到人聲引擎');
+      if (!bundled(enginePath)) return fail('engine_missing', '找不到人聲引擎');
       if (!client?.ready) {
         devices = input = activeInput = exclusive = null;
         const instance = await launch(['--output', 'obs-bridge', '--bridge-channel', channel, '--bridge-stereo']);
@@ -285,7 +294,7 @@ function createVocalHost({
       if (exclusive) {
         if (result.state !== 'running' || result.gate?.fault) {
           await releaseClient();
-          return fail('device_error', '無法啟動獨佔監聽。');
+          return fail('device_error', '無法啟動獨佔監聽。', 'exclusive_unavailable');
         }
         exclusive.running = true;
       }
@@ -317,6 +326,15 @@ function createVocalHost({
   function invoke(cmd, args = {}) {
     if (!validArgs(cmd, args)) return Promise.resolve(fail('bad_request', '無效的人聲引擎指令'));
     // Installing must not hold the engine's stop/mute queue while PowerShell runs.
+    if (cmd === 'list_obs_scenes' || cmd === 'add_obs_scenes') {
+      if (platform !== 'win32') return Promise.resolve(fail('unsupported'));
+      if (cmd === 'list_obs_scenes') return setup({kind:'scenes'}).then(result => ({ok:true,result}));
+      const {target,scenes,allowLive} = args;
+      if (typeof target !== 'string' || !target || target.length > 4096 || !Array.isArray(scenes) || !scenes.length ||
+          scenes.length > 200 || new Set(scenes).size !== scenes.length || !scenes.every(id => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)))
+        return Promise.resolve(fail('bad_request','請重新選擇要加入的場景。'));
+      return setup({kind:'add',target,scenes:[...scenes],allowLive}).then(result => ({ok:true,result}));
+    }
     if (cmd === 'check_obs_scene' || cmd === 'restore_obs_scene') {
       if (platform !== 'win32') return Promise.resolve(fail('unsupported'));
       const restore = cmd === 'restore_obs_scene';
@@ -359,6 +377,11 @@ function createVocalHost({
         // ordinary start reuse the child's exclusive configuration.
         if (cmd === 'select_exclusive' || (cmd === 'start' && exclusive))
           await releaseClient().catch(() => {});
+        // A list failure identifies the operation even on an older engine.
+        // Never infer the endpoint of a failed start from the diagnostic text.
+        const reason = cmd === 'list_devices' ? 'device_scan' : cmd === 'start' ? e.deviceReason : undefined;
+        if (e.code === 'device_error' && (cmd === 'start' || cmd === 'list_devices'))
+          return fail(e.code, cmd === 'start' ? '無法啟動音訊裝置。' : '無法列出音訊裝置。', reason);
         return fail(e.code || 'engine_error', e.message);
       } finally {
         pending--;

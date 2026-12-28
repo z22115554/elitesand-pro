@@ -91,7 +91,7 @@ test('hidden lyrics leave the caption, stage letters and LED title blank while t
   assert.deepEqual([plan.wall, plan.light, plan.atmosphere], ['silk', 'show', 'mist']);
   host.lyricsHidden = false;
   assert.deepEqual([...paint()], ['caption', '歌名']);
-  assert.match(section(wall, '   const key=[', '].join'), /lyricsHidden/, 'the cached wall picture must not survive the change');
+  assert.match(section(wall, '     [t,window.StageHost', '].join'), /lyricsHidden/, 'the cached wall picture must not survive the change');
   assert.match(read('live-stage/engine/perform.js'), /track\.musicOnly\|\|window\.StageHost\?\.lyricsHidden/);
 });
 

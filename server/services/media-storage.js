@@ -13,6 +13,23 @@ const MEDIA_MARKER_NAME = '.elitesand-pro-media-root';
 const CONFIG_FILE = path.join(dataDir, 'media-storage.json');
 const UNINSTALL_REFERENCE_FILE = path.join(path.dirname(dataDir), 'media-storage.ini');
 
+// Local uploads and reattachments keep using this process's original
+// downloadsDir through multipart writes and finalization. A move needs a restart.
+let localAudioUploads = 0;
+let migrationRestartRequired = false;
+
+function beginLocalAudioUpload() {
+  if (migrationRestartRequired) return null;
+  localAudioUploads++;
+  let active = true;
+  return () => {
+    if (active) {
+      active = false;
+      localAudioUploads--;
+    }
+  };
+}
+
 function isSubpath(parent, child) {
   const relative = path.relative(parent, child);
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
@@ -189,8 +206,16 @@ function migrateToParent(parentDir, sourceOverride = null) {
   if (isSubpath(sourceDir, destinationDir) || isSubpath(destinationDir, sourceDir)) {
     throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'The destination cannot be inside the source media folder.');
   }
-  if (visibleEntries(destinationDir).length) {
+  // A failed enumeration is not proof the selected destination is empty.
+  if (visibleEntries(destinationDir, 'PREPARE').length) {
     throw new MediaMigrationError('MEDIA_MIGRATION_VALIDATION', 'The destination already contains files. Choose an empty location.');
+  }
+
+  if (migrationRestartRequired) {
+    throw new MediaMigrationError('MEDIA_MIGRATION_RESTART_REQUIRED', 'Restart Elitesand Pro to finish the previous media move.');
+  }
+  if (localAudioUploads > 0) {
+    throw new MediaMigrationError('MEDIA_MIGRATION_LOCAL_AUDIO_UPLOAD', 'Wait for the local audio import to finish.');
   }
 
   let stage = 'PREPARE';
@@ -206,6 +231,7 @@ function migrateToParent(parentDir, sourceOverride = null) {
     }
     stage = 'SETTINGS';
     writeConfiguration(destinationDir);
+    migrationRestartRequired = true;
   } catch (error) {
     // The destination is owned by this operation only when its marker exists;
     // leave copied files intact for recovery rather than deleting unknown data.
@@ -246,5 +272,6 @@ module.exports = {
   writeConfiguration,
   status,
   migrateToParent,
+  beginLocalAudioUpload,
   describeMigrationFailure,
 };

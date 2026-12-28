@@ -89,6 +89,7 @@
   let isPlaying = false;
   let isEmergencyHidden = false;
   let playlist = [];
+  let hasPlaybackSnapshot = false;
   let currentTrackIndex = -1;
   let currentTrackId = null;
   let currentEntryId = null;
@@ -307,7 +308,14 @@
       const preset = presets.find((item) => String(item.id) === dom.lyricPreset.value);
       if (!preset || !preset.settings) return showToast(t('controller.choosePreset'), 'info');
       const next = { ...settingSnapshot(preset.settings) };
-      if (!TEMPLATE_IDS.includes(next.template)) next.template = 'classic';
+      if (!TEMPLATE_IDS.includes(next.template)) {
+        const isCustomId = window.CustomTemplateSchema?.isCustomTemplateId;
+        const custom = typeof isCustomId === 'function' ? isCustomId(next.template)
+          : typeof next.template === 'string' && next.template.startsWith('x-');
+        // Without its custom template this preset must never replace the Classic appearance.
+        if (custom) return showToast(t('lyricStyle.presetTemplateUnavailable'), 'warning');
+        next.template = 'classic';
+      }
       if (next.template === 'columnflow' && !COLUMNFLOW_VARIANTS.includes(next.columnflowVariant)) next.columnflowVariant = 'sen';
       if (next.template === 'columnflow' && !COLUMNFLOW_ENTRANCES.includes(next.columnflowEntrance)) next.columnflowEntrance = 'native';
       if (next.template === 'columnflow' && !COLUMNFLOW_PLACEMENTS.includes(next.columnflowPlacement)) next.columnflowPlacement = 'split';
@@ -348,6 +356,7 @@
     if (!connected) awaitingProgressSnapshot = false;
     else if (progressWasOffline) awaitingProgressSnapshot = true;
     progressWasOffline = !connected;
+    if (!connected) hasPlaybackSnapshot = false;
     const banner = document.getElementById('connection-banner');
     if (connected) {
       dom.connectionStatus.className = 'status-dot connected';
@@ -369,6 +378,12 @@
   });
 
   dom.btnPlay.addEventListener('click', () => {
+    // 只在本次連線已確認清單與目前歌曲都空時，避免送出無法播放的「開始」；
+    // 外部控制若仍顯示播放中，保留「暫停」讓使用者可以停止。
+    if (hasPlaybackSnapshot && !isPlaying && playlist.length === 0 && !currentTrackId && !currentEntryId) {
+      showToast(t('controller.addFromPanel'), 'info');
+      return;
+    }
     SocketClient.send('play:toggle');
   });
 
@@ -701,17 +716,38 @@
   }
   if (dom.pitchUp) dom.pitchUp.addEventListener('click', () => ctrlPitchStep(+1));
   if (dom.pitchDown) dom.pitchDown.addEventListener('click', () => ctrlPitchStep(-1));
-  if (dom.speedUp) dom.speedUp.addEventListener('click', () => ctrlStep(dom.speedSlider, +1));
-  if (dom.speedDown) dom.speedDown.addEventListener('click', () => ctrlStep(dom.speedSlider, -1));
+  function ctrlSpeedStep(step) {
+    if (!dom.speedSlider) return;
+    if (!currentTrackId || !currentEntryId) return ctrlStep(dom.speedSlider, step);
+    // 避免先前的速度回播把滑桿值改回去，讓下一次按鍵漏掉一格。
+    SocketClient.send('speed:change', { step, trackId: currentTrackId, entryId: currentEntryId });
+  }
+  if (dom.speedUp) dom.speedUp.addEventListener('click', () => ctrlSpeedStep(+1));
+  if (dom.speedDown) dom.speedDown.addEventListener('click', () => ctrlSpeedStep(-1));
 
   // ═══════════════════════════════════════════
   // Phase 7: 前奏倒數提示開關
   // ═══════════════════════════════════════════
 
+  let metronomeAuthority = null;
+  function renderMetronomeToggle(enabled) {
+    metronomeAuthority = typeof enabled === 'boolean' ? { enabled } : null;
+    if (dom.metronomeToggle) dom.metronomeToggle.checked = !!enabled;
+  }
+
   if (dom.metronomeToggle) {
     dom.metronomeToggle.addEventListener('change', () => {
-      const enabled = dom.metronomeToggle.checked;
-      SocketClient.send('metronome:toggle', enabled);
+      const toggle = dom.metronomeToggle;
+      const enabled = toggle.checked;
+      const authority = metronomeAuthority;
+      const sent = SocketClient.send('metronome:toggle', enabled);
+      if (!authority || metronomeAuthority !== authority) return;
+      if (sent === true) {
+        // 等新的權威狀態；已送出的變更可能生效，不能拿舊值還原。
+        metronomeAuthority = null;
+      } else if (sent === false && toggle.checked === enabled) {
+        toggle.checked = authority.enabled;
+      }
     });
   }
 
@@ -805,6 +841,7 @@
 
   dom.playlistToggle.addEventListener('click', () => {
     playlistVisible = !playlistVisible;
+    dom.playlistToggle.setAttribute('aria-expanded', String(playlistVisible));
     dom.playlist.classList.toggle('visible', playlistVisible);
     dom.playlistToggle.classList.toggle('open', playlistVisible);
   });
@@ -917,6 +954,7 @@
     awaitingProgressSnapshot = false;
     const hasCurrentTrack = Object.prototype.hasOwnProperty.call(state || {}, 'currentTrack');
     const hasPlaylist = Array.isArray(state?.playlist);
+    if (hasCurrentTrack && hasPlaylist) hasPlaybackSnapshot = true;
 
     // 清單必須先更新，才能用 currentTrack.id 找到正確列。
     if (hasPlaylist) playlist = state.playlist;
@@ -1011,9 +1049,7 @@
       if (dom.speedSlider) dom.speedSlider.value = state.playbackRate;
       if (dom.speedValue) dom.speedValue.textContent = state.playbackRate.toFixed(2) + 'x';
     }
-    if (typeof state.metronomeEnabled === 'boolean') {
-      if (dom.metronomeToggle) dom.metronomeToggle.checked = state.metronomeEnabled;
-    }
+    if (typeof state.metronomeEnabled === 'boolean') renderMetronomeToggle(state.metronomeEnabled);
   });
 
   // Phase 7: 接收遠端 pitch/speed 變更
@@ -1034,9 +1070,7 @@
     if (dom.speedValue) dom.speedValue.textContent = rate.toFixed(2) + 'x';
   });
 
-  SocketClient.on('metronome:update', (enabled) => {
-    if (dom.metronomeToggle) dom.metronomeToggle.checked = !!enabled;
-  });
+  SocketClient.on('metronome:update', renderMetronomeToggle);
 
   // Phase 5: 音訊錯誤通知
   SocketClient.on('audio:error', (data) => {
@@ -1259,10 +1293,17 @@
       if (!Array.isArray(list) || !list.every((item) =>
         typeof item?.id === 'string' && typeof item.name === 'string' && Array.isArray(item.trackIds)
       )) return;
+      const armed = armedCollectionId && collections.find((item) => item.id === armedCollectionId);
       collections = list;
-      if (armedCollectionId && !collections.some((item) => item.id === armedCollectionId)) {
-        disarmCollection();
-        return;
+      if (armed) {
+        // 載入只送 ID，伺服器會依最新順序加入；內容變動後不能沿用第一次點選。
+        const next = collections.find((item) => item.id === armed.id);
+        if (!next || next.name !== armed.name || next.trackIds.length !== armed.trackIds.length ||
+            next.trackIds.some((id, i) => id !== armed.trackIds[i])) {
+          disarmCollection();
+          if (next) showToast(t('controller.collectionChanged'), 'warning');
+          return;
+        }
       }
       renderCollections();
     }

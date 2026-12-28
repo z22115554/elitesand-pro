@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { isDeepStrictEqual } = require('node:util');
 const { createJsonStore } = require('./json-store');
+const { atomicWriteRaw } = require('./atomic-store-file');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('PlayerCache');
@@ -312,7 +313,11 @@ function createPlayerCache({ dir, capBytes = DEFAULT_CAP_BYTES, now = () => Date
   function writeLyrics(videoId, lyrics) {
     const entry = entries.get(videoId);
     if (!entry) return false;
-    try { fs.writeFileSync(lyricsPath(videoId), JSON.stringify(lyrics)); } catch (_) { return false; }
+    // Optional romanization must not destroy already readable lyrics if a write fails.
+    try {
+      if (!fs.existsSync(dir)) return false;
+      atomicWriteRaw(lyricsPath(videoId), JSON.stringify(lyrics));
+    } catch (_) { return false; }
     lyricLevels.delete(entry);
     return true;
   }

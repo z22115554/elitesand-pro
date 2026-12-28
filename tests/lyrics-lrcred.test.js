@@ -128,6 +128,8 @@ test('TTML 逐句 → 一般 LRC（不假裝成逐字），翻譯收進 translat
   const parsed = LyricsEngine.parseLrc(line.lyrics);
   assert.deepEqual(parsed.map((l) => [l.time, l.text]), [[2000, 'ひだまりの窓辺'], [4500, 'やかんがうたう'], [7000, 'しろいねこがあくび'], [9500, 'あしたもはれ']]);
   assert.equal(parsed[1].translation, 'The kettle sings');
+  assert.deepEqual(parsed.map((line) => line.duration), [2000, 2000, 2000, 2500]);
+  assert.equal(parsed.length, 4, '合規的空終點標記不可成為一句歌詞');
   assert.ok(parsed.every((l) => !l.words || l.words.length === 0));
   const none = lrcredTtmlToLyrics(fixture('untimed.ttml'), { parseKrc: (t) => LyricsEngine.parseKrc(t) });
   assert.equal(none.lyrics, null);
@@ -588,4 +590,70 @@ test('逐字 TTML 的 begin＋dur：搜尋結果與同起迄的 end 寫法一致
     .replace('begin="0.1s"', 'begin="1.1s"').replace('begin="1.5s"', 'begin="2.5s"');
   assert.deepEqual(parse(shifted(['dur="800ms"', 'dur="1.75s"'])),
     parse(shifted(['end="1.9s"', 'end="4.25s"'])));
+});
+
+test('line conversion does not invent an end or emit an ambiguous marker for overlapping or same-time cues', () => {
+  const source = fixture('line-only.ttml')
+    .replace('begin="2.000" end="4.000"', 'begin="2.000"')
+    .replace('begin="4.500" end="6.500"', 'begin="4.500" end="8.000"')
+    .replace('begin="7.000" end="9.000"', 'begin="4.500" end="9.000"');
+  const out = lrcredModule.lrcredTtmlToLyrics(source, { parseKrc: (text) => LyricsEngine.parseKrc(text) });
+  assert.equal(out.type, 'lrc');
+  assert.deepEqual(out.lyrics.split('\n').filter(line => /^\[[^[]+\]$/.test(line)), ['[00:12.00]']);
+  const annotation = fixture('line-only.ttml').replace('begin="2.000" end="4.000"', 'begin="2.000" data-end="4.000"');
+  const annotationOut = lrcredModule.lrcredTtmlToLyrics(annotation, { parseKrc: (text) => LyricsEngine.parseKrc(text) });
+  assert.equal(LyricsEngine.parseLrc(annotationOut.lyrics)[0].duration, undefined);
+  const longOverlap = fixture('line-only.ttml').replace('begin="2.000" end="4.000"', 'begin="2.000" end="10.000"');
+  const overlapOut = lrcredModule.lrcredTtmlToLyrics(longOverlap, { parseKrc: (text) => LyricsEngine.parseKrc(text) });
+  assert.ok(!overlapOut.lyrics.split('\n').some(line => /^\[[^[]+\]$/.test(line)),
+    '一個早開始的長 cue 若跨過數個後續 cue，不應用空標記截斷它們');
+  const touching = fixture('line-only.ttml').replace('begin="2.000" end="4.000"', 'begin="2.000" end="4.500"');
+  const touchingOut = lrcredModule.lrcredTtmlToLyrics(touching, { parseKrc: (text) => LyricsEngine.parseKrc(text) });
+  assert.equal(LyricsEngine.parseLrc(touchingOut.lyrics)[0].duration, undefined);
+  assert.equal(LyricsEngine.parseLrc(touchingOut.lyrics)[1].duration, 2000);
+  const nonOverlapping = fixture('line-only.ttml')
+    .replace('begin="2.000" end="4.000"', 'begin="2.000" dur="2.000s"')
+    .replace('begin="4.500" end="6.500"', 'begin="34.500" end="36.500"')
+    .replace('begin="7.000" end="9.000"', 'begin="37.000" end="39.000"')
+    .replace('begin="9.500" end="12.000"', 'begin="39.500" end="42.000"');
+  const gap = lrcredModule.lrcredTtmlToLyrics(nonOverlapping, { parseKrc: (text) => LyricsEngine.parseKrc(text) });
+  assert.equal(LyricsEngine.parseLrc(gap.lyrics)[0].duration, 2000);
+  assert(gap.lyrics.includes('[00:04.00]\n[00:34.50]'));
+});
+
+test('editing line-only lyrics preserves an explicit interlude boundary without adding rows or removing translation', () => {
+  const WordTiming = require('../public/js/lyric-word-timing');
+  const sr = fixture('line-only.ttml');
+  const lyric = lrcredModule.lrcredTtmlToLyrics(sr, { parseKrc: (text) => LyricsEngine.parseKrc(text) });
+  const rows = WordTiming.createRows(LyricsEngine.parseLrc(lyric.lyrics));
+  rows[0].line = WordTiming.applyTextEdit(rows[0].line, 'ひだまりの窓辺！').line;
+  const edit = WordTiming.buildRawLyrics(WordTiming.rowsForApply(rows).lines,
+    { originalRaw: lyric.lyrics, originalType: lyric.type });
+  const reparsed = LyricsEngine.parseLrc(edit.lyrics);
+  assert.equal(edit.lyricsType, 'lrc');
+  assert.equal(reparsed[0].duration, 2000);
+  assert.equal(reparsed[0].text, 'ひだまりの窓辺！');
+  assert.equal(reparsed[1].translation, 'The kettle sings');
+  assert.equal(reparsed.length, 4);
+});
+
+test('a missing or malformed first TTML end cannot invalidate later explicit LRC end markers', () => {
+  const stock = fixture('line-only.ttml');
+  const convert = text => lrcredModule.lrcredTtmlToLyrics(text, { parseKrc: LyricsEngine.parseKrc });
+  const missing = stock.replace('begin="2.000" end="4.000"', 'begin="2.000" end=""');
+  assert.deepEqual(LyricsEngine.parseLrc(convert(missing).lyrics).map(line => line.duration),
+    [undefined, 2000, 2000, 2500]);
+  for (const malformed of [`end="4.000'bad"`, `dur="2.000s'bad"`]) {
+    // These are well-formed XML attributes, but the legacy time preflight can
+    // see only the valid prefix before the apostrophe. The main KRC parse
+    // does not recover that first line; the later valid end times must survive.
+    const source = stock.replace('begin="2.000" end="4.000"', 'begin="2.000" ' + malformed);
+    const result = convert(source);
+    assert.equal(result.type, 'lrc');
+    assert(!result.lyrics.includes('[00:04.00]'));
+    assert.deepEqual(LyricsEngine.parseLrc(result.lyrics).map(line => [line.time, line.duration]),
+      [[4500, 2000], [7000, 2000], [9500, 2500]]);
+  }
+  assert.equal(convert(stock.replace('end="4.000"', 'end="not-a-time"')), null,
+    'keep the established validation failure for an entirely unreadable timing value');
 });

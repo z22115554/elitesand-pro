@@ -261,3 +261,82 @@ test('layout editing preserves existing Singing, automatic, and distinct idle te
   assert.deepEqual(other.view(), { layout: 'simple', single: false, title: undefined,
     past: ['Previous daylight'], upcoming: ['Next lantern'] });
 });
+
+function sceneFixture(layout) {
+  const nodes = [];
+  const labels = new Map();
+  function el(_tag, classes, innerHTML) {
+    const node = {
+      style: {}, dataset: {}, className: classes, innerHTML, title: {},
+      querySelector: () => node.title, remove: () => nodes.splice(nodes.indexOf(node), 1),
+      classList: {
+        contains(key) { return node.className.split(' ').includes(key); },
+        toggle(key, value) { if (value) this.add(key); else this.remove(key); },
+        add(key) { if (!this.contains(key)) node.className += ' ' + key; },
+        remove(...keys) { node.className = node.className.split(' ').filter(key => !keys.includes(key)).join(' '); },
+      },
+    };
+    return node;
+  }
+  const wrap = {
+    querySelector: selector => nodes.find(n => selector === '[data-k="' + n.dataset.k + '"]'),
+    querySelectorAll: () => nodes.slice(),
+    appendChild: node => nodes.push(node),
+  };
+  const root = { querySelector(selector) {
+    if (selector === '#tl-wrap' || selector === '#cn-wrap') return wrap;
+    if (!labels.has(selector)) labels.set(selector, {});
+    return labels.get(selector);
+  } };
+  const sandbox = {
+    root, layoutId: layout, curStyle: {}, previewActivity: null, isSingleMode: () => false, s2t: value => String(value || ''),
+    isPlayingFlag: data => data.current?.playing, sceneFadeFactors() {}, sceneFade: n => n, el, CSS: { escape: String },
+    escapeHtml: String, requestAnimationFrame: fn => fn(), setTimeout: fn => fn(),
+  };
+  vm.runInNewContext([
+    excerpt('  function keyOf(', '  // ─── 簡轉繁'),
+    excerpt('  function s2tSong(', '  // 場景版已唱/未唱透明度係數'),
+    excerpt('  const timeline = {', '  const diagonal = {'),
+    excerpt('  const CN_POS = [', '  // 清單型 variants'),
+    'let model; globalThis.render = data => { model = normalize(data); ' + layout + '.render(root); };',
+  ].join('\n'), sandbox);
+  return { nodes, render: sandbox.render };
+}
+
+test('started track keeps the current shared dot in timeline and constellation across pause and switch', () => {
+  const same = { id: 'a', title: 'Encore', artist: 'Singer' };
+  const other = { id: 'b', title: 'Next Song', artist: 'Singer' };
+  const first = { ...same, playlistEntryId: 'a1' };
+  const second = { ...same, playlistEntryId: 'a2' };
+  const base = { songs: [first, second], current: { ...same, entryId: 'a2', playing: true }, upcoming: [same, other] };
+  for (const layout of ['timeline', 'constellation']) {
+    const f = sceneFixture(layout);
+    const isActive = layout === 'timeline' ? 'is-now' : 'active';
+    const active = () => f.nodes.filter(node => node.classList.contains(isActive));
+    const repeat = { ...base, currentTrackStarted: true };
+    f.render(base); // An old payload doesn't promise whether its selected track has started.
+    assert.equal(f.nodes.length, 2, layout);
+    assert.equal(active().length, 0, layout + ': legacy');
+    const original = f.nodes.find(node => node.dataset.k === 'Encore|Singer');
+
+    f.render({ ...base, songs: [first], currentTrackStarted: false }); // Ready, not singing; no extra dot.
+    assert.equal(f.nodes.length, 2, layout + ': standby');
+    assert.equal(active().length, 0, layout + ': standby');
+
+    for (const playing of [true, false]) {
+      f.render({ ...repeat, current: { ...repeat.current, playing } });
+      assert.equal(f.nodes.length, 2, layout);
+      assert.deepEqual(active(), [original], layout);
+      if (layout === 'timeline') assert.equal(original.style.left, 'calc(50% + 0px)');
+      else {
+        assert.equal(original.style.left, '67%');
+        assert.equal(original.style.top, '48%');
+        assert.match(original.innerHTML, /class="cn-artist">Singer<\/div>/);
+      }
+    }
+    f.render({ ...repeat, current: { ...other, playing: true }, upcoming: [same] });
+    assert.deepEqual(active().map(node => node.dataset.k), ['Next Song|Singer'], layout + ': switch');
+    f.render({ current: null, songs: [], upcoming: [] });
+    assert.equal(f.nodes.length, 0, layout + ': empty');
+  }
+});

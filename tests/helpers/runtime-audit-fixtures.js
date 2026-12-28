@@ -99,10 +99,11 @@ function loadDisplay(source = fs.readFileSync(path.join(root, 'public/js/display
     emit: (event, payload) => handlers[event].forEach(callback => callback(payload)) };
 }
 
-function loadPlaylist(source = fs.readFileSync(path.join(root, 'public/js/app-playlist.js'), 'utf8')) {
+function loadPlaylist(source = fs.readFileSync(path.join(root, 'public/js/app-playlist.js'), 'utf8'), { filterInput } = {}) {
   const dom = Object.fromEntries(['playlist', 'playlistEmpty', 'playlistFilterResult', 'playlistFilterEmpty',
     'btnPlaylistFilterClear', 'btnPlaylistSelect', 'playlistSelectionToolbar', 'playlistSelectionCount',
     'btnPlaylistSelectVisible', 'btnPlaylistSelectionRemove'].map(key => [key, makeNode()]));
+  if (filterInput) dom.playlistFilter = filterInput;
   const state = { playlist: [], currentTrackIndex: -1, playedEntryIds: new Set() };
   const sandbox = {
     Set,

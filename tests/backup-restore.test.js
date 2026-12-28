@@ -565,6 +565,254 @@ test('取消排程後只剩計畫檔或備份檔，確認缺少另一項即可�
   }
 });
 
+async function backupRestoreResultPanel(base, locale = 'zh-TW', legacyResult = undefined) {
+  const i18n = require('../public/js/i18n');
+  const nodes = new Map();
+  const toasts = [];
+  const document = {
+    readyState: 'loading',
+    getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, {
+        hidden: true, textContent: '',
+        classList: { add() {}, remove() {}, toggle() {} },
+        addEventListener() {},
+      });
+      return nodes.get(id);
+    },
+    addEventListener(name, listener) { if (name === 'DOMContentLoaded') this.start = listener; },
+  };
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-settings-backup.js'), 'utf8'), {
+    document,
+    window: {
+      I18n: { t: (key) => i18n.catalogs[locale][key] || key },
+      AppShared: { showToast: (text) => toasts.push(text) },
+    },
+    fetch: (route, options) => legacyResult === undefined
+      ? fetch(base + route, options)
+      : Promise.resolve({ ok: true, json: async () => ({ ok: true, lastRestoreResult: legacyResult }) }),
+  });
+  await document.start();
+  return {
+    text: nodes.get('backup-last-result-text').textContent,
+    hidden: nodes.get('backup-last-result-box').hidden,
+    toasts,
+  };
+}
+
+for (const mode of ['complete', 'first-copy', 'later-copy', 'cleanup', 'cleanup-unverified', 'backup-unavailable', 'precopy-skipped', 'restore-copy-skipped', 'no-backup-created']) {
+  test('換機還原失敗的啟動結果如實呈現：' + mode, async () => {
+    const dataDir = makeTempDir('elitesand-backup-recovery-status-');
+    const oldDir = path.join(dataDir, 'target');
+    const newDir = path.join(dataDir, 'source');
+    for (const [dir, marker] of [[oldDir, 'before'], [newDir, 'imported']]) {
+      writeJson(path.join(dir, 'playlists.json'), { playlists: [{ id: marker, name: marker, trackIds: [] }] });
+      writeJson(path.join(dir, 'song-notes.json'), { notes: { [marker]: { song: marker } } });
+    }
+    writeJson(path.join(newDir, 'practice-history.json'), { marker: 'new backup only' });
+    fs.writeFileSync(path.join(oldDir, 'unchanged-local.txt'), 'leave it alone');
+    const { buffer } = createBackupBuffer({ dataDir: newDir, appVersion: '1.3.3' });
+    const app = express();
+    app.use('/api', createBackupRouter({
+      dataDir: oldDir,
+      appVersion: '1.3.4',
+    }));
+    const server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const status = () => fetch(base + '/api/backup/status').then((r) => r.json());
+    const isSavedBackup = (filePath) => path.relative(oldDir, filePath).startsWith(ROLLBACK_PREFIX);
+    const enoughToRecover = ['playlists.json', 'song-notes.json'];
+    const original = Object.fromEntries(enoughToRecover.map((name) => [name, fs.readFileSync(path.join(oldDir, name), 'utf8')]));
+    let wipeBegan = false;
+    let copyAttempts = 0;
+    let injected = 0;
+    const failFs = (stage) => { injected++; throw Object.assign(new Error('synthetic-storage-detail ' + stage), { code: 'ENOSPC' }); };
+    const fsImpl = {
+      ...fs,
+      copyFileSync(src, target) {
+        if (isSavedBackup(src) && path.dirname(target) === oldDir) {
+          copyAttempts++;
+          if (mode === 'first-copy' && copyAttempts === 1) failFs('first');
+          if (mode === 'later-copy' && copyAttempts === 2) failFs('later');
+        }
+        return fs.copyFileSync(src, target);
+      },
+      mkdirSync(dir, ...args) {
+        if (!wipeBegan && mode === 'no-backup-created' && isSavedBackup(dir)) failFs('mkdir');
+        return fs.mkdirSync(dir, ...args);
+      },
+      existsSync(filePath) {
+        if (wipeBegan && mode === 'cleanup-unverified' && copyAttempts === 0 && filePath === path.join(oldDir, 'practice-history.json')) return false;
+        return fs.existsSync(filePath);
+      },
+      lstatSync(filePath) {
+        if (wipeBegan && mode === 'backup-unavailable' && isSavedBackup(filePath)) failFs('unavailable');
+        if (!wipeBegan && mode === 'precopy-skipped' && injected === 0 && filePath === path.join(oldDir, 'song-notes.json')) failFs('before-copy');
+        if (wipeBegan && mode === 'restore-copy-skipped' && isSavedBackup(filePath) && path.basename(filePath) === 'song-notes.json') failFs('copy-back-stat');
+        if (wipeBegan && mode === 'cleanup-unverified' && injected > 0 && copyAttempts === 0 && filePath === path.join(oldDir, 'practice-history.json')) throw Object.assign(new Error('synthetic cannot confirm cleanup'), { code: 'EACCES' });
+        return fs.lstatSync(filePath);
+      },
+      unlinkSync(filePath) {
+        if (wipeBegan && ['cleanup', 'cleanup-unverified'].includes(mode) && filePath === path.join(oldDir, 'practice-history.json')) failFs('cleanup');
+        return fs.unlinkSync(filePath);
+      },
+    };
+    try {
+      for (const route of ['inspect', 'stage-restore']) {
+        const response = await fetch(base + '/api/backup/' + route, {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buffer,
+        });
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).ok, true);
+      }
+      const scheduled = await status();
+      assert.equal(scheduled.pendingRestore.sourceAppVersion, '1.3.3');
+
+      const outcome = applyPendingRestoreIfNeeded({
+        dataDir: oldDir, appVersion: '1.3.4', fsImpl,
+        _beforeWriteHook(rel) {
+          if (rel === 'song-notes.json') {
+            // This is after existing data has been cleared, and the new playlists
+            // file has already been written. The input ZIP itself is normal.
+            assert.equal(JSON.parse(fs.readFileSync(path.join(oldDir, 'playlists.json'), 'utf8')).playlists[0].id, 'imported');
+            wipeBegan = true;
+            throw new Error('synthetic apply failure');
+          }
+        },
+      });
+      assert.equal(outcome.applied, true);
+      assert.equal(outcome.ok, false);
+      assert.equal(injected, mode === 'complete' ? 0 : 1);
+      assert.equal(copyAttempts, { complete: 2, 'first-copy': 2, 'later-copy': 2, cleanup: 2, 'cleanup-unverified': 2, 'no-backup-created': 0, 'backup-unavailable': 0, 'precopy-skipped': 0, 'restore-copy-skipped': 1 }[mode]);
+      const { pendingRestore, lastRestoreResult } = await status();
+      assert.equal(pendingRestore, null);
+      assert.equal(lastRestoreResult.appliedAt, outcome.appliedAt);
+      // The next normal boot does not try to stage/apply the same ZIP again.
+      assert.deepEqual(applyPendingRestoreIfNeeded({ dataDir: oldDir }), { applied: false, reason: 'none' });
+      assert.equal(fs.readFileSync(path.join(oldDir, 'unchanged-local.txt'), 'utf8'), 'leave it alone');
+
+      const backup = outcome.rollbackDir && path.join(oldDir, outcome.rollbackDir);
+      if (!['no-backup-created', 'precopy-skipped'].includes(mode)) {
+        for (const name of enoughToRecover) assert.equal(fs.readFileSync(path.join(backup, name), 'utf8'), original[name]);
+      }
+      if (['first-copy', 'later-copy', 'restore-copy-skipped'].includes(mode)) {
+        assert.equal(enoughToRecover.filter((name) => fs.existsSync(path.join(oldDir, name))).length, 1, '即使第一項失敗仍嘗試回復其他原檔');
+      }
+      if (['cleanup', 'cleanup-unverified'].includes(mode)) {
+        assert.equal(JSON.parse(fs.readFileSync(path.join(oldDir, 'practice-history.json'), 'utf8')).marker, 'new backup only');
+      }
+      if (['complete', 'no-backup-created', 'precopy-skipped'].includes(mode)) {
+        if (mode === 'precopy-skipped') assert.equal(wipeBegan, false);
+        assert.equal(fs.existsSync(path.join(oldDir, 'practice-history.json')), false);
+        for (const name of enoughToRecover) assert.equal(fs.readFileSync(path.join(oldDir, name), 'utf8'), original[name]);
+      }
+
+      const panel = await backupRestoreResultPanel(base);
+      assert.equal(panel.hidden, false);
+      const incomplete = ['first-copy', 'later-copy', 'cleanup', 'cleanup-unverified', 'backup-unavailable', 'restore-copy-skipped'].includes(mode);
+      assert.equal(outcome.rolledBack, mode === 'complete');
+      assert.equal(lastRestoreResult.rolledBack, mode === 'complete');
+      assert.equal(panel.text.includes('已自動回復原本資料'), mode === 'complete');
+      assert.deepEqual(panel.toasts, [panel.text]);
+      if (incomplete) {
+        assert.equal(outcome.error, 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE');
+        for (const locale of require('../public/js/i18n').LOCALES) {
+          const translated = await backupRestoreResultPanel(base, locale);
+          const expected = require('../public/js/i18n').catalogs[locale]['backup.restoreRollbackIncomplete'];
+          assert.ok(expected && expected.length > 15, locale);
+          assert.equal(translated.text, expected, locale);
+          assert.doesNotMatch(translated.text, /synthetic-storage-detail|synthetic apply failure|\/tmp\/|BACKUP_RESTORE_ROLLBACK_INCOMPLETE/);
+        }
+      } else if (mode === 'precopy-skipped') {
+        assert.equal(outcome.error, 'BACKUP_RESTORE_PREFLIGHT_INCOMPLETE');
+        for (const locale of require('../public/js/i18n').LOCALES) {
+          const translated = await backupRestoreResultPanel(base, locale);
+          const expected = require('../public/js/i18n').catalogs[locale]['backup.restorePreflightIncomplete'];
+          assert.ok(expected && expected.length > 15, locale);
+          assert.equal(translated.text, expected, locale);
+          assert.doesNotMatch(translated.text, /synthetic-storage-detail|BACKUP_RESTORE_PREFLIGHT_INCOMPLETE/);
+        }
+      } else {
+        assert.notEqual(outcome.error, 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE');
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      safeRemove(dataDir);
+    }
+  });
+}
+
+for (const mode of ['top-io', 'exists-false-io', 'nested-io', 'custom-index-io', 'collision-io', 'missing-ok']) {
+  test('換機還原先確認原資料可備份再開始寫入：' + mode, () => {
+    const dataDir = makeTempDir('elitesand-backup-preflight-');
+    const oldDir = path.join(dataDir, 'target');
+    const newDir = path.join(dataDir, 'source');
+    const oldFiles = {
+      'song-notes.json': { notes: { before: { song: 'before' } } },
+      'playlists.json': { playlists: [{ id: 'before', name: 'before', trackIds: [] }] },
+      'library-lyrics/a.json': { lyric: 'synthetic before' },
+      'custom-templates/installed.json': { installed: [] },
+    };
+    for (const [name, value] of Object.entries(oldFiles)) writeJson(path.join(oldDir, name), value);
+    writeJson(path.join(newDir, 'playlists.json'), { playlists: [{ id: 'imported', name: 'imported', trackIds: [] }] });
+    const original = Object.fromEntries(Object.keys(oldFiles).map((name) => [name, fs.readFileSync(path.join(oldDir, name), 'utf8')]));
+    const blockedPath = path.join(oldDir, {
+      'top-io': 'song-notes.json', 'exists-false-io': 'song-notes.json', 'nested-io': 'library-lyrics/a.json', 'custom-index-io': 'custom-templates/installed.json', 'collision-io': 'song-notes.json', 'missing-ok': 'state.json',
+    }[mode]);
+    const { buffer } = createBackupBuffer({ dataDir: newDir, appVersion: '1.3.4' });
+    const now = new Date(2027, 0, 1, 0, 0, 0, 0);
+    const prior = [ROLLBACK_PREFIX + '20250101-000000-000', ROLLBACK_PREFIX + (mode === 'collision-io' ? '20270101-000000-000' : '20250102-000000-000')];
+    for (const folder of prior) writeJson(path.join(oldDir, folder, 'song-notes.json'), { preserved: folder });
+    try {
+      assert.equal(stageRestore({ dataDir: oldDir, buffer, currentAppVersion: '1.3.4' }).ok, true);
+      let failed = false;
+      let writes = 0;
+      const fsImpl = {
+        ...fs,
+        existsSync(file) {
+          if (mode === 'exists-false-io' && file === blockedPath && !failed) return false;
+          if (mode === 'collision-io' && file === path.join(oldDir, prior[1])) return false;
+          return fs.existsSync(file);
+        },
+        lstatSync(file) {
+          if (mode !== 'missing-ok' && file === blockedPath && !failed) {
+            failed = true;
+            throw Object.assign(new Error('synthetic preflight I/O'), { code: 'EIO' });
+          }
+          return fs.lstatSync(file);
+        },
+      };
+      const outcome = applyPendingRestoreIfNeeded({
+        dataDir: oldDir, appVersion: '1.3.4', fsImpl, now,
+        _beforeWriteHook() { writes++; if (mode !== 'missing-ok') throw new Error('synthetic later write failure'); },
+      });
+      if (mode === 'missing-ok') {
+        assert.equal(outcome.ok, true);
+        assert.equal(writes, 1);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(oldDir, 'playlists.json'), 'utf8')).playlists[0].id, 'imported');
+      } else {
+        assert.equal(outcome.ok, false);
+        assert.equal(failed, true);
+        assert.equal(writes, 0, 'do not begin a destructive restore with an uncertain rollback copy');
+        assert.equal(outcome.rolledBack, false, 'no rollback attempted if original was untouched');
+        assert.equal(outcome.error, 'BACKUP_RESTORE_PREFLIGHT_INCOMPLETE');
+        for (const [name, bytes] of Object.entries(original)) assert.equal(fs.readFileSync(path.join(oldDir, name), 'utf8'), bytes, name);
+        assert.equal(getPendingRestoreStatus({ dataDir: oldDir }).pending, false);
+        assert.deepEqual(fs.readdirSync(oldDir).filter((name) => name.startsWith(ROLLBACK_PREFIX)).sort(), prior);
+        for (const folder of prior) assert.equal(JSON.parse(fs.readFileSync(path.join(oldDir, folder, 'song-notes.json'), 'utf8')).preserved, folder);
+      }
+    } finally { safeRemove(dataDir); }
+  });
+}
+
+test('舊版換機結果缺少回滾欄位時不宣稱已回復', async () => {
+  const panel = await backupRestoreResultPanel('', 'zh-TW', { ok: false, error: '先前版本的失敗結果' });
+  assert.equal(panel.hidden, false);
+  assert.match(panel.text, /先前版本的失敗結果/);
+  assert.doesNotMatch(panel.text, /已自動回復原本資料|backup.restoreRollbackIncomplete/);
+});
+
 test('HTTP API：播放中封鎖 stage-restore (409 stop_playback_first)、停止後允許排程與取消', async () => {
   const dataDir = makeTempDir('elitesand-backup-api-');
   let playing = true;
@@ -979,6 +1227,7 @@ function restoreReplayFixture(t, { clientPrefs = {}, legacy = false } = {}) {
     if (legacy && result.ok) {
       const oldPlan = read(plan);
       delete oldPlan.restoreId;
+      delete oldPlan.archiveSha256;
       writeJson(plan, oldPlan);
     }
     return result;
@@ -1175,4 +1424,165 @@ test('restore result remains visible when dismissal is not confirmed, and closes
   f.respond('ack-client-prefs', {});
   await retry;
   assert.equal(notice.hidden, true);
+});
+
+test('舊筆記無法移除時不得匯入混合資料，且不清除尚未碰過的原檔', (t) => {
+  const f = restoreReplayFixture(t);
+  const old = path.join(f.dataDir, 'song-notes.json');
+  const later = path.join(f.dataDir, 'practice-history.json');
+  writeJson(old, { notes: { before: 'keep' } });
+  writeJson(later, { before: true });
+  f.locked.add(old).add(later);
+  assert.equal(f.stage().ok, true);
+  const outcome = f.boot();
+  assert.equal(outcome.ok, false);
+  assert.equal(f.status().lastResult.ok, false);
+  assert.equal(f.state(), 'pulse');
+  assert.deepEqual(f.read(old), { notes: { before: 'keep' } });
+  assert.equal(f.cleanupFailures.includes('practice-history.json'), false);
+  assert.equal(f.read(later).before, true);
+});
+
+test('回滾偏好和其他資料必須一致，舊偏好原樣還原，沒有就不留下新的', (t) => {
+  for (const original of [null, { appliedAt: 'before', prefs: { 'vk-theme': 'dark' } }]) {
+    const f = restoreReplayFixture(t, { clientPrefs: { 'vk-theme': 'light' } });
+    if (original) writeJson(f.prefs, original);
+    assert.equal(f.stage().ok, true);
+    const result = failRestoreRenameFor(f.receipt, f.boot);
+    assert.equal(result.ok, false);
+    assert.equal(result.rolledBack, true);
+    assert.equal(f.state(), 'pulse');
+    assert.equal(fs.existsSync(f.prefs), Boolean(original));
+    assert.deepEqual(f.status().pendingClientPrefs, original);
+  }
+});
+
+test('複製舊偏好失敗、抄到半份或舊目錄有連結時，中止並保留原資料', (t) => {
+  for (const mode of ['unreadable', 'truncated', 'link']) {
+    const f = restoreReplayFixture(t);
+    writeJson(f.prefs, { prefs: { 'vk-theme': 'dark' } });
+    const before = fs.readFileSync(f.prefs);
+    assert.equal(f.stage().ok, true);
+    f.fsImpl.copyFileSync = (src, dst) => {
+      if (src !== f.prefs) return fs.copyFileSync(src, dst);
+      if (mode === 'unreadable') throw Object.assign(new Error('fixture'), { code: 'EIO' });
+      if (mode === 'truncated') return fs.writeFileSync(dst, before.subarray(0, 1));
+      return fs.copyFileSync(src, dst);
+    };
+    if (mode === 'link') {
+      f.fsImpl.lstatSync = (file) => file === path.join(f.dataDir, 'custom-templates')
+        ? { isDirectory: () => true, isSymbolicLink: () => true } : fs.lstatSync(file);
+    }
+    const result = f.boot();
+    assert.equal(result.error, 'BACKUP_RESTORE_PREFLIGHT_INCOMPLETE');
+    assert.equal(result.rolledBack, false);
+    assert.deepEqual(fs.readFileSync(f.prefs), before);
+    assert.equal(f.state(), 'pulse');
+    assert.deepEqual(fs.readdirSync(f.dataDir).filter((name) => name.startsWith(ROLLBACK_PREFIX)), []);
+  }
+});
+
+test('還原中斷後不重播舊排程，也不把未完成的偏好交給面板', (t) => {
+  const f = restoreReplayFixture(t, { clientPrefs: { 'vk-theme': 'light' } });
+  assert.equal(f.stage().ok, true);
+  // 子程序只操作這份暫存資料，在寫入偏好與成功收據之間模擬程序意外終止。
+  const stopped = require('node:child_process').spawnSync(process.execPath, ['-e', [
+    "const fs = require('node:fs');",
+    'const rename = fs.renameSync;',
+    'fs.renameSync = (src, dst) => { if (dst === process.argv[2]) process.exit(53); return rename(src, dst); };',
+    "require(process.argv[1]).applyPendingRestoreIfNeeded({ dataDir: process.argv[3], appVersion: '1.3.4' });",
+  ].join('\n'), require.resolve('../server/services/backup-restore-apply'), f.receipt, f.dataDir],
+  { timeout: 10000, windowsHide: true, encoding: 'utf8' });
+  assert.equal(stopped.status, 53, stopped.stderr);
+  assert.equal(f.read(f.prefs).prefs['vk-theme'], 'light');
+  const status = f.status();
+  assert.equal(status.pending, false);
+  assert.equal(status.pendingClientPrefs, null);
+  assert.equal(status.lastResult.error, 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE');
+  assert.equal(f.read(path.join(f.dataDir, status.lastResult.rollbackDir, 'state.json')).style, 'pulse');
+  f.edit();
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.state(), 'aura');
+  assert.equal(f.dismiss().ok, true);
+  assert.equal(f.status().pendingClientPrefs, null);
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.stage().ok, true);
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.status().pendingClientPrefs.prefs['vk-theme'], 'light');
+});
+
+test('排程清理失敗時，失敗結果也不能在下一次啟動重新套用', (t) => {
+  const f = restoreReplayFixture(t);
+  assert.equal(f.stage().ok, true);
+  f.locked.add(f.plan).add(f.archive);
+  const failure = applyPendingRestoreIfNeeded({
+    dataDir: f.dataDir, appVersion: '1.3.4', fsImpl: f.fsImpl,
+    _beforeWriteHook() { throw new Error('fixture'); },
+  });
+  assert.equal(failure.rolledBack, true);
+  assert.equal(f.status().pending, false);
+  f.edit();
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.dismiss().ok, true);
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.state(), 'aura');
+});
+
+test('成功收據寫不下且偏好鎖住，保留中斷證據，收起通知後也不得套用失敗偏好', (t) => {
+  const f = restoreReplayFixture(t, { clientPrefs: { 'vk-theme': 'light' } });
+  assert.equal(f.stage().ok, true);
+  assert.equal(f.boot().ok, true);
+  const prior = f.read(f.receipt);
+  assert.equal(ackPendingClientPrefs({ dataDir: f.dataDir }).ok, true);
+  f.edit();
+  assert.equal(f.stage().ok, true);
+  // 此時目標原本沒有偏好，鎖住的是第二次匯入剛寫進去的偏好檔。
+  f.locked.add(f.prefs);
+  const outcome = failRestoreRenameFor(f.receipt, f.boot);
+  assert.equal(outcome.error, 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE');
+  assert.equal(f.state(), 'aura');
+  assert.deepEqual(f.read(f.receipt), prior);
+  assert.equal(fs.existsSync(f.plan), true);
+  assert.equal(f.status().lastResult.error, 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE');
+  assert.equal(f.status().pendingClientPrefs, null);
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.dismiss().ok, true);
+  assert.equal(f.status().lastResult, null);
+  assert.equal(f.status().pendingClientPrefs, null);
+  assert.equal(f.boot().applied, false);
+});
+
+test('關閉成功通知後仍可讀到原本已確認的偏好，後續失敗時也能保留', (t) => {
+  const f = restoreReplayFixture(t, { clientPrefs: { 'vk-theme': 'light' } });
+  assert.equal(f.stage().ok, true);
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.dismiss().ok, true);
+  assert.equal(f.status().pendingClientPrefs.prefs['vk-theme'], 'light');
+  assert.equal(f.stage().ok, true);
+  const result = applyPendingRestoreIfNeeded({
+    dataDir: f.dataDir, appVersion: '1.3.4', fsImpl: f.fsImpl,
+    _beforeWriteHook() { throw new Error('fixture'); },
+  });
+  assert.equal(result.rolledBack, true);
+  assert.equal(f.status().pendingClientPrefs.prefs['vk-theme'], 'light');
+  assert.equal(Object.hasOwn(f.status().pendingClientPrefs, 'restoreIdentity'), false);
+  assert.equal(Object.hasOwn(f.status().lastResult, 'prefsIdentity'), false);
+});
+
+test('替換尚未套用的排程時若新計畫寫入中斷，不用舊計畫套用新的 ZIP', (t) => {
+  const f = restoreReplayFixture(t);
+  assert.equal(f.stage().ok, true);
+  assert.equal(Object.hasOwn(f.status().plan, 'archiveSha256'), false);
+  const replacement = f.bundle('facet');
+  assert.throws(() => failRestoreRenameFor(f.plan, () => f.stage(replacement)), /fixture rename error/);
+  assert.deepEqual(fs.readFileSync(f.archive), replacement);
+  const result = f.boot();
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, false);
+  assert.match(result.error, /備份與排程內容不符/);
+  assert.equal(f.state(), 'pulse');
+  assert.equal(f.boot().applied, false);
+  assert.equal(f.stage(replacement).ok, true);
+  assert.equal(f.boot().ok, true);
+  assert.equal(f.state(), 'facet');
 });

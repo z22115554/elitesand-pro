@@ -204,6 +204,51 @@ function searchKeyboardEntry(source, start, end, inputBinding, actionBinding) {
 
 const libraryEntry = readFileSync(join(__dirname, '..', 'public', 'js', 'library-add.js'), 'utf8');
 const liveSlim = readFileSync(join(__dirname, '..', 'public', 'js', 'live-slim.js'), 'utf8');
+
+test('holding Enter in the live field keeps streaming results and never falls through to import', () => {
+  const f = fixture();
+  const url = Object.assign(new EventTarget(), { value: 'fixture query', focus() {} });
+  const searchQuery = new EventTarget();
+  const submit = () => f.start(searchQuery.value);
+  let imports = 0;
+  const start = liveSlim.indexOf('    const routeToSearch = ');
+  const end = liveSlim.indexOf('    // 本機檔案：', start);
+  assert.ok(start >= 0 && end > start);
+  const ctx = {
+    url, searchQuery, searchSubmit: { click: submit }, modeSearch: null, modeLink: null,
+    fetchBtn: new EventTarget(), looksLikeUrl: (text) => text.startsWith('https://'),
+    dom: { ytUrl: url, youtubeSearchQuery: searchQuery },
+    searchYouTube: submit, fetchYouTube: () => { imports++; },
+  };
+  // Register capture first in the fixture so the same Enter can reach the import listener.
+  runInNewContext(liveSlim.slice(start, end), ctx);
+  runInNewContext(cut("  dom.ytUrl.addEventListener('keydown'", '  function postPlaylist'), ctx);
+  runInNewContext(cut("  dom.youtubeSearchQuery?.addEventListener('keydown'", '  dom.ytFetchBtn.addEventListener'), ctx);
+  const enter = (field, repeat = false) => field.dispatchEvent(Object.assign(
+    new Event('keydown', { cancelable: true }), { key: 'Enter', repeat, keyCode: 13 },
+  ));
+  enter(url);
+  f.calls[0].push({ ...page('first'), type: 'results' });
+  for (let i = 0; i < 12; i++) enter(url, true);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.cancels.length, 0);
+  assert.equal(f.calls[0].signal.aborted, false);
+  assert.equal(f.state().results[0].videoId, 'first');
+  assert.equal(imports, 0);
+
+  enter(url);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.cancels.length, 1);
+  enter(searchQuery);
+  enter(searchQuery, true);
+  assert.equal(f.calls.length, 3);
+  url.value = 'https://example.invalid/fixture';
+  enter(url);
+  enter(url, true);
+  assert.equal(imports, 1);
+  f.calls.forEach((call) => call.resolve());
+});
+
 for (const [name, source, start, end, inputBinding, action] of [
   ['combined live field search routing', liveSlim, "    url.addEventListener('keydown'", '    // 本機檔案：',
     (input) => ({ url: input }), 'routeToSearch'],
@@ -467,4 +512,15 @@ test('early results and source labels keep all five locales without changing sel
     assert.equal(await f.tab.locator('#results article:visible > button').textContent(), messages['youtubeSearch.choose']);
   }
   await f.push(0, [music, ordinary], { pending: false, done: true });
+});
+
+test('song library does not restart search on held Enter; a new keypress still submits', () => {
+  const entry = searchKeyboardEntry(libraryEntry, "  input.addEventListener('keydown'",
+    '  // 本機檔案：', (input) => ({ input }), 'submit');
+  const press = (fields) => entry.press({ key: 'Enter', keyCode: 13, ...fields });
+  press({ repeat: false });
+  for (let i = 0; i < 12; i++) press({ repeat: true });
+  assert.equal(entry.count(), 1);
+  press({ repeat: false });
+  assert.equal(entry.count(), 2);
 });

@@ -421,13 +421,13 @@
     if (dualStreamDelay) return;
     stInitChain(); // 確保 stCtx 存在（idempotent，可安全重複呼叫）
     if (!stCtx) return;
-    dualStreamDelay = stCtx.createDelay(1.2); // 手動偏移上限 1000ms，再留給修音的自動對齊（最多 200ms）
+    dualStreamDelay = stCtx.createDelay(1); // 手動偏移，修音的補償另外處理
     dualHeadphoneDelay = stCtx.createDelay(1);
     dualStreamGain = stCtx.createGain();
     dualStreamGain.gain.value = dualStreamVolume;
     dualHeadphoneGain = stCtx.createGain();
     dualHeadphoneGain.gain.value = dualHeadphoneVolume;
-    dualStreamDelay.connect(dualStreamGain);
+    dualBackingMix = connectDualBacking();
     dualStreamMediaDest = stCtx.createMediaStreamDestination();
     dualStreamGain.connect(dualStreamMediaDest);
     dualStreamAudioEl = new Audio();
@@ -450,6 +450,39 @@
     dualHeadphoneDelay.connect(dualHeadphoneGain);
     dualHeadphoneGain.connect(stCtx.destination);
     applyDualSyncOffset(dualSyncOffsetMs);
+  }
+
+  // 手動偏移後再分兩路。固定延遲那路平時也持續收音，切換時只交叉淡化音量。
+  // 若直接滑動 delayTime，35 ms 的變化會讓觀眾聽到伴奏短暫降調、升調。
+  const dualBackingFadeSeconds = 0.020;
+  let dualBackingMix = null, dualBackingDelayMs = 0;
+  function connectDualBacking() {
+    const direct = stCtx.createGain(), delayed = stCtx.createGain();
+    const hold = stCtx.createDelay(0.2);
+    let target = dualBackingDelayMs;
+    hold.delayTime.value = (target || 35) / 1000;
+    direct.gain.value = target ? 0 : 1;
+    delayed.gain.value = target ? 1 : 0;
+    dualStreamDelay.connect(direct);
+    dualStreamDelay.connect(hold);
+    hold.connect(delayed);
+    direct.connect(dualStreamGain);
+    delayed.connect(dualStreamGain);
+    return {
+      get seconds() { return hold.delayTime.value * delayed.gain.value; },
+      set(ms) {
+        if (ms === target) return;
+        target = ms;
+        if (ms && Math.round(hold.delayTime.value * 1000) !== ms) hold.delayTime.value = ms / 1000;
+        const now = stCtx.currentTime;
+        const mix = delayed.gain.value;
+        for (const [gain, from, to] of [[direct.gain, 1 - mix, ms ? 0 : 1], [delayed.gain, mix, ms ? 1 : 0]]) {
+          gain.cancelScheduledValues(now);
+          gain.setValueAtTime(from, now);
+          gain.linearRampToValueAtTime(to, now + dualBackingFadeSeconds);
+        }
+      },
+    };
   }
 
   function dualSinkKey() {
@@ -490,6 +523,9 @@
         if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program', 'enumerate', 'DeviceNotInList');
       }
     }
+    const previouslyAppliedKey = dualSinkAppliedKey;
+    const previousMonitor = stCtx.sinkId;
+    const previousProgram = dualStreamAudioEl.sinkId;
     dualSinkAppliedKey = '';
     dualStreamAudioEl.pause();
     let stage = 'resume';
@@ -497,7 +533,7 @@
       if (stCtx.state === 'suspended') await stCtx.resume();
       if (!current()) return false;
       stage = 'setSinkId';
-      if (headphone && typeof stCtx.setSinkId === 'function') await stCtx.setSinkId(headphone);
+      if (headphone && typeof stCtx.setSinkId === 'function') await setDualMonitorSink(stCtx, headphone, current);
       stage = 'verify';
       if (desktopRouting && stCtx.sinkId !== headphone) return fail('connect', 'monitor', stage, 'SinkMismatch');
     } catch (err) { return fail('connect', 'monitor', stage, errorNameOf(err)); }
@@ -515,7 +551,37 @@
     dualSinkAppliedKey = key;
     routeFailure = null;
     if (typeof lastDualSinkError !== 'undefined') lastDualSinkError = null;
+    // A paused player may not publish another position after a device change.
+    // Only announce a newly confirmed desktop pair or restored physical sink.
+    if (desktopRouting && stCtx.sinkId === headphone && dualStreamAudioEl.sinkId === program &&
+        (previouslyAppliedKey !== key || previousMonitor !== headphone || previousProgram !== program)) {
+      notifyPracticePlayback();
+    }
     return true;
+  }
+
+  const dualMonitorWrites = new WeakMap();
+  function waitForMonitorWrite(promise) {
+    let timer;
+    return Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(Error('Audio device switch timed out'), {name:'TimeoutError'})), 5000);
+    })]).finally(() => clearTimeout(timer));
+  }
+
+  // Only serialize physical writes to the same AudioContext; a blocked program play/enumeration
+  // must not delay returning the monitor to default. Keep actual OS writes tracked after timeout.
+  function setDualMonitorSink(ctx, id, current) {
+    const previous = dualMonitorWrites.get(ctx);
+    let expired = false;
+    const apply = () => { if (!expired && current()) return ctx.setSinkId(id); };
+    const write = previous ? previous.then(apply, apply) : Promise.resolve(apply());
+    dualMonitorWrites.set(ctx, write);
+    const clear = () => { if (dualMonitorWrites.get(ctx) === write) dualMonitorWrites.delete(ctx); };
+    write.then(clear, clear);
+    // The default reset is fire-and-forget. A later enable may fail, but never issue a
+    // late abandoned write or hold the playback readiness gate on an unresponsive reset.
+    if (!previous || id === '') return write;
+    return waitForMonitorWrite(write).catch(error => { expired = true; throw error; });
   }
 
   /**
@@ -584,7 +650,7 @@
     } else {
       // 只有真的關閉雙路模式才拆輸出；一般歌曲播完會保留這條 routing，下一首直接沿用
       // 已 warm 的裝置，不再讓 Windows/Chromium 每首歌重新建立兩條輸出時鐘。
-      ++dualSinkGeneration;
+      const generation = ++dualSinkGeneration;
       dualSinkAppliedKey = '';
       dualSinkPendingKey = '';
       dualSinkReadyPromise = null;
@@ -598,18 +664,19 @@
       }
       if (stGain && stCtx) { try { stGain.connect(stCtx.destination); } catch (e) { /* 靜默 */ } }
       if (vocalsDelay && stCtx) { try { vocalsDelay.connect(stCtx.destination); } catch (e) { /* 靜默 */ } }
-      if (stCtx && typeof stCtx.setSinkId === 'function') { stCtx.setSinkId('').catch(() => { /* 靜默 */ }); }
+      if (stCtx && typeof stCtx.setSinkId === 'function') {
+        setDualMonitorSink(stCtx, '', () => generation === dualSinkGeneration).catch(() => {});
+      }
     }
   }
 
   // 送給觀眾的歌聲因修音而變晚時，觀眾那一路的伴奏跟著延後（毫秒）。由人聲混音自動設定，
   // 不存檔、不改使用者的滑桿；主播耳機不能跟著延後，否則會跟著晚唱，等於沒對齊。
-  let dualBackingDelayMs = 0;
   function setAudienceBackingDelay(ms) {
     const next = Math.max(0, Math.min(200, Number(ms) || 0));
     if (next === dualBackingDelayMs) return;
     dualBackingDelayMs = next;
-    applyDualSyncOffset(dualSyncOffsetMs);
+    if (!isDualAudioClickTestRunning()) dualBackingMix?.set(next);
   }
 
   /** 手動同步偏移（毫秒）。正值延遲主播路、負值延遲觀眾路，跟文件校正 UI 的正負號慣例
@@ -618,10 +685,8 @@
     dualSyncOffsetMs = Math.max(-1000, Math.min(1000, Number(ms) || 0));
     if (!dualStreamDelay || !stCtx) return;
     const sec = Math.abs(dualSyncOffsetMs) / 1000;
-    // 校正兩路時先拿掉自動對齊，否則使用者會把它一起調掉。
-    const backing = isDualAudioClickTestRunning() ? 0 : dualBackingDelayMs / 1000;
     const now = stCtx.currentTime;
-    dualStreamDelay.delayTime.setTargetAtTime((dualSyncOffsetMs < 0 ? sec : 0) + backing, now, 0.05);
+    dualStreamDelay.delayTime.setTargetAtTime(dualSyncOffsetMs < 0 ? sec : 0, now, 0.05);
     dualHeadphoneDelay.delayTime.setTargetAtTime(dualSyncOffsetMs > 0 ? sec : 0, now, 0.05);
   }
 
@@ -635,7 +700,8 @@
   function _emitDualClick() {
     if (!stCtx || !dualClickGain) return;
     try {
-      const t = stCtx.currentTime;
+      // 第一聲也要等修音補償淡出，否則會把自動對齊一起量進去。
+      const t = stCtx.currentTime + (dualBackingDelayMs ? dualBackingFadeSeconds : 0);
       const osc = stCtx.createOscillator();
       const env = stCtx.createGain();
       osc.type = 'square';
@@ -657,15 +723,15 @@
     if (!dualClickGain) { dualClickGain = stCtx.createGain(); dualClickGain.gain.value = 1; }
     try { dualClickGain.disconnect(); } catch (e) { /* 靜默 */ }
     try { dualClickGain.connect(stGain); } catch (e) { /* 靜默 */ }
+    if (dualBackingDelayMs) dualBackingMix.set(0);
     _emitDualClick();
     dualClickTimer = setInterval(_emitDualClick, 1000);
-    if (dualBackingDelayMs) applyDualSyncOffset(dualSyncOffsetMs);
     return true;
   }
   function stopDualAudioClickTest() {
     const wasRunning = isDualAudioClickTestRunning();
     if (dualClickTimer) { clearInterval(dualClickTimer); dualClickTimer = null; }
-    if (wasRunning && dualBackingDelayMs) applyDualSyncOffset(dualSyncOffsetMs);
+    if (wasRunning && dualBackingDelayMs) dualBackingMix.set(dualBackingDelayMs);
     if (dualClickGain) { try { dualClickGain.disconnect(); } catch (e) { /* 靜默 */ } }
     // 播完、遠端停播或輸出異常也可能終止測試，讓設定頁同步按鈕狀態。
     if (wasRunning) window.dispatchEvent(new Event('dual-audio:click-test-stopped'));
@@ -811,6 +877,35 @@
   const practicePlaybackBoundaries = new Set();
   let unsubscribePracticeEngine = null;
 
+  // Correlate a desktop-only missing-file rejection with the local play intent.
+  // This ID is not part of the track, playback state, or any other client's events.
+  AppShared.desktopMissingAudioOwner = (() => {
+    let seq = 0;
+    let owner = null;
+    return {
+      clear() { owner = null; },
+      issue(track, standby) {
+        if (!track.entryId) return null;
+        owner = { attempt: ++seq, entryId: track.entryId, trackId: track.id, standby, used: false };
+        return owner.attempt;
+      },
+      take(data) {
+        const current = owner;
+        if (!current || current.used || current.attempt !== data.desktopMissingAudioAttempt
+            || current.trackId !== data.trackId || current.entryId !== data.entryId) return null;
+        current.used = true;
+        // The rejected standby's pause can publish an empty server cursor before
+        // the newest response. Use the local load plus live row membership.
+        if (loadedTrackEntryId !== current.entryId || AppShared.rendererRecoveryPending || window.PlayerMode?.isActive()
+            || !state.playlist.some(row => row?.entryId === current.entryId && row.id === current.trackId)) return null;
+        return { standby: current.standby, isPlaybackOwner: () => owner === current };
+      },
+    };
+  })();
+  SocketClient.on('connection-change', (connected) => {
+    if (!connected) AppShared.desktopMissingAudioOwner.clear();
+  });
+
   function getPracticePlaybackSnapshot() {
     const engine = typeof SoundTouchEngine !== 'undefined' ? SoundTouchEngine : null;
     const applied = engine && engine.getPlaybackSnapshot ? engine.getPlaybackSnapshot() : null;
@@ -818,8 +913,12 @@
     const valid = !!(track && practiceSourceEntryId === loadedTrackEntryId && stReady && applied && applied.valid);
     const outputLatency = stCtx ? Math.max(0, Number(stCtx.baseLatency) || 0) + Math.max(0, Number(stCtx.outputLatency) || 0) : 0;
     const headphoneDelay = dualRoutingWired && dualHeadphoneDelay ? Math.max(0, dualHeadphoneDelay.delayTime.value || 0) : 0;
+    const sinkId = stCtx?.sinkId;
     return {
       track, valid, audioContext: stCtx,
+      // The playlist may temporarily point at a duplicate row while the
+      // audio source still belongs to the previous one.
+      confirmedEntryId: valid && typeof track.entryId === 'string' && track.entryId === loadedTrackEntryId ? track.entryId : null,
       sourceTime: valid ? applied.sourceTime : 0,
       contextTime: valid ? applied.contextTime : null,
       effectiveContextTime: valid ? applied.effectiveContextTime : null,
@@ -831,7 +930,7 @@
       generation: applied ? applied.generation : 0,
       outputLatencySeconds: outputLatency,
       outputSignature: JSON.stringify([
-        stCtx && typeof stCtx.sinkId === 'string' ? stCtx.sinkId : '',
+        typeof sinkId === 'string' ? sinkId : sinkId?.type === 'none' ? null : '',
         dualAudioModeEnabled, dualHeadphoneDeviceId, dualStreamDeviceId, headphoneDelay,
       ]),
       // WSOLA prefetch is already removed by the worklet output cursor. Only
@@ -1197,6 +1296,7 @@
     setAudioErrorSkipIntent(false);
 
     const notifyServer = options.notifyServer !== false;
+    if (notifyServer) AppShared.desktopMissingAudioOwner?.clear();
     const startTime = Number.isFinite(Number(options.startTime)) ? Math.max(0, Number(options.startTime)) : 0;
 
     const track = playlist[index];
@@ -1392,13 +1492,20 @@
     // 帶上 autoplay：伺服器據此決定 isPlaying 與「是否記入已唱歌單」（待命載入不記錄）
     // 雙路／輸出異常仍要回報待命，不可提前把尚未就緒的輸出視為起播。
     const alreadyAccepted = options.acceptedRelay && !guardedAutoplay && !outputFault;
-    if (notifyServer && !alreadyAccepted) SocketClient.send('play:track', { ...track, autoplay: autoplay && !guardedAutoplay && !outputFault });
+    if (notifyServer && !alreadyAccepted) {
+      const attempt = AppShared.desktopMissingAudioOwner?.issue(track, !autoplay && options.restoreInStandby === true);
+      if (SocketClient.send('play:track', {
+        ...track, autoplay: autoplay && !guardedAutoplay && !outputFault,
+        ...(attempt ? { desktopMissingAudioAttempt: attempt } : {}),
+      }) === false) AppShared.desktopMissingAudioOwner?.clear();
+    }
     // 載入待命時明確告知顯示端「暫停」，否則顯示端會以為在播放而讓歌詞自走
     if (notifyServer && !autoplay) SocketClient.send('play:toggle', false);
     AppShared.renderPlaylist();
   }
 
   function stopPlayback() {
+    AppShared.desktopMissingAudioOwner?.clear();
     setAudioErrorSkipIntent(false);
     christmasVolume?.cancel();
     cancelOutroPauseFinish();
@@ -1532,6 +1639,7 @@
     if (shouldPlay && window.PlayerMode?.isActive()) return;
     if (state.currentTrackIndex === -1) return;
     if (shouldPlay && desktopRouting && outputFault) return renderOutputIssue();
+    AppShared.desktopMissingAudioOwner?.clear();
     if (!shouldPlay || shouldPlay !== isPlaying) setAudioErrorSkipIntent(shouldPlay);
     if (shouldPlay === isPlaying) return; // 已經是這個狀態了（多半是自己剛送出指令的回音），不重複觸發
     // 立刻同步鎖定狀態，不要等 SoundTouch 非同步 decode 完才設——否則 decode 那幾百毫秒的空窗期，
@@ -1541,7 +1649,8 @@
     isPlaying = shouldPlay;
     cancelOutroPauseFinish();
     if (window.AppBgm) window.AppBgm.syncWithPlayback(shouldPlay, 'pause');
-    globalThis.VocalScenes?.syncWithPlayback(shouldPlay, 'pause', currentLoadedTrack());
+    // updatePlayButton synchronizes the mixer when playback starts or pauses.
+    // The request alone can still be waiting for decoding or an output device.
     if (shouldPlay && !(desktopRouting && dualAudioModeEnabled)) markLocalTrackPlayed(state.playlist[state.currentTrackIndex]);
     if (!shouldPlay) {
       // 兩條鏈都停。只停「當前那條」的話，另一條若因載入競態還在跑，
@@ -1928,12 +2037,26 @@
 
   // Phase 5: 音訊錯誤處理
   audioPlayer.addEventListener('error', () => {
-    // 停播清空 src 可能觸發 error；只忽略空來源，不吞掉下一首真的讀取失敗。
-    if (!audioPlayer.getAttribute('src')) return;
+    // 停播清空 src 可能觸發 error；不吞掉下一首真的讀取失敗。
+    const source = audioPlayer.getAttribute('src');
     const error = audioPlayer.error;
-    if (error) {
-      handleAudioError(error, 'media');
+    if (!source || !error) return;
+    // SoundTouch 與備援元素分開載入音檔。只在目前曲的主軌已確認正常起播，
+    // 且元素確實靜音、暫停待命時，將備援讀取錯誤記為診斷（不可誤停雙路／人聲）。
+    if (audioPlayer.muted && audioPlayer.paused && isPlaying && stActive()
+        && currentLoadedTrack() && !currentEntryUsesSingleOutput() && loadedMasterFilename
+        && source === `/audio/${encodeURIComponent(loadedMasterFilename)}`
+        && SoundTouchEngine.isPlaying()) {
+      const clock = SoundTouchEngine.getPlaybackSnapshot?.();
+      // Worklet 約每 23ms 回報一次；超過 1 秒或 context 已停就不能當作主軌仍正常。
+      if (clock?.valid && clock.playing && clock.audioContext?.state === 'running'
+          && Number.isFinite(clock.contextTime) && Number.isFinite(clock.effectiveContextTime)
+          && Math.abs(clock.contextTime - clock.effectiveContextTime) <= 1) {
+        console.warn('[Playback] Inactive fallback audio error:', error.code);
+        return;
+      }
     }
+    handleAudioError(error, 'media');
   });
 
   function setAudioErrorSkipIntent(allowed) {
@@ -2928,6 +3051,10 @@
       node.connect(target.destination); // worklet 的輸出固定為零
     }
 
+    function notifyPracticeSinkChange(ctx, wasNone) {
+      if (ctx === stCtx && wasNone !== (ctx.sinkId?.type === 'none')) notifyPracticePlayback();
+    }
+
     async function restore(s) {
       clearInterval(s.timer);
       s.live = false;
@@ -2935,11 +3062,14 @@
       if (s.converter) await s.converter.close().catch(() => {});
       let failed = false;
       for (const [ctx, previous] of s.sinks) {
-        try { await ctx.setSinkId(previous); }
+        const wasNone = ctx.sinkId?.type === 'none';
+        let restored = false;
+        try { await ctx.setSinkId(previous); restored = true; }
         catch (_) {
           failed = true;
-          try { await ctx.setSinkId(''); } catch (_) {}
+          try { await ctx.setSinkId(''); restored = true; } catch (_) {}
         }
+        if (restored) notifyPracticeSinkChange(ctx, wasNone);
       }
       session = null;
       if (failed) throw Error(vx('analysis.restore', '無法恢復原本的音訊輸出，請確認裝置連線。'));
@@ -2947,7 +3077,9 @@
 
     async function connect(s) {
       // 等待上一次雙路裝置切換結束，避免晚到的 setSinkId 覆蓋無聲裝置。
-      await dualSinkApplyChain;
+      const monitorWrite = stCtx && dualMonitorWrites.get(stCtx);
+      if (monitorWrite) await waitForMonitorWrite(Promise.all([dualSinkApplyChain, monitorWrite.catch(() => {})]));
+      else await dualSinkApplyChain;
       if (dualAudioModeEnabled || dualRoutingWired) throw Error(vx('analysis.disableDual', '請先關閉雙路輸出，再開啟獨佔監聽。'));
       if (!stInitChain()) throw Error(vx('analysis.output', '無法建立聲嶼音樂輸出，請使用一般監聽。'));
       initAudioProcessorOnce();
@@ -2955,9 +3087,12 @@
       await tap(s, AudioProcessor.getMusicOutputs(), false);
       for (const {ctx} of s.routes) {
         if (s.sinks.has(ctx)) continue;
+        const wasNone = ctx.sinkId?.type === 'none';
         s.sinks.set(ctx, ctx.sinkId || '');
         await ctx.setSinkId({type:'none'});
         if (ctx.sinkId?.type !== 'none') throw Error(vx('analysis.release', '播放器無法釋放耳機，請使用一般監聽。'));
+        // Paused worklets need not publish a new playback position on a sink change.
+        notifyPracticeSinkChange(ctx, wasNone);
         if (ctx.state === 'suspended') await ctx.resume();
       }
       if (s.converter?.state === 'suspended') await s.converter.resume();
@@ -3069,7 +3204,7 @@
   // 觀眾那一路目前實際延後多少（毫秒）。只有雙路真的接上，且同步偏移為負值或正在對齊修音時才大於 0；
   // 讀節點的實際值，不讀設定；單路、退回單路，或改用不經過這些節點的一般播放器時都是 0。
   AppShared.getStreamDelayMs = () =>
-    (stActive() && dualRoutingWired && dualStreamDelay ? Math.max(0, dualStreamDelay.delayTime.value || 0) * 1000 : 0);
+    (stActive() && dualRoutingWired && dualStreamDelay ? Math.max(0, dualStreamDelay.delayTime.value + dualBackingMix.seconds) * 1000 : 0);
   AppShared.getPlaybackPositionMs = () => {
     const sec = stActive()
       ? (SoundTouchEngine.getProjectedTime ? SoundTouchEngine.getProjectedTime() : SoundTouchEngine.getTime())
@@ -3090,7 +3225,10 @@
   };
   AppShared.requestPlayback = requestPlayback;
   AppShared.cancelOutroPauseFinish = cancelOutroPauseFinish;
-  AppShared.cancelAudioErrorSkip = () => setAudioErrorSkipIntent(false);
+  AppShared.cancelAudioErrorSkip = () => {
+    AppShared.desktopMissingAudioOwner.clear();
+    setAudioErrorSkipIntent(false);
+  };
   AppShared.adjustVolume = adjustVolume;
   AppShared.toggleMute = toggleMute;
   AppShared.restorePlaybackState = restorePlaybackState;

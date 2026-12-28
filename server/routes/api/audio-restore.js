@@ -17,6 +17,7 @@ const requirePin = require('../../middleware/require-pin');
 const { downloadsDir } = require('../../utils/app-paths');
 const libraryStore = require('../../services/library-store');
 const audioRestore = require('../../services/audio-restore');
+const { beginLocalAudioUpload } = require('../../services/media-storage');
 const { extractVideoId } = require('../../utils/youtube-url');
 const { createLogger } = require('../../utils/logger');
 
@@ -79,7 +80,7 @@ function relinkExisting(trackId, result) {
 
 function discard(file) {
   if (!file?.path) return;
-  fs.promises.unlink(file.path).catch((err) => {
+  return fs.promises.unlink(file.path).catch((err) => {
     if (err.code !== 'ENOENT') log.warn(`無法清理重新匯入的暫存檔 ${path.basename(file.path)}: ${err.message}`);
   });
 }
@@ -99,42 +100,64 @@ function hasEmptyWaveData(bytes) {
   return false;
 }
 
-router.post('/library/:id/reattach', requirePin, (req, res, next) => {
-  upload.single('file')(req, res, (err) => {
-    if (err) return res.status(err.status || 400).json({ ok: false, code: 'INVALID_FILE', error: err.message });
-    next();
+const parseReattachUpload = upload.single('file');
+
+function receiveReattachUpload(req, res, next) {
+  const release = beginLocalAudioUpload();
+  if (!release) return res.status(409).json({
+    ok: false,
+    code: 'MEDIA_MIGRATION_RESTART_REQUIRED',
+    error: '媒體位置已變更，重新啟動後再匯入音檔',
   });
-}, async (req, res) => {
+
+  try {
+    parseReattachUpload(req, res, (err) => {
+      if (err) {
+        // Multer has finished rolling back an invalid or disconnected upload.
+        release();
+        return res.status(err.status || 400).json({ ok: false, code: 'INVALID_FILE', error: err.message });
+      }
+      // The file is in the old downloadsDir until validation/cleanup or restore finalization.
+      req.releaseLocalAudioUpload = release;
+      return next();
+    });
+  } catch (err) {
+    release();
+    return next(err);
+  }
+}
+
+router.post('/library/:id/reattach', requirePin, receiveReattachUpload, async (req, res) => {
   const trackId = String(req.params.id || '');
   const file = req.file;
   try {
     const entry = libraryStore.peekEntry(trackId);
-    if (!entry) { discard(file); return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: '這首歌已不在媒體庫裡' }); }
+    if (!entry) { await discard(file); return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: '這首歌已不在媒體庫裡' }); }
     if (!file) return res.status(400).json({ ok: false, code: 'NO_FILE', error: '請選擇一個音訊檔案' });
     if (entry.filename && libraryStore.audioExists(entry.filename)) {
-      discard(file);
+      await discard(file);
       return res.status(409).json({ ok: false, code: 'AUDIO_NOT_MISSING', error: '這首歌的音檔還在，不需要重新匯入' });
     }
-    function unreadable() {
-      discard(file);
+    async function unreadable() {
+      await discard(file);
       log.warn('重新匯入無法讀取的音訊檔案 [UNREADABLE_AUDIO]');
       return res.status(400).json({ ok: false, code: 'UNREADABLE_AUDIO', error: '無法讀取這個音訊檔案' });
     }
-    if (file.size === 0) return unreadable();
+    if (file.size === 0) return await unreadable();
     let duration = 0;
     try {
       const metadata = await parseMusicFile(file.path);
       duration = Number(metadata?.format?.duration) || 0;
       if (!duration && metadata?.format?.container === 'WAVE' && file.size <= 64 * 1024
-        && hasEmptyWaveData(await fs.promises.readFile(file.path))) return unreadable();
+        && hasEmptyWaveData(await fs.promises.readFile(file.path))) return await unreadable();
     } catch (error) {
-      return unreadable();
+      return await unreadable();
     }
     const check = audioRestore.compareDuration(entry.duration, duration);
     const confirmed = req.body?.confirmDurationMismatch === '1' || req.body?.confirmDurationMismatch === 'true';
     if (check.mismatch && !confirmed) {
       // 長度差太多多半是選錯檔：先不掛回，讓使用者確認。檔案刪掉，確認後重新送一次。
-      discard(file);
+      await discard(file);
       return res.status(409).json({
         ok: false,
         code: 'DURATION_MISMATCH',
@@ -154,9 +177,11 @@ router.post('/library/:id/reattach', requirePin, (req, res, next) => {
     });
     return res.json({ ok: true, restore });
   } catch (error) {
-    discard(file);
+    await discard(file);
     log.error(`重新匯入音檔失敗 id=${trackId}`, error);
     return res.status(500).json({ ok: false, code: 'REATTACH_FAILED', error: '重新匯入失敗' });
+  } finally {
+    req.releaseLocalAudioUpload?.();
   }
 });
 

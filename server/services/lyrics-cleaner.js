@@ -284,14 +284,31 @@ function cleanLyrics(lines, opts = {}) {
   // 5) 相鄰完全重複行（同文字且時間相近 <1.2s，多為來源重複殘留；不砍正常副歌重複）
   if (o.dedupe) {
     const deduped = [];
+    let runEnd = 0;
+    let keepSubtitleRun = false;
     for (let i = 0; i < out.length; i++) {
       const l = out[i];
+      if (o.keepSeparatedSubtitleCues && i === runEnd) {
+        // Treat a run of matching subtitle text as one unit. Keeping only part of
+        // a mixed run could shift the dedupe baseline and silently lose a later cue.
+        runEnd = i + 1;
+        keepSubtitleRun = true;
+        while (l && typeof l.text === 'string' && l.text.trim() !== '' && out[runEnd]?.text === l.text) {
+          const previousCue = out[runEnd - 1];
+          const nextCue = out[runEnd];
+          keepSubtitleRun = keepSubtitleRun && Number.isFinite(previousCue.time) && Number.isFinite(nextCue.time)
+            && Number.isFinite(previousCue.duration) && Number.isFinite(nextCue.duration)
+            && previousCue.duration > 0 && nextCue.duration > 0
+            && previousCue.time + previousCue.duration < nextCue.time;
+          runEnd++;
+        }
+      }
       const prev = deduped[deduped.length - 1];
       if (
         prev && l && typeof l.text === 'string' && typeof prev.text === 'string' &&
         l.text === prev.text && l.text.trim() !== '' &&
         typeof l.time === 'number' && typeof prev.time === 'number' &&
-        Math.abs(l.time - prev.time) < 1200
+        Math.abs(l.time - prev.time) < 1200 && !keepSubtitleRun
       ) {
         // 不同聲部可能在同一拍唱同一句或緊接著回唱。只放行獨立的一對，
         // 避免改變連續三句以上的去重基準，反而丟掉原本會保留的下一句。

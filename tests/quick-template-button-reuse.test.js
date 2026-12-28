@@ -232,3 +232,143 @@ test('重連時只有確定同步為空清單才解除綁定，略過省略或�
   f.notify('state:sync', { playlist: [], currentTrack: null });
   assert.equal(f.song.hidden, true);
 });
+
+function reconnectMemoryFixture() {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  function slice(file, start, end) {
+    const body = read(file);
+    const from = body.indexOf(start);
+    const to = body.indexOf(end, from + start.length);
+    assert.ok(from >= 0 && to > from, file + ': ' + start);
+    return body.slice(from, to);
+  }
+  const serverRow = { id: 'one', entryId: 'one#1', title: 'one', lyricTemplate: 'classic' };
+  const other = { id: 'two', entryId: 'two#2', title: 'two', lyricTemplate: 'facet' };
+  const sent = [], errors = [], reloads = [], fallback = [], socketEvents = new Map(), windowEvents = new Map(), timers = new Map();
+  const song = { hidden: true }, songName = { textContent: '' };
+  let clickClear, receive, timer = 0, persists = 0;
+  const serverHandlers = new Map();
+  vm.runInNewContext(slice('server/routes/handlers/playback.js', "  socket.on('track-template:set'", '  // 文字PV'), {
+    socket: { on(name, handler) { serverHandlers.set(name, handler); } },
+    trackTemplate: new Map([['one', 'classic'], ['two', 'facet']]),
+    playState: { playlist: [serverRow, other], currentTrack: serverRow },
+    io: {}, emitToControlClients: (_io, name, data) => receive(name, data),
+    persistState() { persists++; }, LYRIC_TEMPLATES: ['classic', 'pulse', 'facet'],
+  });
+  const window = {
+    addEventListener(name, handler) { windowEvents.set(name, handler); },
+    LyricTemplates: { available: () => ['classic', 'pulse', 'facet'], current: () => 'classic',
+      select(id, options) { fallback.push([id, options.user]); return 'ok'; } },
+  };
+  const context = vm.createContext({
+    window, sent, errors, reloads, console: { log() {}, warn() {}, error(message, error) { throw error || new Error(message); } },
+    document: { querySelectorAll: () => [],
+      getElementById: (id) => ({
+        'template-memory-song': song,
+        'template-memory-song-name': songName,
+        'template-memory-clear': { addEventListener(_name, fn) { clickClear = fn; } },
+      }[id] || null) },
+    localStorage: { getItem: (key) => key.includes('templateMemory') ? JSON.stringify({ enabled: true, base: 'pulse' }) : null },
+    requestAnimationFrame: () => 1,
+    setTimeout(fn) { timers.set(++timer, fn); return timer; },
+    clearTimeout(id) { timers.delete(id); },
+    io: () => ({
+      on(name, handler) { socketEvents.set(name, handler); }, onAny(handler) { receive = handler; },
+      emit(name, ...args) { if (name === 'track-template:set') sent.push(args); },
+    }),
+  });
+  vm.runInContext([
+    read('public/js/playlist-state.js'), 'const PlaylistState = window.PlaylistState;',
+    read('public/js/socket-client.js'),
+    slice('public/js/app.js', '  let playlist = [];', '  // 對外暴露當前歌曲'),
+    `let loadedTrackEntryId = 'one#1', isPlaying = true, lastRecoverySignature = null;
+     function playTrack(index) { reloads.push(index); }
+     function seekLoadedTrack() {}
+     function renderLyricsPreview() {}
+     const dom = {};`,
+    slice('public/js/app-playback.js', '  function restorePlaybackState(', '  function updatePlayButton('),
+    `const AppShared = window.AppShared = { state: {}, restorePlaybackState, applyPitchAndSpeed() {} };
+     const state = AppShared.state;
+     Object.defineProperties(state, { playlist: { get: () => playlist }, currentTrackIndex: { get: () => currentTrackIndex } });`,
+    slice('public/js/app.js', "  SocketClient.on('state:sync'", "  SocketClient.on('playlist:update'"),
+    source,
+    "SocketClient.on('operation:error', (data) => errors.push(data)); SocketClient.init('controller');",
+  ].join('\n'), context);
+  const connect = () => socketEvents.get('connect')();
+  const sync = () => receive('state:sync', {
+    playlist: [{ ...serverRow }, { ...other }], currentTrack: { ...serverRow }, currentTime: 8, currentTrackStarted: true,
+  });
+  const load = (row) => windowEvents.get('track:loaded')({ detail: { track: { ...row } } });
+  connect();
+  sync();
+  load(serverRow);
+  fallback.length = 0;
+  return {
+    song, songName, errors, fallback, reloads, serverRow, other, sent, get persists() { return persists; },
+    get local() { return window.AppShared.state.playlist[0].lyricTemplate; },
+    clear() { if (!song.hidden) clickClear(); },
+    offline: () => socketEvents.get('disconnect')('fixture'),
+    reconnect() { connect(); sync(); },
+    loadOther: () => load(other),
+    save: (index) => serverHandlers.get('track-template:set')(...sent[index]),
+    reply: (index, result) => sent[index][1](result),
+    push: (trackId, template) => receive('track-template:update', { trackId, template }),
+    timeout() { [...timers.values()].forEach((fn) => fn()); },
+  };
+}
+
+test('a definitely unsent clear keeps the only retry control through an ordinary same-entry reconnect', () => {
+  const f = reconnectMemoryFixture();
+  f.offline();
+  f.clear();
+  assert.deepEqual(f.fallback, [['pulse', false]], 'the immediate visible fallback is unchanged');
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.persists, 0);
+  assert.equal(f.serverRow.lyricTemplate, 'classic');
+  assert.equal(f.errors.length, 1);
+  assert.equal(f.errors[0].event, 'track-template:set');
+  f.reconnect();
+  assert.deepEqual(f.reloads, [], 'the ordinary current-entry state restore does not load again');
+  assert.equal(f.local, 'classic');
+  assert.equal(f.song.hidden, false, 'the same song can still reach its clear action');
+  f.clear();
+  f.clear();
+  assert.equal(f.sent.length, 1, 'a second click does not duplicate the same pending clear');
+  assert.equal(f.song.hidden, false);
+  f.save(0);
+  assert.equal(f.persists, 1);
+  assert.equal(f.local, null);
+  assert.equal(f.serverRow.lyricTemplate, null);
+  assert.equal(f.song.hidden, true);
+});
+
+test('a rejection or unanswered clear leaves authority and the action intact; a later push may confirm it', () => {
+  const f = reconnectMemoryFixture();
+  f.clear();
+  f.reply(0, { ok: false, error: 'REJECTED' });
+  assert.equal(f.local, 'classic');
+  assert.equal(f.song.hidden, false);
+  f.clear();
+  f.timeout();
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.errors.length, 1);
+  assert.equal(f.local, 'classic');
+  assert.equal(f.song.hidden, false);
+  f.push('one', null);
+  assert.equal(f.local, null);
+  assert.equal(f.song.hidden, true);
+  f.reply(1, { ok: true, trackId: 'one', template: null });
+  assert.equal(f.sent.length, 2, 'neither a timeout nor a push automatically retries');
+});
+
+test('the confirmed clear of the previous song does not hide the next song’s remembered template', () => {
+  const f = reconnectMemoryFixture();
+  f.clear();
+  f.loadOther();
+  f.save(0);
+  assert.equal(f.serverRow.lyricTemplate, null);
+  assert.equal(f.other.lyricTemplate, 'facet');
+  assert.equal(f.song.hidden, false);
+  assert.equal(f.songName.textContent, 'facet');
+  assert.deepEqual(f.fallback, [['pulse', false], ['facet', false]]);
+});

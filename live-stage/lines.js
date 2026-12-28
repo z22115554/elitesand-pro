@@ -4,7 +4,7 @@
 const lineOverrides=new Map();
 const pvPartNames={
  inkStyle:['合成手法',['side','gleam','peel','slats','print','relay','tide',...spatialChoices.map(x=>x[0])],'原排版|光筆掃字|立體翻頁|交錯百葉|雙色套印|上下句接唱|波紋字浪|'+spatialChoices.map(x=>x[1]).join('|')],
- layout:['排版',pvBank.layouts,'混合排版|單行聚焦|折頁|階梯放大|置中|大字直排|弧線|直排|首字放大|錯行|階梯|換行推進|橫直交錯|主角詞特寫|斜向|詞級分鏡|楔形|漢字聚焦|基線變化'],
+ layout:['排版',pvBank.layouts,'混合排版|單行聚焦|折頁|階梯放大|置中|大字直排|弧線|直排|首字放大|錯行|階梯|換行推進|橫直交錯|主角詞特寫|斜向|詞級分鏡|插隊排字|漢字聚焦|基線變化'],
  enter:['進場',pvBank.enter,'逐字淡入|上升揭幕|收字距|提前聚攏|擦入|左移|縮放|波浪|墨染顯影|右移|描邊填滿|下落揭幕|拉開字距|逐詞砸入|分割合攏|斜擦|翻面|斜切|彈入|快門|落印|展開|骨牌橫翻|百葉開啟|彈簧定位|滾入|虹膜展開|隨機逐字|折入|縱軸翻面'],
  hold:['停留',pvBank.hold,'呼吸|浮動|字距呼吸|漂移|搖曳|緩推|靜止|脈動|波浪|長音放大|心跳|傾斜|橫向波動|慢旋|流動色彩|節拍伸縮'],
  exit:['退場',pvBank.exit,'擦去|下沉|升起|縮小|字距散開|句尾定格|漂散|右移|斜擦|拉遠|摺疊|分離|百葉閉合|虹膜收束|翻轉離場|波浪退出'],
@@ -13,7 +13,7 @@ const pvPartNames={
  treat:['字面效果',['none','underline','italic','bracketsQuote','outline','hardShadow','gradientV'],'純色|底線|斜體|引號|輪廓|硬陰影|漸層']
 };
 PVVariety.extendLineChoices(pvPartNames);
-let editingLine=0;
+let editingLine=0,pinnedEditLine=false,lineArtworkDirty=false;
 function lineToken(c){const l=track.lines[c.line];return l.time+'|'+l.text}
 function applyTextEdit(rec){
  const c=rec.cut,patch=lineOverrides.get(lineToken(c));
@@ -54,17 +54,22 @@ function applyTextEdit(rec){
 function switchSheet(text){
  $('cueSheet').hidden=text;$('textSheet').hidden=!text;
  press('shotTab',!text);press('textTab',text);
- if(text)selectLineAt(audio.currentTime);
+ if(text)selectLineAt(audio.currentTime,true);
  invalidate()
 }
 function populateLines(){
  fill($('lineSelect'),authored.map(({cut:c},i)=>[i,(lineOverrides.has(lineToken(c))?'• ':'')+fmt(c.start)+'　'+track.lines[c.line].text]));
  $('lineSelect').value=editingLine
 }
-function selectLineAt(t){
+function selectLineAt(t,follow=false){
+ if(follow)pinnedEditLine=false;
+ if(pinnedEditLine)return;
  selectLine(Math.max(0,authored.findLastIndex(r=>r.cut.start<=t+.001)),false)
 }
 function selectLine(i,jump=true){
+ // The hosted clock is read-only. Picking a line pins its editor, not the live picture.
+ if(jump&&window.StageHost?.active)pinnedEditLine=true;
+ $('lineEditHint').hidden=!pinnedEditLine;
  editingLine=clamp(i,0,authored.length-1);
  const {cut:c,defaults}=authored[editingLine],patch=lineOverrides.get(lineToken(c));
  $('lineSelect').value=editingLine;
@@ -84,14 +89,18 @@ function selectLine(i,jump=true){
        if(k==='treat'&&!PVVariety.compatible(J.LAYOUTS[c.layout],id))return false;
        return PVVariety.timedOK(id,c.__esTl)
      });
-     fill(picker,[['','自動'],...entries]);
+     // A new line length can have exactly the same compatible layouts.
+     // Keep the live option nodes (and their localized names) in that case.
+     const current=picker.options;
+     if(k!=='layout'||current.length!==entries.length+1||current[0].value!==''||
+       entries.some(([id],i)=>current[i+1].value!==id))fill(picker,[['','自動'],...entries]);
      picker.dataset.availability=key
    }
    const name=PVLabels[k]?.[defaults[k]]||labels.split('|')[ids.indexOf(defaults[k])];
    picker.options[0].text='自動 · '+(name||'隨段落');
    picker.value=patch?.[k]||''
  }
- if(jump){
+ if(jump&&!window.StageHost?.active){
    audio.pause();audio.currentTime=mix(c.start,c.end,.48);
    const shot=atShot(audio.currentTime);
    if(shot!==selectedShot)chooseCue(shot,false);
@@ -105,7 +114,10 @@ function updateLine(clear=false){
  }
  if(Object.keys(patch).length)lineOverrides.set(key,patch);else lineOverrides.delete(key);
  r.modeLevel=null;styleLetter(r,preparedLevel);
- populateLines();selectLine(editingLine);
+ populateLines();selectLine(editingLine,!window.StageHost?.active);
+ // Hosted editing never moves the read-only song clock. Refresh the
+ // current artwork once, even while playback is paused at the same time.
+ lineArtworkDirty=true;invalidate();
  if(!params.has('demo'))try{
    localStorage.setItem(cueKey+'.letters',JSON.stringify([...lineOverrides]))
  }catch{print('lineStatus','僅本次有效')}
@@ -113,7 +125,7 @@ function updateLine(clear=false){
 function previewLine(t){
  const c=$('textSwatch').getContext('2d');
  c.clearRect(0,0,c.canvas.width,c.canvas.height);
- if(!audio.paused){
+ if(!audio.paused&&!pinnedEditLine){
    const i=authored.findLastIndex(r=>r.cut.start<=t);
    if(i>=0&&editingLine!==i)selectLine(i,false)
  }
@@ -135,8 +147,12 @@ function setupLinePanel(){
  populateLines();
  on('textTab',()=>switchSheet(true));on('shotTab',()=>switchSheet(false));
  on('prevLine',()=>selectLine(editingLine-1));on('nextLine',()=>selectLine(editingLine+1));
- on('findLine',()=>selectLineAt(audio.currentTime));
+ on('findLine',()=>selectLineAt(audio.currentTime,true));
  $('lineSelect').onchange=e=>selectLine(+e.target.value);
  on('resetLine',()=>updateLine(true));
- on('audition',()=>{audio.currentTime=authored[editingLine].cut.start;playSong()})
+ // Audition uses the local audio player, not the read-only hosted clock.
+ const hosted=!!window.StageHost?.active;
+ $('audition').hidden=hosted;
+ $('lineAuditionHint').hidden=!hosted;
+ if(!hosted)on('audition',()=>{audio.currentTime=authored[editingLine].cut.start;playSong()})
 }

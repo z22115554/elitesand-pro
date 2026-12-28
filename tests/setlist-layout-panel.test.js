@@ -115,6 +115,54 @@ test('排版期間晚到的 OBS 尺寸只更新資料，兩個預覽都在退出
   assert.equal(ui.size(), '1920px×320px', '已有明確選擇時，照原規則不讓 OBS 猜測覆蓋');
 });
 
+test('明確選擇 OBS 實際尺寸，場景暫無歌單來源後恢復跟隨', () => {
+  const ui = previewSizeFixture();
+  ui.setObs({ w: 600, h: 960 });
+  ui.click('portrait');
+  ui.click('obs');
+  assert.equal(ui.size(), '600px×960px');
+  ui.setObs(null);
+  assert.equal(ui.size(), '1920px×1080px');
+  for (let host = 0; host < 2; host++) {
+    assert.equal(ui.radio('obs', host), undefined);
+    assert.equal(ui.selected('16x9', host), true);
+    assert.equal(ui.radio('16x9', host).tabIndex, 0);
+  }
+  ui.setObs({ w: 800, h: 1200 });
+  assert.equal(ui.size(), '800px×1200px');
+  for (let host = 0; host < 2; host++) {
+    assert.equal(ui.selected('obs', host), true);
+    assert.equal(ui.radio('obs', host).tabIndex, 0);
+  }
+});
+
+test('暫無 OBS 歌單來源時新選的固定尺寸優先', () => {
+  const ui = previewSizeFixture();
+  ui.setObs({ w: 600, h: 960 });
+  ui.click('obs');
+  ui.setObs(null);
+  ui.click('small');
+  ui.setObs({ w: 800, h: 1200 });
+  assert.equal(ui.size(), '640px×480px');
+  assert.equal(ui.selected('small', 0), true);
+  assert.equal(ui.selected('small', 1), true);
+});
+
+test('排版期間仍用固定畫布，退出才恢復明確選擇的 OBS 尺寸', () => {
+  const ui = previewSizeFixture();
+  ui.setObs({ w: 600, h: 960 });
+  ui.click('obs');
+  ui.edit(true);
+  ui.setObs(null);
+  ui.setObs({ w: 800, h: 1200 });
+  assert.equal(ui.size(), '1920px×1080px');
+  assert.equal(ui.selected('16x9'), true);
+  assert.equal(ui.radio('obs').disabled, true);
+  ui.edit(false);
+  assert.equal(ui.size(), '800px×1200px');
+  assert.equal(ui.selected('obs'), true);
+});
+
 test('schema：面板框四個欄位預設 0＝填滿來源，伺服器驗證會夾在合法範圍、壞值忽略', () => {
   const d = schema.getDefaultStyle();
   assert.deepEqual([d.panelX, d.panelY, d.panelW, d.panelH], [0, 0, 0, 0]);

@@ -3,6 +3,9 @@
 // when the green and red buses point to the same physical camera.
 const FlyDesk=(()=>{
  const slotsKey='live-stage.memories.v2';
+ const loadedKeyInputs=new Set();
+ // Only camera-only recalls have no inherited AUX/trim to disambiguate from later manual edits.
+ const recalledCameras=new WeakMap();
  const state={drafts:{},pending:null,preview:null,program:null,record:false,editKey:false,interlude:false};
  const optsForMemory=['transition','seconds','opacity','keySrc','keyBlend','light','wall','led','ledSrc','showPalette','fx','atmosphere','typeStyle','wallSrc'];
  const names=['疊影','前景','歌詞','外部'];
@@ -85,6 +88,9 @@ const FlyDesk=(()=>{
  }
  function recall(i){
    const p=memory[i];if(!p||!okCue())return;
+   if(!hasStill&&[1,3].some(j=>p.fx[j].value>0&&p.fx[j].alpha>0&&p.fx[j].src==='still')){
+     notice('這個記憶格用到定格畫面，請先按「擷取 PGM」再叫用。');return
+   }
    if(!channels.includes(p.cam)||!p.fx.every((l,j)=>!l.value||l.src!=='media'||videos()?.get(j)||j===3&&videos()?.hasPage())||
       p.fx[0].value&&p.fx[0].src!=='media'&&!channels.includes(p.settings.keySrc)||
       p.fx.some((l,j)=>l.value&&j>0&&typeof l.src==='number'&&!channels.includes(l.src))||
@@ -92,6 +98,7 @@ const FlyDesk=(()=>{
    if(dispatch.once)dispatch.once=false;
    state.drafts={};assignCamera(true,p.cam);
    state.pending=copy(p);state.pending.slot=i;state.preview=copy(p.trim);
+   if(!p.aux&&!p.trim)recalledCameras.set(state.pending,rigs[bus.pv]);
    layers.auxPV=p.aux;layers.preview='raw';layers.next=baseLayers().next;
    bus.transition=p.settings.transition;readLayer();update();invalidate();
    if($('memoryMode').value==='auto')take(true)
@@ -112,6 +119,13 @@ const FlyDesk=(()=>{
  }
  function cancelPending(){
    if(state.pending){state.pending=null;bus.transition=opts.transition;update()}
+ }
+ function removedCamera(i){
+   const p=state.pending;
+   if(!p||session.play||bus.pv!==i||recalledCameras.get(p)!==rigs[i])return;
+   state.pending=null;
+   if(bus.transition===p.settings.transition)bus.transition=opts.transition;
+   update()
  }
  function source(i,l){
    if(l.src==='media')return videos()?.get(i);
@@ -293,6 +307,14 @@ const FlyDesk=(()=>{
      const {index:i,ready}=e.detail;
      if(i===4){if(!ready&&state.interlude)$('cover').click();$('cover').disabled=!ready;return}
      if(![0,1,3].includes(i))return;
+     const retired=!ready&&loadedKeyInputs.delete(i);
+     if(ready)loadedKeyInputs.add(i);
+     const p=state.pending;
+     // A retired input cannot arm a later replacement via an idle recalled copy.
+     // Leave storage, transitions already in progress and unrelated layers alone.
+     if(retired&&p?.fx[i].src==='media'&&p.fx[i].value&&!bus.run&&!bus.level&&!session.play){
+        p.fx[i].src=i?1:p.settings.keySrc;p.fx[i].value=0
+     }
      layers.fx[i].src=ready?'media':(i?1:opts.keySrc);
      if(!ready)setLayer(i,0);readLayer();syncTools();invalidate()
    });
@@ -348,18 +370,27 @@ const FlyDesk=(()=>{
    $('keys').querySelector('h2').textContent='圖層';
    const sizePanel=()=>{
      if(view!=='pro')return;
+     // The KEY detail editor is fixed and may have been dragged to another edge.
+     // Keep its existing position whenever there is still room after resizing.
+     if(pop.matches(':popover-open')){
+       const r=pop.getBoundingClientRect();
+       const x=clamp(r.left,0,Math.max(0,innerWidth-r.width));
+       const y=clamp(r.top,0,Math.max(0,innerHeight-r.height));
+       if(x!==r.left)pop.style.left=x+'px';
+       if(y!==r.top)pop.style.top=y+'px'
+     }
      const space=Math.max(177,innerHeight-$('sources').getBoundingClientRect().bottom-23);
      $('workFloat').style.maxHeight=space+'px'
    };
    const ro=new ResizeObserver(sizePanel);ro.observe($('deck'));window.addEventListener('resize',sizePanel);
    $('deskRescue').addEventListener('click',()=>{if(rescueBust.active){state.interlude=false;press('cover',false);print('cover','全螢幕插播')}});
    $('pvMode').addEventListener('change',()=>{state.editKey=false});
-   $('autoBack').textContent='交還自動';$('autoBack').onclick=()=>{if(rescueBust.active)toggleRescueBust(false);returnControl()};
+   $('autoBack').textContent='交還自動';
    $('buses').querySelector('h2').textContent='訊號切換';
    seconds.onchange=()=>setSeconds(+seconds.value);
    $('play').title='播放 / 暫停（專業模式 P）';$('take').title='自動轉場（專業模式空白鍵）';
    $('memStore').title='再選 M1 至 M8，儲存目前播出的機位、圖層、燈光和轉場';
    update()
  }
- return {init,state,staged,applyPosition,adjust,preview,chosen,reset,finish,output,memoryFeed,paint,overlay,cancelPending,update}
+ return {init,state,staged,applyPosition,adjust,preview,chosen,reset,finish,output,memoryFeed,paint,overlay,cancelPending,removedCamera,update}
 })();

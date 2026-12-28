@@ -642,12 +642,26 @@ function stageProjection(root){
  }
  function columnText(layer){
    const sheet=surface(576,1280),o=panel(layer,sheet.map,8);
+   let segmenter=null;
+   try{
+     if(typeof Intl!=='undefined'&&typeof Intl.Segmenter==='function')segmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'})
+   }catch{}
+   let lastText,lastFocus,paintId,compact='',glyphs=[],offsets=[];
    return (a,t,l,alpha)=>{
      const str=/^[\x00-\x7F\s]+$/.test(l.line.text)&&l.focus?l.focus:l.line.text;
-     sheet.paint(str+'|'+l.focus,(c,w,h)=>{
+     if(str!==lastText){
+       lastText=str;compact=str.replace(/\s+/g,'');
+       // Keep combining marks and joined emoji in one visible text cell.
+       // Older engines retain the code-point layout with the same offsets.
+       glyphs=segmenter?Array.from(segmenter.segment(compact),g=>g.segment):Array.from(compact);
+       let at=0;
+       offsets=glyphs.map(g=>{const start=at;at+=g.length;return start});
+       paintId={}
+     }
+     if(l.focus!==lastFocus){lastFocus=l.focus;paintId={}}
+     sheet.paint(paintId,(c,w,h)=>{
        const latin=/^[\x00-\x7F\s]+$/.test(str);
-       const glyphs=Array.from(str.replace(/\s+/g,''));
-       const focus=glyphs.join('').indexOf(l.focus);
+       const focus=compact.indexOf(l.focus);
        const cols=latin?1:Math.ceil(glyphs.length/7),rows=Math.ceil(glyphs.length/cols);
        const step=Math.min((h-136)/rows,w/(cols+.36));
        c.lineWidth=2.7;c.strokeStyle='#b1deffae';
@@ -655,8 +669,10 @@ function stageProjection(root){
          const x=w/2+(cols-1-2*j)*step*.58;
          const n=Math.min(rows,glyphs.length-j*rows),y0=(h-n*step)/2;
          for(let i=0;i<n;i++){
-           const glyph=glyphs[j*rows+i];
-           const accent=focus>=0&&j*rows+i>=focus&&j*rows+i<focus+l.focus.length;
+           const k=j*rows+i,glyph=glyphs[k],start=offsets[k];
+           // indexOf and lengths are UTF-16. Compare the whole cell range
+           // instead of mixing string offsets with visible-cell indices.
+           const accent=focus>=0&&start<focus+l.focus.length&&start+glyph.length>focus;
            c.font=LiveLyrics.font(800,step*(.90-LiveLyrics.state.spacing*.006),serif);
            c.fillStyle=accent?(LiveLyrics.state.accent||'#ffda92'):(LiveLyrics.state.text||'#fff9f3');
            c.shadowBlur=step*.113;c.shadowColor='#090822ef';

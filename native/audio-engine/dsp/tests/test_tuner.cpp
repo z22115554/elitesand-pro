@@ -226,6 +226,29 @@ TEST_CASE("修音 tuner｜唱到一半開關、換力道、換旋律都不爆音
     CHECK(maxDiff({x.end() - 9600, x.end()}, {y.end() - 9600, y.end()}) == 0.0, "關閉後應該完全還原");
 }
 
+TEST_CASE("修音 tuner｜關閉時保留落在延遲切換前後的短音") {
+    for (int rate : {44100, 48000, 96000}) {
+        for (int ms : {-30, -20, -10, 0, 10, 15, 20, 25, 35, 45}) {
+            Tuner t;
+            t.setMode(TuneMode::Heavy);
+            t.prepare(rate);
+            const int change = rate / 5;
+            std::vector<float> x(static_cast<std::size_t>(rate / 2));
+            for (int j = 0; j < rate * 7 / 1000; ++j)
+                x[static_cast<std::size_t>(change + ms * rate / 1000 + j)] =
+                    static_cast<float>(0.45 * std::sin(2 * kPi * 3200 * j / rate));
+
+            t.process(x.data(), change, {});
+            t.setMode(TuneMode::Off);
+            t.process(x.data() + change, static_cast<int>(x.size()) - change, {});
+            float peak = 0;
+            for (float v : x) peak = std::max(peak, std::abs(v));
+            CHECK(peak > 0.10f && peak <= 0.451f, "%d Hz, %+d ms, peak %.3f", rate, ms, peak);
+            CHECK(t.latencyFrames() == 0 && t.lateGrains() == 0, "延遲未還原或音粒逾時");
+        }
+    }
+}
+
 TEST_CASE("修音 tuner｜壞輸入不會留下壞狀態") {
     Tuner t;
     t.setMode(TuneMode::Heavy);

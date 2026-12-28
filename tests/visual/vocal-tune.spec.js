@@ -17,6 +17,7 @@ test.beforeEach(async({page})=>{
     return {ok:!g.code,status:g.code?404:200,json:async()=>g};
   }};`}));
   await page.addInitScript(()=>{
+    localStorage.setItem('elitesand.vocal.setup.1','1'); // The first-time steps have their own spec.
     const ok=result=>({ok:true,result});
     const engine={mode:'off',melody:0};
     window.commands=[];
@@ -39,6 +40,8 @@ test.beforeEach(async({page})=>{
     window.obsStatus=connected=>{ window.obsUp=connected; for (const fn of listeners) fn({connected}); };
     window.ObsWs={on:(_,fn)=>listeners.push(fn),isConnected:()=>!!window.obsUp,async request(type,data){
       const i=inputs.find(x=>x.id===data?.inputUuid);
+      if (type==='GetSourceFilterKindList') return {sourceFilterKinds:[]};
+      if (type==='GetInputKindList') return {inputKinds:['elitesand_vocal_bridge_source','wasapi_output_capture']};
       if (type==='GetInputList') return {inputs:inputs.map(x=>({inputUuid:x.id,inputName:x.name,inputKind:'wasapi_output_capture'}))};
       if (type==='GetPersistentData') return {slotValue:window.obsSlot||null};
       if (type==='SetPersistentData') { window.obsSlot=structuredClone(data.slotValue); return {}; }
@@ -162,6 +165,15 @@ test('the backing in OBS follows the corrected voice, and only while it is on ai
   await shot(page,'5-offline');
   await page.evaluate(()=>window.obsStatus(true));
   await expect(q('tune-delay')).toContainText('請選擇 OBS 用哪個來源收伴奏');
+  // This OBS has the old plugin: say so once, keep correction usable, leave one line behind.
+  const warning=page.locator('#vx-ask');
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText('OBS 外掛需要更新');
+  await expect(warning).toContainText('正在直播的話，請下播後再更新');
+  await shot(page,'5b-old-plugin');
+  await page.locator('#vx-ask-no').click();
+  await expect(q('tune-plugin')).toBeVisible();
+  await expect(page.locator('[data-tune="light"]')).toHaveAttribute('aria-pressed','true');
   await expect(q('tune-source').locator('option')).toHaveText(['請選擇','喇叭','直播用','都不是']);
   await shot(page,'6-choose');
   await q('tune-source').selectOption('b');
@@ -182,5 +194,9 @@ test('the backing in OBS follows the corrected voice, and only while it is on ai
   await page.locator('[data-tune="off"]').click();
   await expect.poll(offsets).toEqual([20,0]);
   await expect(q('tune-delay')).toBeHidden();
+  await expect(q('tune-plugin')).toBeHidden();
+  await page.locator('[data-tune="heavy"]').click();
+  await expect(q('tune-plugin')).toBeVisible();
+  await expect(warning).toBeHidden();
   expect(await page.pageErrors()).toEqual([]);
 });

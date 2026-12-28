@@ -34,6 +34,9 @@
     try {
       const a = JSON.parse(signature);
       if (!Array.isArray(a) || a.length !== 5 || typeof a[1] !== 'boolean' || !Number.isFinite(a[4]) || a[4] < 0) return null;
+      // A confirmed no-output AudioContext (e.g. exclusive monitor) is not the
+      // system default speakers. Keep the existing unknown-device fallback.
+      if (a[0] === null) return null;
       const main = resolveDeviceId(a[0], 'audiooutput', devices);
       const headphone = a[1] ? resolveDeviceId(a[2], 'audiooutput', devices) : '';
       const stream = a[1] ? resolveDeviceId(a[3], 'audiooutput', devices) : '';

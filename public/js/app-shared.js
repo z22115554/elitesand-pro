@@ -260,6 +260,11 @@ window.AppShared = (function () {
   }
 
   function getAudioUploadFailure(data) {
+    if (data?.code === 'MEDIA_MIGRATION_RESTART_REQUIRED') {
+      const key = 'library.storage.finishRestart';
+      const hint = window.I18n?.t(key);
+      return hint && hint !== key ? hint : '';
+    }
     if (!Array.isArray(data?.failedFiles) || !data.failedFiles.length) return getAudioUploadLimitHint(data);
 
     const { failedFiles, fileFailures } = data;

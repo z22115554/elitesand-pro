@@ -397,11 +397,30 @@
   function renderPlaylist() {
     if (!playlistClickBound) {
       playlistClickBound = true;
+      let press = null;
+      const trackForTarget = (target) => {
+        const item = target.closest('.pt-playlist-item');
+        return item && dom.playlist.contains(item) ? playlist[parseInt(item.dataset.index, 10)] : null;
+      };
+      // Rows are reused at their slots. A queue update must not retarget a press
+      // already in progress, even for another occurrence of the same song.
+      const entryKey = (track) => track.entryId != null ? `entry:${track.entryId}` : track.id != null ? `track:${track.id}` : track;
+      dom.playlist.addEventListener('pointerdown', (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        const track = trackForTarget(event.target);
+        press = track ? { pointerId: event.pointerId, key: entryKey(track) } : null;
+      });
+      dom.playlist.addEventListener('pointercancel', (event) => {
+        if (press?.pointerId === event.pointerId) press = null;
+      });
       dom.playlist.addEventListener('click', (event) => {
-        const item = event.target.closest('.pt-playlist-item');
-        if (!item || !dom.playlist.contains(item)) return;
-        const track = playlist[parseInt(item.dataset.index, 10)];
-        if (track) SocketClient.send('play:track', track);
+        const original = press;
+        press = null;
+        const track = trackForTarget(event.target);
+        if (!track) return;
+        const samePointer = event.pointerId == null || event.pointerId === original?.pointerId;
+        if (event.detail > 0 && original && samePointer && original.key !== entryKey(track)) return;
+        SocketClient.send('play:track', track);
       });
     }
     if (playlist.length === 0) {
@@ -452,6 +471,7 @@
     close: document.getElementById('pt-notes-close'),
     song: document.getElementById('pt-notes-song'),
     retry: document.getElementById('pt-notes-retry'),
+    unsent: document.getElementById('pt-notes-unsent'),
     status: document.getElementById('pt-notes-status'),
     orphans: document.getElementById('pt-notes-orphans'),
     orphanList: document.getElementById('pt-notes-orphan-list'),
@@ -464,6 +484,7 @@
   let songNoteRead = '';
   let songNoteTimer = null;
   let songNoteDirty = false;
+  let songNoteUnsent = false; // This visit only: confirmed offline before sending.
   let lineNoteEditor = null;
   let xieyinEditor = null;
 
@@ -535,12 +556,13 @@
 
   function renderNotesPanel(orphans) {
     const hasTrack = currentTrackId != null;
+    if (notesDom.unsent) notesDom.unsent.hidden = !songNoteUnsent;
     if (notesDom.song) {
       notesDom.song.disabled = !hasTrack;
       notesDom.song.readOnly = !!songNoteRead;
       notesDom.song.placeholder = t(songNoteRead || (hasTrack ? 'prompter.notes.songPlaceholder' : 'prompter.notes.noTrack'));
       if (notesDom.retry) notesDom.retry.hidden = songNoteRead !== 'prompter.notes.readFailed';
-      if (!songNoteDirty && document.activeElement !== notesDom.song) notesDom.song.value = notes.songNote || '';
+      if (!songNoteDirty && !songNoteUnsent && document.activeElement !== notesDom.song) notesDom.song.value = notes.songNote || '';
     }
     const list = orphans || matchLineNotes().orphans;
     if (notesDom.orphans) notesDom.orphans.hidden = list.length === 0;
@@ -563,12 +585,18 @@
     if (trackId == null) return;
     const seq = ++notesWriteSeq;
     setNotesStatus('prompter.notes.saving');
-    SocketClient.sendWithCallback('song-notes:set', { trackId, ...partial }, (res) => {
+    const wholeSong = Object.prototype.hasOwnProperty.call(partial, 'songNote');
+    SocketClient.sendWithCallback('song-notes:set', { trackId, ...partial }, (res, transport) => {
       if (visit !== notesSongVisit || seq !== notesWriteSeq) return;
-      if (!res || !res.ok) { setNotesStatus('prompter.notes.failed'); return; }
+      if (!res || !res.ok) {
+        // Never turn an unsent draft back into a queued save. Reconnect only reads.
+        if (wholeSong && transport?.code === 'DISCONNECTED') songNoteUnsent = true;
+        setNotesStatus('prompter.notes.failed');
+        return;
+      }
       if (String(res.trackId) !== String(trackId)) return;
       notes.lines = Array.isArray(res.notes.lines) ? res.notes.lines : [];
-      if (!Object.prototype.hasOwnProperty.call(partial, 'songNote') || !songNoteDirty) notes.songNote = res.notes.songNote || '';
+      if (!wholeSong || !songNoteDirty) notes.songNote = res.notes.songNote || '';
       if (!songNoteDirty) setNotesStatus('prompter.notes.saved');
     });
   }
@@ -577,6 +605,7 @@
     if (songNoteTimer) { clearTimeout(songNoteTimer); songNoteTimer = null; }
     if (!songNoteDirty || !notesDom.song) return;
     songNoteDirty = false;
+    songNoteUnsent = false;
     notes.songNote = notesDom.song.value;
     sendNotes({ songNote: notes.songNote });
     renderNotesPanel();
@@ -610,12 +639,14 @@
     notesSongVisit += 1;
     notes = { songNote: '', lines: [] };
     songNoteDirty = false;
+    songNoteUnsent = false;
     setNotesStatus('');
     if (notesDom.song) notesDom.song.value = '';
     songNoteRead = next == null ? '' : 'prompter.notes.reading';
     if (next == null) renderNotesPanel([]);
     else refreshNotes();
   }
+  const NOTES_STARTUP_READ_UNAVAILABLE = 'prompter.notes.startupReadUnavailable';
   function completeNoteSnapshot(value) {
     return typeof value?.songNote === 'string' && Array.isArray(value.lines);
   }
@@ -634,14 +665,22 @@
     if (notesTrackId == null) return;
     const trackId = notesTrackId;
     const seq = ++notesRequestSeq;
-    if (songNoteRead) {
+    if (songNoteRead && songNoteRead !== NOTES_STARTUP_READ_UNAVAILABLE) {
       songNoteRead = 'prompter.notes.reading';
       renderNotesPanel([]);
     }
     SocketClient.sendWithCallback('song-notes:get', { trackId }, (res) => {
       if (seq !== notesRequestSeq || trackId !== notesTrackId) return;
-      if (!res?.ok || res.trackId == null || String(res.trackId) !== trackId || !completeNoteSnapshot(res.notes)) {
+      const sameTrack = res?.trackId != null && String(res.trackId) === trackId;
+      if (!res?.ok && sameTrack && res.error === 'NOTE_READ_UNAVAILABLE') {
         if (songNoteRead) {
+          songNoteRead = NOTES_STARTUP_READ_UNAVAILABLE;
+          renderNotesPanel([]);
+        }
+        return;
+      }
+      if (!res?.ok || !sameTrack || !completeNoteSnapshot(res.notes)) {
+        if (songNoteRead && songNoteRead !== NOTES_STARTUP_READ_UNAVAILABLE) {
           songNoteRead = 'prompter.notes.readFailed';
           renderNotesPanel([]);
         }
@@ -656,7 +695,8 @@
   SocketClient.on('connection-change', (connected) => { if (connected) refreshNotes(); });
 
   SocketClient.on('song-notes:updated', (data) => {
-    if (!data || String(data.trackId) !== notesTrackId || !data.notes) return;
+    if (songNoteRead === NOTES_STARTUP_READ_UNAVAILABLE ||
+        !data || String(data.trackId) !== notesTrackId || !data.notes) return;
     if (songNoteRead) {
       if (!completeNoteSnapshot(data.notes)) return;
       notesRequestSeq++;
@@ -788,7 +828,11 @@
 
   function updateLyricsHighlight(followIntro = false) {
     if (!parsedLines.length) return;
-    const adjustedMs = getCurrentTimeMs() + currentOffsetMs;
+    // 64.02 秒轉回毫秒會略小於 64020。只消除浮點誤差，保留真正的次毫秒差距。
+    const timeMs = getCurrentTimeMs();
+    const nearestMs = Math.round(timeMs);
+    const adjustedMs = (Math.abs(timeMs - nearestMs) <= Math.abs(timeMs) * Number.EPSILON
+      ? nearestMs : timeMs) + currentOffsetMs;
     const idx = window.SharedUtils.findLyricLineIndex(parsedLines, adjustedMs, activeLineIndex);
     // 回到前奏或剛換曲時，首句還沒唱到也要看得到；同一段前奏的更新保留手動捲讀。
     if (idx < 0 && (activeLineIndex >= 0 || followIntro)) {
@@ -1190,6 +1234,7 @@
 
   // 清單重排也會同步整份狀態。暫停看後面的歌詞時，只有同一列、同一落點和相同的顯示內容才沿用 DOM。
   let previousPausedTime = null;
+  let previousActiveSnapshot = null;
   function samePrompterRows(next) {
     return next.length > 0 && next.length === parsedLines.length && next.every((line, i) => {
       const old = parsedLines[i];
@@ -1213,6 +1258,18 @@
     }
     const hasCurrentTrack = Object.prototype.hasOwnProperty.call(state, 'currentTrack');
     const hasPlaylist = Array.isArray(state.playlist);
+    const activeSnapshot = state.isPlaying === true && hasPlaylist && state.currentTrack?.entryId != null
+      ? { size: state.playlist.length, entryId: state.currentTrack.entryId,
+          source: state.currentTrack.lyricsSource, type: state.currentTrack.lyricsType } : null;
+    const previousActive = previousActiveSnapshot;
+    previousActiveSnapshot = activeSnapshot;
+    // Queue-only changes at the same clock sample do not need to recreate
+    // lyric rows. Continue to apply the server clock and highlight below.
+    const activeQueueChangeAtSameClock = previousActive && activeSnapshot && previousActive.size !== activeSnapshot.size
+      && previousActive.entryId === activeSnapshot.entryId
+      && previousActive.source === activeSnapshot.source && previousActive.type === activeSnapshot.type
+      && isPlaying && !isScrubbing && !xieyinEditor && !lineNoteEditor
+      && Number.isFinite(state.currentTime) && state.currentTime >= 0 && state.currentTime * 1000 === syncTimeMs;
     // 斷線時可能錯過 play:track。只採信明確換曲／換列的靜止落點，不用播中的舊取樣猜進度。
     const followIntro = state.isPlaying === false && Number.isFinite(state.currentTime) && state.currentTime >= 0
       && currentTrackId && state.currentTrack?.id && (state.currentTrack.id !== currentTrackId
@@ -1241,7 +1298,7 @@
       dom.npArtist.textContent = track.artist || '';
       currentOffsetMs = typeof state.currentOffset === 'number' ? state.currentOffset : (track.offset || 0);
       const nextLines = window.SharedUtils.orderedLyricLines(track.parsedLyrics);
-      const reuse = stillPaused && sameEntry && previousOffset === currentOffsetMs && previousS2T === s2tEnabled
+      const reuse = (stillPaused || activeQueueChangeAtSameClock) && sameEntry && previousOffset === currentOffsetMs && previousS2T === s2tEnabled
         && samePrompterRows(nextLines);
       parsedLines = nextLines;
       if (!reuse) renderLyricsSkeleton();

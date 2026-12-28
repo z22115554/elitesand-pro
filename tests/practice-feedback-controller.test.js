@@ -474,3 +474,39 @@ test('a failed shared read does not prevent retrying the ghost on its own', asyn
   assert.equal(reads, 2);
   assert.deepEqual(f.calls.at(-1), ['ghost', [{ t: 2, midi: 64 }]]);
 });
+
+test('loop controller validates the effective interval before mutating the scoring engine or seeking',()=>{
+ const f=fixture();
+ f.setSnapshot({durationSeconds:7});
+ for(const [a,b] of [[6.9,7.8], [7.1,8], [NaN,8], [2,Infinity], [-2,-1]]){
+  const before=f.calls.length;
+  assert.equal(f.controller.loopRange(a,b),false);
+  assert.equal(f.controller.isLooping(),false);
+  assert.equal(f.engine.getRange(),null);
+  assert.equal(f.calls.length,before);
+  assert.deepEqual(f.seeks,[]);
+ }
+ assert.equal(f.controller.loopRange(6.5,8),true);
+ assert.deepEqual(f.engine.getRange(),{start:6.5,end:7});
+ assert.equal(f.seeks.length,1);
+});
+
+test('a repeated weak-line loop also belongs to the confirmed playlist row, not merely the song',async()=>{
+ const f=fixture();
+ f.setSnapshot({confirmedEntryId:'row-A'});
+ await f.controller.finish(take({weakLines:[weakLine]}));
+ await clickWeak(f);
+ assert.equal(f.controller.isLooping(),true);
+ assert.equal(f.seeks.length,1);
+ const requests=f.requests.length,sent=f.sent.length;
+ const b={valid:true,playing:true,sourceTime:1.4,generation:8,confirmedEntryId:'row-B'};
+ f.setSnapshot(b);
+ assert.equal(f.controller.playback(b),false);
+ assert.equal(f.controller.isLooping(),false);
+ assert.equal(f.engine.getRange(),null);
+ assert.equal(f.seeks.length,1,'nothing seeks the new row');
+ assert.equal(f.requests.length,requests,'existing history and completed saves need no new request');
+ assert.equal(f.sent.length,sent);
+ assert.ok(f.el('weak-lines').children.length,'the saved review remains available');
+ await clickWeak(f);assert.equal(f.controller.isLooping(),true);assert.equal(f.seeks.length,2,'explicit repeat on the new row is allowed');
+});

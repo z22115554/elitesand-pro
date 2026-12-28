@@ -10,6 +10,8 @@
  *    接收端整包拒絕」的靜默資料遺失。
  */
 
+require('./helpers/isolated-data').isolateThisProcess();
+
 const assert = require('assert');
 const path = require('path');
 const os = require('os');
@@ -35,13 +37,14 @@ const DAY_MS = 86400000;
 // 預設用已揭露日彙總的 EULA 版本；閘門測試會把它調低
 const eulaVersion = { value: '1.8.0' };
 
-function makeTelemetry(dir, requests, clock) {
+function makeTelemetry(dir, requests, clock, fileSystem = fs) {
   return createUsageTelemetry({
     config: {
       anonymousUsageEnabled: true,
       usageEndpoint: 'https://usage.example.test/api/v1/usage',
     },
     dataDir: dir,
+    fs: fileSystem,
     now: () => clock.value,
     randomBytes: () => Buffer.alloc(32, 7),
     appVersion: '1.0.0',
@@ -126,6 +129,186 @@ function testLyricSourcesMatchEngine() {
     LYRICS_SOURCE_PRIORITY.slice().sort(),
     'telemetry-fields.js 的 LYRIC_SOURCES 必須與 lyrics-engine.js 的 LYRICS_SOURCE_PRIORITY 逐字一致',
   );
+}
+
+async function testMixerFailureClasses() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-mixer-classes-'));
+  const requests = [];
+  const version = eulaVersion.value;
+  try {
+    const t = makeTelemetry(dir, requests, { value: new Date('2026-08-19T12:00:00Z') });
+    const codes = ['device_scan', 'input_open', 'output_open', 'bridge_busy', 'exclusive_unavailable', 'device_error'];
+    for (const code of codes) {
+      assert.strictEqual(t.recordPanelReport({ family: 'mixer', ok: false, code }), false);
+    }
+    eulaVersion.value = '2.6.0';
+    for (const code of [...codes, 'private-device-name']) {
+      assert.strictEqual(t.recordPanelReport({ family: 'mixer', ok: false, code }), true);
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    await t.flushPending({ force: true });
+    const counters = requests.at(-1).payload.counters;
+    assert.strictEqual(counters['mixer.attempt'], codes.length + 1);
+    for (const code of [...codes, 'other']) assert.strictEqual(counters['mixer.fail.' + code], 1, code);
+    assert.ok(!JSON.stringify(requests).includes('private-device-name'));
+  } finally {
+    eulaVersion.value = version;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function testOutcomeRestart() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-daily-restart-'));
+  const requests = [];
+  const clock = { value: new Date('2026-08-19T23:59:45Z') };
+  const version = eulaVersion.value;
+  eulaVersion.value = '2.6.0';
+  try {
+    const first = makeTelemetry(dir, requests, clock);
+    first.recordFeature('live_stage');
+    await new Promise(resolve => setImmediate(resolve));
+    const count = requests.length;
+    // 已送過第一份日報，半小時內重開只能靠磁碟還原。第二、三筆緊接在第一筆後。
+    clock.value = new Date('2026-08-19T23:59:55Z');
+    first.recordPanelReport({ family: 'stage', ok: true });
+    first.recordPanelReport({ family: 'stage', ok: false, code: 'timeout' });
+    first.recordPanelReport({ family: 'mixer', ok: false, code: 'device_error' });
+    first.recordOutcome('import', true);
+    first.recordAiSeparation({ backend: 'cpu', ok: true });
+    assert.strictEqual(requests.length, count, '本機保存結果不得增加日報上傳次數');
+
+    const next = makeTelemetry(dir, requests, clock);
+    await next.start();
+    const saved = requests.at(-1).payload.counters;
+    assert.strictEqual(saved['stage.ok'], 1, '重啟後不能只剩嘗試次數');
+    assert.strictEqual(saved['stage.fail.timeout'], 1);
+    assert.strictEqual(saved['stage.attempt'], 2);
+    assert.strictEqual(saved['mixer.attempt'], 1);
+    assert.strictEqual(saved['mixer.fail.device_error'], 1);
+    assert.strictEqual(saved['import.attempt'], 1);
+    assert.strictEqual(saved['import.ok'], 1);
+    assert.strictEqual(saved['ai.ok'], 1);
+    assert.strictEqual(saved['ai.attempt'], 1);
+
+    clock.value = new Date('2026-08-20T00:00:01Z');
+    next.recordOutcome('lyrics', false, 'timeout');
+    await new Promise(resolve => setImmediate(resolve));
+    const days = requests.filter(r => r.payload.counters).slice(-2).map(r => r.payload);
+    assert.deepStrictEqual(days.map(d => d.day), ['2026-08-19', '2026-08-20']);
+    assert.deepStrictEqual(days[0].counters, saved);
+    assert.strictEqual(days[1].counters['lyrics.attempt'], 1);
+    assert.strictEqual(days[1].counters['lyrics.fail.timeout'], 1);
+    assert.strictEqual(days[1].counters['stage.attempt'], undefined);
+
+    // 同一類別已達上限後，即使是不同結果也不能只增加分子。
+    const file = path.join(dir, 'usage-telemetry.json');
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const totals = state.pending['2026-08-20#1.0.0'].counters;
+    totals['lyrics.attempt'] = fields.MAX_COUNTER_VALUE;
+    totals['lyrics.ok'] = fields.MAX_COUNTER_VALUE - 1;
+    fs.writeFileSync(file, JSON.stringify(state));
+    const full = makeTelemetry(dir, requests, clock);
+    assert.strictEqual(full.recordOutcome('lyrics', false, 'other'), false);
+    await full.flushPending({ force: true });
+    assert.deepStrictEqual(requests.at(-1).payload.counters, totals);
+  } finally {
+    eulaVersion.value = version;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function testPendingStateFailures() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elitesand-daily-io-'));
+  const file = path.join(dir, 'usage-telemetry.json');
+  const requests = [];
+  const clock = { value: new Date('2026-08-19T12:00:00Z') };
+  const fail = () => { throw Object.assign(new Error('simulated IO failure'), { code: 'EIO' }); };
+  const brokenRead = Object.assign(Object.create(fs), { readFileSync: fail });
+  const disk = Object.create(fs);
+  try {
+    const first = makeTelemetry(dir, requests, clock, disk);
+    await first.start();
+    await first.markCoreUsed();
+    first.recordOutcome('import', true);
+    await new Promise(resolve => setImmediate(resolve));
+    first.recordOutcome('import', false, 'ytdlp_timeout');
+    const original = fs.readFileSync(file, 'utf8');
+    const count = requests.length;
+    first.setEnabled(true);
+    await first.start();
+    await first.markCoreUsed();
+    assert.strictEqual(requests.length, count, '重複開啟不應重送啟動或核心使用事件');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), original, '重複開啟不能重設待送彙總');
+
+    const unavailable = makeTelemetry(dir, requests, clock, brokenRead);
+    await unavailable.start();
+    assert.strictEqual(unavailable.getSettings().enabled, false);
+    assert.strictEqual(unavailable.recordOutcome('import', true), false);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), original, '不能因為讀不到設定而覆寫原檔');
+    assert.strictEqual(requests.length, count);
+
+    const recovered = makeTelemetry(dir, requests, clock, disk);
+    await recovered.start();
+    const totals = requests.at(-1).payload.counters;
+    assert.strictEqual(totals['import.attempt'], 2);
+    assert.strictEqual(totals['import.ok'], 1);
+    assert.strictEqual(totals['import.fail.ytdlp_timeout'], 1);
+    disk.renameSync = fail;
+    assert.strictEqual(recovered.recordOutcome('import', true), false, '統計失敗不應中斷任務');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pending['2026-08-19#1.0.0'].counters, totals);
+    delete disk.renameSync;
+    await recovered.flushPending({ force: true });
+    assert.strictEqual(requests.at(-1).payload.counters['import.attempt'], 3, '後續存檔可補回記憶體中的完整一組');
+    assert.strictEqual(requests.at(-1).payload.counters['import.ok'], 2);
+
+    recovered.setEnabled(false);
+    const disabled = fs.readFileSync(file, 'utf8');
+    const before = requests.length;
+    const offline = makeTelemetry(dir, requests, clock, brokenRead);
+    await offline.start();
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), disabled);
+    disk.renameSync = fail;
+    assert.throws(() => recovered.setEnabled(true), { code: 'EIO' });
+    await recovered.start();
+    assert.strictEqual(recovered.getSettings().enabled, false);
+    assert.strictEqual(requests.length, before);
+    delete disk.renameSync;
+    assert.strictEqual(recovered.setEnabled(true).enabled, true);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pending, {});
+    disk.renameSync = fail;
+    assert.throws(() => recovered.setEnabled(false), { code: 'EIO' });
+    assert.strictEqual(recovered.getSettings().enabled, false, '關閉寫入失敗仍立即停止記錄');
+    delete disk.renameSync;
+    recovered.setEnabled(false);
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).enabled, false, '允許再次嘗試存入關閉設定');
+
+    // 兩日離線彙總，補送第一日的回應還沒回來就關閉再開啟。
+    const state = JSON.parse(disabled);
+    state.enabled = true;
+    for (const day of ['2026-08-17', '2026-08-18']) {
+      state.pending[day + '#1.0.0'] = { counters: totals, sentAt: 0 };
+    }
+    fs.writeFileSync(file, JSON.stringify(state));
+    const replay = [];
+    const resuming = makeTelemetry(dir, replay, clock);
+    const inFlight = resuming.flushPending({ force: true });
+    resuming.setEnabled(false);
+    resuming.setEnabled(true);
+    await inFlight;
+    assert.deepStrictEqual(replay.map(r => r.payload.day), ['2026-08-17']);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pending, {});
+
+    for (const bad of ['{', '{"schemaVersion":99,"enabled":true}']) {
+      fs.writeFileSync(file, bad);
+      const invalid = makeTelemetry(dir, requests, clock);
+      await invalid.start();
+      assert.strictEqual(invalid.getSettings().enabled, false);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), bad);
+    }
+    assert.strictEqual(requests.length, before);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 async function testAggregation() {
@@ -486,6 +669,9 @@ async function run() {
   testWorkerWhitelistMatches();
   testLyricSourcesMatchEngine();
   await testAggregation();
+  await testMixerFailureClasses();
+  await testOutcomeRestart();
+  await testPendingStateFailures();
   await testAiSeparationFallbackTrace();
   await testSocketReconnectBucketSwitching();
   await testTamperedStateIsSanitised();

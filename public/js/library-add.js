@@ -63,7 +63,7 @@
       if (result.thumbnail && image.getAttribute('src') !== result.thumbnail) image.src = result.thumbnail;
       image.style.visibility = result.thumbnail ? '' : 'hidden';
       const pick = item.querySelector('button');
-      pick.disabled = pick.dataset.queued === '1' || !!result.unavailable;
+      renderKeywordPick(pick, result);
     }
   }
 
@@ -106,6 +106,7 @@
     searchController = controller;
     searchRows = []; musicPending = true; searchActive = true; searchFinished = false;
     sourcePicker.reset();
+    forgetKeywordPickNodes();
     results.replaceChildren();
     renderSearch();
     say('youtubeSearch.searching');
@@ -142,23 +143,45 @@
     meta.textContent = result.channel || '';
     copy.append(title, meta);
     const pick = el('button', 'btn btn-sm', { type: 'button' });
-    i18n(pick, 'library.add.importVerb');
-    pick.disabled = !!result.unavailable;
+    renderKeywordPick(pick, result);
     pick.addEventListener('click', () => {
+      const videoId = typeof result.videoId === 'string' ? result.videoId : '';
+      if (videoId && pendingKeywordImports.has(videoId)) return;
+      const attempt = { picks: new Set() };
+      if (videoId) pendingKeywordImports.set(videoId, attempt);
+
       pick.dataset.queued = '1';
-      pick.disabled = true;
-      i18n(pick, 'youtubeSearch.queued');
       const latest = searchRows.find(row => row.videoId === result.videoId) || result;
-      const restore = () => {
-        delete pick.dataset.queued;
+      renderKeywordPick(pick, latest);
+      const finish = (imported) => {
+        if (videoId) pendingKeywordImports.delete(videoId);
+        if (!imported) delete pick.dataset.queued;
         const current = searchRows.find(row => row.videoId === result.videoId) || result;
-        pick.disabled = !!current.unavailable;
-        i18n(pick, 'library.add.importVerb');
+        renderKeywordPick(pick, current);
+        for (const visiblePick of attempt.picks) {
+          if (visiblePick !== pick) renderKeywordPick(visiblePick, current);
+        }
       };
-      importUrl(result.url, latest.title).then(imported => { if (!imported) restore(); }, restore);
+      importUrl(result.url, latest.title).then(finish, () => finish(false));
     });
     item.append(thumb, copy, pick);
     return item;
+  }
+
+  // A new keyword search replaces its rows, but does not cancel the selected import.
+  const pendingKeywordImports = new Map();
+
+  function forgetKeywordPickNodes() {
+    for (const attempt of pendingKeywordImports.values()) attempt.picks.clear();
+  }
+
+  function renderKeywordPick(pick, result) {
+    const pending = pendingKeywordImports.get(result.videoId);
+    if (pending) pending.picks.add(pick);
+    const queued = pick.dataset.queued === '1' || !!pending;
+    const key = queued ? 'youtubeSearch.queued' : 'library.add.importVerb';
+    pick.disabled = queued || !!result.unavailable;
+    if (pick.dataset.i18n !== key) i18n(pick, key);
   }
 
   function submit() {
@@ -167,6 +190,7 @@
     if (looksLikeUrl(text)) {
       searchSeq++; searchController?.abort();
       searchRows = []; musicPending = false; searchActive = false;
+      forgetKeywordPickNodes();
       results.replaceChildren();
       renderSearch();
       input.value = '';
@@ -180,7 +204,7 @@
   go.addEventListener('click', submit);
   window.addEventListener('i18n:change', renderSearch);
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) submit();
+    if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229) submit();
   });
 
   // 本機檔案：上傳中同一批不重送（上傳要幾秒，使用者容易以為沒反應再按一次）
@@ -190,24 +214,24 @@
   async function upload(files) {
     if (!files.length) return;
     if (uploading) { say('import.alreadyUploading', {}, 'info'); return; }
-    if (files.length > MAX_LOCAL_AUDIO_UPLOAD_FILES) {
-      const message = AppShared.getAudioUploadFailure({
-        code: 'LOCAL_AUDIO_UPLOAD_TOO_MANY', limit: MAX_LOCAL_AUDIO_UPLOAD_FILES,
-      });
-      say('import.uploadFailed', { message }, 'error');
-      return;
-    }
     uploading = true;
     folder.disabled = true;
-    say('liveSlim.uploading', { count: files.length, name: files[0].name });
     try {
       const ready = typeof ErrorHandler !== 'undefined' ? ErrorHandler.filterOversizeAudioUploads?.(files) : null;
       if (ready?.warning) {
         files = ready.files;
         if (!files.length) { say('import.uploadFailed', { message: ready.warning }, 'error'); return; }
         AppShared.showToast(ready.warning, 'warning');
-        say('liveSlim.uploading', { count: files.length, name: files[0].name });
       }
+      // The multipart limit applies to the files actually sent after size preflight.
+      if (files.length > MAX_LOCAL_AUDIO_UPLOAD_FILES) {
+        const message = AppShared.getAudioUploadFailure({
+          code: 'LOCAL_AUDIO_UPLOAD_TOO_MANY', limit: MAX_LOCAL_AUDIO_UPLOAD_FILES,
+        });
+        say('import.uploadFailed', { message }, 'error');
+        return;
+      }
+      say('liveSlim.uploading', { count: files.length, name: files[0].name });
       const form = new FormData();
       files.forEach((f) => form.append('files', f));
       const res = await PinAuth.fetchWithPin('/api/upload', { method: 'POST', body: form });

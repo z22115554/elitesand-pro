@@ -343,14 +343,16 @@ test('Work Center replaces just the manually retried row after queuing its repla
   }
 });
 
-function separationReconnectHarness({ initiallyConnected = true, deferStart = false, jobId = 'job-accepted' } = {}) {
+function separationReconnectHarness({ initiallyConnected = true, deferStart = false, jobId = 'job-accepted', readiness = null } = {}) {
   const socketCallbacks = new Map();
   const progressListeners = new Set();
   let resolveStart;
   const initial = deferStart ? new Promise(resolve => { resolveStart = resolve; }) : Promise.resolve();
   const lookups = [], writes = [];
   let settled = null;
+  const job = { status: 'active', requestId: 'finished-download' };
   const context = vm.createContext({
+    activeImportJob: job,
     io: () => ({
       id: 'fixture',
       on: (name, fn) => socketCallbacks.set(name, fn),
@@ -359,12 +361,13 @@ function separationReconnectHarness({ initiallyConnected = true, deferStart = fa
     }),
     console: { log() {}, warn() {}, error() {} },
     window: { AiSeparation: {
-      ensureReady: async () => true,
+      ensureReady: async () => readiness === null ? true : readiness,
       subscribe: fn => { progressListeners.add(fn); return () => progressListeners.delete(fn); },
       label: () => 'progress',
     } },
     PinAuth: { get: () => '', fetchWithPin: async (target, options) => {
       writes.push([target, options.method]);
+      if (target === '/api/youtube/cancel') return { ok: false, json: async () => ({ message: 'Download already finished' }) };
       await initial;
       return { ok: true, json: async () => ({ ok: true, jobId }) };
     } },
@@ -382,12 +385,16 @@ function separationReconnectHarness({ initiallyConnected = true, deferStart = fa
   const start = source.indexOf('  async function separateImportedTrack(job, track)');
   const end = source.indexOf('  function queueYouTubeImport', start);
   vm.runInContext(source.slice(start, end), context);
-  const completion = context.separateImportedTrack({}, { id: 'song-1' }).then(
+  const cancelStart = source.indexOf('  async function cancelImportJob(job)');
+  const cancelEnd = source.indexOf('\n  workCenterList?.addEventListener', cancelStart);
+  vm.runInContext(source.slice(cancelStart, cancelEnd), context);
+  const completion = context.separateImportedTrack(job, { id: 'song-1' }).then(
     () => { settled = 'done'; },
     error => { settled = error.code || error.message; },
   );
   return {
     lookups, writes, progressListeners, completion,
+    cancelPreparation: () => context.cancelImportJob(job),
     get settled() { return settled; },
     turn: () => new Promise(setImmediate),
     disconnect: () => socketCallbacks.get('disconnect')('test'),
@@ -559,4 +566,34 @@ test('the import work center keeps the actual running job visible without expand
   context.renderWorkCenter();
   assert.deepEqual(readIds(), newestFirst.slice(-19).map(job => job.id), 'do not reorder under the visible limit');
   assert.equal(context.ytImportQueue[0], active, 'selection does not mutate the queue');
+});
+
+test('cancel during post-import readiness skips separation even when the shared check later succeeds', async () => {
+  let ready;
+  const readiness = new Promise(resolve => { ready = resolve; });
+  const h = separationReconnectHarness({ readiness });
+  await h.turn();
+  assert.deepEqual(h.writes, []);
+  await Promise.all([h.cancelPreparation(), h.cancelPreparation()]);
+  await h.turn();
+  const beforeReadiness = h.settled;
+  ready(true);
+  await h.turn();
+  h.event('done');
+  await h.completion;
+  assert.equal(beforeReadiness, 'SEPARATION_CANCELLED');
+  assert.equal(h.settled, 'SEPARATION_CANCELLED');
+  assert.deepEqual(h.writes, []);
+  assert.equal(h.progressListeners.size, 0);
+});
+
+test('a stale download cancel after separation starts does not replace the existing worker cancellation', async () => {
+  const h = separationReconnectHarness();
+  await h.turn();
+  await h.cancelPreparation();
+  h.event('cancelled');
+  await h.completion;
+  assert.deepEqual(h.writes, [['/api/library/song-1/separate', 'POST']]);
+  assert.equal(h.settled, 'SEPARATION_CANCELLED');
+  assert.equal(h.progressListeners.size, 0);
 });

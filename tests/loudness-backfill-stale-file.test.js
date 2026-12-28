@@ -144,3 +144,25 @@ test('同檔的快照和舊版缺檔名的紀錄仍保留既有更新', async ()
     assert.deepEqual(f.events, ['persist', 'broadcast']);
   }
 });
+
+test('同檔的其中一列在前一首量測中移除，僅回填仍在清單的 ID', async () => {
+  const { createLoudnessBackfill } = load('server/services/loudness-backfill.js', {});
+  const rows = ['first', 'gone', 'keep', 'other', 'keep'].map((id, index) => ({
+    id, entryId: String(index), filename: index === 0 || id === 'other' ? id + '.mp3' : 'shared.mp3',
+  }));
+  const playState = { playlist: rows }, measured = [], written = [];
+  const service = createLoudnessBackfill({
+    playState, audioExists: () => true,
+    measure: async file => { measured.push(file); return -24; },
+    updateLibraryMeta: id => written.push(id),
+  });
+  const work = service.runOnce();
+  playState.playlist = [rows[4], rows[2]].map(row => ({ ...row }));
+  const result = await work;
+  assert.equal(result.measured, 3);
+  assert.equal(result.skipped, 2);
+  assert.deepEqual(measured, ['first.mp3', 'shared.mp3']);
+  assert.deepEqual(written, ['first', 'keep']);
+  assert.equal(rows[1].loudnessLufs, undefined);
+  assert.ok(playState.playlist.every(row => row.loudnessLufs === -24));
+});

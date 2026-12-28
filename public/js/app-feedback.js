@@ -223,6 +223,7 @@
   function renderFormError() {
     const message = (formErrors || [])
       .map((error) => {
+        if (error.code === 'PREVIEW_FAILED' && error.field == null) return t('feedback.previewFailed');
         const field = t(FIELD_LABEL_KEYS[error.field] || error.field);
         if (error.code === 'TOO_SHORT' && Number.isInteger(error.minLength) && error.minLength > 1) {
           return t('feedback.errorMinLength', { field, count: error.minLength });

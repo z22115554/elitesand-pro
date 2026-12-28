@@ -130,6 +130,7 @@ function recordFrame(t){
  take.events.push(event)
 }
 function startPass(){
+ cancelPendingReplay();
  if(session.capture){finishPass();return}
  if(session.play)stopPass();
  if(audio.ended)audio.currentTime=0;
@@ -158,6 +159,7 @@ function pickPass(i){
    $('rangeFrom').max=$('rangeTo').max=take.end;
    print('takeMsg',take.events.length+' 個操作點')
  }
+ if(session.loadingReplay&&session.loadingReplay.take!==take)cancelPendingReplay()
 }
 function loadLetters(rows){
  lineOverrides.clear();
@@ -165,21 +167,52 @@ function loadLetters(rows){
  for(const r of authored)r.modeLevel=null;
  preparedLevel=-1;prepareLetters(opts.fx)
 }
+// The decoded still and the undo snapshot must belong to the same operator request.
+function cancelPendingReplay(){
+ if(!session.loadingReplay)return;
+ session.loadingReplay=null;takeTally()
+}
 async function playPass(macro=false){
  if(session.play){stopPass();return}
  const take=currentPass();
  if(!take||session.capture)return;
+ if(session.loadingReplay){
+   const cancel=!macro&&session.loadingReplay.take===take;
+   cancelPendingReplay();if(cancel)return
+ }
  const from=clamp(+$('rangeFrom').value,take.start,take.end),to=clamp(+$('rangeTo').value,take.start,take.end);
  if(from+.05>=to){notice('請檢查錄製的起訖秒數');return}
  const start=macro?audio.currentTime:from;
+ const hosted=window.StageHost?.active;
+ // A hosted replay follows the real song time. Its audio facade cannot
+ // seek, so applying a different time would immediately exit via release().
+ function replayPosition(){
+   if(!hosted||macro)return start;
+   const t=audio.currentTime;
+   if(window.StageHost.hasCurrentSource&&!audio.ended&&t>=from-.07&&t<=to+.01)return t;
+   notice('請先在主控台將歌曲定位至錄製片段範圍，再重播分鏡。');return null
+ }
+ let position=replayPosition();
+ if(position===null)return;
  if(take.still){
-   const im=new Image();im.src=take.still;await im.decode();blit(stillBus,im);hasStill=true
+   const owner={take,key:cueKey};
+   session.loadingReplay=owner;takeTally();
+   let image;
+   try{image=new Image();image.src=take.still;await image.decode()}
+   catch{image=null}
+   if(session.loadingReplay!==owner)return;
+   session.loadingReplay=null;
+   if(currentPass()!==take||session.capture||session.play||cueKey!==owner.key){takeTally();return}
+   if(!image){takeTally();notice('無法載入這份錄製的定格圖，請重試或選擇其他錄製版本');return}
+   position=replayPosition();
+   if(position===null){takeTally();return}
+   blit(stillBus,image);hasStill=true
  }
  const undo={opts,rigs,layers,look:liveLook,letters:[...lineOverrides],seed:showSeed};
  session.play={take,undo,delta:start-from,from,to,macro,index:-1};
  if(!macro){showSeed=take.seed;loadLetters(take.letters)}
- audio.currentTime=start;
- setReplay(start);invalidate();playSong();takeTally()
+ if(!hosted)audio.currentTime=start;
+ setReplay(position);invalidate();if(!hosted)playSong();takeTally()
 }
 function replayRig(r,delta){
  if(!delta)return r;
@@ -187,15 +220,36 @@ function replayRig(r,delta){
  // Directed rigs measure their path (and studio focus) against the song cue.
  if(r.cueClock)out.cueClock={...r.cueClock,start:r.cueClock.start+delta};
  if(r.take)out.take={...r.take,start:r.take.start+delta};
- else if(r.clock)out.clock={...r.clock,at:r.clock.at+delta};
- else out.clock={at:delta,dir:1,u:0};
+ // A fitted architectural insert keeps both a take and its own active clock.
+ if(r.clock)out.clock={...r.clock,at:r.clock.at+delta};
+ else if(!r.take)out.clock={at:delta,dir:1,u:0};
+ if(Number.isFinite(r.lampStart))out.lampStart=r.lampStart+delta;
  return out
+}
+// A published take's events are read-only during replay: editing creates a
+// separate array/version. Keep this index on the replay only, never in a saved take.
+function replayEventAt(q,events,t){
+ let check=q.eventLookup;
+ if(!check||check.events!==events||check.length!==events.length){
+   check=q.eventLookup={events,length:events.length,ordered:events.every((r,i)=>
+     Number.isFinite(r.t)&&(!i||events[i-1].t<=r.t))}
+ }
+ // Keep the original last-match order for old/non-monotonic recordings.
+ if(!check.ordered||!Number.isFinite(t))return Math.max(0,events.findLastIndex(r=>r.t<=t));
+ const i=q.index;
+ if(i>=0&&i<events.length&&events[i].t<=t&&(i+1===events.length||events[i+1].t>t))return i;
+ let lo=0,hi=events.length;
+ while(lo<hi){
+   const mid=lo+Math.floor((hi-lo)/2);
+   if(events[mid].t<=t)lo=mid+1;else hi=mid
+ }
+ return Math.max(0,lo-1)
 }
 function setReplay(t){
  const q=session.play;if(!q)return;
  const now=t-q.delta,{take,delta}=q;
  if(now<q.from-.07||now>q.to+.01||audio.ended){stopPass();return}
- const index=Math.max(0,take.events.findLastIndex(r=>r.t<=now+.0005));
+ const index=replayEventAt(q,take.events,now+.0005);
  if(q.index===index)return;
  const e=take.events[index],config=take.data[e.opt],worldChange=opts.place!==config.place;
  q.index=index;
@@ -204,30 +258,36 @@ function setReplay(t){
  q.manualCamera=!!e.manualCamera;
  if(worldChange){makeShow(true)}
  const row=take.data[e.settings];
- layers={...layers,auxPG:e.auxPG,auxPV:e.auxPV,next:[true,false,false,false,false,false,false],me:row.me,fx:row.fx.map((x,i)=>({...x,value:e.values[i]}))};
+ // M/E controls edit the live mix in place, not the saved take or its shared macros.
+ layers={...layers,auxPG:e.auxPG,auxPV:e.auxPV,next:[true,false,false,false,false,false,false],
+   me:row.me&&{...row.me,src:row.me.src?.slice()},fx:row.fx.map((x,i)=>({...x,value:e.values[i]}))};
  const paths=take.data[e.rig].map(r=>replayRig(r,delta));
  if(rigs.length!==paths.length){rigs=paths;reindexCameras();rebuildSources()}
  busRig.clear();paths.forEach((r,i)=>busRig.set(i,r));
  Object.assign(bus,{pg:e.pg,pv:e.pv,key:!!e.key,level:e.level,mode:'manual',autoKey:0,
-  transition:e.transition,frozen:e.frozen,fade:e.fade,ftb:e.fade===1,run:null,blackRun:null});
+  transition:e.transition,frozen:e.frozen,run:null});
+ // Replay may change shots while the operator holds or is fading out of black.
+ if(!bus.manualFtb)Object.assign(bus,{fade:e.fade,ftb:e.fade===1,blackRun:null});
  if(!row.next[0]&&!e.auto)bus.level=0;
  opts.keySrc=e.src;cancelDispatch();
  const shot=take.data[e.cue];q.shot={...shot,start:shot.start+delta,end:shot.end+delta,rig:paths[e.pg],id:e.pg};
  if(e.auto)opts.opacity=shot.cueEdit?.opacity??opts.opacity
 }
 function stopPass(){
+ cancelPendingReplay();
  const q=session.play;if(!q)return;
  session.play=null;
  const un=q.undo,changed=opts.place!==un.opts.place;
  opts=un.opts;rigs=un.rigs;layers=un.layers;liveLook=un.look;showSeed=un.seed;
  reindexCameras();rebuildSources();makeShow(changed);loadLetters(un.letters);
- bus.fade=0;bus.ftb=false;bus.blackRun=null;release();syncControls();takeTally()
+ if(!bus.manualFtb)Object.assign(bus,{fade:0,ftb:false,blackRun:null});
+ release();syncControls();takeTally()
 }
 function takeTally(){
  const rec=session.capture,replay=session.play;
  $('recPass').classList.toggle('hot',!!rec);
  print('recPass',rec?'停止錄製':'錄製操作');
- print('playPass',replay?'停止重播':'重播分鏡');
+ print('playPass',replay?'停止重播':session.loadingReplay?'取消載入重播':'重播分鏡');
  print('recordTab',rec?'REC · '+fmt(rec.end-rec.start):replay?'重播中':'錄製');
  if(rec)print('takeMsg',rec.events.length+' 個操作點');
  $('recPass').disabled=!!replay;$('playPass').disabled=!!rec||!currentPass();
@@ -282,11 +342,15 @@ function initTakes(){
    if(!session.capture&&!session.play&&session.bank[i])pickPass(i)
  };
  on('recPass',startPass);on('playPass',()=>playPass());on('macroPass',()=>playPass(true));on('editPass',editEvents);
- on('saveSegment',saveSegment);on('learnPass',learnPass);on('signature',()=>setSignature(!signature?.selected));on('ownLook',()=>setSignature(!signature?.selected));
+ function toggleSignature(){
+   if(session.play){notice('請先停止重播分鏡，再切換個人導播風格。');return}
+   setSignature(!signature?.selected)
+ }
+ on('saveSegment',saveSegment);on('learnPass',learnPass);on('signature',toggleSignature);on('ownLook',toggleSignature);
  on('exportPass',()=>{
    const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(currentPass())],{type:'application/json'}));
    a.download='LivePV-'+currentPass().name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  });
- audio.addEventListener('ended',()=>{if(session.capture){recordFrame(track.meta.duration);finishPass()}if(session.play)stopPass()});
+ audio.addEventListener('ended',()=>{cancelPendingReplay();if(session.capture){recordFrame(track.meta.duration);finishPass()}if(session.play)stopPass()});
  pickPass(0);showSignature();openTakes()
 }

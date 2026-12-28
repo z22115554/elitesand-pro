@@ -83,11 +83,10 @@ function createPlaylistCovers({
     return entry ? `/api/player/playlist-cover/${encodeURIComponent(id)}?v=${entry.version}` : null;
   }
 
-  function removeFiles(id) {
-    if (!dir) return;
-    loadIndex().delete(id);
+  function removeOtherFormats(id, keepExt) {
     for (const ext of EXTENSIONS) {
-      try { fs.unlinkSync(path.join(dir, `${id}.${ext}`)); } catch (_) { /* 本來就沒有 */ }
+      if (ext === keepExt) continue;
+      try { fs.unlinkSync(path.join(dir, `${id}.${ext}`)); } catch (_) { /* 本來就沒有或刪不掉 */ }
     }
   }
 
@@ -105,12 +104,13 @@ function createPlaylistCovers({
       if (!ext) return false;
       const version = createHash('sha256').update(buffer).digest('base64url');
       fs.mkdirSync(dir, { recursive: true });
-      removeFiles(id);
       const target = path.join(dir, `${id}.${ext}`);
       const temp = `${target}.part`;
       fs.writeFileSync(temp, buffer);
+      // Keep the published cover until its replacement has actually landed.
       fs.renameSync(temp, target);
       loadIndex().set(id, { file: target, version });
+      removeOtherFormats(id, ext);
       return true;
     } catch (_) {
       return false;

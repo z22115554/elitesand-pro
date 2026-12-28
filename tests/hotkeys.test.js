@@ -439,6 +439,50 @@ test('Space on the emergency-hide button keeps the native click instead of inter
   assert.deepEqual(rebound.click, [5], 'a specifically rebound action still works while focused');
 });
 
+test('Space on the public request postcard checkbox leaves the native choice and live playback alone', () => {
+  assert.match(read('public/index.html'), /id="public-request-pending-list"/);
+  assert.match(read('public/js/app-public-requests.js'), /<input type="checkbox" data-postcard-toggle/);
+  const actions = [];
+  const box = {
+    tagName: 'INPUT', type: 'checkbox', disabled: false,
+    matches(selector) {
+      return selector === '#public-request-pending-list input[type="checkbox"][data-postcard-toggle]:enabled' && !this.disabled;
+    },
+  };
+  let keydown;
+  const document = {
+    activeElement: box, getElementById: () => null, querySelectorAll: () => [],
+    addEventListener(type, fn) { if (type === 'keydown') keydown = fn; },
+  };
+  const shared = { clickPlayFromControl: () => actions.push('play'), seekBy: n => actions.push(n) };
+  function bind(inApp) {
+    vm.runInNewContext(read('public/js/app-hotkeys.js'), {
+      document, window: { Hotkeys: H, AppShared: shared, addEventListener() {} },
+      localStorage: { getItem: () => JSON.stringify({ inApp }) },
+    });
+  }
+  function press(code, target = box, repeat = false) {
+    let prevented = false;
+    keydown({ ...key(code), target, repeat, preventDefault() { prevented = true; }, stopPropagation() {} });
+    return prevented;
+  }
+  bind();
+  assert.equal(press('Space'), false);
+  assert.equal(press('Space', box, true), false);
+  assert.deepEqual(actions, []);
+  document.activeElement = { tagName: 'DIV' };
+  assert.equal(press('Space', document.activeElement), true);
+  assert.equal(press('Space'), true, 'unfocused target');
+  document.activeElement = box;
+  box.disabled = true;
+  assert.equal(press('Space'), true, 'disabled target');
+  box.disabled = false;
+  bind({ 'play-toggle': 'KeyP', 'seek-forward': 'Space' });
+  assert.equal(press('KeyP'), true);
+  assert.equal(press('Space'), true);
+  assert.deepEqual(actions, ['play', 'play', 'play', 'play', 5]);
+});
+
 test('every action has a five-language name, and the panel can run every action', () => {
   const i18n = require('../public/js/i18n');
   for (const id of H.ACTION_IDS) {
@@ -595,4 +639,109 @@ test('歌詞偏移三個快捷鍵只觸發當前模式的控制，沒有播放�
   delete window.PlayerMode;
   run();
   assert.deepEqual(fired, liveIds, '沒有播放模式模組時維持原行為');
+});
+
+function seekModeFixture() {
+  const { runInNewContext } = require('node:vm');
+  const src = read('public/js/player-mode.js');
+  const slice = (first, last) => {
+    const start = src.indexOf(first), end = src.indexOf(last, start + first.length);
+    assert.ok(start >= 0 && end > start, first);
+    return src.slice(start, end);
+  };
+  const hits = [], keys = {}, events = {}, fired = [];
+  const win = { Hotkeys: H, AppShared: { seekBy: (delta) => hits.push(delta) }, addEventListener() {} };
+  const document = { querySelectorAll: () => [], getElementById: () => null, addEventListener: (name, handler) => { keys[name] = handler; } };
+  const localStorage = { getItem: () => null };
+  const node = () => ({ style: { setProperty() {} }, addEventListener: (name, handler) => { events[name] = handler; } });
+  const seek = node();
+  const context = {
+    window: win, document, localStorage, mode: 'player', audio: { currentTime: 11, duration: 12, paused: false },
+    now: { key: 'one' }, loadedKey: 'one', audioReady: true, startPending: null,
+    audioGeneration: 1, seeking: false, seekGesture: null, els: { seek, timeCur: node(), timeTotal: node() },
+    state: { queue: { currentKey: 'one' }, playback: { outputSocketId: 'out' } },
+    SocketClient: { getId: () => 'out', send: (name, payload) => fired.push({ name, ...payload }) },
+    setTimeout, fmtTime: String, console,
+  };
+  let switching = false;
+  context.switcher = { pending: () => switching };
+  runInNewContext(slice('  function ownsOutput()', '  function shouldOpenOutput()')
+    + slice('  function renderProgress()', "  els.play.addEventListener")
+    + slice('  function canAlignCurrentLine()', '  function renderAlignAvailability()')
+    + slice('  window.PlayerMode = Object.freeze({', '}());'), context);
+  runInNewContext(read('public/js/app-hotkeys.js'), { window: win, document, localStorage, console });
+  return { context, fired, hits, events, win, seek, pending: (value) => { switching = value; },
+    press(code, extra = {}) {
+      let consumed = 0;
+      keys.keydown({ ...key(code, { shift: true }), target: { tagName: 'DIV' },
+        preventDefault() { consumed++; }, stopPropagation() {}, ...extra });
+      return consumed;
+    },
+  };
+}
+
+test('Shift+arrows seek only the active player transport and update the matching slider and display', () => {
+  const f = seekModeFixture();
+  assert.equal(f.press('ArrowRight'), 1);
+  assert.equal(f.context.audio.currentTime, 12);
+  assert.equal(f.seek.value, '120');
+  assert.equal(f.press('ArrowLeft'), 1);
+  assert.equal(f.context.audio.currentTime, 7);
+  assert.deepEqual(f.fired, [
+    { name: 'player:seek', key: 'one', time: 12 },
+    { name: 'player:sync', key: 'one', currentTime: 12, duration: 12, seeking: true },
+    { name: 'player:seek', key: 'one', time: 7 },
+    { name: 'player:sync', key: 'one', currentTime: 7, duration: 12, seeking: true },
+  ]);
+  assert.deepEqual(f.hits, []);
+  f.context.mode = 'live';
+  f.press('ArrowRight'); f.press('ArrowLeft');
+  assert.deepEqual(f.hits, [5, -5]);
+  assert.equal(f.context.audio.currentTime, 7);
+  delete f.win.PlayerMode;
+  f.press('ArrowRight');
+  assert.deepEqual(f.hits, [5, -5, 5], 'legacy live-only page keeps its normal action');
+});
+
+test('While switching, loading, editing, on another panel, or dragging, seek cannot move the wrong audio', () => {
+  for (const prepare of [
+    f => f.pending(true),
+    f => { f.context.mode = 'live'; f.pending(true); },
+    f => { f.context.audioReady = false; },
+    f => { f.context.startPending = {}; },
+    f => { f.context.state.queue.currentKey = 'next'; },
+    f => { f.context.now = { key: 'next' }; },
+    f => { f.context.state.playback.outputSocketId = 'other-panel'; },
+    f => { f.context.audio.duration = NaN; },
+    f => { f.win.PlayerMode = { isActive: () => true }; },
+  ]) {
+    const f = seekModeFixture();
+    prepare(f);
+    f.press('ArrowRight');
+    assert.equal(f.context.audio.currentTime, 11);
+    assert.deepEqual(f.fired, []);
+    assert.deepEqual(f.hits, []);
+  }
+
+  const f = seekModeFixture();
+  assert.equal(f.press('ArrowRight', { target: { tagName: 'INPUT', type: 'text' } }), 0);
+  assert.equal(f.press('ArrowRight', { isComposing: true }), 0);
+  f.events.pointerdown({ pointerId: 1, button: 0, isPrimary: true });
+  f.seek.value = '50';
+  f.events.input();
+  f.press('ArrowRight');
+  assert.equal(f.context.audio.currentTime, 11);
+  assert.equal(f.seek.value, '50');
+  f.events.change();
+  assert.equal(f.context.audio.currentTime, 5);
+  assert.deepEqual(f.fired.map(e => e.name), ['player:seek', 'player:sync']);
+  assert.deepEqual(f.hits, []);
+
+  // A prior audio generation no longer owns this drag after the latest source is ready.
+  f.context.audioGeneration++;
+  f.context.seekGesture = { generation: f.context.audioGeneration - 1, pointerId: 2 };
+  f.context.audio.paused = true;
+  f.press('ArrowRight');
+  assert.equal(f.context.audio.currentTime, 10);
+  assert.equal(f.context.audio.paused, true);
 });

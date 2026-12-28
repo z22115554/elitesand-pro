@@ -276,9 +276,11 @@
     // Single-song tempo override segmented control
     const tempoField = makeEl('div', undefined, 'basicTempoField');
     const tempoLabel = makeEl('span', '拍速感覺', 'basicTempoLabel');
+    tempoLabel.id = 'basicTempoLabel';
     const tempoSeg = makeEl('div', undefined, 'seg basicTempoSeg');
     tempoSeg.setAttribute('role', 'group');
     tempoSeg.setAttribute('aria-label', '拍速感覺');
+    tempoSeg.setAttribute('aria-labelledby', tempoLabel.id);
 
     const tempoButtons = {};
     for (const [id, label, mult] of TEMPO_OPTIONS) {
@@ -321,15 +323,17 @@
     performerFileInput.hidden = true;
     performerFileInput.onchange = async () => {
       const f = performerFileInput.files?.[0];
+      performerFileInput.value = '';
       if (!f || !window.PerformerSource) return;
       try {
-        await window.PerformerSource.useFile(f);
-        if(window.StageHost?.active){window.clearStageInput?.();obsBtn.textContent='連接 VTS'}
-        if (typeof notice === 'function') notice('已套用動態／透明人物並自動對齊腳底與頭頂');
+        await window.PerformerSource.useFile(f, result => {
+          if (!result.applied) return;
+          if(window.StageHost?.active){window.clearStageInput?.();obsBtn.textContent='連接 VTS'}
+          if (typeof notice === 'function') notice('已套用動態／透明人物並自動對齊腳底與頭頂');
+        });
       } catch (e) {
         if (typeof notice === 'function') notice('人物載入失敗：' + e.message);
       }
-      performerFileInput.value = '';
     };
     const spoutBtn = makeEl('button', '連接 Spout2');
     spoutBtn.type = 'button';
@@ -413,6 +417,7 @@
       rescueBtn,
       styleSelect,
       tweakButtons,
+      tempoLabel,
       tempoButtons
     };
 
@@ -460,7 +465,14 @@
       setPressed(refs.tweakButtons[key], getTweakState(key));
     }
 
-    const activeMultKey = mult === null || mult === undefined ? 'auto' : String(mult);
+    // Manual BPM is a separate single-song mode, not the automatic preset.
+    // Keep getBpmMultiplier()'s existing null fallback for other callers.
+    const manualTempo = typeof track !== 'undefined' && track?.audio?.pulse?.mode === 'manual';
+    const manualBpm = manualTempo && Number.isFinite(track.audio.bpm) ? track.audio.bpm : null;
+    setText(refs.tempoLabel, manualTempo
+      ? '手動 BPM' + (manualBpm === null ? '' : ' · ' + manualBpm)
+      : '拍速感覺');
+    const activeMultKey = manualTempo ? null : mult === null || mult === undefined ? 'auto' : String(mult);
     for (const [id] of TEMPO_OPTIONS) {
       setPressed(refs.tempoButtons[id], id === activeMultKey);
     }

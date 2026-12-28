@@ -208,3 +208,99 @@ for (const scope of ['lyrics', 'setlist']) {
     assert.equal(ui.writes.length, 0);
   });
 }
+
+test('歌單設定搬入現用面板後，搜尋只列出版型可用的欄位，且同步換版會更新結果', {
+  skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30000,
+}, async () => {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.ELITESAND_TEST_BROWSER || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-TW' });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    // 真實頁面結構和設定模組，攔住所有預覽、字型與其他連線。
+    await page.route('**/*', (route) => route.request().url() === 'http://panel.test/'
+      ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : route.abort());
+    await page.goto('http://panel.test/', { waitUntil: 'domcontentloaded' });
+    for (const css of ['base', 'panel']) await page.addStyleTag({ path: path.join(root, 'public/css/' + css + '.css') });
+    await page.evaluate(() => {
+      document.querySelectorAll('.view').forEach((node) => node.classList.toggle('is-active', node.dataset.view === 'setlist'));
+      window.AppShared = { dom: {} };
+      const handlers = new Map();
+      window.SocketClient = {
+        on(key, callback) {
+          if (!handlers.has(key)) handlers.set(key, []);
+          handlers.get(key).push(callback);
+        },
+        send() {},
+        receive(key, payload) { for (const callback of handlers.get(key)) callback(payload); },
+      };
+    });
+    for (const js of ['i18n', 'setlist-style-schema', 'settings-workspace', 'app-setlist-panel', 'output-slim']) {
+      await page.addScriptTag({ path: path.join(root, 'public/js/' + js + '.js') });
+    }
+    assert.deepEqual(errors, []);
+    const panel = page.locator('.oslim--setlist .oslim-panel');
+    const search = panel.locator('.oslim-search');
+    const empty = panel.locator('.oslim-search-empty');
+    const sync = (layout, key = 'setlist:update') => page.evaluate(([name, event]) => {
+      const session = { layout: name, songs: [] };
+      window.SocketClient.receive(event, event === 'state:sync' ? { session } : session);
+    }, [layout, key]);
+    assert.equal(await page.locator('#setlist-advanced-modal .mw-settings > details.card-collapse').count(), 0);
+    assert.equal(await panel.locator('details.oslim-embedded').count(), 10);
+    assert.equal(await search.isVisible(), true);
+    assert.equal(await page.locator('#setlist-settings-search').isVisible(), false);
+    const visible = (node) => node.waitFor({ state: 'visible', timeout: 3000 });
+
+    // 整張特效卡停用，來回同步版型時需保留關鍵字且不留空白。
+    await sync('classic');
+    await search.fill('外框發光模糊範圍');
+    await visible(panel.locator('#sls-shadow-blur'));
+    await sync('simple');
+    await visible(empty);
+    assert.equal(await panel.locator('details.oslim-embedded:visible').count(), 0);
+    await sync('classic', 'state:sync');
+    await visible(panel.locator('#sls-shadow-blur'));
+    assert.equal(await search.inputValue(), '外框發光模糊範圍');
+    assert.equal(await empty.isVisible(), false);
+
+    // 同一張卡內有支援與不支援的欄位。排除列文字、翻譯、滑鼠提示和輸入提示。
+    await sync('simple');
+    await panel.locator('#sls-line-height').evaluate((node) => {
+      node.title = 'hidden-line-tooltip';
+      node.setAttribute('placeholder', 'hidden-line-placeholder');
+      node.setAttribute('aria-label', 'hidden-line-accessible');
+    });
+    for (const query of ['文字行高', 'Line height', '行の高さ', '줄 높이', 'hidden-line-tooltip',
+      'hidden-line-placeholder', 'hidden-line-accessible', '新歌曲進場動畫']) {
+      await search.fill(query);
+      await visible(empty);
+      assert.equal(await panel.locator('details.oslim-embedded:visible').count(), 0, query);
+    }
+    await search.fill('整體外邊距（上下）');
+    await visible(panel.locator('#sls-margin-v'));
+    assert.equal(await empty.isVisible(), false);
+    await search.fill('Line height');
+    await visible(empty);
+    await sync('classic');
+    await visible(panel.locator('#sls-line-height'));
+    assert.equal(await empty.isVisible(), false);
+
+    // 不切換版型，來自另一個面板的單曲模式設定也會改變可用欄位。
+    const mode = (displayMode) => page.evaluate((value) => {
+      window.SocketClient.receive('setlist:style', { target: 'classic', style: { displayMode: value } });
+    }, displayMode);
+    await search.fill('要顯示哪些區塊');
+    await visible(panel.locator('.field--setlist-sections'));
+    await mode('single');
+    await visible(empty);
+    await mode('full');
+    await visible(panel.locator('.field--setlist-sections'));
+    assert.equal(await empty.isVisible(), false);
+    await search.press('Escape');
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await panel.locator('[data-tab="pick"]').getAttribute('aria-selected'), 'true');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

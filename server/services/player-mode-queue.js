@@ -18,7 +18,7 @@ const REPEAT_MODES = Object.freeze(['off', 'all', 'one']);
 const MAX_CONSECUTIVE_FAILURES = 3;
 const MAX_ITEMS = 2000;
 
-function createPlayerQueue({ random = Math.random } = {}) {
+function createPlayerQueue({ random = Math.random, now = Date.now, isStillBlacklisted = null } = {}) {
   let items = [];
   let index = -1;
   let order = [];
@@ -44,7 +44,14 @@ function createPlayerQueue({ random = Math.random } = {}) {
 
   function position() { return index >= 0 ? order.indexOf(index) : -1; }
 
-  function isBlocked(i) { return marks.get(keyAt(i))?.status === 'blocked'; }
+  function isBlocked(i) {
+    const mark = marks.get(keyAt(i));
+    if (mark?.status !== 'blocked') return false;
+    if (!isStillBlacklisted || !Number.isFinite(mark.expiresAt) || now() < mark.expiresAt) return true;
+    // A temporary match may have expired while the queue was open. Up-next is
+    // also a read-only preview, so recheck only this row without changing marks.
+    return isStillBlacklisted(items[i]);
+  }
 
   /** 從目前位置往 delta 方向找下一首可以輪到的歌（只跳過黑名單；失敗的歌交給呼叫端計次後再跳）。 */
   function peek(delta, { auto = false } = {}) {
@@ -221,7 +228,11 @@ function createPlayerQueue({ random = Math.random } = {}) {
 
     stop() { index = -1; },
 
-    markBlocked(key, reason = '') { marks.set(key, { status: 'blocked', reason: String(reason || '') }); },
+    markBlocked(key, reason = '', expiresAt) {
+      const mark = { status: 'blocked', reason: String(reason || '') };
+      if (Number.isFinite(expiresAt)) mark.expiresAt = expiresAt;
+      marks.set(key, mark);
+    },
     unmark(key) { marks.delete(key); },
 
     /** 記一次失敗；回傳 { stop } —— 連續第三次就該停下來。 */
@@ -238,7 +249,14 @@ function createPlayerQueue({ random = Math.random } = {}) {
     failures() { return failures; },
     resetFailures() { failures = 0; },
 
-    setShuffle(value) { shuffle = value === true; rebuildOrder(); return shuffle; },
+    setShuffle(value) {
+      const enabled = value === true;
+      // Another panel can still be waiting for the first enable's snapshot.
+      if (shuffle && enabled) return true;
+      shuffle = enabled;
+      rebuildOrder();
+      return shuffle;
+    },
     setRepeat(value) { repeat = REPEAT_MODES.includes(value) ? value : 'off'; return repeat; },
     shuffle() { return shuffle; },
     repeat() { return repeat; },

@@ -149,7 +149,7 @@
   }
 
   // 真正切換視圖：顯示對應 data-view、隱藏其他
-  function showView(nav) {
+  function showView(nav, userSelected = false) {
     let matched = false;
     const previous = document.querySelector('.view.is-active[data-view]')?.dataset.view;
     if (content && previous && previous !== nav) scrollOf.set(previous, content.scrollTop);
@@ -170,7 +170,11 @@
       // 有些頁面（歌曲庫虛擬捲動）顯示後才長出高度：下一個 frame 再補一次
       if (top) requestAnimationFrame(() => { if (content.scrollTop !== top) content.scrollTop = top; });
     }
-    if (matched) document.dispatchEvent(new CustomEvent('view:change', { detail: { view: nav } }));
+    if (matched) {
+      const detail = { view: nav };
+      if (userSelected && previous === nav) detail.reselected = true;
+      document.dispatchEvent(new CustomEvent('view:change', { detail }));
+    }
     return matched;
   }
 
@@ -196,7 +200,7 @@
       }
 
       setActive(nav);
-      showView(nav);
+      showView(nav, event.isTrusted === true);
     });
   });
   setActive(document.querySelector('.view.is-active[data-view]')?.dataset.view || 'karaoke');
@@ -698,6 +702,9 @@
       }
 
       let enoughOutputs = null;
+      let manualDeviceRefreshStarted = false;
+      let pendingOutputLists = 0;
+      let outputListConfirmed = false;
       let lastMicPromptError = '';
       if (typeof AppShared === 'object' && AppShared) {
         AppShared.getDualAudioUiDiagnostics = () => ({ lastMicPromptError });
@@ -710,6 +717,12 @@
       }
 
       async function populateDevices({ silent = false } = {}) {
+        // A late startup permission check or enumeration must not take over an explicit refresh.
+        if (!silent) manualDeviceRefreshStarted = true;
+        const ownsRefreshUi = () => !silent || !manualDeviceRefreshStarted;
+        if (!ownsRefreshUi()) return;
+        pendingOutputLists++;
+        outputListConfirmed = false;
         refreshBtn.disabled = true;
         refreshBtn.textContent = '偵測中…';
         try {
@@ -723,11 +736,13 @@
             lastMicPromptError = (e && typeof e.name === 'string' && e.name.trim()) ? e.name.trim().slice(0, 64) : 'Error';
           }
           const all = await navigator.mediaDevices.enumerateDevices();
+          if (!ownsRefreshUi()) return;
           const outputs = dedupedOutputDevices(all);
           AppShared.rememberAudioOutputLabels?.(outputs);
           const st = (typeof AppShared.getDualAudioState === 'function') ? AppShared.getDualAudioState() : {};
           fillSelect(streamSel, outputs, st.streamDeviceId);
           fillSelect(headphoneSel, outputs, st.headphoneDeviceId);
+          outputListConfirmed = true;
           enoughOutputs = outputs.length >= 2;
           warningEl.hidden = enoughOutputs;
           [streamSel, headphoneSel].forEach((el) => { el.disabled = !enoughOutputs; });
@@ -736,10 +751,14 @@
           // 自己按「重新整理」才需要這個確認回饋，安靜載入跳出來反而像沒來由的通知。
           if (!silent) AppShared.showToast(`已偵測到 ${outputs.length} 個獨立音訊輸出裝置`, enoughOutputs ? 'success' : 'info');
         } catch (e) {
+          outputListConfirmed = false;
           if (!silent) AppShared.showToast(`無法列舉音訊裝置：${e.message}`, 'error');
         } finally {
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = '重新整理裝置清單';
+          pendingOutputLists--;
+          if (ownsRefreshUi()) {
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = '重新整理裝置清單';
+          }
         }
       }
       refreshBtn.addEventListener('click', () => populateDevices());
@@ -753,9 +772,9 @@
         }).catch(() => { /* 瀏覽器不支援這個查詢，安靜跳過 */ });
       }
 
-      async function pushDevices() {
+      async function pushDevices(change) {
         if (typeof AppShared.setDualAudioDevices === 'function') {
-          const accepted = await AppShared.setDualAudioDevices({ streamDeviceId: streamSel.value, headphoneDeviceId: headphoneSel.value });
+          const accepted = await AppShared.setDualAudioDevices(change);
           if (accepted === false) {
             const saved = AppShared.getDualAudioState();
             streamSel.value = saved.streamDeviceId;
@@ -763,10 +782,22 @@
           }
         }
       }
-      streamSel.addEventListener('change', pushDevices);
-      headphoneSel.addEventListener('change', pushDevices);
+      // 沒列舉到的另一路會暫時顯示空白，不能因此清掉記住的裝置。
+      streamSel.addEventListener('change', () => pushDevices({ streamDeviceId: streamSel.value }));
+      headphoneSel.addEventListener('change', () => pushDevices({ headphoneDeviceId: headphoneSel.value }));
 
       toggle.addEventListener('change', async () => {
+        if (toggle.checked && window.ElitesandShell && outputListConfirmed && pendingOutputLists === 0) {
+          const saved = AppShared.getDualAudioState?.();
+          const id = headphoneSel.value;
+          if (saved?.enabled === false && id && id === streamSel.value
+            && id === saved.headphoneDeviceId && id === saved.streamDeviceId) {
+            syncOutputToggle(false);
+            const name = headphoneSel.selectedOptions?.[0]?.textContent || window.I18n.t('dualAudio.issueUnnamed');
+            AppShared.showToast(window.I18n.t('dualAudio.issue.same', { name }), 'warning');
+            return;
+          }
+        }
         if (typeof AppShared.setDualAudioMode === 'function') await AppShared.setDualAudioMode(toggle.checked);
         syncOutputToggle(AppShared.getDualAudioState?.()?.enabled ?? toggle.checked);
       });
@@ -808,6 +839,12 @@
       }
       if (clickTestBtn) {
         window.addEventListener('dual-audio:click-test-stopped', syncClickTestBtn);
+        const stopAndSyncClickTest = () => {
+          if (AppShared.isDualAudioClickTestRunning?.()) AppShared.stopDualAudioClickTest?.();
+          syncClickTestBtn();
+        };
+        card.addEventListener('settings-slim:card-hidden', stopAndSyncClickTest);
+        card.addEventListener('toggle', () => { if (!card.open) stopAndSyncClickTest(); });
         clickTestBtn.addEventListener('click', () => {
           const running = typeof AppShared.isDualAudioClickTestRunning === 'function' && AppShared.isDualAudioClickTestRunning();
           if (running) {
@@ -838,10 +875,7 @@
           syncClickTestBtn();
         });
         document.addEventListener('view:change', (e) => {
-          if (e.detail && e.detail.view !== 'general' && typeof AppShared.stopDualAudioClickTest === 'function') {
-            AppShared.stopDualAudioClickTest();
-            syncClickTestBtn();
-          }
+          if (e.detail && e.detail.view !== 'general') stopAndSyncClickTest();
         });
         syncClickTestBtn();
       }

@@ -42,6 +42,89 @@ function assertTranslates(text) {
   i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
 }
 
+test('媒體庫歌曲列：五語保留原歌手名，未知歌手仍翻譯', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, '../public/js', name), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(html, /<body\b[^>]*\bdata-i18n-auto/);
+  const source = read('media-library.js');
+  const slice = (from, to) => {
+    const start = source.indexOf('  function ' + from + '('), end = source.indexOf('  function ' + to + '(');
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end);
+  };
+  const autoModule = { exports: {} };
+  new Function('window', 'module', read('i18n-auto.js'))({}, autoModule);
+  let elements = [], nodes = [];
+  const body = {
+    matches: query => query === '[data-i18n-auto]', closest: () => null,
+    querySelectorAll: query => query === '*' ? elements : [],
+    getAttribute: () => null, hasAttribute: () => false,
+  };
+  const document = {
+    readyState: 'loading', addEventListener() {}, documentElement: {},
+    querySelectorAll: query => query === '[data-i18n-auto]' ? [body] : [],
+    createTreeWalker(root) {
+      assert.equal(root, body);
+      let index = 0;
+      return { nextNode: () => nodes[index++] || null };
+    },
+    createElement(tag) { assert.equal(tag, 'div'); return { dataset: {}, classList: { add() {} }, innerHTML: '' }; },
+  };
+  const events = new Map();
+  const window = {
+    I18nAutoRows: autoModule.exports,
+    addEventListener(type, handler) { events.set(type, handler); },
+    dispatchEvent(event) { events.get(event.type)?.(event); },
+  };
+  const module = { exports: {} };
+  function CustomEvent(type, options) { this.type = type; this.detail = options.detail; }
+  new Function('window', 'document', 'module', 'require', 'NodeFilter', 'CustomEvent', read('i18n.js'))(
+    window, document, module, () => autoModule.exports, { SHOW_TEXT: 4 }, CustomEvent,
+  );
+  const translate = window.I18n.translate;
+  const deps = {
+    document, escapeHtml: value => String(value ?? ''), safeHttpUrl: () => '',
+    restorePendingIds: new Map(), canReorderCollection: () => false, lyricsLevel: () => 'none',
+    viewMode: 'list', selectedIds: new Set(), hasBacking: () => false, coverProgressHtml: () => '',
+    missingAudioHtml: () => '', playlistButtonHtml: () => '', editButtonHtml: () => '',
+    removeButtonHtml: () => '', separationButtonHtml: () => '', tx: window.I18n.t, tr: translate,
+  };
+  const renderRow = new Function(...Object.keys(deps), slice('fmtDuration', 'fmtDate') +
+    slice('renderLibraryRow', 'renderVirtualWindow') + '\nreturn renderLibraryRow;')(...Object.values(deps));
+  const cache = [
+    { id: 'a', title: 'Fixture', artist: '首頁', duration: 0 },
+    { id: 'b', title: 'Fixture', artist: 'Home', duration: 0 },
+    { id: 'c', title: 'Fixture unknown', artist: '', duration: 0 },
+    { id: 'd', title: 'Fixture timed', artist: '首頁', duration: 185 },
+  ];
+  function applyView() {
+    elements = []; nodes = [];
+    for (const item of cache) {
+      const match = renderRow(item).innerHTML.match(/<div class="lib-sub"([^>]*)>([^<]*)<\/div>/);
+      assert.ok(match);
+      const element = {
+        matches: selector => selector === '[data-i18n-skip]' && /\bdata-i18n-skip(?:\s|$|=)/.test(match[1]),
+        closest(selector) { return selector.split(',').some(part => this.matches(part)) ? this : null; },
+        getAttribute: () => null, hasAttribute: () => false,
+      };
+      elements.push(element);
+      nodes.push({ nodeType: 3, parentElement: element, nodeValue: match[2] });
+    }
+  }
+  const localeHandler = source.match(/window\.addEventListener\('i18n:change', \(\) => \{ renderPlaylistChips\(\); if \(cache\.length\) applyView\(\); \}\);/);
+  assert.ok(localeHandler, '語系切換必須重畫未知歌手的明確翻譯');
+  new Function('window', 'cache', 'renderPlaylistChips', 'applyView', localeHandler[0])(
+    window, cache, () => {}, applyView,
+  );
+  for (const locale of [...window.I18n.LOCALES, 'en', 'zh-TW']) {
+    window.I18n.setLocale(locale, { persist: false, updateQuery: false });
+    window.I18n.applyAuto(body);
+    assert.deepEqual(nodes.map(node => node.nodeValue), [
+      '首頁', 'Home', translate('未知歌手'), '首頁 · 3:05',
+    ], locale);
+  }
+});
+
 test('遙控器與提詞器只翻譯歌名的空白提示，不覆寫已載入的曲名', () => {
   for (const [file, id] of [['controller.html', 'track-title'], ['prompter.html', 'pt-np-title']]) {
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
@@ -247,4 +330,66 @@ test('換機備份頁在匯出與還原前以目前語言提示公開點歌網�
     window.I18n.setLocale(locale, { persist: false, updateQuery: false });
     assert.equal(element.textContent, expected[locale], locale);
   }
+});
+
+test('媒體庫加入歌單：五語介面保留自訂歌單原名及對應勾選 ID', () => {
+  const vm = require('node:vm');
+  const read = name => fs.readFileSync(path.join(__dirname, '../public/js', name), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(html, /<body\b[^>]*\bdata-i18n-auto/);
+  let observe, pending = [];
+  class Element {
+    constructor(tag) { this.tagName = tag; this.nodeType = 1; this.attrs = new Map(); this.dataset = {}; this.children = []; this.style = {}; this.handlers = {}; }
+    getAttribute(key) { const d = key.startsWith('data-') ? key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase()) : null; return d && Object.hasOwn(this.dataset, d) ? this.dataset[d] : this.attrs.get(key) ?? null; }
+    hasAttribute(key) { return this.getAttribute(key) !== null; }
+    setAttribute(key, value) { this.attrs.set(key, String(value)); }
+    get textContent() { return this.children.map(n => n.nodeType === 3 ? n.nodeValue : n.textContent).join(''); }
+    set textContent(value) { this.children = []; if (value) this.appendChild({nodeType: 3, nodeValue: String(value)}); }
+    appendChild(n) { n.parentElement = this; this.children.push(n); if (this.closest('[data-i18n-auto]')) pending.push({type:'childList', addedNodes:[n]}); return n; }
+    remove() { const parent = this.parentElement; if (parent) parent.children = parent.children.filter(n => n !== this); this.parentElement = null; }
+    matches(query) { return query.split(',').some(raw => { const s = raw.trim(); if (s === '*') return true; if (s[0] === '#') return this.getAttribute('id') === s.slice(1); if (s[0] === '.') return (this.className || '').split(' ').includes(s.slice(1)); const a = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(s); return a ? this.hasAttribute(a[1]) && (a[2] === undefined || this.getAttribute(a[1]) === a[2]) : s === this.tagName; }); }
+    closest(selector) { for (let n = this; n; n = n.parentElement) if (n.matches(selector)) return n; return null; }
+    querySelectorAll(selector) { return this.children.flatMap(n => n.nodeType === 1 ? [...(n.matches(selector) ? [n] : []), ...n.querySelectorAll(selector)] : []); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    addEventListener(event, fn) { this.handlers[event] = fn; }
+    focus() { document.activeElement = this; }
+    getBoundingClientRect() { return { top: 0, left: 0, right: 200, bottom: 120, width: 200, height: 120 }; }
+  }
+  const body = new Element('body'); body.setAttribute('data-i18n-auto', '');
+  const document = { body, documentElement: new Element('html'), readyState:'complete', activeElement:null,
+    querySelectorAll: selector => [...(body.matches(selector) ? [body] : []), ...body.querySelectorAll(selector)],
+    createElement: tag => new Element(tag),
+    createTreeWalker(root) { const texts = node => node.children.flatMap(n => n.nodeType === 3 ? [n] : texts(n)); const nodes = texts(root); let at = 0; return {nextNode: () => nodes[at++] || null}; }
+  };
+  const window = { navigator: {language:'zh-TW'}, dispatchEvent() {} };
+  const localeVM = vm.createContext({window, document, NodeFilter:{SHOW_TEXT:4}, MutationObserver: class { constructor(fn) { observe = fn; } observe() {} }, CustomEvent: class {}});
+  vm.runInContext(read('i18n-auto.js'), localeVM); vm.runInContext(read('i18n.js'), localeVM);
+  const I18n = window.I18n;
+  const flush = () => { const records = pending; pending = []; if (records.length) observe(records); };
+  const names = ['首頁', 'Home', 'ホーム', '홈', '首页'];
+  const playlists = names.map((name, i) => ({id:'collection-'+i, name, trackIds: i%2 ? ['other-song'] : ['song-1']}));
+  const calls = [];
+  const SocketClient = {sendWithCallback(event, data, cb) { calls.push([event, data.id, Array.from(data.trackIds)]); const p = playlists.find(p => p.id === data.id); assert.ok(p); cb({ok:true, playlist:{...p, trackIds:event.endsWith('addTracks') ? [...p.trackIds, 'song-1'] : p.trackIds.filter(id => id !== 'song-1')}}); }};
+  const source = read('media-library.js');
+  const start = source.indexOf('  function closePlaylistPopover() {'), end = source.indexOf("  document.addEventListener('pointerdown'", start);
+  assert.ok(start >= 0 && end > start);
+  const ctx = vm.createContext({document, savedPlaylists: playlists, playlistPopover: null, bgmTrackIds:['song-1'], SocketClient,
+    tx:(key, vars) => I18n.t(key, vars), renderPlaylistChips(){}, requestAnimationFrame: fn => fn()});
+  vm.runInContext(source.slice(start, end), ctx);
+  const anchor = {getBoundingClientRect:()=>({bottom:80,right:230})};
+  const open = lang => { I18n.setLocale(lang,{persist:false,updateQuery:false}); ctx.openPlaylistPopover({id:'song-1'},anchor); flush(); return ctx.playlistPopover; };
+  const labels = pop => pop.querySelectorAll('label').slice(0,5).map(row => row.querySelector('span').textContent);
+  for (const lang of I18n.LOCALES) {
+    const pop = open(lang);
+    assert.deepEqual(labels(pop),names,lang);
+    assert.equal(pop.getAttribute('aria-label'),I18n.t('library.playlists.addTo'));
+    assert.equal(pop.querySelectorAll('label')[5].querySelector('span').textContent,I18n.t('bgm.playlistTitle'));
+    assert.equal(document.activeElement,pop.querySelector('input'));
+  }
+  const pop = open('en');
+  for (const lang of I18n.LOCALES) { I18n.setLocale(lang,{persist:false,updateQuery:false}); flush(); assert.deepEqual(labels(pop),names,lang); }
+  const checks = pop.querySelectorAll('input').slice(0,5);
+  checks.forEach((cb,i) => { assert.equal(cb.checked,i%2===0); cb.checked=!cb.checked; cb.handlers.change(); assert.equal(cb.disabled,false); });
+  assert.deepEqual(calls,names.map((_,i)=>[i%2?'savedPlaylists:addTracks':'savedPlaylists:removeTracks','collection-'+i,['song-1']]));
+  assert.deepEqual(playlists.map(p=>p.name),names);
 });

@@ -164,3 +164,215 @@ test('remote rename follows the same player-mode restriction as a queue edit', (
   assert.equal(blocksLiveEventInPlayerMode('playlist:rename-row', [{}], 'remote'), true);
   assert.equal(blocksLiveEventInPlayerMode('playlist:rename-row', [{}], 'controller'), false);
 });
+
+const src=read('public/js/app-playlist.js');
+const app=read('public/js/app.js');
+const editServer=read('server/routes/handlers/playlist.js');
+const PlaylistState=require('../public/js/playlist-state.js');
+const {sanitizeTrack}=require('../server/utils/track-schema.js');
+const cut=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+a.length);assert.ok(i!==-1&&j>i,a);return s.slice(i,j);};
+const row=(id,entryId,title=id)=>({id,entryId,title,artist:'synth',duration:180});
+const live=row('playing','entry-live','現播');
+const a=row('song-a','entry-a','曲目甲');
+const b=row('song-b','entry-b','曲目乙');
+function paintedEditFixture({rows=[live,a,b],active=live,playing=false}={}){
+  const events=new Map(), socket=new Map(), frames=[], plays=[], toasts=[];
+  const editControls=new Map(), receipt=[], serverActions=new Map(), writes=[];
+  function editControl(id) {
+    if(!editControls.has(id)){
+      const handlers={};
+      editControls.set(id,{hidden:true,value:'',focus(){},replaceChildren(...children){this.children=children;},
+        addEventListener(name,fn){handlers[name]=fn;},click(){handlers.click();}});
+    }
+    return editControls.get(id);
+  }
+  function node(){
+    const classes=new Set();
+    return {dataset:{},children:[],textContent:'',setAttribute(){}, querySelector:()=>null,
+      classList:{contains:x=>classes.has(x)}, closest(s){return (s==='.playlist-item')?this:null;},
+      addEventListener:(event,handler)=>events.set(event,handler),
+      replaceChild(n,old){const i=this.children.indexOf(old);this.children[i]=n;},
+      removeChild(n){this.children.splice(this.children.indexOf(n),1);},
+      appendChild(n){this.children.push(n);},get lastChild(){return this.children.at(-1);},
+      set innerHTML(v){this.markup=v;this.children.length=0;
+        const index=/class="pi-edit" data-edit="(\d+)"/.exec(v)?.[1];
+        if(index!=null) this.edit={dataset:{edit:index},closest:s=>s==='.pi-edit'?this.edit:s==='.playlist-item'?this:null};},
+    };
+  }
+  const dom={playlist:node(),romanizationMode:{}};
+  const shared={state:{},isPlaying:()=>playing,
+    showToast(message,severity){toasts.push([message,severity]);},
+    playTrack(i,autoplay,options){
+      const track=shared.state.playlist[i];
+      if(!track)return; // Actual playTrack bounds-checks before acting.
+      plays.push([track.id,track.entryId||null,i,autoplay,options.restoreInStandby]);
+    },
+    applyPitchAndSpeed(){},updateOffsetDisplay(){},stopPlayback(){assert.fail('Edit must not stop playback');},
+  };
+  const ctx=vm.createContext({paintRemainingTime(){},playlistArtistText:track=>track.performer||track.artist||'',dom,AppShared:shared,state:shared.state,PlaylistState,
+    requestAnimationFrame(cb){frames.push(cb);return frames.length;},
+    SocketClient:{on:(e,h)=>socket.set(e,h),send(){assert.fail('unexpected outbound fire-and-forget');},
+      sendWithCallback(event,data,ack){
+        assert.equal(event,'playlist:rename-row');
+        receipt.push(data.entryId); return serverActions.get(event)(data,ack);}},
+    window:{},
+    document:{createElement:node,getElementById:editControl},t:(k,v)=>v?k+': '+v.title:k,
+    formatTime:String,escapeHtml:String,panelClickPayload:null,extrasSourceByRow:new WeakMap(),
+    safeHttpUrl:()=>'',playlistExtrasMarkup:()=>'',
+    reconcileSelectedTracks(){},isTrackPlayed:()=>false,trackMatchesFilter:()=>true,
+    syncPlaylistTools(){},normalizeFilterText:s=>s,schedulePlaylistMarqueeUpdate(){},renderLyricsPreview(){},
+  });
+  vm.runInContext([
+   cut(app,'  let playlist = [];','  // 對外暴露當前歌曲'),
+   cut(app,"  Object.defineProperty(AppShared.state, 'playlist',", '  // 跨模組會呼叫到'),
+   cut(src,"  let playlistFilterQuery = '';",'  function normalizeFilterText('),
+   cut(src,'  function setSelectionMode(','  // ── 拖曳排序'),
+   cut(src,'  const trackEditModal =','  // 歌曲準備度'),
+   cut(src,'  function playlistItemMarkup(','  // 量測單一'),
+   cut(src,'  function setMarqueeText(','  const pendingPlaylistRowRemovals'),
+   'AppShared.renderPlaylist = renderPlaylist;',
+   cut(app,"  SocketClient.on('state:sync'",'  // Phase 5: 歌詞更新（手動覆蓋後）'),
+  ].join('\n'),ctx);
+  function publish(arr,current=active){
+    socket.get('playlist:update')(arr.map(t=>({...t})));
+    socket.get('state:sync')({playlist:arr.map(t=>({...t})),currentTrack:current,isPlaying:playing});
+  }
+  const serverState={ playlist:rows.map(row=>({...row})),currentTrack:active && {...active} };
+  const library=new Map(rows.map(row=>[row.id,{...row}])); const session={songs:rows.map(row=>({...row}))};
+  const nodeCtx={
+    playState:serverState, MAX_PLAYLIST_SIZE:2000, onPlaylistChanged:()=>{},
+    io:{},ctx:{
+      session,
+      getPublicPlaylist:()=>serverState.playlist.map(t=>({...t})), emitSetlist(){},persistState(){},
+      broadcastState(){socket.get('state:sync')({playlist:serverState.playlist.map(t=>({...t})),currentTrack:serverState.currentTrack,isPlaying:playing});},
+    },
+    sanitizeTrack,socket:{on:(name,fn)=>serverActions.set(name,fn)},emitToControlClients(){},
+    libraryStore:{peekEntry:id=>library.get(id),updateMeta(id,meta){Object.assign(library.get(id),meta);writes.push(id);},getLibrarySummary:()=>[]},
+    emitToAccessRooms(_io,name,data){socket.get(name)(data);},
+  };
+  vm.runInNewContext(cut(editServer,'function publishPlaylistChange(','function insertPlaylistRows(')
+    + cut(editServer,'  function applyDragMove(','  function twitchPlacementInput(')
+    + cut(editServer,'function syncNamesToLibrary(','// playlist:update')
+    + cut(editServer,'function syncNamesToSession(','// 單曲唱完')
+    + cut(editServer,"  socket.on('playlist:rename-row'", "  socket.on('playlist:add'"),nodeCtx);
+  function move(from,to) {
+    const order=serverState.playlist.map(row=>row.entryId?'e:'+row.entryId:'s:'+row.id);
+    nodeCtx.applyDragMove({order,from,to},result=>{assert.equal(result.ok,true);});
+  }
+  function frame(){for(const cb of frames.splice(0))cb();}
+  publish(rows);frame();
+  function replaceRows(next){serverState.playlist=next.map(row=>({...row}));publish(next);}
+  return {replaceRows,move,frame,dom,frames,plays,toasts,shared,
+    editControl,serverState,library,session,receipt,writes,
+    click(target){events.get('click')({target,stopPropagation(){}});},
+  };
+}
+
+
+test('edit click before repaint saves the displayed entry, not another row with the same title and artist',()=>{
+  const oldA={...a,title:'同樣歌名',artist:'同樣歌手',performer:'表演者A',artistCandidates:['候選甲']};
+  const oldB={...b,title:'同樣歌名',artist:'同樣歌手',performer:'表演者B',artistCandidates:['候選乙']};
+  const f=paintedEditFixture({rows:[live,oldA,oldB],playing:true});
+  const painted=f.dom.playlist.children[1];
+  assert.match(painted.markup,/表演者A/);
+  assert.equal(painted.edit.dataset.edit,'1');
+  f.move(1,2);
+  assert.equal(f.frames.length,1);
+  assert.equal(f.dom.playlist.children[1],painted);
+  assert.equal(f.serverState.playlist[1].id,'song-b');
+  f.click(painted.edit);
+  assert.equal(f.editControl('track-edit-title').value,'同樣歌名');
+  assert.equal(f.editControl('track-edit-artist').value,'同樣歌手');
+  f.editControl('track-edit-title').value='改甲';
+  f.editControl('track-edit-save').click();
+  assert.deepEqual(f.receipt,['entry-a']);
+  assert.deepEqual(f.editControl('track-edit-artist-candidates').children.map(option=>option.value),['候選甲']);
+  assert.deepEqual(f.writes,['song-a']);
+  assert.equal(f.serverState.playlist.find(row=>row.id==='song-a').title,'改甲');
+  assert.equal(f.serverState.playlist.find(row=>row.id==='song-b').title,'同樣歌名');
+  assert.equal(f.library.get('song-a').title,'改甲');
+  assert.equal(f.library.get('song-b').title,'同樣歌名');
+  assert.equal(f.session.songs.find(row=>row.id==='song-a').title,'改甲');
+  assert.equal(f.session.songs.find(row=>row.id==='song-b').title,'同樣歌名');
+  assert.equal(f.serverState.currentTrack.id,'playing');
+  assert.deepEqual(f.plays,[]);
+});
+
+test('edit uses the specific occurrence when the exact same library song is queued twice',()=>{
+  const encore={...a,entryId:'entry-encore'};
+  const f=paintedEditFixture({rows:[live,a,encore],active:encore,playing:true});
+  const painted=f.dom.playlist.children[1];
+  f.move(1,2);
+  f.click(painted.edit);
+  f.editControl('track-edit-title').value='改第一列';
+  f.editControl('track-edit-save').click();
+  assert.deepEqual(f.receipt,['entry-a']);
+  assert.equal(f.serverState.playlist.find(row=>row.entryId==='entry-a').title,'改第一列');
+  assert.equal(f.serverState.playlist.find(row=>row.entryId==='entry-encore').title,a.title);
+  assert.equal(f.serverState.currentTrack.entryId,'entry-encore');
+  assert.equal(f.serverState.currentTrack.title,a.title);
+  assert.deepEqual(f.plays,[]);
+});
+
+test('edit never opens from a missing, reused, or ambiguous displayed entry',()=>{
+  for(const changed of [
+    [live,b],                       // Moved away entirely
+    [live,{...b,entryId:a.entryId}], // Entry reused by a different song
+    [live,{...a},{...a}],           // Same song, duplicate occurrence identity
+    [live,{...a},{...b,entryId:a.entryId}], // Same entry on two different tracks
+  ]){
+    const f=paintedEditFixture();
+    const button=f.dom.playlist.children[1].edit;
+    f.replaceRows(changed);
+    f.click(button);
+    assert.equal(f.editControl('track-edit-modal').hidden,true);
+    assert.deepEqual(f.receipt,[]);
+    assert.deepEqual(f.writes,[]);
+  }
+});
+
+test('edit without a stable ID only opens for the unchanged painted legacy object, and still cannot send',()=>{
+  const legacy={...a,entryId:undefined};
+  const current=paintedEditFixture({rows:[live,legacy,b]});
+  current.click(current.dom.playlist.children[1].edit);
+  assert.equal(current.editControl('track-edit-modal').hidden,false);
+  current.editControl('track-edit-title').value='舊資料';
+  current.editControl('track-edit-save').click();
+  assert.deepEqual(current.receipt,[]);
+  assert.deepEqual(current.toasts,[['playlist.renameRow.notReady','warning']]);
+
+  const stale=paintedEditFixture({rows:[live,legacy,b]});
+  const painted=stale.dom.playlist.children[1];
+  assert.equal(painted.dataset.playEntryId,'');
+  // The new snapshot's same title/id does not prove that this is the same occurrence.
+  stale.replaceRows([live,{...legacy},b]);
+  stale.click(painted.edit);
+  assert.equal(stale.editControl('track-edit-modal').hidden,true);
+  assert.deepEqual(stale.receipt,[]);
+  assert.deepEqual(stale.writes,[]);
+});
+
+test('edit at the same index and explicit Cancel retain the existing flow; removal after opening still prevents Save',()=>{
+  const f=paintedEditFixture();
+  const painted=f.dom.playlist.children[1];
+  f.click(painted.edit);
+  assert.equal(f.editControl('track-edit-title').value,'曲目甲');
+  f.editControl('track-edit-title').value='忽略';
+  f.editControl('track-edit-cancel').click();
+  assert.deepEqual(f.receipt,[]);
+  f.click(painted.edit);
+  f.editControl('track-edit-title').value='改甲';
+  f.editControl('track-edit-save').click();
+  assert.deepEqual(f.receipt,['entry-a']);
+  assert.deepEqual(f.writes,['song-a']);
+
+  const removed=paintedEditFixture();
+  removed.click(removed.dom.playlist.children[1].edit);
+  removed.replaceRows([live,b]);
+  removed.editControl('track-edit-title').value='不要改乙';
+  removed.editControl('track-edit-save').click();
+  assert.deepEqual(removed.receipt,[]);
+  assert.deepEqual(removed.writes,[]);
+  assert.equal(removed.editControl('track-edit-title').value,'不要改乙');
+  assert.equal(removed.editControl('track-edit-modal').hidden,false);
+});

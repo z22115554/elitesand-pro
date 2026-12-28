@@ -366,11 +366,79 @@ test('a deferred first-run welcome cannot replace an active advanced chapter', (
 });
 
 test('external confirmation dialogs suspend the tour and release keyboard handling', () => {
-  ok(source.includes("document.querySelectorAll('[aria-modal=\"true\"]')"), 'External modal detection missing');
+  ok(source.includes("document.querySelectorAll(blockingModalSelector)") && source.includes('[aria-modal="true"]'), 'External modal detection missing');
   ok(source.includes('modalObserver = new MutationObserver(handleBlockingModalChange)'), 'External modal visibility is not observed');
   ok(source.includes('if (suspendedByModal) return;'), 'Keyboard capture must be released while an external modal is open');
   ok(/blocker && !suspendedByModal[\s\S]*?dom\.root\.hidden = true/.test(source), 'Tour layer must hide behind an external modal');
   ok(/!blocker && suspendedByModal[\s\S]*?dom\.root\.hidden = false[\s\S]*?renderStep\(\)/.test(source), 'Tour must resume the same step after the external modal closes');
+});
+
+
+test('practice input tour yields Tab and Escape to calibration, then resumes its original step', () => {
+  const practice = readNormalized(path.join(root, 'public/js/app-practice.js'));
+  const bind = practice.slice(practice.indexOf("    ui.calibrate.addEventListener('click'"), practice.indexOf("    ui.calApply.addEventListener('click'"));
+  ok(bind && bind.includes('ui.dialog.showModal()') && /id="practice-pane-input"[\s\S]*?id="practice-calibrate"/.test(page));
+  const nativeTag = page.match(/<dialog id="practice-calibration"[^>]*>/)[0];
+  for (const supported of [true, false]) {
+    const nodes = new Map(), writes = new Map(), observers = [], timers = new Map(), keys = new Map();
+    let focused = null, blocker = null, nextTimer = 0, measurements = 0;
+    function elem(id) {
+      if (!nodes.has(id)) nodes.set(id, {
+        id, hidden:true, open:false, modal:false, paused:true, dataset:{}, handlers:{},
+        classList:{add(){}, remove(){}, toggle(){}}, before(){}, closest(){return null;},
+        focus(){focused=id;}, getClientRects(){return (this.native ? this.open : !this.hidden) ? [{}] : [];},
+        querySelectorAll(){return id==='tour-card' ? [elem('tour-next')] : [];},
+        addEventListener(k,fn){this.handlers[k]=fn;},
+        showModal(){ this.tagName="DIALOG"; this.hidden=false; this.native=true; this.open=this.modal=true; changed(this); }, close(){ this.open=this.modal=false; changed(this); },
+      });
+      return nodes.get(id);
+    }
+    function changed(node) {
+      for (const [fn, attrs] of observers) if (attrs?.includes('open')) fn([{attributeName:'open',target:node}]);
+    }
+    const body=elem('body'), document={readyState:'complete',body,
+      getElementById:elem,createElement:()=>elem('new-button'),querySelector:()=>null,
+      querySelectorAll(sel) {
+        if (sel.includes(':modal') && !supported) throw Error('unsupported selector');
+        return blocker && ((sel.includes('aria-modal') && blocker.aria) || (sel.includes('dialog:modal') && blocker.modal)) ? [blocker] : [];
+      }, addEventListener(k,fn){keys.set(k,fn);}, dispatchEvent(){},
+    };
+    const window={innerWidth:1280,innerHeight:720, CSS:{supports:()=>supported},addEventListener(){},
+      localStorage:{getItem:k=>writes.get(k),setItem:(k,v)=>writes.set(k,v)},
+      setTimeout(fn,ms){timers.set(++nextTimer,{fn,ms}); return nextTimer;},clearTimeout(id){timers.delete(id);},
+    };
+    const key=k=>{const e={key:k,target:elem('calClose'),preventDefault(){this.defaultPrevented=true;}};
+      keys.get('keydown')(e);return !!e.defaultPrevented;};
+    const ui = {calibrate:elem('calibrate'),calStatus:elem('status'),calApply:elem('apply'),calStart:elem('start'),
+      calClose:elem('calClose'),dialog:elem('practice-calibration')};
+    const scope=vm.createContext({window,document,ui,detector:{mode:'mic'},syncLatencyProfile(){},
+      cancelCalibration(){},runCalibration(){measurements++;},CustomEvent:class{},HTMLElement:class{},
+      MutationObserver:class { constructor(fn){this.fn=fn;} observe(target,opts){if(target===body) observers.push([this.fn,opts.attributeFilter]);} },
+    });
+    vm.runInContext(source,scope); vm.runInContext(bind,scope);
+    const api=window.OnboardingTour;
+    // A modal may already be up when startup readiness resolves or the welcome timer retries.
+    blocker=elem('vocal-desk'); blocker.native=true; blocker.hidden=false; blocker.open=blocker.modal=true;
+    eq(api.maybeShowWelcome(), !supported, 'An unlabeled native modal requires native modal selector support');
+    if(supported){
+      ok(elem('tour-welcome').hidden && focused!=='tour-welcome-start');
+      blocker.modal=false; // modeless and still open: do not defer the welcome
+      [...timers.values()].find(x=>x.ms===2500).fn();
+      ok(!elem('tour-welcome').hidden);
+    }
+    blocker=null; api.debugStart(1,{kind:'practice'}); elem('tour-next').hidden=false;
+    eq(key('Tab'),true,'Background tour should normally handle Tab');
+    blocker=ui.dialog; blocker.aria=/aria-modal="true"/.test(nativeTag);
+    ui.calibrate.handlers.click();
+    ok(blocker.modal && elem('tour-root').hidden,'User-opened calibration must suspend the background tour');
+    eq(key('Tab'),false);eq(key('Escape'),false);ok(elem('tour-leave-confirm').hidden);
+    eq(measurements,0,'Opening help or calibration must never start measurement');
+    ui.calClose.handlers.click();
+    ok(!elem('tour-root').hidden,'Closing the dialog resumes the tour');
+    eq(JSON.parse(writes.get('elite-practice-tour-v1')).stepId,'practice-source');
+    eq(key('Escape'),true);ok(!elem('tour-leave-confirm').hidden,'Background Escape works after close');
+    ok([...writes.keys()].every(k=>k==='elite-practice-tour-v1'),'No settings may be written by this workflow');
+  }
 });
 
 test('four-pane mask blocks outside clicks while the real target hole stays interactive', () => {
@@ -411,7 +479,7 @@ test('legacy guide state no longer blocks new users, and upgraders still see the
 test('isSafeToInterrupt checks actual visibility, not just the element\'s own hidden attribute', () => {
   const body = source.match(/function isSafeToInterrupt\(\) \{([\s\S]*?)\n  \}/);
   ok(body, 'isSafeToInterrupt function not found');
-  ok(body[1].includes('getClientRects().length'), 'Must confirm the modal is actually rendered, not just self-hidden, or dormant modal templates permanently block the welcome prompt');
+  ok(body[1].includes('findBlockingModal()') && /function findBlockingModal\(\) \{[\s\S]*?getClientRects\(\).length/.test(source), 'Must confirm the modal is actually rendered, not just self-hidden, or dormant modal templates permanently block the welcome prompt');
 });
 
 test('target failure degrades to a skippable explanation instead of crashing the panel', () => {

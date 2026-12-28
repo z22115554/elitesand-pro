@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
 const { EventEmitter } = require('node:events');
+const { createWebgpuEngineWindow } = require('../electron/webgpu-engine-window');
 const root = path.resolve(__dirname, '..');
 const flush = () => new Promise(setImmediate);
 
@@ -23,17 +24,31 @@ function loadModule(relative, overrides, globals = {}) {
   return module.exports;
 }
 
-function shellHarness() {
+function shellHarness({ realEngine = false } = {}) {
   const requests = [];
   const timers = new Set();
   const windows = [];
+  const engineWindows = [];
   const handlers = new Map();
+  let clock = 10_000;
+  class TestDate extends Date { static now() { return clock; } }
   let engineStarts = 0;
   let finishEngine;
   const engine = {
     start: () => { engineStarts++; return new Promise((resolve) => { finishEngine = resolve; }); },
     stop: async () => {},
   };
+  class FakeEngineWindow extends EventEmitter {
+    constructor() {
+      super();
+      this.webContents = new EventEmitter();
+      this.destroyed = false;
+      engineWindows.push(this);
+    }
+    async loadURL() {}
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; this.emit('closed'); }
+  }
   const http = { get: (options, callback) => {
     const request = new EventEmitter();
     request.destroy = () => request.emit('error', new Error('timeout'));
@@ -44,10 +59,16 @@ function shellHarness() {
     return request;
   } };
   const { createElectronShell } = loadModule('electron/shell.js', {
-    http, './webgpu-engine-window': { createWebgpuEngineWindow: () => engine },
+    http,
+    './webgpu-engine-window': {
+      createWebgpuEngineWindow: options => realEngine ? createWebgpuEngineWindow({
+        ...options, BrowserWindow: FakeEngineWindow, logger: { info() {}, warn() {}, error() {} },
+      }) : engine,
+    },
   }, {
-    setInterval: () => { const timer = { unref() {} }; timers.add(timer); return timer; },
+    setInterval: (run) => { const timer = { run, unref() {} }; timers.add(timer); return timer; },
     clearInterval: (timer) => timers.delete(timer),
+    ...(realEngine ? { Date: TestDate, console: { ...console, warn() {} } } : {}),
   });
   const app = Object.assign(new EventEmitter(), {
     requestSingleInstanceLock: () => true, whenReady: async () => {},
@@ -68,7 +89,8 @@ function shellHarness() {
     processObject: { env: {}, platform: 'win32' }, fsImpl: { mkdirSync() {} },
     probeHealthImpl: async () => ({ state: 'healthy', payload: { status: 'ok' } }),
   });
-  return { desktop, app, requests, windows, timers, handlers, engineStarts: () => engineStarts, finishEngine: () => finishEngine?.() };
+  return { desktop, app, requests, windows, engineWindows, timers, handlers, setClock: value => { clock = value; },
+    engineStarts: () => engineStarts, finishEngine: () => finishEngine?.() };
 }
 
 test('panel becomes usable while optional engine settings and load are pending', async () => {
@@ -164,4 +186,114 @@ test('dictionary initialization retries after failure', async () => {
   const second = h.romanizer.getKuromojiTokenizer();
   assert.equal(h.builds(), 2); h.complete(null);
   assert.equal(await second, h.tokenizer);
+});
+
+async function engineHealthHarness() {
+  const h = shellHarness({ realEngine: true });
+  assert.equal((await h.desktop.start()).started, true);
+  h.requests[0].answer({ enabled: false });
+  await flush();
+  const toggle = value => h.handlers.get('elitesand:webgpu-engine-toggle')({ sender: h.windows[0].webContents }, value);
+  assert.equal(await toggle(true), true);
+  const beginCheck = () => {
+    assert.equal(h.timers.size, 1);
+    const count = h.requests.length;
+    h.timers.values().next().value.run();
+    assert.equal(h.requests.length, count + 1);
+    const pending = h.requests.at(-1);
+    assert.equal(pending.options.path, '/api/webgpu-separation/runtime-status');
+    return pending;
+  };
+  return { ...h, toggle, beginCheck };
+}
+
+const offline = { engineConnected: false, jobActive: false };
+const idle = { engineConnected: true, jobActive: false };
+const withRestart = stamp => ({ ...offline, engineRestartRequestedAt: stamp });
+
+test('a health response started for A cannot restart a replacement engine B or consume the restart marker', async t => {
+  const h = await engineHealthHarness();
+  t.after(() => h.desktop.shutdown());
+  const old = h.beginCheck();
+  assert.equal(await h.toggle(false), false);
+  assert.equal(await h.toggle(true), true);
+  assert.equal(h.engineWindows.length, 2);
+  const [a, b] = h.engineWindows;
+  old.answer(withRestart(8000));
+  await flush();
+  assert.equal(a.isDestroyed(), true);
+  assert.equal(b.isDestroyed(), false);
+  assert.equal(h.engineWindows.length, 2);
+  // A rejected response also must not advance the handled-marker fence. When
+  // B's own poll confirms an outstanding request, the shell may now act on it.
+  h.beginCheck().answer(withRestart(8000));
+  await flush();
+  assert.equal(b.isDestroyed(), true);
+  assert.equal(h.engineWindows.length, 3);
+  h.beginCheck().answer(withRestart(8000));
+  await flush();
+  assert.equal(h.engineWindows.length, 3);
+  h.beginCheck().answer(withRestart(9000));
+  await flush();
+  assert.equal(h.engineWindows.length, 4);
+});
+
+test('a late offline sample for A does not count toward the recovery threshold for B', async t => {
+  const h = await engineHealthHarness();
+  t.after(() => h.desktop.shutdown());
+  const old = h.beginCheck();
+  await h.toggle(false);
+  await h.toggle(true);
+  old.answer(offline);
+  await flush();
+  for (let i = 0; i < 2; i++) {
+    h.beginCheck().answer(offline);
+    await flush();
+    assert.equal(h.engineWindows.length, 2);
+  }
+  h.beginCheck().answer(offline);
+  await flush();
+  assert.equal(h.engineWindows[1].isDestroyed(), true);
+  assert.equal(h.engineWindows.length, 3);
+});
+
+test('off remains off when a previously started health request finally answers', async t => {
+  const h = await engineHealthHarness();
+  t.after(() => h.desktop.shutdown());
+  const old = h.beginCheck();
+  assert.equal(await h.toggle(false), false);
+  old.answer(withRestart(8000));
+  await flush();
+  assert.equal(h.engineWindows.length, 1);
+  assert.equal(h.engineWindows[0].isDestroyed(), true);
+  assert.equal(h.timers.size, 0);
+});
+
+test('same-owner WebGPU health retains timeout, transport error, watchdog and ordinary idle handling', async t => {
+  const h = await engineHealthHarness();
+  t.after(() => h.desktop.shutdown());
+  h.beginCheck().request.emit('timeout');
+  await flush();
+  h.beginCheck().request.emit('error', new Error('inert connection failure'));
+  await flush();
+  assert.equal(h.engineWindows.length, 1);
+  h.beginCheck().answer(withRestart(8000));
+  await flush();
+  assert.equal(h.engineWindows[0].isDestroyed(), true);
+  assert.equal(h.engineWindows.length, 2);
+  const b = h.engineWindows[1];
+  h.setClock(610000);
+  h.beginCheck().answer({ ...idle, jobActive: true });
+  await flush();
+  assert.equal(b.isDestroyed(), false);
+  h.setClock(1209999);
+  h.beginCheck().answer(idle);
+  await flush();
+  assert.equal(b.isDestroyed(), false);
+  h.setClock(1210000);
+  h.beginCheck().answer(idle);
+  await flush();
+  assert.equal(b.isDestroyed(), true);
+  assert.equal(h.engineWindows.length, 2);
+  assert.equal(h.timers.size, 0);
 });

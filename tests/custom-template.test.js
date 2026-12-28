@@ -518,3 +518,47 @@ test('修復版索引寫入失敗時保留原安裝，並可再次匯入', (t) =
     assert.equal(newStore(dir).statusOf(entry.id), 'ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('確認更新前另一面板已換版：保留新版，重新匯入並確認後仍可降版', () => {
+  const dir = H.tmpDir('ct-stale-update-');
+  try {
+    const store = newStore(dir);
+    const pack = version => H.sign(H.withManifest(H.exampleFiles('simple-line'), m => { m.version = version; }));
+    const v2 = pack('2.0.0');
+    install(store, pack('1.0.0'));
+    const preview = store.inspect(v2);
+    assert.equal(preview.template.isUpdate, true);
+    install(store, pack('3.0.0'));
+    const [latest] = store.listInstalled();
+    let changes = 0;
+    store.onChange(() => { changes++; });
+    assert.deepEqual(store.install(preview.token), { ok: false, code: 'INSTALL_TARGET_CHANGED' });
+    assert.equal(store.install(preview.token).code, 'INSTALL_TOKEN_EXPIRED');
+    assert.equal(changes, 0);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'packages', latest.id)), [latest.rev]);
+    const fresh = store.inspect(v2);
+    assert.equal(fresh.template.installed.version, '3.0.0');
+    assert.equal(fresh.template.isDowngrade, true);
+    install(store, H.sign(H.exampleFiles('mascot-stage')));
+    assert.equal(store.install(fresh.token).version, '2.0.0');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('確認前同一模板已安裝、同版本換包或已移除，都需要重新確認', () => {
+  const dir = H.tmpDir('ct-stale-install-');
+  try {
+    const store = newStore(dir);
+    const files = H.exampleFiles('simple-line');
+    const original = H.sign(files);
+    const first = store.inspect(original);
+    const { done } = install(store, H.sign(H.withManifest(files, m => { m.author = 'Other author'; })));
+    assert.equal(store.install(first.token).code, 'INSTALL_TARGET_CHANGED');
+    const replace = store.inspect(original);
+    install(store, original);
+    assert.equal(store.install(replace.token).code, 'INSTALL_TARGET_CHANGED');
+    const reinstall = store.inspect(original);
+    assert.equal(store.remove(done.id).ok, true);
+    assert.equal(store.install(reinstall.token).code, 'INSTALL_TARGET_CHANGED');
+    assert.deepEqual(store.listInstalled(), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

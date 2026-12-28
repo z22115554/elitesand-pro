@@ -47,6 +47,8 @@ function fixture({n=100,sort='plays',mode='grid',filter='all',collection=false}=
  }
  const nodes={};
  for(const id of ['lib-filter','lib-count','lib-batch','lib-batch-count','lib-batch-queue','lib-batch-backing','lib-batch-clear','lib-batch-practice','lib-batch-word','lib-select-all','lib-refresh'])nodes[id]=el('div');
+ nodes['lib-search']=el('input');
+ nodes['lib-sort']=el('select');
  const tabs=new Map(),badge=[];
  for(const m of tabsMarkup.matchAll(/data-filter="([^"]+)"/g)){
   const x=el('button');x.dataset.filter=m[1];x.getFake=()=>x;
@@ -67,9 +69,10 @@ function fixture({n=100,sort='plays',mode='grid',filter='all',collection=false}=
  const playlist=collection?{trackIds:list.slice(0,90).map(x=>x.id).reverse()}:null;
  const state=vm.createContext({window:{innerHeight:690,MissingAudio:{statusOf:item=>({key:'missing',kind:item.audioRecovery,text:'synthetic missing'})},addEventListener:(k,h)=>windowEvents.set(k,h)},AppShared:{},document:{getElementById:k=>nodes[k],createElement(tag){if(tag==='div')counts.rows++;return el(tag);}},
     getComputedStyle:()=>({overflowY:'auto'}),renderPlaylistChips(){},
+    requestAnimationFrame:fn=>{fn();return 0},cancelAnimationFrame(){},
     SocketClient:{connected:()=>true,on:(k,h)=>subscriptions.set(k,h),sendWithCallback:(event,arg,ack)=>readRequests.push({event,arg,ack})},
     missingBatchEl:el('div'),missingBatchState:null,
-    cache:list,filterMode:'all',viewMode:mode,listEl,emptyEl:el('aside'),sortSelect:{},
+    cache:list,filterMode:'all',viewMode:mode,listEl,emptyEl:el('aside'),
     gridCols:1,VIRTUAL_ROW_STEP:76,VIRTUAL_ROW_GAP:8,GRID_GAP:12,GRID_MIN_CARD:190,GRID_CARD_HEIGHT:238,VIRTUAL_OVERSCAN_ROWS:20,VIRTUAL_MAX_ROWS:100,
     virtualStart:0,virtualEnd:0,restorePendingIds:new Map(),selectedIds:new Set(),practiceBatch:null,wordBatch:null,practiceBatchPreparing:false,backingBatchSubmitting:false,
     tx:(s,vars)=>locale+':'+s+(vars?' '+Object.values(vars).join('|'):''),tr:s=>s,escapeHtml:String,safeHttpUrl:()=>null,
@@ -87,6 +90,7 @@ function fixture({n=100,sort='plays',mode='grid',filter='all',collection=false}=
   cut(panel,'  function hasBacking(','  // ─── AI 人聲分離'),
   cut(panel,'  function separationStateOf(','  // 原生控制列'),
   cut(panel,'  function updateRangeFill(','  const pendingSeparationStarts'),
+  cut(panel,"  const searchInput = document.getElementById('lib-search');",'  // 清單／格狀切換'),
   forms,
   cut(panel,'  function refresh()','  const storageCard'),
   panel.match(/^  if \(btnRefresh\) btnRefresh\.addEventListener\('click', refresh\);$/m)[0],
@@ -304,4 +308,43 @@ test('瀏覽器搜尋延用卡片並保留簡繁、排序、篩選數量和改�
   assert.ok(overlap.reused > 0);
   assert.ok(overlap.newCount > 0);
   assert.equal(overlap.top, 3000);
+});
+
+test('cancelling IME search preserves both playing preview tracks and the mounted library',()=>{
+ for(const mode of ['list','grid']){
+  const f=fixture({mode,n:1000}),search=f.at('searchInput');
+  search.value='Artist';search.fire('input');
+  const p=f.audition();
+  f.clear();
+  for(const value of ['Artist s','Artist sh','Artist 水','Artist']){
+   search.value=value;search.fire('input',{isComposing:true});
+  }
+  search.fire('compositionend');
+  assert.deepEqual(f.counts,{rows:0,replacements:0,pauses:0});
+  assert.ok(f.listEl.children.includes(p.pane));
+  assert.ok(p.tracks.every(track=>!track.paused&&track.currentTime===14.25));
+  assert.equal(f.at('searchQuery'),'Artist');
+ }
+});
+
+test('IME commit filters once with or without a trailing input; ordinary edits stay immediate',()=>{
+ for(const trailing of [false,true]){
+  const f=fixture({n:10000,filter:'backing',sort:'title'}),search=f.at('searchInput');
+  f.clear();
+  for(const value of ['h','he','合成']){
+   search.value=value;search.fire('input',{isComposing:true});
+  }
+  assert.equal(f.counts.replacements,0);
+  assert.equal(f.at('viewCache.length'),5000);
+  search.fire('compositionend');
+  if(trailing)search.fire('input',{isComposing:false});
+  assert.equal(f.counts.replacements,1);
+  assert.equal(f.at('viewCache.length'),3333);
+  assert.ok(f.at('viewCache.every(x=>x.title.startsWith("合成") && x.separationStatus==="done")'));
+  assert.equal(f.badge.find(b=>b.dataset.count==='all').textContent,'6666');
+  search.value='none-matching';search.fire('input');
+  assert.equal(f.at('viewCache.length'),0);
+  search.value='';search.fire('input');
+  assert.equal(f.at('viewCache.length'),5000);
+ }
 });

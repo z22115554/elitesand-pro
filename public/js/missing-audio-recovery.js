@@ -68,6 +68,8 @@
     other: 'missingAudio.failure.other',
   };
   function failureText(category, { includeRecovery = true } = {}) {
+    if (category === 'target-changed') return tr('原本要補回的歌曲紀錄已移除或更換，未補回音檔。請重新選擇歌曲。');
+    if (category === 'shared-repair-ended') return tr('共用的音檔補回已中止，本次操作未完成。需要時請重新提交。');
     // 沿用一般 YouTube 匯入既有的五語診斷，不看可能已翻譯的技術文字。
     const ytDlpStartError = category === 'ytdlp-missing' ? '找不到 yt-dlp，無法開始處理 YouTube 影片。'
       : category === 'ytdlp-unusable' ? 'yt-dlp 驗證未通過或無法執行，未開始處理 YouTube 影片。' : '';
@@ -188,9 +190,19 @@
 
   function updateBadgesInPlace(job) {
     // 進度每幾百毫秒一次：直接改那幾個徽章的字與進度條，不重畫整份清單（最多 2000 列）。
-    const selector = `[data-missing-audio-progress="${CSS.escape(String(job.id))}"]`;
-    const nodes = document.querySelectorAll(selector);
-    if (!nodes.length) { scheduleRender(); return; }
+    const id = String(job.id);
+    const escapedId = CSS.escape(id);
+    const nodes = document.querySelectorAll(`[data-missing-audio-progress="${escapedId}"]`);
+    if (!nodes.length) {
+      // A library-only batch can progress while its virtual row is offscreen.
+      // Keep full redraws for visible rows and all other recovery paths.
+      const isTarget = (track) => track && String(track.id) === id;
+      if (job.reason !== 'batch' || !Array.isArray(state.playlist) || isTarget(state.currentTrack)
+          || state.playlist.some(isTarget) || document.querySelector(`#library-list .lib-row[data-id="${escapedId}"]`)) {
+        scheduleRender();
+        return;
+      }
+    }
     nodes.forEach((node) => {
       node.style.setProperty('--ma-progress', `${job.percent || 0}%`);
       node.textContent = progressLabel(job);
@@ -243,6 +255,7 @@
   function finishPendingPlay(pending) {
     if (!pendingPlay || pendingPlay.token !== pending.token) return; // 這段時間使用者改選了別首
     pendingPlay = null;
+    if (pending.isPlaybackOwner && !pending.isPlaybackOwner()) return;
     const index = indexOfPending(pending);
     if (index < 0) return;
     const playing = !!(AppShared.isPlaying && AppShared.isPlaying());
@@ -255,9 +268,9 @@
     }
   }
 
-  function startPlayRecovery(track, autoplay, restoreInStandby) {
+  function startPlayRecovery(track, autoplay, restoreInStandby, isPlaybackOwner) {
     const token = ++playToken;
-    pendingPlay = { trackId: String(track.id), entryId: track.entryId || null, autoplay: autoplay !== false, restoreInStandby, token };
+    pendingPlay = { trackId: String(track.id), entryId: track.entryId || null, autoplay: autoplay !== false, restoreInStandby, token, isPlaybackOwner };
     const pending = pendingPlay;
     if (queue.get(track.id) && !queue.isBusy(track.id)) queue.forget(track.id);
     toast(t('missingAudio.redownloadStarted', { title: track.title || '' }), 'info');
@@ -298,7 +311,7 @@
       scheduleRender();
       return false;
     }
-    if (kind === 'redownload') { startPlayRecovery(track, autoplay, options.restoreInStandby === true); return false; }
+    if (kind === 'redownload') { startPlayRecovery(track, autoplay, options.restoreInStandby === true, options.isPlaybackOwner); return false; }
     toast(t(kind === 'reimport' ? 'missingAudio.needsReimportToast' : 'missingAudio.noSourceToast', { title: track.title || '' }), 'warning');
     AppShared.renderPlaylist();
     return false;
@@ -395,6 +408,10 @@
         if (!ok) return null;
         // 確認後重傳仍屬於這次操作；直到完成前不開放同一首再匯入。
         ({ response, data } = await submit(true));
+      }
+      if (response.status === 409 && data.code === 'MEDIA_MIGRATION_RESTART_REQUIRED') {
+        toast(t('library.storage.finishRestart'), 'warning');
+        return null;
       }
       if (!response.ok || !data.ok) throw new Error(tr(data.error || t('missingAudio.reimportFailedUnknown')));
       markRestoredLocally(id, { filename: data.restore?.filename, duration: data.restore?.newDuration });

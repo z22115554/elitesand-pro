@@ -65,7 +65,7 @@ function fixture() {
   vm.runInNewContext(excerpt(read('server/routes/handlers/library.js'),
     '  let cleanupPreview = null;', "  socket.on('savedPlaylists:get'"), {
     socket: { on(name, fn) { handlers.set(name, fn); } }, randomUUID: () => 'local-' + ++previewSeq,
-    log: logger, ctx: {}, playState: { playlist: [records.live], currentTrack: records.live }, io: {},
+    getPracticeCleanupClaims: () => [], log: logger, ctx: {}, playState: { playlist: [records.live], currentTrack: records.live }, io: {},
     libraryStore: { ...store, getProcessingMediaFilenames: () => new Set(),
       getLibrarySummary() { calls.summaries++; return []; } },
     emitToControlClients(_io, event) { calls.broadcasts.push(event); },

@@ -30,7 +30,7 @@ async function flush() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function createScenario(updateResult) {
+async function createScenario(updateResult, shell = {}) {
   const elements = Object.fromEntries([
     'app-update-check-btn',
     'app-update-restart-btn',
@@ -54,6 +54,7 @@ async function createScenario(updateResult) {
       ElitesandShell: {
         async restartForUpdateCheck() { throw new Error('restartForUpdateCheck 不該再被這個未簽章的 GitHub fallback 流程呼叫'); },
         async openGithubReleasePage(url) { openReleasePageCalls.push(url); return true; },
+        ...shell,
       },
       I18n: {
         t(key, vars) {
@@ -124,6 +125,44 @@ async function createScenario(updateResult) {
   assert.strictEqual(latest.elements['app-update-restart-btn'].hidden, true, '已是最新版時不可顯示重新啟動');
   assert.strictEqual(latest.elements['app-update-download-btn'].hidden, true, '已是最新版時不可顯示前往下載頁');
   assert.strictEqual(latest.elements['app-update-status'].textContent, '已是最新版本。');
+
+  let restartChecks = 0;
+  const restarting = await createScenario(null, {
+    async cloudflareUpdateCheck() {
+      restartChecks++;
+      return restartChecks === 1 ? { status: 'restarting', targetVersion: '1.0.1' } : { status: 'failed' };
+    },
+  });
+  const restartingButton = restarting.elements['app-update-check-btn'];
+  restartingButton.listeners.click();
+  await flush();
+  assert.strictEqual(restartingButton.disabled, true, 'an acknowledged restart is already in progress');
+  assert.strictEqual(restarting.elements['app-update-status'].textContent, '正在重新啟動並準備更新…');
+  restartingButton.listeners.click();
+  restarting.listeners['i18n:change']();
+  await flush();
+  assert.strictEqual(restartChecks, 1, 'do not request a second update check even if a click handler runs');
+  assert.strictEqual(restartingButton.disabled, true);
+  assert.strictEqual(restarting.elements['app-update-status'].textContent, '正在重新啟動並準備更新…');
+
+  for (const status of ['declined', 'live-safety-held', 'accept-failed', 'failed']) {
+    let retryCalls = 0;
+    const retrying = await createScenario(null, {
+      async cloudflareUpdateCheck() {
+        retryCalls++;
+        return retryCalls === 1 ? { status, targetVersion: '1.0.1' } : { status: 'up-to-date' };
+      },
+    });
+    const button = retrying.elements['app-update-check-btn'];
+    assert.strictEqual(button.disabled, false, 'a separate panel starts enabled');
+    button.listeners.click();
+    await flush();
+    assert.strictEqual(button.disabled, false, status);
+    button.listeners.click();
+    await flush();
+    assert.strictEqual(retryCalls, 2, status);
+    assert.strictEqual(retrying.elements['app-update-status'].textContent, '已是最新版本。');
+  }
 
   console.log('app-update-check: all tests passed');
 })().catch((error) => {

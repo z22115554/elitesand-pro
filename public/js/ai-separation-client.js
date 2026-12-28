@@ -65,7 +65,9 @@
     return 'aiJob.separating';
   }
 
-  function ingest(payload) {
+  const cancelledIdentitySubscribers = new Set();
+
+  function ingestNormalizedProgress(payload) {
     if (!payload || payload.trackId === undefined || payload.trackId === null) return null;
     const trackId = String(payload.trackId);
     // 取消：清掉即時狀態，讓按鈕翻回「製作 AI 伴奏」，並通知訂閱者重畫。
@@ -90,6 +92,17 @@
     return state;
   }
 
+  function ingest(payload) {
+    const result = ingestNormalizedProgress(payload);
+    // Only the live cancellation event can identify an outstanding start request.
+    if (payload?.stage === 'cancelled' && payload.trackId != null
+        && typeof payload.jobId === 'string' && payload.jobId) {
+      const trackId = String(payload.trackId);
+      cancelledIdentitySubscribers.forEach((subscriber) => subscriber(trackId, payload.jobId));
+    }
+    return result;
+  }
+
   SocketClient.on('separation:progress', ingest);
 
   function subscribe(subscriber, { replay = true } = {}) {
@@ -98,12 +111,17 @@
     return () => subscribers.delete(subscriber);
   }
 
+  function subscribeCancelledIdentity(subscriber) {
+    cancelledIdentitySubscribers.add(subscriber);
+    return () => cancelledIdentitySubscribers.delete(subscriber);
+  }
+
   async function getBundleStatus({ includeJobs = true } = {}) {
     const url = '/api/ai-separation/bundle-status' + (includeJobs ? '' : '?includeJobs=0');
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error(t('aiInstall.statusFailed'));
     const status = await response.json();
-    if (includeJobs) (status.jobs || []).forEach(ingest);
+    if (includeJobs) (status.jobs || []).forEach(ingestNormalizedProgress);
     return status;
   }
 
@@ -373,7 +391,7 @@
     }
   }
 
-  async function startInstall() {
+  async function startInstall(onResult) {
     if (installRequest) return installRequest;
     requestError = '';
     const previous = installStatus;
@@ -384,6 +402,7 @@
         if (!result.cancelled && (!response.ok || !result.ok)) {
           throw new Error(installErrorText(result) || t('aiInstall.failed'));
         }
+        if (response.ok) onResult(result);
       } catch (error) {
         const status = await refreshInstallStatus().catch(() => null);
         if (!status?.active && !status?.available && !(status?.stage === 'error' && status.updatedAt !== previous?.updatedAt)) {
@@ -473,6 +492,7 @@
     let cancelPending = false;
     let cancelTimer;
     let failedAttempt = false;
+    let cancellation = null;
 
     const close = (ready) => {
       clearTimeout(cancelTimer);
@@ -490,7 +510,12 @@
 
     const render = (status) => {
       currentStatus = status;
-      if (status.available && !status.active && !installRequest && status.stage !== 'error' && !requestError) {
+      const cancelled = status.stage === 'cancelled' && !status.active;
+      if (status.cancelling || (cancelled && cancellation !== 'retry-confirmed')) cancellation = 'awaiting-retry';
+      const waitingForRetry = cancellation === 'awaiting-retry';
+      // A shared ready snapshot cannot resume the action that this modal paused on cancellation.
+      if (status.available && !status.active && !installRequest && !cancelPending && !waitingForRetry
+          && status.stage !== 'error' && !requestError) {
         close(true);
         return;
       }
@@ -502,20 +527,19 @@
       }
       const error = requestError || (status.stage === 'error' && !status.active ? installErrorText({ reason: status.error, code: status.errorCode }) || t('aiInstall.failed') : '');
       const incomplete = status.stage === 'done' && !status.available;
-      const cancelled = status.stage === 'cancelled' && !status.active;
-      failedAttempt ||= !!(error || incomplete || cancelled);
+      failedAttempt ||= !!(error || incomplete || waitingForRetry);
       progress.hidden = !(busy || failedAttempt);
       if (background) background.hidden = !busy;
       cancel.disabled = busy && (!canCancel || cancelPending || status.cancelling);
       cancel.textContent = status.cancelling || cancelPending ? t('aiInstall.cancelling')
         : canCancel ? t(cancelArmed ? 'aiInstall.cancelConfirm' : 'aiInstall.cancelInstall')
           : t('common.cancel');
-      confirm.disabled = busy;
+      confirm.disabled = busy || cancelPending;
       confirm.textContent = t(busy ? 'aiInstall.downloading' : failedAttempt ? 'aiInstall.retry'
         : audioRepairOnly ? 'guide.ffmpegDownload' : 'aiInstall.confirm');
       const percent = installPercent(status);
       stageEl.textContent = busy ? installStageText(status.active ? status : {})
-        : error || (incomplete ? t('aiInstall.incomplete') : cancelled ? t('aiInstall.cancelled') : installStageText(status));
+        : error || (incomplete ? t('aiInstall.incomplete') : waitingForRetry ? t('aiInstall.cancelled') : installStageText(status));
       percentEl.textContent = `${percent}%`;
       fill.style.setProperty('--work-progress', `${percent}%`);
       renderLive();
@@ -535,7 +559,9 @@
       cancelPending = true;
       render(currentStatus);
       try {
-        await PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel', { method: 'POST' });
+        const response = await PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel', { method: 'POST' });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.ok && installModal === view) cancellation = 'awaiting-retry';
         await refreshInstallStatus();
       } catch (_) { /* 下一次輪詢仍可重新取消 */ }
       finally {
@@ -548,9 +574,15 @@
     installModal = view;
     installSubscribers.add(render);
     const start = () => {
-      if (currentStatus?.active || installRequest) return;
+      if (currentStatus?.active || installRequest || cancelPending) return;
       failedAttempt = false;
-      void startInstall();
+      const retryingCancelled = cancellation === 'awaiting-retry';
+      void startInstall((result) => {
+        if (installModal !== view) return;
+        if (result.cancelled) cancellation = 'awaiting-retry';
+        // An explicitly retried, already-ready bundle can legitimately leave the last status as cancelled.
+        else if (result.ok && retryingCancelled) cancellation = 'retry-confirmed';
+      });
       render(currentStatus);
       background?.focus();
       void refreshInstallStatus().catch(() => {});
@@ -684,9 +716,10 @@
     },
     getBundleStatus,
     subscribe,
+    subscribeCancelledIdentity,
     cancel,
     get: (trackId) => states.get(String(trackId)) || null,
-    ingest,
+    ingest: ingestNormalizedProgress,
     label: (state) => t(state?.labelKey || 'aiJob.preparing', { position: state?.queuePosition || 1 }),
   });
 })();

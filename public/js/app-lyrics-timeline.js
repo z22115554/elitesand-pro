@@ -175,12 +175,21 @@
     setLine(id, LWT().commitDraft(lineOf(id), draft, nextLineTime(id)));
     refreshRow(id);
   }
+  function moveTapTo(tap, ms) {
+    const delta = ms - tap.draft.lineTime;
+    if (!delta) return;
+    tap.draft = LWT().shiftDraft(tap.draft, delta);
+    if (tap.last != null) tap.last += delta;
+  }
   // 行首時間改了：逐字是相對行首的，草稿（絕對時間）要跟著平移
   function setLineTime(id, ms) {
     const line = lineOf(id);
     const delta = ms - line.time;
     line.time = ms;
-    if (delta && ltDrafts.has(id)) ltDrafts.set(id, LWT().shiftDraft(ltDrafts.get(id), delta));
+    const tap = ltTap?.id === id ? ltTap.state : null;
+    if (delta && tap) moveTapTo(tap, ms);
+    // 第一個敲點之後只移動敲擊中的草稿，保留全部復原時要用的原稿。
+    if (delta && !tap?.next && ltDrafts.has(id)) ltDrafts.set(id, LWT().shiftDraft(ltDrafts.get(id), delta));
     updateTimelineTime(id);
     if (id === ltOpenId) renderWordArea();
     else syncOpenWordScale();
@@ -453,8 +462,11 @@
   }
   function undoStamp() {
     if (!ltTap || interruptTapOnTrackChange()) return;
-    const undone = ltTap.state.last;
-    if (!LWT().tapUndo(ltTap.state)) return;
+    const tap = ltTap.state;
+    const { last: undone, draft } = tap;
+    if (!LWT().tapUndo(tap)) return;
+    // 還有敲點就沿用調整過的行首，復原時才平移該份草稿。
+    if (tap.next) moveTapTo(tap, draft.lineTime);
     const id = ltTap.id;
     const line = lineOf(id);
     if (Math.round(ltTap.state.draft.lineTime) !== line.time) {
@@ -542,7 +554,7 @@
       if (!commit || document.activeElement === document.body) button.focus({ preventScroll: true });
     };
     input.addEventListener('keydown', (e) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
     });
@@ -552,11 +564,31 @@
     input.select();
   }
   function commitTextEdit(id, value) {
-    const res = LWT().applyTextEdit(lineOf(id), value);
+    const lib = LWT();
+    const line = lineOf(id);
+    const res = lib.applyTextEdit(line, value);
     if (!res.ok) { AppShared.showToast(T('lyricsTimeline.emptyText'), 'error'); return; }
     if (res.unchanged) return;
+
+    // An incomplete line's manual starts exist only in the editor draft, not in line.words.
+    // Carry over starts only when the existing splitter keeps all timed units at the same indices.
+    const partial = ltDrafts.get(id);
+    let nextDraft = null;
+    if (partial && !partial.hadWords && !hasWords(line) && !lib.draftComplete(partial)
+        && partial.units.some((unit) => Number.isFinite(unit.start))) {
+      const fresh = lib.makeDraft(res.line);
+      if (fresh.units.length === partial.units.length && partial.units.every((unit, i) =>
+        !Number.isFinite(unit.start) || unit.text === fresh.units[i].text)) {
+        fresh.units = fresh.units.map((unit, i) => {
+          const existing = partial.units[i];
+          return Number.isFinite(existing.start) ? { ...unit, start: existing.start } : unit;
+        });
+        nextDraft = fresh;
+      }
+    }
     setLine(id, res.line);
-    ltDrafts.delete(id);
+    if (nextDraft) ltDrafts.set(id, nextDraft);
+    else ltDrafts.delete(id);
     if (res.rewritten) { ltStale.add(id); AppShared.showToast(T('lyricsTimeline.rewritten')); }
     refreshRow(id);
     if (id === ltOpenId) renderWordArea();
@@ -907,7 +939,7 @@
       // 時間軸編輯只是改同一份歌詞，來源不變，不觸發偏移切換；歌詞檔自帶的 [offset:] 也不動。
       // 沒確定送出（斷線、橋接還沒準備好）：不關視窗、不清編輯（改字、逐字、加刪的列與復原都留著），等使用者再按套用。
       const sent = window.VKState?.applyManualLyrics?.(
-        track.id, lyrics, lyricsType, sorted, undefined, ltLyricPayload.lyricsSource, { keepOffset: true, edited },
+        track.id, lyrics, lyricsType, sorted, undefined, ltLyricPayload.lyricsSource, { keepOffset: true, edited, applyOnlyAfterSend: true },
       );
       if (sent !== true) {
         console.warn('[Lyrics] LYRICS_TIMELINE_SEND_UNCONFIRMED');
@@ -1109,8 +1141,28 @@
   // options.keepOffset：同一份歌詞重新整理過（時間軸編輯器），不要走「換新歌詞」的偏移邏輯。
   // options.edited：使用者親手改過字或逐字時間（伺服器記下來，啟動時的歌詞重洗不會碰）。
   function applyManualLyrics(trackId, lyrics, lyricsType, parsedLyrics, lrcOffset, source, options = {}) {
+    const currentTarget = () => state.playlist.find(t => t.id === trackId);
+    const track = currentTarget();
+    // 通知後端暫存（帶上歌詞來源，讓伺服器切換各來源記住的時間偏移）
+    const sendLyrics = () => SocketClient.send('lyrics:manual', {
+      trackId,
+      lyrics,
+      lyricsType,
+      parsedLyrics,
+      lrcOffset: Number(lrcOffset) || 0,
+      source: source || 'manual',
+      ...(options && options.keepOffset ? { keepOffset: true } : {}),
+      ...(options && options.edited ? { edited: true } : {}),
+    });
+
+    // An unapplied timeline draft must never become the panel's lyrics. Other
+    // entry points still allow a local preview even while disconnected.
+    if (options?.applyOnlyAfterSend) {
+      const sent = sendLyrics();
+      if (sent !== true || currentTarget() !== track) return sent;
+    }
+
     // 更新本地 playlist
-    const track = state.playlist.find(t => t.id === trackId);
     if (track) {
       track.lyrics = lyrics;
       track.lyricsType = lyricsType;
@@ -1132,17 +1184,7 @@
       AppShared.renderLyricsPreview(lyrics);
     }
 
-    // 通知後端暫存（帶上歌詞來源，讓伺服器切換各來源記住的時間偏移）
-    const sent = SocketClient.send('lyrics:manual', {
-      trackId,
-      lyrics,
-      lyricsType,
-      parsedLyrics,
-      lrcOffset: Number(lrcOffset) || 0,
-      source: source || (track && track.lyricsSource) || 'manual',
-      ...(options && options.keepOffset ? { keepOffset: true } : {}),
-      ...(options && options.edited ? { edited: true } : {}),
-    });
+    const sent = options?.applyOnlyAfterSend ? true : sendLyrics();
 
     AppShared.renderPlaylist();
     return sent;

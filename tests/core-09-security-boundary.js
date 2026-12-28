@@ -855,6 +855,38 @@ test('OBS display/setlist 意外斷線才記事故；正常關閉、面板/預�
         eq(incidents.length, 0, `${clientType} / ${reason} 不該被記為事故: `);
       }
     }
+    // Engine.IO 先註冊 close 監聽，且只轉交 "transport close"。模擬同一個事件中的實際順序。
+    const { EventEmitter } = require('node:events');
+    for (const [code, upgrade, reason, expected] of [
+      [1000, false, 'transport close', 0],
+      [1001, false, 'transport close', 0],
+      [1001, true, 'transport close', 0],
+      [1006, false, 'transport close', 1],
+      [1006, true, 'transport close', 1],
+      [1011, false, 'transport close', 1],
+      [1001, false, 'transport error', 1],
+      [1001, false, 'ping timeout', 1],
+      [1001, false, 'parse error', 1],
+    ]) {
+      incidents.length = 0;
+      const socket = makeSocket('setlist-ws-' + code, 'setlist');
+      const ws = new EventEmitter();
+      const transport = { name: 'websocket', socket: ws };
+      socket.conn = new EventEmitter();
+      socket.conn.transport = upgrade ? { name: 'polling' } : transport;
+      ws.once('close', () => socket.events.get('disconnect')(reason));
+      io.authMiddleware(socket, (err) => { if (err) throw err; });
+      io.sockets.sockets.set(socket.id, socket);
+      io.connectionHandler(socket);
+      socket.events.get('client:type')('setlist');
+      if (upgrade) {
+        socket.conn.transport = transport;
+        socket.conn.emit('upgrade', transport);
+      }
+      ws.emit('close', code);
+      eq(incidents.length, expected, 'setlist ' + reason + ' / ' + code + ' / upgrade=' + upgrade + ': ');
+      eq(ws.listenerCount('close'), 0);
+    }
   } finally {
     usageTelemetry.recordIncident = originalRecordIncident;
   }

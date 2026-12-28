@@ -116,9 +116,9 @@ function fakeCtx(overrides = {}) {
   };
 }
 
-function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data'), audio = fakeAudioProcessor(), library = fakeLibraryStore(), saveRequestSettings, downloadsDir = process.env.ELITESAND_DOWNLOADS_DIR, romanizer = { needsRomanization: () => false, addRomanization: async (pl) => pl } } = {}) {
+function makePlayer({ ctx = fakeCtx(), io = fakeIo(), dataDir = freshDir('data'), audio = fakeAudioProcessor(), library = fakeLibraryStore(), saveRequestSettings, downloadsDir = process.env.ELITESAND_DOWNLOADS_DIR, now, random, romanizer = { needsRomanization: () => false, addRomanization: async (pl) => pl } } = {}) {
   const player = createPlayerMode({
-    io, ctx, dataDir, downloadsDir,
+    io, ctx, dataDir, downloadsDir, now, random,
     libraryStore: library,
     getAudioProcessor: () => audio,
     getLyricsEngine: () => fakeLyricsEngine,
@@ -1953,4 +1953,265 @@ test('import blacklist transition still follows active play and leaves non-match
   assert.equal(tail.player.panelState().queue.currentKey, null);
   assert.equal(tail.player.panelState().playback.wantPlay, false);
   assert.equal(tail.player._pendingAutoContinue(), null, 'do not let the tail recommendation recreate play intent');
+});
+
+function playerShutdownFixture() {
+  const fileDir = freshDir('player-quit');
+  const first = 'lib:synthetic-a', current = 'lib:synthetic-b', added = 'lib:synthetic-c';
+  const make = () => createPlayerMode({
+    dataDir: fileDir, ctx: fakeCtx(), io: fakeIo(), libraryStore: fakeLibraryStore(),
+    getAudioProcessor: () => assert.fail('shutdown must not use a provider'),
+  });
+  const player = make();
+  player.setMode('player');
+  player.enqueue({ key: first });
+  player.enqueue({ key: current });
+  player._queue.jumpTo(current);
+  assert.equal(player.saveNow(), true);
+  return { player, make, file: path.join(fileDir, 'player-mode.json'), first, current, added };
+}
+
+function startPlayerShutdown(player, end = {}) {
+  const source = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
+  const start = source.indexOf('let shutdownPromise = null;');
+  const stop = source.indexOf("\napp.set('gracefulShutdown'", start);
+  assert.ok(start >= 0 && stop > start);
+  const events = [], warnings = [], timers = new Map();
+  const modules = {
+    './services/session-marker': { markClean: () => events.push('markClean') },
+    './services/ai-separation-bundle': { cancelBundle() {} },
+    './services/ai-runtime-provider': { stopInstallSteps() {} },
+    './services/audio-processor': { shutdownImports: async () => {} },
+    './services/credential-vault': { getCredentialVault: () => ({ flush: async () => {} }) },
+    './services/practice-card-shows': { getCardShows: () => null },
+  };
+  for (const name of ['state-store', 'library-store', 'saved-playlists', 'bgm-playlist', 'song-notes']) {
+    modules['./services/' + name] = { saveNow: () => events.push(name) };
+  }
+  const close = kind => cb => { events.push(kind); if (end[kind]) end[kind](cb); else cb(); };
+  const value = require('node:vm').runInNewContext(source.slice(start, stop) + '\ngracefulShutdown;', {
+    socketApi: { playerMode: player },
+    require(name) { assert.ok(Object.hasOwn(modules, name), name); return modules[name]; },
+    songRequestRelay: { stop() {} }, practiceGuideService: { dispose() {} },
+    christmasReward: { shutdown: async () => {} }, cardTwitch: { shutdown: async () => {} }, twitch: { shutdown: async () => {} },
+    io: { close: close('io-close') }, server: { listening: true, close: close('server-close') },
+    shutdownLogger: async () => { events.push('logger'); }, finishProtectedShutdown() {},
+    log: { info() {}, warn(message) { warnings.push(message); } },
+    setTimeout(callback, delay) { timers.set(delay, callback); return { delay, unref() {} }; },
+    clearTimeout(timer) { timers.delete(timer.delay); },
+    process: { exit: code => events.push('exit:' + code) },
+  });
+  return { done: value({ reason: 'parent-message' }), events, warnings, timers };
+}
+
+test('graceful Quit flushes only the latest pending Player Mode queue and repeat, after transports close', async (t) => {
+  const f = playerShutdownFixture();
+  const rename = fs.renameSync;
+  let quitting;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === f.file) quitting?.events.push('player-save');
+    return rename(from, to);
+  });
+  assert.equal(f.player.removeFromQueue(f.first).ok, true);
+  assert.equal(f.player.enqueue({ key: f.added }).ok, true);
+  assert.equal(f.player.setRepeat('all').ok, true);
+  assert.deepEqual(f.make()._queue.items().map(item => item.key), [f.first, f.current]);
+  quitting = startPlayerShutdown(f.player);
+  await quitting.done;
+  assert.deepEqual(quitting.events.filter((e) => e !== 'song-notes').slice(-5), ['io-close', 'server-close', 'player-save', 'logger', 'exit:0']);
+  const reopened = f.make();
+  assert.deepEqual(reopened._queue.items().map(item => item.key), [f.current, f.added]);
+  assert.equal(reopened._queue.current().key, f.current);
+  assert.equal(reopened._queue.repeat(), 'all');
+  assert.equal(reopened.panelState().playback.wantPlay, false);
+  assert.deepEqual(quitting.warnings, []);
+});
+
+test('already-saved Player Mode is not rewritten on graceful Quit', async (t) => {
+  const f = playerShutdownFixture();
+  const rename = fs.renameSync;
+  const writes = [];
+  t.mock.method(fs, 'renameSync', (from, to) => { if (to === f.file) writes.push(to); return rename(from, to); });
+  await startPlayerShutdown(f.player).done;
+  assert.deepEqual(writes, []);
+  f.player.setRepeat('all');
+  await new Promise(resolve => setTimeout(resolve, 410)); // The usual debounce, not a shutdown save.
+  assert.deepEqual(writes, [f.file]);
+  await startPlayerShutdown(f.player).done;
+  assert.deepEqual(writes, [f.file]);
+  assert.equal(f.make()._queue.repeat(), 'all');
+});
+
+test('Player Mode final write failure reports only a fixed warning and still exits', async (t) => {
+  const f = playerShutdownFixture();
+  assert.equal(f.player.removeFromQueue(f.first).ok, true);
+  const rename = fs.renameSync;
+  let fail = true;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (fail && to === f.file) throw Object.assign(new Error('synthetic confidential path /example/private'), { code: 'EIO' });
+    return rename(from, to);
+  });
+  const quitting = startPlayerShutdown(f.player);
+  await quitting.done;
+  assert.deepEqual(quitting.warnings, ['[PLAYER_MODE_SHUTDOWN_SAVE_FAILED] 播放模式最後變更未存檔']);
+  assert.equal(quitting.events.at(-1), 'exit:0');
+  fail = false;
+  assert.deepEqual(f.make()._queue.items().map(item => item.key), [f.first, f.current]);
+});
+
+test('hard exit is still a nonblocking fallback, not another Player Mode save', async () => {
+  const f = playerShutdownFixture();
+  let ready;
+  const waiting = new Promise(resolve => { ready = resolve; });
+  const quitting = startPlayerShutdown(f.player, { 'io-close': cb => ready(cb) });
+  const resume = await waiting;
+  const hardExit = quitting.timers.get(8000);
+  assert.equal(typeof hardExit, 'function');
+  f.player.enqueue({ key: f.added });
+  hardExit();
+  assert.equal(quitting.events.at(-1), 'exit:0');
+  assert.equal(f.make()._queue.has(f.added), false, 'forced exit itself does not write or wait');
+  resume(); // Release the synthetic close; in production process.exit does not return.
+  await quitting.done;
+});
+
+const registerTwitchHandlers = require('../server/routes/handlers/twitch');
+
+// Expiry is checked against the existing local rules and synthetic clock. The
+// settings handler is the same desktop entry point even when Twitch is offline.
+function temporaryBlacklistPlayer({ keys = ['a', 'b', 'c'], repeat = 'off', shuffle = false, otherRule = null } = {}) {
+  let time = 2000;
+  const library = fakeLibraryStore(keys.map(id => ({
+    id, title: id === 'b' ? 'FixtureBlocked' : 'Fixture ' + id, filename: id + '.mp3',
+  })));
+  library.audioExists = filename => keys.some(id => filename === id + '.mp3');
+  const ctx = fakeCtx({ persistState: callback => callback?.({ ok: true }) });
+  let rechecks = 0;
+  ctx.playerRequests = { rejectBlockedPending() { rechecks++; } };
+  const { player, io, audio } = makePlayer({ ctx, library, now: () => time, random: () => 0 });
+  ctx.playerMode = player;
+  const handlers = new Map();
+  registerTwitchHandlers(io, { clientType: 'controller', on: (event, callback) => handlers.set(event, callback) }, ctx, {
+    getTwitchService: () => null,
+  });
+  const applyRules = rules => {
+    let ack;
+    handlers.get('twitch:request-settings:update')({ ...TwitchRequestSettings.getDefaults(), blacklist: rules }, result => { ack = result; });
+    assert.equal(ack?.ok, true);
+  };
+  const rule = { id: 'fixture', enabled: true, type: 'title', value: 'FixtureBlocked', reason: 'fixture', expiresAt: 5000, moderatorExempt: false };
+  assert.equal(player.setMode('player').ok, true);
+  player.setAutoplay(false);
+  player.playItems(keys.map(id => ({ key: 'lib:' + id, title: id })), 'lib:a');
+  player.setRepeat(repeat);
+  if (shuffle) player.setShuffle(true);
+  assert.equal(player.start('lib:a').ok, true);
+  applyRules(otherRule ? [rule, { ...rule, ...otherRule }] : [rule]);
+  return { player, io, audio, ctx, applyRules, rule, rechecks: () => rechecks, setTime(value) { time = value; } };
+}
+
+test('a local timed blacklist releases the actual next row at the deadline without changing current playback on read', () => {
+  const f = temporaryBlacklistPlayer();
+  try {
+    const { player } = f;
+    f.setTime(4999);
+    assert.equal(player.panelState().queue.upNextKey, 'lib:c');
+    assert.equal(player.panelState().queue.items[1].status, 'blocked');
+    f.setTime(5000);
+    const before = player._queue.snapshot();
+    const mark = player._queue.mark('lib:b');
+    const broadcasts = f.io.sent.length;
+    const original = JSON.stringify(f.ctx.playState.twitchRequestSettings);
+    const shows = player.panelState();
+    assert.equal(shows.queue.items[1].status, 'ready');
+    assert.equal(shows.queue.upNextKey, 'lib:b');
+    assert.equal(player.requestSnapshot().playlist[1].title, 'b');
+    assert.equal(player.panelState().queue.currentKey, 'lib:a');
+    assert.equal(shows.playback.isPlaying, true);
+    assert.equal(player._queue.mark('lib:b'), mark);
+    assert.deepEqual(player._queue.snapshot(), before);
+    assert.equal(f.io.sent.length, broadcasts);
+    assert.equal(f.rechecks(), 1);
+    assert.equal(JSON.stringify(f.ctx.playState.twitchRequestSettings), original);
+    assert.equal(player.ended('lib:a').ok, true);
+    assert.equal(player.panelState().queue.currentKey, 'lib:b');
+    assert.equal(player.start('lib:b').ok, true);
+    assert.equal(f.audio.calls.fetch.length, 0);
+  } finally { f.player.saveNow(); }
+});
+
+test('expired marks respect manual Next, Previous, Shuffle and both playback Repeat modes', () => {
+  for (const plan of ['next', 'prev', 'shuffle', 'all', 'one', 'before', 'explicit']) {
+    const f = temporaryBlacklistPlayer({
+      keys: plan === 'all' ? ['a', 'b'] : undefined,
+      repeat: plan === 'all' || plan === 'one' ? plan : 'off', shuffle: plan === 'shuffle',
+    });
+    try {
+      const { player } = f;
+      if (plan === 'prev') player.playKey('lib:c');
+      if (plan !== 'before') f.setTime(5001);
+      if (plan === 'one' || plan === 'explicit') {
+        assert.equal(player.playKey('lib:b').ok, true);
+        assert.equal(player.start('lib:b').ok, true);
+      }
+      if (plan === 'one') assert.equal(player.ended('lib:b').ok, true);
+      else if (plan === 'next' || plan === 'before') assert.equal(player.next().ok, true);
+      else if (plan === 'prev') assert.equal(player.prev().ok, true);
+      else if (plan !== 'explicit') assert.equal(player.ended('lib:a').ok, true);
+      assert.equal(player.panelState().queue.currentKey, plan === 'before' ? 'lib:c' : 'lib:b', plan);
+      assert.equal(f.audio.calls.fetch.length, 0);
+    } finally { f.player.saveNow(); }
+  }
+});
+
+test('a different active rule still blocks the row after the first one expires', () => {
+  for (const otherExpiry of [5002, null]) {
+    const f = temporaryBlacklistPlayer({ otherRule: { id: 'other', value: 'FixtureBlock', expiresAt: otherExpiry } });
+    try {
+      f.setTime(5001);
+      assert.equal(f.player.panelState().queue.items[1].status, 'blocked');
+      assert.equal(f.player.panelState().queue.upNextKey, 'lib:c');
+      if (otherExpiry != null) f.setTime(otherExpiry);
+      assert.equal(f.player.ended('lib:a').ok, true);
+      assert.equal(f.player.panelState().queue.currentKey, otherExpiry == null ? 'lib:c' : 'lib:b');
+    } finally { f.player.saveNow(); }
+  }
+});
+
+test('an expired rule seen in a paused preview never starts playback or persists changes', () => {
+  const f = temporaryBlacklistPlayer();
+  try {
+    const { player, io } = f;
+    player.toggle(false);
+    f.setTime(5001);
+    const before = io.sent.length;
+    const state = player.panelState();
+    player.requestSnapshot();
+    assert.equal(state.queue.currentKey, 'lib:a');
+    assert.equal(state.queue.upNextKey, 'lib:b');
+    assert.equal(state.playback.isPlaying, false);
+    assert.equal(state.playback.wantPlay, false);
+    assert.equal(player.autoplay(), false);
+    assert.equal(io.sent.length, before);
+    assert.equal(f.rechecks(), 1);
+  } finally { f.player.saveNow(); }
+});
+
+test('legacy/permanent marks do not recheck, failures retain their original behavior and the public matcher shape is unchanged', () => {
+  let checks = 0;
+  const q = createPlayerQueue({ now: () => 5000, isStillBlacklisted: () => { checks++; return false; } });
+  q.setItems(['a', 'b', 'c', 'd'].map(key => ({ key })), 'a');
+  q.markBlocked('b', 'permanent');
+  q.markBlocked('c', 'temporary', 5001);
+  q.markFailed('d', 'failed', { count: false });
+  assert.equal(q.upNext().key, 'd');
+  assert.equal(checks, 0);
+  assert.equal(q.mark('d').status, 'failed');
+
+  const f = temporaryBlacklistPlayer();
+  try {
+    assert.deepEqual(findNeverPlayMatch(f.ctx.playState.twitchRequestSettings, { title: 'FixtureBlocked' }, 4999),
+      { ruleId: 'fixture', type: 'title', reason: 'fixture' });
+    assert.equal(findNeverPlayMatch(f.ctx.playState.twitchRequestSettings, { title: 'FixtureBlocked' }, 5000), null);
+  } finally { f.player.saveNow(); }
 });

@@ -98,12 +98,15 @@ function corruptPathFor(filename, now = new Date()) {
 
 // 每類保全檔只留最新幾份（與 json-store 同策略），避免反覆事故時無限累積。
 const MAX_PRESERVED_PER_KIND = 5;
-function prunePreserved(filename, kind) {
+function prunePreserved(filename, kind, preserved) {
   try {
     const dir = path.dirname(filename);
     const prefix = `${path.basename(filename)}.${kind}`;
     const siblings = fs.readdirSync(dir).filter((name) => name.startsWith(prefix)).sort();
-    for (const name of siblings.slice(0, Math.max(0, siblings.length - MAX_PRESERVED_PER_KIND))) {
+    // Keep the newly preserved generation even if its timestamp sorts before older files.
+    const excess = Math.max(0, siblings.length - MAX_PRESERVED_PER_KIND);
+    const protectedName = path.basename(preserved);
+    for (const name of siblings.filter(name => name !== protectedName).slice(0, excess)) {
       try { fs.unlinkSync(path.join(dir, name)); } catch (_) { /* best effort */ }
     }
   } catch (_) { /* best effort */ }
@@ -113,7 +116,7 @@ function preserveCorruptFile(filename) {
   if (!fs.existsSync(filename)) return null;
   const preserved = corruptPathFor(filename);
   fs.renameSync(filename, preserved);
-  prunePreserved(filename, 'corrupt');
+  prunePreserved(filename, 'corrupt', preserved);
   return preserved;
 }
 
@@ -129,7 +132,7 @@ function migrationBackupPathFor(filename, fromVersion, now = new Date()) {
 function preservePreMigrationFile(filename, fromVersion) {
   const preserved = migrationBackupPathFor(filename, fromVersion);
   fs.copyFileSync(filename, preserved, fs.constants.COPYFILE_EXCL);
-  prunePreserved(filename, 'pre-migration');
+  prunePreserved(filename, 'pre-migration', preserved);
   return preserved;
 }
 
@@ -357,6 +360,7 @@ function scheduleSave(snapshotFn, callback) {
 }
 
 function saveNow() {
+  const scheduled = _saveTimer;
   _saveTimer = null;
   _firstScheduledAt = 0;
   if (!_lastSnapshotFn) return;
@@ -412,7 +416,7 @@ function saveNow() {
           } catch (_) {
             throw new Error('無法保留另一個伺服器的狀態備份，未覆寫原檔。請檢查磁碟空間及權限後再試。[STATE_SAVE_CONFLICT_BACKUP_FAILED]');
           }
-          prunePreserved(STATE_FILE, 'conflict');
+          prunePreserved(STATE_FILE, 'conflict', preserved);
           _lastKnownSavedAt = diskSavedAt;
           _conflict = null;
           const message = `另一個伺服器已停止更新 state.json，本程序已接管保存；對方最後狀態備份為 ${path.basename(preserved)}。`;
@@ -453,6 +457,8 @@ function saveNow() {
       log.warn(`狀態已保存，但安全備份更新失敗: ${backupError.message}`);
       if (_errorReporter) _errorReporter({ area: '狀態備份', message: '狀態已保存，但安全備份更新失敗；請檢查磁碟空間或資料夾權限。' });
     }
+    // The pending debounce was already fulfilled by this successful flush.
+    if (scheduled) clearTimeout(scheduled);
     report({ ok: true, savedAt: _lastKnownSavedAt });
   } catch (err) {
     log.warn(`狀態寫入失敗: ${err.message}`);

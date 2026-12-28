@@ -81,6 +81,33 @@ test('bad requests surface error codes', { skip: !haveEngine }, async () => {
   await c.close();
 });
 
+test('device_error has per-start detail, without reusing the last failed endpoint', { skip: !haveEngine }, async t => {
+  const c = makeClient();
+  t.after(() => c.close());
+  await c.start();
+  for (const [input, output, inputChannel, reason] of [
+    ['sim:absent', 'sim:playback', 0, 'input_open'],
+    ['sim:capture', 'sim:absent', 0, 'output_open'],
+    ['sim:capture', 'sim:playback', 63, undefined],
+  ]) {
+    await c.request('select_devices', { input, output, inputChannel });
+    await assert.rejects(c.request('start'), e => e.code === 'device_error' && e.deviceReason === reason);
+  }
+  assert.equal((await startAudio(c)).gate.awaitingConfirm, true);
+});
+
+test('a second writer is not a microphone failure', { skip: !haveEngine }, async t => {
+  const channel = 'dev' + process.pid;
+  const args = [...simArgs, '--output', 'obs-bridge', '--bridge-channel', channel, '--bridge-stereo'];
+  const first = makeClient({ args }), second = makeClient({ args });
+  t.after(() => Promise.all([first.close(), second.close()]));
+  await first.start();
+  await second.start();
+  assert.equal((await startAudio(first)).obsBridge.armed, false);
+  await assert.rejects(startAudio(second), {code:'device_error', deviceReason:'bridge_busy'});
+  assert.equal((await first.status()).obsBridge.armed, false);
+});
+
 test('engine crash: fault reported, restarted, devices restored, still muted', { skip: !haveEngine }, async () => {
   const c = makeClient();
   await c.start();

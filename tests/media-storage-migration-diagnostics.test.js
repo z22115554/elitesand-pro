@@ -7,12 +7,14 @@ const vm = require('node:vm');
 
 function read(relative) { return fs.readFileSync(path.join(__dirname, '..', relative), 'utf8'); }
 
-function fixture(failAt, code, { configuredDir, legacyRuntime = false } = {}) {
+function fixture(failAt, code, { configuredDir, legacyRuntime = false, destinationEntries = [] } = {}) {
   const currentDir = '/virtual/library/downloads';
   const sourceDir = legacyRuntime ? '/virtual/downloads' : currentDir;
   const legacyDir = '/virtual/downloads';
   const record = [];
   const copied = [];
+  const written = [];
+  let destinationError = failAt === 'destination' ? code : undefined;
   let sourceError = failAt === 'source' ? code : undefined;
   function point(stage) {
     record.push(stage);
@@ -39,9 +41,15 @@ function fixture(failAt, code, { configuredDir, legacyRuntime = false } = {}) {
           }
           if (dir === currentDir) return ['song.mp3'];
           if (dir === legacyDir) return ['earlier.mp3'];
+          if (dir === '/virtual/other/Elitesand Pro Media') {
+            if (destinationError) {
+              throw Object.assign(new Error('Injected failure: /private/path'), { code: destinationError });
+            }
+            return destinationEntries.slice();
+          }
           return [];
         },
-        writeFileSync() {},
+        writeFileSync(file) { written.push(file); },
         renameSync(_tmp, target) { point(target.endsWith('.ini') ? 'settings-reference' : 'settings-main'); },
         cpSync(source) { point('copy'); copied.push(source); },
       };
@@ -55,7 +63,9 @@ function fixture(failAt, code, { configuredDir, legacyRuntime = false } = {}) {
     { mediaStorage: mod.exports, isLoopbackAddress: () => true, playState: {}, log: { warn(s) { logs.push(s); } },
       socket: { clientType: 'controller', on(_name, fn) { handler = fn; } } },
   );
-  return { record, logs, copied, status: mod.exports.status, recover() { sourceError = undefined; }, run(parentDir = '/virtual/other') {
+  return { record, logs, copied, written, status: mod.exports.status,
+    recover() { sourceError = undefined; }, recoverDestination() { destinationError = undefined; },
+    run(parentDir = '/virtual/other') {
     let response;
     handler({ parentDir }, out => { response = out; });
     return JSON.parse(JSON.stringify(response));
@@ -207,4 +217,35 @@ test('a recorded source that returns ENOENT does not authorize migration from le
   const restarted = fixture(undefined, undefined, { configuredDir });
   assert.equal(restarted.run().ok, true);
   assert.deepEqual(restarted.copied, [configuredDir + '/song.mp3']);
+});
+
+test('an unreadable migration destination is not empty and cannot be prepared or adopted', () => {
+  for (const code of ['EIO', 'EACCES', 'EPERM', 'ENOTDIR']) {
+    const f = fixture('destination', code, { destinationEntries: ['existing.mp3'] });
+    const reason = code === 'EACCES' || code === 'EPERM' ? { reason: 'permission' } : {};
+    assert.deepEqual(f.run(), { ok: false, error: 'migration_failed', diagnostic: 'MEDIA_MIGRATION_PREPARE', ...reason });
+    assert.deepEqual(f.record, [], 'no mkdir, copy, settings commit or source removal');
+    assert.deepEqual(f.written, [], 'no marker or other write');
+    assert.deepEqual(f.copied, []);
+    assert.equal(f.logs.length, 1);
+    assert.match(f.logs[0], /MEDIA_MIGRATION_PREPARE/);
+    assert.doesNotMatch(f.logs[0], /private\/path/);
+
+    f.recoverDestination();
+    assert.equal(f.run().diagnostic, 'MEDIA_MIGRATION_VALIDATION', 'now known nonempty must still be refused');
+    assert.deepEqual(f.record, []);
+    assert.deepEqual(f.written, []);
+    assert.equal(f.run('/virtual/empty').ok, true, 'an explicitly chosen empty target still works');
+  }
+});
+
+test('a genuinely missing destination or one containing only its media marker can still be chosen', () => {
+  for (const f of [
+    fixture('destination', 'ENOENT'),
+    fixture(undefined, undefined, { destinationEntries: ['.elitesand-pro-media-root'] }),
+  ]) {
+    assert.equal(f.run().ok, true);
+    assert.deepEqual(f.copied, ['/virtual/library/downloads/song.mp3']);
+    assert.deepEqual(f.record, ['prepare', 'copy', 'config-mkdir', 'settings-main', 'settings-reference', 'removed']);
+  }
 });

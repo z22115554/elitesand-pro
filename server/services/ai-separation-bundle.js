@@ -354,6 +354,8 @@ async function downloadBundle({ installFfmpeg = false } = {}) {
             abortSignal,
             onProgress: (s) => ingestProviderStatus('webgpu-model', s),
           });
+          // 共用下載即使成功，這次安裝已取消就不能再啟動附加工作。
+          if (abortSignal.aborted) throw Object.assign(new Error('已取消安裝'), { code: 'CANCELLED' });
         } catch (error) {
           // 使用者取消不是「備援模型下載失敗」，要讓整輪安裝以取消收尾。
           if (error.code === 'CANCELLED' || abortSignal.aborted) throw error;

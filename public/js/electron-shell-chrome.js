@@ -66,12 +66,13 @@ if (shell?.onCloseRequested && shell?.decideClose) {
       shell.decideClose('cancel');
     };
     const description = document.getElementById('electron-close-description');
-    const defaults = { description: description.textContent, cancel: cancel.textContent, quit: quit.textContent };
+    // Keep the source phrases, not the locale that happened to be active at boot.
+    const normalCloseText = (source) => window.I18n?.translate?.(source) || source;
     shell.onCloseRequested((installing) => {
       description.textContent = installing
-        ? window.I18n.t(installing === 'unknown' ? 'aiInstall.quitUnknown' : 'aiInstall.quitWarning') : defaults.description;
-      cancel.textContent = installing ? window.I18n.t('aiInstall.keepInstalling') : defaults.cancel;
-      quit.textContent = installing ? window.I18n.t('aiInstall.quitAnyway') : defaults.quit;
+        ? window.I18n.t(installing === 'unknown' ? 'aiInstall.quitUnknown' : 'aiInstall.quitWarning') : normalCloseText('確認關閉會停止本機服務、音訊與 OBS 連線。若只是暫時收起面板，收到系統匣後所有直播功能會繼續運作。');
+      cancel.textContent = installing ? window.I18n.t('aiInstall.keepInstalling') : normalCloseText('取消');
+      quit.textContent = installing ? window.I18n.t('aiInstall.quitAnyway') : normalCloseText('確認關閉');
       toTray.hidden = installing;
       modal.hidden = false;
       if (!modal.open) modal.showModal();

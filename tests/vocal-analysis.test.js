@@ -211,7 +211,7 @@ test('live calibration advice cannot silently edit an A/B or trial sound instead
   const init=`let draft=null,live=scenes.snapshot().profile,current=live,slot='a',selected=-1,
     held=false,preview=false,audition='',temporary=false,running=true,armed=false,dry=false,listening=false,
     exclusive=null,linked=false,sampling=null,advice=null,busy=false,sceneFailed=false,appliedScope='global';
-    const historyKind=()=>draft?slot:'live',playingTake=()=>false,render=()=>sync();`;
+    const paintNext=()=>{},historyKind=()=>draft?slot:'live',playingTake=()=>false,render=()=>sync();`;
   const api=vm.runInNewContext(init+cut('  function editingTone(','  const routeNames =')+
     cut('  function syncStudio()', "  document.getElementById('vocal-live')")+
     cut('  function sync()','  async function run(')+cut('  function resetCalibration()','  async function sendProfile(')+

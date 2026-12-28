@@ -135,7 +135,13 @@
   function writeTab(scope, key) {
     try { localStorage.setItem(TAB_STORE_KEY + scope, key); } catch (_) { /* 私密視窗等：不記也沒關係 */ }
   }
-  function textOf(node) {
+  function textOf(node, scope) {
+    // 一張歌單設定卡裡可能只有部分欄位適用。從副本排除整列，連同翻譯、提示一起略過。
+    const unavailable = '.sl-field-unsupported, [hidden]';
+    if (scope === 'setlist' && node.querySelector(unavailable)) {
+      node = node.cloneNode(true);
+      node.querySelectorAll(unavailable).forEach((row) => row.remove());
+    }
     const base = window.I18n && typeof window.I18n.searchText === 'function' ? window.I18n.searchText(node) : node.textContent;
     const titles = [node, ...node.querySelectorAll('[title], [placeholder], [aria-label]')]
       .map((n) => [n.getAttribute('title'), n.getAttribute('placeholder'), n.getAttribute('aria-label')].filter(Boolean).join(' '))
@@ -172,6 +178,8 @@
       panel.querySelectorAll('.oslim-search-off').forEach((n) => n.classList.remove('oslim-search-off'));
       openedBySearch.forEach((box) => { box.open = false; });
       openedBySearch.clear();
+      // 上次搜尋可能讓整組暫時隱藏。先以當前版型重新判斷，再套用下一次過濾。
+      if (panel.classList.contains('is-searching')) refreshIntents(panel);
     }
     function select(key) {
       active = key;
@@ -212,7 +220,7 @@
       tabs.forEach((tab) => {
         let secHits = 0;
         units(tab.sec).forEach((node) => {
-          const match = textOf(node).includes(q);
+          const match = textOf(node, scope).includes(q);
           node.classList.toggle('oslim-search-off', !match);
           if (match && isShown(node)) {
             secHits += 1;
@@ -231,9 +239,12 @@
     }
     search.addEventListener('input', runSearch);
     search.addEventListener('keydown', (event) => { if (event.key === 'Escape') { search.value = ''; select(active); } });
-    window.addEventListener('i18n:change', () => { if (search.value.trim()) runSearch(); });
+    function refreshSearch() {
+      if (search.value.trim()) runSearch();
+    }
+    window.addEventListener('i18n:change', refreshSearch);
     select(active);
-    return { select };
+    return { select, refreshSearch };
   }
 
   // ═══ 可拖拉的預覽寬度（2026-12-01 使用者：改成可調整的預覽窗）═══
@@ -578,7 +589,7 @@
     stageBar.querySelector('.preview-detail-card')?.setAttribute('hidden', '');
     hintsToTooltips(panel);
     persistIntentAccordion('setlist', panel, intents);
-    tabsAndSearch('setlist', panel, [
+    const { refreshSearch } = tabsAndSearch('setlist', panel, [
       { key: 'pick', labelKey: 'outputSlim.tabPickLayout', sec: s1.sec },
       { key: 'quick', labelKey: 'outputSlim.quick', sec: s2.sec },
       { key: 'fine', labelKey: 'outputSlim.tabFine', sec: s3.sec },
@@ -598,9 +609,10 @@
     window.addEventListener('i18n:change', schedule);
     document.addEventListener('view:change', schedule);
     refresh();
+    return refreshSearch;
   }
 
   slimLyrics();
-  slimSetlist();
-  window.OutputSlim = { refreshIntents };
+  const refreshSetlistSearch = slimSetlist();
+  window.OutputSlim = { refreshIntents, refreshSetlistSearch };
 })();

@@ -136,7 +136,7 @@ test('Player Mode keeps the live song and its BGM hold after a live outro pause'
     const row = { id: 'song', entryId: 'entry', title: 'A', parsedLyrics: [{ time: 280000, duration: 5000, text: 'end' }] };
     const state = { currentTrackIndex: 0, playlist: [row] };
     let next = 0;
-    const ui = { renderPlaylist() {}, showToast() {} };
+    const ui = { renderPlaylist() {}, showToast() {}, desktopMissingAudioOwner: { clear() {} } };
     const c = vm.createContext({
       window: w, AppShared: ui, state, mode: 'live', isPlaying: true, PlaybackSequence: require('../public/js/playback-sequence'),
       loadedTrackEntryId: row.entryId, stLoadToken: 1, lastPlayTimeMs: 298000, currentOffsetMs: 0, outroPauseFinishSec: 8, outroPauseTimer: null,

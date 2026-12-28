@@ -16,6 +16,7 @@ async function uploadFixture(t, { fixtureBytes } = {}) {
   const downloadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-upload-limits-'));
   const codes = [];
   const activeLimits = [];
+  let activeUploads = 0;
   const start = api.indexOf('// ─── Multer 設定（本地檔案上傳）');
   const end = api.indexOf('// ─── Multer 設定（歌詞檔案上傳）', start);
   assert.ok(start >= 0 && end > start);
@@ -27,6 +28,7 @@ async function uploadFixture(t, { fixtureBytes } = {}) {
   const handle = vm.runInNewContext(api.slice(start, end) + '\n' +
     "typeof receiveAudioUpload === 'function' ? receiveAudioUpload : upload.array('files', 50)", {
     fs, path, Buffer, crypto, multer: configure, downloadsDir, log: { warn: code => codes.push(code) },
+    beginLocalAudioUpload() { activeUploads++; return () => { activeUploads--; }; },
   });
   let routeCalls = 0, forwardedErrors = 0;
   const server = http.createServer((req, res) => {
@@ -42,6 +44,8 @@ async function uploadFixture(t, { fixtureBytes } = {}) {
         return res.status(error.status || 500).json({ error: error.status === 400 ? error.message : 'internal error' });
       }
       routeCalls++;
+      assert.equal(activeUploads, 1);
+      req.releaseLocalAudioUpload();
       res.status(200).json({ count: req.files.length });
     });
   });
@@ -57,7 +61,7 @@ async function uploadFixture(t, { fixtureBytes } = {}) {
     server.listen(0,'127.0.0.1',resolve);
   });
   return {
-    activeLimits, codes, routeCalls: () => routeCalls, forwardedErrors: () => forwardedErrors,
+    activeLimits, codes, activeUploads: () => activeUploads, routeCalls: () => routeCalls, forwardedErrors: () => forwardedErrors,
     files: () => fs.readdirSync(downloadsDir),
     async post(parts, pin=true) {
       const form = new FormData();
@@ -82,9 +86,11 @@ test('actual Multer rejects 21 files with a count-specific message and rolls bac
   assert.deepEqual(f.files(),[]);
   assert.deepEqual(f.codes,['LOCAL_AUDIO_UPLOAD_TOO_MANY']);
   assert.equal(f.routeCalls(),0);
+  assert.equal(f.activeUploads(),0);
   const accepted = await f.post(files.slice(0,20));
   assert.deepEqual(accepted,{status:200,data:{count:20}});
   assert.equal(f.files().length,20);
+  assert.equal(f.activeUploads(),0);
 });
 
 test('actual Multer size error reports the per-file limit, while type errors still use the old handler', async (t) => {
@@ -94,6 +100,7 @@ test('actual Multer size error reports the per-file limit, while type errors sti
   assert.equal(reply.status,413);
   assert.deepEqual(reply.data,{error:'請求內容超過允許大小',code:'LOCAL_AUDIO_UPLOAD_FILE_TOO_LARGE',limit:200});
   assert.equal(f.routeCalls(),0);
+  assert.equal(f.activeUploads(),0);
   assert.deepEqual(f.files(),[]);
   assert.deepEqual(f.codes,['LOCAL_AUDIO_UPLOAD_FILE_TOO_LARGE']);
   const badType = await f.post([['notes.txt',1]]);
@@ -104,6 +111,7 @@ test('actual Multer size error reports the per-file limit, while type errors sti
 
 function pickerFixture(kind, I18n) {
   const posts = [], notices = [], statuses = [], outcomes = [], memberships = [];
+  let multipartCount = 0;
   const handlers = new Map();
   const file = { files: [], value: '', addEventListener(event, handler) { handlers.set(event, handler); } };
   const folder = { disabled: false, addEventListener() {} };
@@ -111,7 +119,7 @@ function pickerFixture(kind, I18n) {
     window: { I18n }, SharedUtils: { escapeHtml: String },
     document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
     FormData: class {
-      constructor() { this.files = []; }
+      constructor() { multipartCount++; this.files = []; }
       append(field, item) { assert.equal(field, 'files'); this.files.push(item.name); }
     },
     PinAuth: { fetchWithPin(route, options) {
@@ -147,7 +155,7 @@ function pickerFixture(kind, I18n) {
       + part(src, "    const uploadButton = el('bgm-upload-button')", "    const list = el('bgm-track-list')"), ctx);
   }
   return {
-    posts, notices, statuses, outcomes, memberships,
+    posts, notices, statuses, outcomes, memberships, multipartCount: () => multipartCount,
     async select(files) {
       file.files = files;
       file.value = 'selected';
@@ -200,6 +208,55 @@ for (const kind of ['library', 'bgm']) test(kind + ' omits only oversized select
   }
 });
 
+for (const locale of require('../public/js/i18n.js').LOCALES) {
+  test(`library counts only files remaining after its existing size preflight (${locale})`, async () => {
+    const I18n = require('../public/js/i18n.js');
+    I18n.setLocale(locale, { persist: false });
+    const f = pickerFixture('library', I18n);
+    const byteLimit = 200 * 1024 * 1024;
+    const small = Array.from({ length: 22 }, (_, i) => ({
+      name: `library-fixture-${i}.wav`, size: i ? 1024 : byteLimit,
+    }));
+    const big = { name: 'library-oversize.wav', size: byteLimit + 1 };
+    const countFailure = I18n.t('import.uploadFailed', { message: I18n.t('import.audioUploadTooMany', { limit: 20 }) });
+    const valid = small.slice(0, 20);
+    const expected = valid.map(file => file.name);
+
+    await f.select([]);
+    assert.deepEqual(f.posts, []);
+    assert.deepEqual(f.statuses, []);
+
+    await f.select(small.slice(0, 21));
+    assert.deepEqual(f.posts, []);
+    assert.deepEqual(f.statuses.at(-1), [countFailure, 'error']);
+    assert.deepEqual(f.notices, []);
+
+    await f.select([small[0], big, ...valid.slice(1)]);
+    assert.deepEqual(f.posts, [expected]);
+    assert.deepEqual(f.statuses.at(-1), [I18n.t('library.add.uploaded', { count: 20 }), 'ok']);
+    assert.equal(f.notices.length, 1);
+    assert.equal(f.notices[0][1], 'warning');
+    assert.match(f.notices[0][0], /library-oversize\.wav/);
+    assert.match(f.notices[0][0], /200 MiB/);
+    assert.doesNotMatch(f.notices[0][0], /library-fixture-/);
+
+    await f.select([...small, big]);
+    assert.deepEqual(f.posts, [expected]);
+    assert.deepEqual(f.statuses.at(-1), [countFailure, 'error']);
+    assert.deepEqual(f.notices[1], f.notices[0]);
+
+    // The preflight cannot use a missing size as evidence a file should be omitted.
+    await f.select(small.slice(0, 21).map(({ name }) => ({ name })));
+    assert.deepEqual(f.posts, [expected]);
+    assert.deepEqual(f.statuses.at(-1), [countFailure, 'error']);
+
+    await f.select(valid);
+    assert.deepEqual(f.posts, [expected, expected]);
+    assert.deepEqual(f.statuses.at(-1), [I18n.t('library.add.uploaded', { count: 20 }), 'ok']);
+    assert.deepEqual(f.memberships, []);
+  });
+}
+
 test('shared import notices use five locales and fall back on old or unknown responses', () => {
   const I18n = require('../public/js/i18n.js');
   const window = { I18n };
@@ -215,7 +272,10 @@ test('shared import notices use five locales and fall back on old or unknown res
     assert.match(qty,/20/);
     assert.match(size,/200 MiB/);
     assert.doesNotMatch(qty+size,/\{limit\}|import\.audioUpload/);
-    results.add(qty+size);
+    const restart = hint({code:'MEDIA_MIGRATION_RESTART_REQUIRED'});
+    assert.equal(restart, I18n.t('library.storage.finishRestart'));
+    assert.notEqual(restart, 'library.storage.finishRestart');
+    results.add(qty+size+restart);
   }
   assert.equal(results.size,5);
   assert.equal(hint({code:'arbitrary server text',limit:20}), '');
@@ -274,4 +334,82 @@ test('library file selection rejects an oversized batch before multipart or PIN;
   assert.equal(folder.disabled,false);
   assert.equal(notices.at(-1)[0],'library.add.uploaded');
   assert.equal(notices.at(-1)[1].count,limit);
+});
+
+const BGM_MULTIPART_FILE_LIMIT = Number(api.match(/const MAX_AUDIO_UPLOAD_FILES = (\d+);/)?.[1]);
+const BGM_UPLOAD_SIZE_LIMIT = 200 * 1024 * 1024;
+const pickBgmAudio = count => Array.from({ length: count }, (_, i) => ({
+  name: `local-selection-${i}.wav`, size: 1024,
+}));
+
+for (const locale of require('../public/js/i18n.js').LOCALES) {
+  test(`BGM file picker blocks a selection above the multipart count limit (${locale})`, async () => {
+    const I18n = require('../public/js/i18n.js');
+    I18n.setLocale(locale, { persist: false });
+    const f = pickerFixture('bgm', I18n);
+    assert.equal(BGM_MULTIPART_FILE_LIMIT, 20);
+    await f.select(pickBgmAudio(BGM_MULTIPART_FILE_LIMIT + 1));
+    assert.equal(f.multipartCount(), 0, 'do not create a multipart request for an unusable selection');
+    assert.deepEqual(f.posts, []);
+    assert.deepEqual(f.memberships, []);
+    const message = I18n.t('import.audioUploadTooMany', { limit: BGM_MULTIPART_FILE_LIMIT });
+    assert.deepEqual(f.notices, [[I18n.t('bgm.uploadFailed', { message }), 'error']]);
+    assert.doesNotMatch(f.notices[0][0], /local-selection|\{limit\}|import\.audioUpload/);
+  });
+}
+
+test('BGM file picker keeps the exact count limit and counts after size filtering', async () => {
+  const I18n = require('../public/js/i18n.js');
+  I18n.setLocale('en', { persist: false });
+  const f = pickerFixture('bgm', I18n);
+  const files = pickBgmAudio(BGM_MULTIPART_FILE_LIMIT);
+  files[0].size = BGM_UPLOAD_SIZE_LIMIT;
+  const oversized = { name: 'oversized-selection.wav', size: BGM_UPLOAD_SIZE_LIMIT + 1 };
+  const expected = files.map(file => file.name);
+
+  await f.select([]);
+  assert.equal(f.multipartCount(), 0);
+  assert.deepEqual(f.notices, []);
+
+  await f.select(files);
+  assert.deepEqual(f.posts, [expected]);
+  assert.deepEqual(f.memberships, [expected]);
+  assert.deepEqual(f.notices, []);
+
+  await f.select([files[0], oversized, ...files.slice(1)]);
+  assert.equal(f.multipartCount(), 2);
+  assert.deepEqual(f.posts, [expected, expected]);
+  assert.deepEqual(f.memberships, [expected, expected]);
+  assert.equal(f.notices.length, 1);
+  assert.equal(f.notices[0][1], 'warning');
+  assert.match(f.notices[0][0], /oversized-selection\.wav/);
+});
+
+test('BGM file picker keeps the size warning but will not upload a still oversized batch by count', async () => {
+  const I18n = require('../public/js/i18n.js');
+  I18n.setLocale('en', { persist: false });
+  const f = pickerFixture('bgm', I18n);
+  const oversized = { name: 'oversized-selection.wav', size: BGM_UPLOAD_SIZE_LIMIT + 1 };
+  await f.select([oversized, ...pickBgmAudio(BGM_MULTIPART_FILE_LIMIT + 1)]);
+  assert.equal(f.multipartCount(), 0);
+  assert.deepEqual(f.posts, []);
+  assert.deepEqual(f.memberships, []);
+  assert.deepEqual(f.notices.map(([, tone]) => tone), ['warning', 'error']);
+  assert.match(f.notices[0][0], /oversized-selection\.wav/);
+  const message = I18n.t('import.audioUploadTooMany', { limit: BGM_MULTIPART_FILE_LIMIT });
+  assert.equal(f.notices[1][0], I18n.t('bgm.uploadFailed', { message }));
+});
+
+test('BGM file picker leaves the server as the authority for a submitted selection', async () => {
+  const I18n = require('../public/js/i18n.js');
+  I18n.setLocale('en', { persist: false });
+  const f = pickerFixture('bgm', I18n);
+  const files = pickBgmAudio(BGM_MULTIPART_FILE_LIMIT);
+  f.outcomes.push({ success: false, code: 'LOCAL_AUDIO_UPLOAD_TOO_MANY', limit: BGM_MULTIPART_FILE_LIMIT });
+  await f.select(files);
+  assert.equal(f.multipartCount(), 1);
+  assert.deepEqual(f.posts, [files.map(file => file.name)]);
+  assert.deepEqual(f.memberships, []);
+  const message = I18n.t('import.audioUploadTooMany', { limit: BGM_MULTIPART_FILE_LIMIT });
+  assert.deepEqual(f.notices, [[I18n.t('bgm.uploadFailed', { message }), 'error']]);
 });

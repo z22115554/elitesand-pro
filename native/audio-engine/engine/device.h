@@ -83,8 +83,13 @@ class StreamCallbacks {
   virtual void onDeviceEvent(DeviceEvent ev) noexcept = 0;
 };
 
+// Control-thread diagnostics only. Keep device identifiers and native error text
+// out of the reason sent with a failed launch.
+enum class DeviceFailure { unknown, scan, inputOpen, outputOpen, bridgeBusy, exclusiveUnavailable };
+
 class DeviceBackend {
  public:
+  DeviceFailure failureReason() const noexcept { return failureReason_; }
   virtual ~DeviceBackend() = default;
   virtual std::string name() const = 0;
   virtual bool listDevices(std::vector<DeviceInfo>& out, std::string& error) = 0;
@@ -96,6 +101,9 @@ class DeviceBackend {
   virtual bool start(std::string& error) = 0;
   virtual void stop() = 0;   // 停止回呼；返回後保證不再呼叫 onCapture／onPlayback
   virtual void close() = 0;  // 關閉裝置
+
+ protected:
+  DeviceFailure failureReason_ = DeviceFailure::unknown;
 };
 
 // 工廠：name = "miniaudio"（Windows：WASAPI 共享；Linux：系統預設後端）、

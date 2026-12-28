@@ -71,18 +71,39 @@ function lrcredTtmlToLyrics(ttml, { parseKrc } = {}) {
     .replace(/\blyricOffset="[^"]*"/g, '')
     // 行代號寫在 lrc:key；ttml-parser 用 itunes:key 對 <head> 裡的翻譯，換個名字就能沿用同一段。
     .replace(/(<p\b[^>]*?)\blrc:key=/g, '$1itunes:key=');
-  const krc = parseTTML(prepared);
+  const lineTimings = [];
+  const krc = parseTTML(prepared, timing === 'line'
+    ? (start, end) => lineTimings.push({ start, end }) : undefined);
   if (!krc) return null;
   if (timing === 'word') return { timing, type: 'krc', lyrics: krc };
   const toLines = typeof parseKrc === 'function' ? parseKrc : null;
   if (!toLines) return null;
   // 逐句：每一行只有一個「字」＝整行，轉成一般 LRC；有翻譯的接在同一個時間後面一行（parseLrc 會收成 translation）。
+  const lines = toLines(krc).filter((line) => line && Number.isFinite(line.time) && String(line.text || '').trim());
+  // A conversion that merged or dropped source rows cannot safely match the original end times.
+  lineTimings.sort((a, b) => a.start - b.start);
+  const endsMatch = lines.length === lineTimings.length
+    && lines.every((line, i) => line.time === lineTimings[i].start);
   const lrc = [];
-  for (const line of toLines(krc)) {
-    if (!line || !Number.isFinite(line.time) || !String(line.text || '').trim()) continue;
+  const tick = (ms) => Math.floor(ms / 10);
+  let earlierEnd = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const stamp = lrcStamp(line.time);
     lrc.push(`[${stamp}]${String(line.text).trim()}`);
     if (line.translation) lrc.push(`[${stamp}]${String(line.translation).trim()}`);
+    if (!endsMatch) continue;
+    const end = lineTimings[i].end;
+    const previous = lines[i - 1];
+    const next = lines[i + 1];
+    // An empty LRC stamp closes the preceding time group. Only introduce one
+    // for a single timed line whose explicit bounds do not overlap another cue.
+    if (end != null && earlierEnd <= line.time
+      && (!previous || tick(previous.time) < tick(line.time))
+      && tick(end) > tick(line.time) && (!next || tick(end) < tick(next.time))) {
+      lrc.push(`[${lrcStamp(end)}]`);
+    }
+    earlierEnd = Math.max(earlierEnd, end ?? 0);
   }
   return lrc.length ? { timing, type: 'lrc', lyrics: lrc.join('\n') } : null;
 }

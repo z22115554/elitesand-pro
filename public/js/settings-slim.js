@@ -169,8 +169,10 @@
       openOnEnter = false;
     }
 
+    const dualAudioCard = byId('dual-audio-card');
     function render() {
       const q = query.trim().toLowerCase();
+      const audioWasShown = dualAudioCard && !dualAudioCard.classList.contains('sslim-off');
       // 總覽列狀態
       const todo = [];
       rows.forEach((r) => {
@@ -228,6 +230,9 @@
           if (on && openOnEnter && card.tagName === 'DETAILS') card.open = true;
           if (on) visibleCards += 1;
         });
+      }
+      if (audioWasShown && dualAudioCard.classList.contains('sslim-off')) {
+        dualAudioCard.dispatchEvent(new Event('settings-slim:card-hidden'));
       }
       sub.classList.toggle('is-todo', !q && current === 'overview' && todo.length > 0);
       sub.hidden = !sub.textContent;

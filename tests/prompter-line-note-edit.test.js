@@ -33,6 +33,7 @@ async function openPrompter(t) {
   });
   await page.addInitScript(() => {
     const listeners = new Map();
+    window.fire = (name, payload) => listeners.get(name)(payload);
     const byId = {
       A: { songNote: '', lines: [{ time: 1000, text: 'First line', note: 'Initial' }] },
       B: { songNote: 'B: keep this', lines: [{ time: 1000, text: 'First line', note: 'B first' }] },
@@ -76,6 +77,33 @@ async function openPrompter(t) {
   await page.goto(origin + '/prompter.html');
   return { page, errors };
 }
+
+test('跟唱視圖：暫停點選歌詞後，秒數往返不會讓高亮退回上一句', browserOptions, async (t) => {
+  const { page, errors } = await openPrompter(t);
+  const results = [];
+  for (const [stamp, offset] of [['01:04.02', 0], ['01:04.12', 100], ['01:03.92', -100]]) {
+    await page.evaluate(({ stamp, offset }) => {
+      const parsedLyrics = window.SharedUtils.parseLrcLyrics('[01:00.00]A\n[' + stamp + ']B\n[01:08.00]C');
+      const track = { id: 'A', entryId: 'one', duration: 90, parsedLyrics, offset };
+      window.SocketClient.send = (event, data) => { if (event === 'play:seek') window.seek = data; };
+      window.seek = null;
+      window.fire('state:sync', { playlist: [track], currentTrack: track, isPlaying: false, currentTime: 61 });
+    }, { stamp, offset });
+    await page.locator('.pt-line-text').nth(1).click();
+    results.push(await page.evaluate(() => {
+      const active = () => document.querySelector('.pt-line--active .pt-line-text')?.textContent;
+      const clicked = active();
+      window.fire('play:seek', window.seek.time);
+      const echoed = active();
+      window.fire('lyrics:sync', { currentTime: window.seek.time - 0.0001 });
+      const before = active();
+      window.fire('lyrics:sync', { currentTime: window.seek.time });
+      return [window.seek, clicked, echoed, before, active()];
+    }));
+  }
+  assert.deepEqual(errors, []);
+  assert.deepEqual(results, Array(3).fill([{ trackId: 'A', entryId: 'one', time: 64.02 }, 'B', 'B', 'A', 'B']));
+});
 
 test('跟唱視圖：筆記框保持焦點換歌，先讀新歌原文再開放編輯，讀失敗可重試', browserOptions, async (t) => {
   const { page, errors } = await openPrompter(t);

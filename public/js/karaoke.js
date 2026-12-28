@@ -867,6 +867,14 @@ const KaraokeEngine = (() => {
   // 歷史歌詞推移
   // ═══════════════════════════════════════════
 
+  function removeHistoryLine(line) {
+    if (typeof gsap !== 'undefined') {
+      gsap.killTweensOf(line);
+      gsap.killTweensOf(line.querySelectorAll('*'));
+    }
+    if (line.parentNode) line.parentNode.removeChild(line);
+  }
+
   function pushToHistory(lineEl) {
     if (!lineEl) return;
 
@@ -881,6 +889,9 @@ const KaraokeEngine = (() => {
       if (srcChars.length) gsap.set(srcChars, { opacity: 1, scale: 1, x: 0, y: 0, filter: 'none' });
       if (srcPhLines.length) gsap.set(srcPhLines, { opacity: 1, y: 0 });
     }
+
+    // With no previous lines requested, do not briefly render one on each cue change.
+    if (maxHistoryLines === 0) return;
 
     const style = StylePresets.getParams();
     const removeAnim = style.animation.lineRemove;
@@ -959,9 +970,7 @@ const KaraokeEngine = (() => {
         onComplete: () => {
           // 銷毀前先終止該節點與其子節點上殘留的 tween，
           // 釋放 GSAP 對 DOM 的引用，防止長時間直播記憶體累積
-          gsap.killTweensOf(oldestLine);
-          gsap.killTweensOf(oldestLine.querySelectorAll('*'));
-          if (oldestLine.parentNode) oldestLine.parentNode.removeChild(oldestLine);
+          removeHistoryLine(oldestLine);
         },
       });
     }
@@ -970,10 +979,7 @@ const KaraokeEngine = (() => {
     // 超過上限 2 行以上時直接硬移除，確保 DOM 永遠有界
     if (historyLines.length > maxHistoryLines + 2) {
       for (let i = 0; i < historyLines.length - maxHistoryLines; i++) {
-        const el = historyLines[i];
-        gsap.killTweensOf(el);
-        gsap.killTweensOf(el.querySelectorAll('*'));
-        if (el.parentNode) el.parentNode.removeChild(el);
+        removeHistoryLine(historyLines[i]);
       }
     }
   }
@@ -1095,7 +1101,17 @@ const KaraokeEngine = (() => {
     }
   }
 
-  function setMaxHistoryLines(count) { maxHistoryLines = count; }
+  function setMaxHistoryLines(count) {
+    if (!Number.isFinite(count)) return;
+    const next = Math.max(0, Math.floor(count));
+    if (maxHistoryLines === next) return;
+    maxHistoryLines = next;
+    // Apply a smaller history limit now, even on a paused OBS source.
+    // Do not rebuild the active line or restart any surviving animations.
+    if (!historyEl) return;
+    const lines = historyEl.querySelectorAll('.lyrics-history-line');
+    for (let i = 0; i < lines.length - next; i++) removeHistoryLine(lines[i]);
+  }
   function getLyrics() { return parsedLyrics; }
   /**
    * Phase 7: 取得第一句歌詞的開始時間（毫秒）
@@ -1266,10 +1282,18 @@ const KaraokeEngine = (() => {
       if (activeEl) { activeEl.hidden = true; activeEl.innerHTML = ''; }
       document.body.classList.add(`template-${nextId}`);
       previousLineEl = null;
+      let lyricsLoadedByMount = false;
       if (activeTemplateObj && activeTemplateObj.mount) {
-        try { activeTemplateObj.mount(containerEl, buildTemplateContext()); } catch (e) { console.warn(`[Karaoke] 模板 ${nextId} 掛載錯誤:`, e); }
+        try {
+          const ctx = buildTemplateContext();
+          const receipt = activeTemplateObj.mount(containerEl, ctx);
+          // 這兩個內建 word-stage 模板掛載時已完成同一份歌詞的同步建置。
+          // 只略過這次緊接掛載的通知；其他模板及日後明確載入（含同陣列編輯）照舊。
+          lyricsLoadedByMount = (nextId === 'dewdrop' || nextId === 'beatblocks') &&
+            Array.isArray(receipt?.wordStageLyrics) && receipt.wordStageLyrics === ctx.getLyrics();
+        } catch (e) { console.warn(`[Karaoke] 模板 ${nextId} 掛載錯誤:`, e); }
       }
-      if (parsedLyrics.length > 0 && activeTemplateObj && activeTemplateObj.onLyricsLoaded) {
+      if (!lyricsLoadedByMount && parsedLyrics.length > 0 && activeTemplateObj && activeTemplateObj.onLyricsLoaded) {
         try { activeTemplateObj.onLyricsLoaded(parsedLyrics, buildTemplateContext()); } catch (e) { /* 靜默 */ }
       }
       if (activeTemplateObj && activeTemplateObj.onSeek) {

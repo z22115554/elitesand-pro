@@ -34,7 +34,7 @@ function references({ records, profiles }) {
   }
   return { current, history, all: new Set([...current, ...history]) };
 }
-function createVault({ dir, rules, now, putAsset, assetPath, validateArtPool, defaults, snapshot, merge }) {
+function createVault({ dir, rules, now, putAsset, assetPath, matchesAsset, validateArtPool, defaults, snapshot, merge }) {
   const folder = path.join(dir, 'portraits');
   function guard() {
     check(fs.lstatSync(dir).isDirectory(), 'unsafe');
@@ -137,7 +137,7 @@ function createVault({ dir, rules, now, putAsset, assetPath, validateArtPool, de
       const bytes = buffer.subarray(at, at + size);
       check(hash(bytes) === id.split('.')[0]);
       at += size;
-      if (!assetPath(id)) additions.push({ id, bytes });
+      if (!matchesAsset(id, bytes)) additions.push({ id, bytes });
     }
     check(at === buffer.length);
     const here = snapshot();

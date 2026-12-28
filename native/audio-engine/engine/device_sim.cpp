@@ -52,9 +52,11 @@ bool SimBackend::listDevices(std::vector<DeviceInfo>& out, std::string&) {
 bool SimBackend::open(const StreamRequest& capture, const StreamRequest& playback, StreamCallbacks* cb,
                       StreamInfo& ci, StreamInfo& pi, std::string& error) {
   if (opened_) close();
+  failureReason_ = DeviceFailure::unknown;
   playbackOnly_ = capture.deviceId.empty();
-  if ((!playbackOnly_ && capture.deviceId != "sim:capture") ||
-      (playback.deviceId != "sim:playback" && playback.deviceId != "sim:headphones")) {
+  const bool badInput = !playbackOnly_ && capture.deviceId != "sim:capture";
+  if (badInput || (playback.deviceId != "sim:playback" && playback.deviceId != "sim:headphones")) {
+    failureReason_ = badInput ? DeviceFailure::inputOpen : DeviceFailure::outputOpen;
     error = "unknown device id";
     return false;
   }
@@ -118,6 +120,7 @@ void SimBackend::scheduleNext(ClockState& st, const SimClock& clk, double extraD
 }
 
 bool SimBackend::start(std::string& error) {
+  failureReason_ = DeviceFailure::unknown;
   if (!opened_) {
     error = "not open";
     return false;

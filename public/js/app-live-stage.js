@@ -6,6 +6,7 @@
   let wantPreview = false;
   let state = { supported, preview: null, phase: 'idle', active: false, title: '', message: '' };
   const listeners = new Set();
+  let publishedKey = null; // A non-idle wait retains the previous song on the switcher.
   const getState = () => ({ ...state, preview: state.preview && { ...state.preview } });
   function update(changes) {
     state = { ...state, ...changes };
@@ -72,6 +73,7 @@
     offset = window.AppShared?.state?.currentOffsetMs;
     const title = String(track?.title || '');
     update({ phase: 'waiting', title, message: track ? '讀取歌曲節拍中' : '等待選歌' });
+    if (!track) publishedKey = null;
     send({ type: 'wait', idle: !track });
     if (!track) return;
     query = new AbortController();
@@ -116,6 +118,7 @@
       }
       for (const line of lyrics) line.time = Math.max(0, line.time);
       version = Date.now() + '-' + n;
+      publishedKey = key;
       send({ type: 'track', version, explicitEnded: true, source: {
         meta: { id: track.id, title: displayTitle, artist: String(track.artist || ''), duration },
         beatmap: { duration, bpm, beats, energy, energyRate }, lyrics,
@@ -125,6 +128,7 @@
     } catch (err) {
       if (!running || err.name === 'AbortError' || n !== revision) return;
       version = null;
+      publishedKey = null;
       send({ type: 'wait', idle: true, failed: true });
       update({ phase: 'error', message: '無法讀取節拍，請確認音檔或切換歌曲。主控台仍可播放。' });
     }
@@ -156,6 +160,7 @@
       return getState();
     }
     stopClock();
+    publishedKey = null;
     return update({ ...next, title: '', preview: null });
   }
   async function invoke(action) {
@@ -204,6 +209,9 @@
       if (!['play', 'pause'].includes(action) || !window.AppShared?.requestPlayback)
         return reply(false, '主控台尚未就緒。');
       if (action === 'play' && window.PlayerMode?.isActive?.()) return reply(false, '請先回到直播模式。');
+      // The desk can still display the previous song while the panel loads the next beatmap.
+      if (action === 'play' && publishedKey !== null && publishedKey !== id(current()))
+        return reply(false, '導播台還沒同步目前的歌曲。請等曲名更新，或從主控台播放。');
       const play = action === 'play';
       if (AppShared.isPlaying() !== play) AppShared.requestPlayback(play, { localPlay: true });
       if (AppShared.isPlaying() !== play) return reply(false, '主控台無法播放，請檢查歌曲及音訊設定。');

@@ -503,26 +503,40 @@ test('a quiet but clear voice (about -50 dBFS) still scores, with or without acc
   assert.deepEqual(quiet.hints, [], 'no "mic too quiet" hint when the voice registers');
 });
 
-test('missing reference phrases cannot teach sustained or rapidly changing singing as background noise', () => {
+test('missing reference phrases cannot teach sustained or rapidly changing singing as background noise', (testContext) => {
   const detected = [];
+  // Frames arrive synchronously in this fixture. Advance the engine's OBS wall
+  // clock with the simulated song, not with the CPU time spent running the loop.
+  let wallMs = 0;
+  testContext.mock.method(performance, 'now', () => wallMs);
   for (const includeFirstPhrase of [true, false]) for (const clarity of [.8, .95]) for (const rapid of [false, true]) {
     const Engine = loadEngine();
-    let t = 0, voiced = 0;
+    const wallStart = detected.length * 6000;
+    wallMs = wallStart;
+    let t = 0, voiced = 0, frames = 0, seeks = 0;
     const notes = [{ start: 3, end: 5, midi: 60, line: -1, word: -1 }];
     if (includeFirstPhrase) notes.unshift({ start: 0, end: 3, midi: 60, line: -1, word: -1 });
     const engine = Engine.createPracticeEngine({ role: 'panel', root: fakeRoot(),
-      clock: () => ({ t, playing: true, tempo: 1 }), onSync() {} });
-    engine.setGuide(Scoring.prepareGuide({ duration: 5, lines: [], notes }));
-    engine.setPlaying(true, 0);
-    for (let i = 0; i < 500; i++) {
-      t = i * .01;
-      const midi = t < 3 && rapid ? 60 + 12 * (Math.floor(i / 10) % 2) : 60;
-      engine.pitch({ f0: hz(midi), clarity, rms: t < 3 ? .008 : .003 },
-        { valid: true, t, audioTime: t, playing: true, tempo: 1, key: 0, generation: 1 });
-      if (t >= 3.2 && engine._state.pitchSample.midi) voiced++;
-    }
-    detected.push(voiced);
-    engine.destroy();
+      clock: () => ({ t, playing: true, tempo: 1 }), onSync(message) {
+        if (message.type === 'frame') frames++;
+        if (message.type === 'seek') seeks++;
+      } });
+    try {
+      engine.setGuide(Scoring.prepareGuide({ duration: 5, lines: [], notes }));
+      engine.setPlaying(true, 0);
+      frames = 0; seeks = 0;
+      for (let i = 0; i < 500; i++) {
+        t = i * .01;
+        wallMs = wallStart + i * 10;
+        const midi = t < 3 && rapid ? 60 + 12 * (Math.floor(i / 10) % 2) : 60;
+        engine.pitch({ f0: hz(midi), clarity, rms: t < 3 ? .008 : .003 },
+          { valid: true, t, audioTime: t, playing: true, tempo: 1, key: 0, generation: 1 });
+        if (t >= 3.2 && engine._state.pitchSample.midi) voiced++;
+      }
+      assert.ok(frames > 80, 'the fixture exercises periodic OBS synchronization');
+      assert.equal(seeks, 0, 'steady playback must not be mistaken for a seek');
+      detected.push(voiced);
+    } finally { engine.destroy(); }
   }
   assert.ok(detected.every(count => count >= 175), `same later phrase must survive either reference: ${detected}`);
 });

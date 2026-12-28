@@ -38,7 +38,8 @@ bool ExclusiveRoute::shouldStop() const noexcept {
   return stop_.load(std::memory_order_acquire) || (program_.gateFlags() & (kGateFault | kGateControlLost));
 }
 
-bool ExclusiveRoute::start(std::string& error) {
+bool ExclusiveRoute::start(std::string& error, DeviceFailure& reason) {
+  reason = DeviceFailure::exclusiveUnavailable;
   if (thread_.joinable() || ended_.load()) { error="請重新啟動監聽。"; return false; }
   stop_.store(false);
   thread_=std::thread([this] {
@@ -59,7 +60,7 @@ bool ExclusiveRoute::start(std::string& error) {
     } else
 #endif
     {
-      runExclusiveDevice(input_,output_,*this,failure_);
+      runExclusiveDevice(input_,output_,*this,failure_,failureReason_);
     }
     if (!stop_.load()) program_.onDeviceEvent(DeviceEvent::interrupted);
     ended_.store(true,std::memory_order_release);
@@ -69,6 +70,8 @@ bool ExclusiveRoute::start(std::string& error) {
     std::this_thread::sleep_for(2ms);
   if (ready_.load() && !ended_.load()) return true;
   stop();
+  // The device thread has joined. A timeout has no endpoint-specific cause.
+  if (!failure_.empty()) reason = failureReason_;
   error=failure_.empty()?"獨佔監聽啟動逾時，請改用一般監聽。":failure_;
   return false;
 }

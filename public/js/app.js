@@ -560,20 +560,24 @@
 
   // Phase 5: 音訊錯誤通知
   SocketClient.on('audio:error', async (data) => {
+    const scoped = data?.code === 'AUDIO_FILE_MISSING' && Number.isSafeInteger(data.desktopMissingAudioAttempt);
+    const intent = scoped ? AppShared.desktopMissingAudioOwner?.take(data) : null;
+    if (scoped && !intent) return;
     // 音檔遺失：交給補回流程（自動重新下載，清單那一列顯示進度，補好後自動播放），不再跳確認視窗。
     if (data?.code === 'AUDIO_FILE_MISSING' && data.trackId && window.MissingAudio) {
-      const index = playlist.findIndex((item) => item.id === data.trackId);
+      const index = playlist.findIndex((item) => item.id === data.trackId && (!intent || item.entryId === data.entryId));
       if (index >= 0) {
         // 伺服器比面板早發現檔案不見（清單還沒同步到）：先在本機標上，補回流程才知道要做什麼。
         const row = playlist[index];
         row.audioMissing = true;
         if (data.url && !row.url) row.url = data.url;
         if (!row.audioRecovery) row.audioRecovery = data.retryable ? 'redownload' : (row.source === 'youtube' ? 'no-source' : 'reimport');
-        window.MissingAudio.onPlayMissing(index, true, {});
+        const options = intent ? { restoreInStandby: intent.standby, isPlaybackOwner: intent.isPlaybackOwner } : {};
+        window.MissingAudio.onPlayMissing(index, !intent?.standby, options);
         return;
       }
     }
-    if (data?.code === 'AUDIO_FILE_MISSING' && data.retryable && data.trackId) {
+    if (!scoped && data?.code === 'AUDIO_FILE_MISSING' && data.retryable && data.trackId) {
       const accepted = await window.PanelConfirm?.request({
         title: `重新下載「${data.title || '這首歌'}」？`,
         summary: '此歌曲的本機音檔遺失，現在可重新下載。',

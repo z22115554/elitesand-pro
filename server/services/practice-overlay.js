@@ -151,7 +151,7 @@ function sanitizeFrame(input) {
 const PENDING_ON_EXIT = new Set();
 require('../utils/exit-hooks').onExit(() => { for (const flush of PENDING_ON_EXIT) flush(); });
 
-function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR, 'practice-overlay.json') } = {}) {
+function createPracticeOverlay({ onResult = () => {}, onPlayingFrame = () => {}, onReset = () => {}, file = path.join(DATA_DIR, 'practice-overlay.json') } = {}) {
   const store = createJsonStore({
     file, label: '練唱 OBS 外觀',
     defaultValue: () => ({ style: { ...STYLE_DEFAULT } }),
@@ -183,7 +183,9 @@ function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR,
   });
 
   function emit(io, message) {
-    if (io && typeof io.to === 'function') io.to(ROOM).emit(EVENT, message);
+    if (!io || typeof io.to !== 'function') return false;
+    io.to(ROOM).emit(EVENT, message);
+    return true;
   }
 
   // A queued final frame belongs to the previous song/attempt and must never survive a reset.
@@ -212,6 +214,7 @@ function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR,
       activeSocketId = id; snapshot.song = song; snapshot.clock = null; snapshot.score = null; snapshot.recap = null;
       const out = { type: 'song', song };
       emit(io, out);
+      onReset();
       return out;
     }
     if (message.type === 'recap') {
@@ -246,6 +249,7 @@ function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR,
       activeSocketId = id;   // 跳轉一定是這個面板上的實際操作：直接接手
       const out = { type: 'seek', offset: round(finite(message.offset, 0, 1200)) };
       emit(io, out);
+      onReset();
       return out;
     }
     if (message.type === 'frame') {
@@ -273,6 +277,7 @@ function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR,
       snapshot.song = null; snapshot.clock = null; snapshot.score = null; snapshot.recap = null; activeSocketId = null;
       const out = { type: 'clear' };
       emit(io, out);
+      onReset();
       return out;
     }
     return null;
@@ -288,7 +293,10 @@ function createPracticeOverlay({ onResult = () => {}, file = path.join(DATA_DIR,
       snapshot.recap = null;
       emit(io, { type: 'recap', recap: null });
     }
-    emit(io, frame);
+    // Every audience card source clears its presentation on this broadcast.
+    // Notify the server scheduler too, not only the renderer, after the frame
+    // is really sent. A private greet or an ignored frame cannot interrupt it.
+    if (emit(io, frame) && frame.clock?.playing) onPlayingFrame();
     return frame;
   }
 

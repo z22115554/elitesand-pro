@@ -32,7 +32,10 @@ function initControl(){
  window.StageKeys?.init();
  // Stop a replay before changing its paths; the original desk will be restored.
  addEventListener('click',e=>{
-   if(!session.play||!e.target.closest('#score,#edit,#addCam,#pack,#basic,#reset,#reroll,#autoBack,#resume'))return;
-   stopPass()
- },true)
+   if(!session.play&&!session.loadingReplay)return;
+   if(e.target.closest('#score,#edit,#addCam,#pack,#basic,#reset,#reroll,#autoBack,#resume'))stopPass();
+   else if(session.loadingReplay&&e.target.closest('#deskRescue,#ftb,#freeze,#talkCamera,#openSong,#play,#basicPrimaryPlay,#restart,#hook,#cuePlay,#cueSeek'))cancelPendingReplay()
+ },true);
+ addEventListener('input',e=>{if(session.loadingReplay&&e.target.id==='seek')cancelPendingReplay()},true);
+ addEventListener('pagehide',cancelPendingReplay)
 }

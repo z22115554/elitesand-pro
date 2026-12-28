@@ -82,3 +82,196 @@ test('a cancelled conversion remains a cancelled import', async () => {
   f.child.emit('close', 1);
   await assert.rejects(promise, failure => classification.classifyImportError(failure).code === 'IMPORT_CANCELLED');
 });
+
+function queuedConversion() {
+  const source = fs.readFileSync(path.join(__dirname, '../server/services/audio-processor.js'), 'utf8');
+  const cut = (start, end) => {
+    const from = source.indexOf(start);
+    const to = source.indexOf(end, from + start.length);
+    assert.ok(from >= 0 && to > from, start);
+    return source.slice(from, to);
+  };
+  class ImportCancelledError extends Error { constructor() { super('cancelled'); this.code = 'IMPORT_CANCELLED'; } }
+  const children = [], killed = [], removed = [], finished = [];
+  const files = new Set(['testTrack01.webm', 'testTrack01.part', 'testTrack02.webm', 'protected.webm']);
+  const scope = {
+    process, path, ImportCancelledError, require: () => classification,
+    importTempRegistry: { isValidVideoId: id => ['testTrack01', 'testTrack02'].includes(id) },
+    fs: { existsSync: () => true, readdirSync: () => Array.from(files),
+      unlinkSync(file) { const name = path.basename(file); removed.push(name); files.delete(name); } },
+    finish: (id) => finished.push(id),
+    log: { warn() {}, perf() {} }, ffmpegProvider: { getFfmpegPath: () => 'fixture-ffmpeg' },
+    spawn(_command, args) {
+      let stop;
+      const stopped = new Promise(resolve => { stop = resolve; });
+      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), input: path.basename(args[args.indexOf('-i') + 1]), stopped, stop });
+      children.push(child); return child;
+    },
+    terminate(child) { killed.push(child.input); }, waitForTermination: (child) => child.stopped,
+    YTDLP_DOWNLOAD_TIMEOUT: 100, YTDLP_MAX_BUFFER: 10000, setTimeout: () => 1, clearTimeout() {},
+  };
+  const cutConversion = cut("      try {\n        onProgress('正在轉換音訊');", '\n    })();');
+  vm.runInNewContext([
+    'let ffmpegTail = Promise.resolve();',
+    cut('function throwIfCancelled(', 'function registerRequestController('),
+    cut('function withFfmpegLock(', '// ─── 檔名清理'),
+    'class Tool {', cut('  static parseEbur128Loudness(', '  static convertToMp3('), cut('  static convertToMp3(', '  /**'), '}',
+    'globalThis.lock = withFfmpegLock;',
+    'globalThis.measureLoudness = (file, signal) => Tool.measureLoudnessQueued(file, signal);',
+    'globalThis.convert = async (id, signal) => {',
+    '  const outputDir = "/fixture", downloaded = {cleanPath: path.join(outputDir, id + ".webm")};',
+    '  const onProgress = () => {};',
+    '  const cleanupTempImport = () => { cleanupOwnedTemporaryDownload(id, outputDir); finish(id); };',
+    '  return (async function () {', cutConversion, '  }).call(Tool);',
+    '};',
+  ].join('\n'), scope);
+  let release;
+  const held = scope.lock(() => new Promise(resolve => { release = resolve; }));
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const settle = (task) => {
+    const state = [];
+    const done = task.then(result => state.push(result.filePath),
+      error => { const outcome = classification.classifyImportError(error); state.push([outcome.code, outcome.status]); });
+    return { state, done };
+  };
+  return { ...scope, held, release: () => release(), turn, children, killed, removed, files, finished, settle };
+}
+
+test('cancelling a waiting conversion clears only that import immediately, preserving the real queue', async () => {
+  const f = queuedConversion();
+  const control = new AbortController();
+  const b = f.settle(f.convert('testTrack01', control.signal));
+  const c = f.settle(f.convert('testTrack02', new AbortController().signal));
+  await f.turn();
+  assert.deepEqual(f.children, []);
+  control.abort();
+  await f.turn();
+  try {
+    assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]], 'cancel settles without waiting for unrelated FFmpeg work');
+    assert.deepEqual(c.state, []);
+    assert.deepEqual(f.children, []);
+    assert.deepEqual(f.killed, []);
+    assert.deepEqual(f.finished, ['testTrack01']);
+    assert.deepEqual([...f.files], ['testTrack02.webm', 'protected.webm']);
+  } finally { f.release(); }
+  await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack02.webm']);
+  f.children[0].emit('close', 0); f.children[0].stop();
+  await Promise.all([b.done, c.done, f.held]);
+  assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]]);
+  assert.deepEqual(f.finished, ['testTrack01'], 'skipped callback must not clean up twice');
+  assert.equal(path.basename(c.state[0]), 'testTrack02.mp3');
+  assert.deepEqual(f.removed, ['testTrack01.webm', 'testTrack01.part', 'testTrack02.webm']);
+});
+
+test('cancelling a conversion that owns a child still waits for owned process teardown', async () => {
+  const f = queuedConversion();
+  const control = new AbortController();
+  const b = f.settle(f.convert('testTrack01', control.signal));
+  const c = f.settle(f.convert('testTrack02'));
+  await f.turn(); f.release(); await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack01.webm']);
+  control.abort();
+  f.children[0].emit('close', 0);
+  await f.turn();
+  assert.deepEqual(f.killed, ['testTrack01.webm']);
+  assert.deepEqual(b.state, []);
+  assert.deepEqual(c.state, []);
+  assert.deepEqual(f.finished, []);
+  assert.equal(f.children.length, 1);
+  f.children[0].stop(); await f.turn();
+  assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]]);
+  assert.deepEqual(f.finished, ['testTrack01']);
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack01.webm', 'testTrack02.webm']);
+  f.children[1].emit('close', 0); f.children[1].stop();
+  await Promise.all([b.done, c.done, f.held]);
+  assert.equal(path.basename(c.state[0]), 'testTrack02.mp3');
+});
+
+test('a pre-aborted conversion never starts and a valid manual retry still converts', async () => {
+  const f = queuedConversion();
+  const original = new AbortController(); original.abort();
+  const b = f.settle(f.convert('testTrack01', original.signal));
+  await f.turn(); f.release(); await f.turn();
+  assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]]);
+  assert.deepEqual(f.finished, ['testTrack01']);
+  assert.deepEqual(f.children, []);
+  f.files.add('testTrack01.webm');
+  const retry = f.settle(f.convert('testTrack01', new AbortController().signal));
+  await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack01.webm']);
+  f.children[0].emit('close', 0); f.children[0].stop();
+  await Promise.all([b.done, retry.done, f.held]);
+  assert.equal(path.basename(retry.state[0]), 'testTrack01.mp3');
+  assert.deepEqual(f.finished, ['testTrack01']);
+});
+
+test('a retry using the same filename before the old slot drains is not affected by old cleanup', async () => {
+  const f = queuedConversion();
+  const old = new AbortController();
+  const b = f.settle(f.convert('testTrack01', old.signal));
+  await f.turn(); old.abort(); await f.turn();
+  let retry;
+  try {
+    assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]]);
+    f.files.add('testTrack01.webm');
+    retry = f.settle(f.convert('testTrack01', new AbortController().signal));
+    await f.turn();
+    assert.deepEqual(f.children, []);
+    assert.deepEqual(f.finished, ['testTrack01']);
+  } finally { f.release(); }
+  await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack01.webm']);
+  assert.ok(f.files.has('testTrack01.webm'), 'cancelled slot must not touch new files');
+  assert.deepEqual(f.finished, ['testTrack01']);
+  f.children[0].emit('close', 0); f.children[0].stop();
+  await Promise.all([b.done, retry.done, f.held]);
+  assert.equal(path.basename(retry.state[0]), 'testTrack01.mp3');
+});
+
+test('cancelling a waiting import loudness scan releases the request without disturbing the FFmpeg owner', async () => {
+  const f = queuedConversion();
+  const control = new AbortController();
+  const b = f.settle(f.measureLoudness('/fixture/testTrack01.webm', control.signal).then(filePath => ({ filePath })));
+  const c = f.settle(f.measureLoudness('/fixture/testTrack02.webm').then(filePath => ({ filePath })));
+  await f.turn();
+  control.abort();
+  await f.turn();
+  const before = { b: b.state.slice(), c: c.state.slice(), children: f.children.slice(), killed: f.killed.slice() };
+  f.release();
+  await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack02.webm']);
+  f.children[0].stderr.emit('data', Buffer.from('I: -16.1 LUFS'));
+  f.children[0].emit('close', 0); f.children[0].stop();
+  await Promise.all([b.done, c.done, f.held]);
+  assert.deepEqual(before, { b: [['IMPORT_CANCELLED', 409]], c: [], children: [], killed: [] });
+  assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]]);
+  assert.deepEqual(c.state, [-16.1]);
+  assert.deepEqual(f.removed, []);
+  assert.deepEqual(f.finished, []);
+});
+
+test('cancelling a running loudness scan still waits for its own FFmpeg teardown', async () => {
+  const f = queuedConversion();
+  const control = new AbortController();
+  const b = f.settle(f.measureLoudness('/fixture/testTrack01.webm', control.signal).then(filePath => ({ filePath })));
+  const c = f.settle(f.measureLoudness('/fixture/testTrack02.webm').then(filePath => ({ filePath })));
+  await f.turn(); f.release(); await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack01.webm']);
+  control.abort();
+  f.children[0].stderr.emit('data', Buffer.from('I: -16.1 LUFS'));
+  f.children[0].emit('close', 0);
+  await f.turn();
+  assert.deepEqual(f.killed, ['testTrack01.webm']);
+  assert.deepEqual(b.state, []);
+  assert.deepEqual(c.state, []);
+  f.children[0].stop(); await f.turn();
+  assert.deepEqual(f.children.map(child => child.input), ['testTrack01.webm', 'testTrack02.webm']);
+  f.children[1].stderr.emit('data', Buffer.from('I: -18.2 LUFS'));
+  f.children[1].emit('close', 0); f.children[1].stop();
+  await Promise.all([b.done, c.done, f.held]);
+  assert.deepEqual(b.state, [['IMPORT_CANCELLED', 409]]);
+  assert.deepEqual(c.state, [-18.2]);
+  assert.deepEqual(f.removed, []);
+  assert.deepEqual(f.finished, []);
+});

@@ -186,23 +186,32 @@
   // 每句歌詞的位置只畫在目前這首：只有它帶完整 parsedLyrics；其他歌的清單摘要不含歌詞內容。
   // 顯示端判斷式 adjustedTime = audioTime + offset → 某句在 audioTime = line.time − offset 出現。
   const waveEls = { canvas: $('live-prep-wave'), note: $('live-prep-wave-note'), wrap: $('live-prep-wave-wrap') };
-  const waveCache = new Map(); // trackId -> { status: 'loading'|'ok'|'none', data, at }
+  const waveCache = new Map(); // trackId -> { filename, status: 'loading'|'ok'|'none', data, at }
   // 失敗不永久記住：PIN 還沒輸入（401）、音檔還沒下載完、ffmpeg 還沒裝好都會失敗，
   // 之後條件好了要能重試，不然那首歌一直顯示「沒有波形」直到重新整理頁面。
   const WAVE_RETRY_MS = 30000;
 
   function requestWave(track) {
     if (!track || typeof PinAuth === 'undefined') return;
-    const cached = waveCache.get(track.id);
-    if (cached && !(cached.status === 'none' && Date.now() - cached.at > WAVE_RETRY_MS)) return;
-    waveCache.set(track.id, { status: 'loading' });
-    PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(track.id)}/waveform`)
+    const { id } = track;
+    const filename = track.filename || '';
+    const cached = waveCache.get(id);
+    if (cached?.filename === filename && !(cached.status === 'none' && Date.now() - cached.at > WAVE_RETRY_MS)) return;
+    // 補回音檔保留歌曲 ID；一個回覆只屬於發出時的檔名與本次請求。
+    const entry = { filename, status: 'loading' };
+    waveCache.set(id, entry);
+    const finish = (result) => {
+      if (waveCache.get(id) === entry) Object.assign(entry, result);
+    };
+    PinAuth.fetchWithPin(`/api/library/${encodeURIComponent(id)}/waveform`)
       .then((r) => r.json().catch(() => ({})))
-      .then((body) => {
-        waveCache.set(track.id, body && body.ok && Array.isArray(body.peaks) ? { status: 'ok', data: body } : { status: 'none', at: Date.now() });
-      })
-      .catch(() => waveCache.set(track.id, { status: 'none', at: Date.now() }))
-      .finally(() => { if (targetTrack() && targetTrack().id === track.id) drawWave(); });
+      .then((body) => finish(body && body.ok && Array.isArray(body.peaks)
+        ? { status: 'ok', data: body } : { status: 'none', at: Date.now() }))
+      .catch(() => finish({ status: 'none', at: Date.now() }))
+      .finally(() => {
+        const current = targetTrack();
+        if (waveCache.get(id) === entry && current?.id === id && (current.filename || '') === filename) drawWave();
+      });
   }
 
   function cssVar(name, fallback) {
@@ -221,7 +230,7 @@
     if (!canvas.clientWidth || !canvas.clientHeight) return;
     requestWave(track);
     const entry = waveCache.get(track.id);
-    const status = entry ? entry.status : 'loading';
+    const status = entry && (entry.filename || '') === (track.filename || '') ? entry.status : 'loading';
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
@@ -270,9 +279,10 @@
       // 只有拖曳預覽跟著指標；放開後，進度條或快捷鍵也可能已改變暫停位置。
       const playing = !!(AppShared.isPlaying && AppShared.isPlaying());
       let sec = typeof state.lastPlayTimeMs === 'number' ? state.lastPlayTimeMs / 1000 : null;
-      if (waveDrag.active) sec = waveDrag.sec;
+      const ownedPreview = waveDrag.trackId === track.id && waveDrag.filename === (track.filename || '') ? waveDrag.sec : null;
+      if (waveDrag.active) sec = ownedPreview;
       else if (!playing) {
-        const paused = AppShared.getPausedWaveSeconds ? AppShared.getPausedWaveSeconds() : waveDrag.sec;
+        const paused = AppShared.getPausedWaveSeconds ? AppShared.getPausedWaveSeconds() : ownedPreview;
         if (Number.isFinite(paused)) sec = paused;
       }
       if (sec != null) {
@@ -289,17 +299,26 @@
 
   // 波形可以點／拖曳跳轉：跟播放進度條同一套（app-playback.js bindSeekTrack），播放中會接著播。
   // 只有選中的是目前這首時可用（其他歌 CSS 會關掉指標事件）。
-  const waveDrag = { active: false, sec: null };
+  const waveDrag = { active: false, sec: null, trackId: null, filename: '' };
   if (waveEls.canvas && typeof AppShared.bindSeekTrack === 'function') {
     AppShared.bindSeekTrack(waveEls.canvas);
     const secFromEvent = (e) => {
-      const entry = targetTrack() && waveCache.get(targetTrack().id);
-      if (!entry || entry.status !== 'ok') return null;
+      const track = targetTrack();
+      if (!track || waveDrag.trackId !== track.id || waveDrag.filename !== (track.filename || '')) return null;
+      const entry = waveCache.get(track.id);
+      if (!entry || entry.status !== 'ok' || (entry.filename || '') !== waveDrag.filename) return null;
       const rect = waveEls.canvas.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       return ratio * entry.data.duration;
     };
-    waveEls.canvas.addEventListener('pointerdown', (e) => { waveDrag.active = true; waveDrag.sec = secFromEvent(e); drawWave(); });
+    waveEls.canvas.addEventListener('pointerdown', (e) => {
+      const track = targetTrack();
+      waveDrag.active = true;
+      waveDrag.trackId = track?.id ?? null;
+      waveDrag.filename = track?.filename || '';
+      waveDrag.sec = secFromEvent(e);
+      drawWave();
+    });
     waveEls.canvas.addEventListener('pointermove', (e) => { if (!waveDrag.active) return; waveDrag.sec = secFromEvent(e); drawWave(); });
     const end = (e) => { if (!waveDrag.active) return; waveDrag.active = false; waveDrag.sec = secFromEvent(e); drawWave(); };
     waveEls.canvas.addEventListener('pointerup', end);

@@ -16,6 +16,8 @@ function timing({meta,lyrics,audio,options}){
  const quant=q=>levels[Math.floor(q*levels.length)];
  const power=t=>limit((rms(t,4)-quant(.12))/Math.max(14,quant(.94)-quant(.12)));
  const all=lyrics.map(l=>l.text).join(' '),title=meta.title,h=sig(all); const drive=limit((bpm-72)/92)*.6+quant(.65)/255*.4;
+ const canSegment=typeof Intl.Segmenter==='function';
+ let graphemes;
  const inspect=s=>Object.values(lexicon).map(rx=>s.match(rx)||[]);
  const phrases=[],lines=[];
  for(let [i,l] of lyrics.entries()){
@@ -38,12 +40,28 @@ function timing({meta,lyrics,audio,options}){
      if(x<0){wordTimes.clear();break}
      wordTimes.set(x,w.start);cursor=x+w.text.length;
    }
-   const parts=limit(Math.ceil(len/(latin?31:13)),1,Math.max(1,Math.floor(span/1.55)));
+   // NFC still permits combining sequences (e.g. expressive kana or Indic
+   // vowels). On old engines only split known simple-script text; an uncertain
+   // grapheme is safer as a complete line than as two broken glyphs.
+   const simple=canSegment||(
+     /^[\x20-\x7e\p{Script=Latin}\p{Script=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\uac00-\ud7a3\p{P}\p{N}\p{Zs}]+$/u.test(l.text)&&
+     !/[\p{M}\p{Cf}\p{Grapheme_Extend}]/u.test(l.text));
+   const parts=simple?limit(Math.ceil(len/(latin?31:13)),1,Math.max(1,Math.floor(span/1.55))):1;
+   if(parts>1&&canSegment&&!graphemes)graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+   const boundaries=parts>1&&graphemes?new Set(Array.from(graphemes.segment(l.text),s=>s.index)):null;
+   const wordStarts=parts>1&&wordTimes.size?[...wordTimes.keys()].filter(n=>
+     boundaries?boundaries.has(n):!/[\udc00-\udfff]/.test(l.text[n])):[];
    for(let k=1;k<parts;k++){
      let pos=Math.round(len*k/parts);
      if(/[\udc00-\udfff]/.test(l.text[pos]))pos++; // Never cut a rare kanji in half.
      if(latin){let sp=l.text.indexOf(' ',pos-2);if(sp>0&&sp<pos+7)pos=sp+1}
-     if(wordTimes.size)pos=[...wordTimes.keys()].reduce((a,b)=>Math.abs(a-pos)<Math.abs(b-pos)?a:b);
+     if(wordTimes.size){
+       // Only use genuine timed word starts that are also grapheme boundaries.
+       if(!wordStarts.length)continue;
+       pos=wordStarts.reduce((a,b)=>Math.abs(a-pos)<Math.abs(b-pos)?a:b)
+     }else if(boundaries){
+       while(pos<len&&!boundaries.has(pos))pos++
+     }
      if(/[a-zA-Z]/.test(l.text[pos-1])&&/[a-zA-Z]/.test(l.text[pos]))continue;
      if(pos-cuts.at(-1)>=3&&len-pos>=3)cuts.push(pos)
    }
@@ -51,9 +69,25 @@ function timing({meta,lyrics,audio,options}){
    const at=n=>n<=0?0:n>=len?Math.round(span*1000):wordTimes.get(n)??Math.round(span*1000*n/len);
    let tm=cuts.map(at);
    if(tm.some((x,j)=>j&&x-tm[j-1]<740)){cuts=[0,len];tm=[0,at(len)]}
+   const lineTime=x=>Math.max(0,l.ms+x-75);
+   let partsWords;
+   if(cuts.length>2&&wordTimes.size===words.length){
+     // Reuse only an exact partition. Never split a sung word, guess a time or move it for the 75 ms lead.
+     const indices=new Map(Array.from(wordTimes.keys(),(pos,k)=>[pos,k]));
+     const ranges=cuts.map((pos,k)=>k===0?0:pos===len?words.length:indices.get(pos));
+     const compact=s=>s.replace(/\s/g,'');
+     if(ranges.every(Number.isInteger))partsWords=ranges.slice(1).map((b,k)=>{
+       const group=words.slice(ranges[k],b),shift=lineTime(tm[k])-lineTime(0);
+       const room=Math.min(tm[k+1]-tm[k],lineTime(tm[k+1])-lineTime(tm[k]));
+       if(!group.length||compact(group.map(w=>w.text).join(''))!==compact(l.text.slice(cuts[k],cuts[k+1]))
+         ||!group.every(w=>typeof w.text==='string'&&compact(w.text)&&Number.isFinite(w.start)&&Number.isFinite(w.duration)&&w.start>=shift&&w.start+w.duration<=shift+room))return null;
+       return group.map(w=>({...w,start:w.start-shift}))
+     });
+     if(partsWords?.some(part=>!part))partsWords=null;
+   }
    for(let j=1;j<cuts.length;j++){
-     const text=l.text.slice(cuts[j-1],cuts[j]).trim(),time=Math.max(0,l.ms+tm[j-1]-75),duration=tm[j]-tm[j-1];
-     if(text)lines.push({text,time,duration,words:cuts.length===2?words:[{text,start:0,duration}],src})
+     const text=l.text.slice(cuts[j-1],cuts[j]).trim(),time=lineTime(tm[j-1]),duration=tm[j]-tm[j-1];
+     if(text)lines.push({text,time,duration,words:cuts.length===2?words:partsWords?.[j-1]??[{text,start:0,duration}],src})
    }
  }
  if(!phrases.length)throw Error('找不到有效的歌詞時間');
@@ -225,6 +259,24 @@ function timing({meta,lyrics,audio,options}){
  const freq=new Map();
  for(const g of grams)for(let w of g)freq.set(w,1+(freq.get(w)||0));
  const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(/[ぁ-ヿ]/.test(all)?'ja':'zh-TW',{granularity:'word'}):null;
+ let focusGraphemes;
+ function displayPrefix(text){
+   const prefix=[...norm(text)].slice(0,2).join('');
+   // Keep the legacy fallback when Intl cannot establish glyph boundaries.
+   if(!prefix||!segmenter||/^[\x00-\x7f]*$/.test(text))return prefix;
+   // Keep the existing two-letter fallback selection, extending only to the
+   // end of its glyph clusters. Analysis tokens and ranked words stay intact.
+   focusGraphemes??=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+   let result='',count=0;
+   for(const {segment} of focusGraphemes.segment(text.toLowerCase())){
+     const letters=norm(segment);
+     if(!letters)continue;
+     result+=segment.replace(/[^\p{L}\p{N}\p{M}\p{Grapheme_Extend}\u200c\u200d]/gu,'');
+     count+=[...letters].length;
+     if(count>=2)break
+   }
+   return result||prefix
+ }
  function headline(text,last){
    const terms=inspect(text).flat(),opts=[];
    const add=(s,v)=>{if(!s||s===last||!norm(s))return;
@@ -242,7 +294,7 @@ function timing({meta,lyrics,audio,options}){
    if(opts.length)return opts.sort((a,b)=>b[1]-a[1])[0][0];
    const kanji=text.match(/\p{Script=Han}{1,3}/u);
    if(kanji)return kanji[0];
-   return [...norm(text)].slice(0,2).join('')||[...norm(title)].slice(0,2).join('')||'光'
+   return displayPrefix(text)||displayPrefix(title)||'光'
  }
  const anchors=[];
  const pace=beat;

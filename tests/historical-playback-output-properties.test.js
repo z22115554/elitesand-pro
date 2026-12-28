@@ -209,11 +209,13 @@ function dualRouteFixture(mode = 'ok') {
       ...(mode !== 'program-missing' ? [{ kind: 'audiooutput', deviceId: box.dualStreamDeviceId }] : []),
     ] } },
     rememberAudioOutputLabels: noop, ensureDualAudioRouting: noop, wireDualRouting: noop,
+    notifyPracticePlayback: () => confirmed.push([monitor.sinkId,program.sinkId]),
     currentSinksMatch: () => monitor.sinkId === box.dualHeadphoneDeviceId && program.sinkId === box.dualStreamDeviceId,
   };
+  const confirmed = [];
   const ready = runInNewContext(excerpt(playback, '  function dualSinkKey(', '  /** 切換 stGain/')
     + '\nensureDualAudioReady', box);
-  return { box, calls, program, monitor, ready };
+  return { box, calls, program, monitor, ready, confirmed };
 }
 
 test('dual output readiness shares warm work, never starts an unavailable route, and retains the latest device selection', async () => {
@@ -232,6 +234,7 @@ test('dual output readiness shares warm work, never starts an unavailable route,
       assert.equal(await f.ready(), true);
       assert.equal(f.calls.length, 3, 'the warmed pair is retained for playback');
       assert.equal(f.box.routeFailure, null);
+      assert.deepEqual(f.confirmed,[[f.box.dualHeadphoneDeviceId,f.box.dualStreamDeviceId]]);
     } else {
       const [role, code = 'same'] = mode.split('-');
       assert.deepEqual(plain(f.box.routeFailure), {
@@ -240,6 +243,7 @@ test('dual output readiness shares warm work, never starts an unavailable route,
       assert.equal(f.program.paused, true);
       assert.equal(f.box.dualSinkAppliedKey, '');
       assert.ok(!f.calls.some(([call]) => call === 'start program'));
+      assert.deepEqual(f.confirmed,[]);
     }
   }
 
@@ -265,6 +269,7 @@ test('dual output readiness shares warm work, never starts an unavailable route,
     assert.equal(f.program.sinkId, f.box.dualStreamDeviceId);
     assert.deepEqual(f.calls.filter(([kind]) => kind === 'program'), [['program', f.box.dualStreamDeviceId]]);
     assert.equal(f.calls.filter(([kind]) => kind === 'start program').length, 1);
+    assert.deepEqual(f.confirmed,[[f.box.dualHeadphoneDeviceId,f.box.dualStreamDeviceId]]);
   }
 });
 
@@ -559,7 +564,7 @@ test('stream playback routes through HTMLAudioElement srcObject and reports play
     const stCtx = {
       destination: { kind: 'destination' },
       sinkId: 'hp-1',
-      createDelay: () => makeNode(),
+      createDelay: () => ({ ...makeNode(), delayTime: { value: 0 } }),
       createGain: () => makeNode(),
       createMediaStreamDestination: () => ({ stream, connected: [] }),
       addEventListener(type, fn) { (ctxListeners[type] ||= []).push(fn); },

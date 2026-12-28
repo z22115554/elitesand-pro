@@ -25,7 +25,7 @@ const cardCode = [
   ['  function renderCollectionPage(', '  // ③ 系列圖鑑'],
   ["  document.addEventListener?.('view:change'", '  // ─── 對外 API'],
 ].map(([a, b]) => section(cardsSource, a, b)).join('\n');
-const navCode = section(navSource, '  function showView(nav)', '  // 對外暴露');
+const navCode = section(navSource, '  function showView(nav', '  // 對外暴露');
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 function fixture() {

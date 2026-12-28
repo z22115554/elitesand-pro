@@ -167,7 +167,9 @@
           // If the initial local check failed, retry it before asking for consent
           // to download: the source/size must be visible before starting a transfer.
           if (!tools) {
-            tools = await check();
+            const checked = await check();
+            if (closed) return;
+            tools = checked;
             if (tools.available) close(true);
             else { busy = false; render(); }
             return;

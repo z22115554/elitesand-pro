@@ -250,6 +250,7 @@
       // 正在播放（不是暫停）：只給音波、唱片轉盤這類裝飾用。哪首是目前歌曲照上面的 id 判斷，
       // 絕不可拿這個旗標來分組（暫停時歌還沒唱完，見「歌單暫停時仍將目前歌曲保留在正在播放」）。
       playing: !!current && isPlayingFlag(data),
+      currentStarted: data.currentTrackStarted === true,
       upcoming: upcoming.map((s) => ({ title: s2tSong(s, s.title), artist: s2tSong(s, s.artist), key: keyOf(s) })),
     };
   }
@@ -580,16 +581,28 @@
    * @param {'start'|'end'} keep 沒有正在播放列時要保留哪一端（end＝保留最新的已唱）
    */
   function trimToFit(box, keep) {
-    if (!box || !box.clientHeight) return;
-    const rows = () => Array.prototype.filter.call(box.children, (el) => !isGroupLabel(el));
+    const height = box?.clientHeight;
+    if (!height) return;
+    const list = Array.prototype.filter.call(box.children, (el) => !isGroupLabel(el));
+    const active = box.querySelector('.active');
+    // These layouts stack non-shrinking rows. Round down conservatively and
+    // ignore labels and gaps so we only skip layout reads while overflow is certain.
+    const heights = new Map();
+    let minHeight = 0;
+    if (list.length >= 12 && ['term-list', 'bb-list', 'cards-list'].includes(box.id) && box.scrollHeight > height) {
+      for (const row of list) {
+        const h = Math.max(0, row.offsetHeight - 1);
+        heights.set(row, h);
+        minHeight += h;
+      }
+    }
     let guard = 80;
-    while (guard-- > 0 && rows().length > 1 && box.scrollHeight - box.clientHeight > 0.5) {
-      const list = rows();
-      const active = box.querySelector('.active');
+    while (guard-- > 0 && list.length > 1 && (minHeight > height + 1 || box.scrollHeight - box.clientHeight > 0.5)) {
       const activeIndex = active ? list.indexOf(active) : -1;
       const dropFirst = activeIndex >= 0 ? activeIndex > (list.length - 1) / 2 : keep === 'end';
-      const victim = dropFirst ? list[0] : list[list.length - 1];
+      const victim = dropFirst ? list.shift() : list.pop();
       if (!victim || victim === active) break;
+      minHeight -= heights.get(victim) || 0;
       box.removeChild(victim);
       pruneOrphanLabels(box);
     }
@@ -793,10 +806,14 @@
       const { arr, cur, center } = flat();
       const wrap = root.querySelector('#tl-wrap');
       const seen = new Set();
+      const currentKey = model.currentStarted && model.current ? model.current.key : null;
       const fade = sceneFadeFactors();
       // 項目間距：使用者可調（tlItemGap，schema needsRerender —— 改動時 applyStyle 會觸發重繪）
       const ITEM_W = Number(curStyle.tlItemGap) || 128;
       arr.forEach((it, i) => {
+        // A shared dot still represents one title. Once singing has started,
+        // don't let a matching history/queue row move or restyle the current dot.
+        if (i !== cur && it.key === currentKey) return;
         seen.add(it.key);
         let node = wrap.querySelector(`[data-k="${CSS.escape(it.key)}"]`);
         const offset = i - center;
@@ -870,6 +887,7 @@
     { x: 76, y: 10, side: 'r' }, { x: 63, y: 22, side: 'l' }, { x: 73, y: 35, side: 'r' },
     { x: 67, y: 48, side: 'c' }, { x: 75, y: 61, side: 'r' }, { x: 62, y: 74, side: 'l' }, { x: 71, y: 87, side: 'r' },
   ];
+  const constellationExitTimers = new WeakMap();
   const constellation = {
     mount(root) {
       root.innerHTML =
@@ -880,11 +898,15 @@
       const { arr, cur, center } = flat();
       const wrap = root.querySelector('#cn-wrap');
       const seen = new Set();
+      const currentKey = model.currentStarted && model.current ? model.current.key : null;
       const fade = sceneFadeFactors();
       const opac = [1, .52, .26, .1];
       arr.forEach((it, i) => {
         const offset = i - center;
         if (Math.abs(offset) > 3) return; // 視窗外不畫
+        // A shared dot still represents one title. Once singing has started,
+        // don't let a matching history/queue row move or restyle the current dot.
+        if (i !== cur && it.key === currentKey) return;
         seen.add(it.key);
         const base = CN_POS[offset + 3];
         // cnSpread：以中心(y≈48)為基準縮放垂直間距（>1 疏、<1 密）
@@ -903,6 +925,11 @@
           wrap.appendChild(node);
           requestAnimationFrame(() => { node.style.transition = ''; node.style.top = pos.y + '%'; node.style.opacity = String(opacity); });
         } else {
+          const exitTimer = constellationExitTimers.get(node);
+          if (exitTimer !== undefined) {
+            clearTimeout(exitTimer);
+            constellationExitTimers.delete(node);
+          }
           node.className = `cn-item ${state}`;
           node.innerHTML = inner;
           node.style.left = pos.x + '%'; node.style.top = pos.y + '%'; node.style.opacity = String(opacity);
@@ -911,7 +938,12 @@
         if (!isNow) node.classList.add(pos.side === 'l' ? 'side-l' : 'side-r');
       });
       wrap.querySelectorAll('.cn-item').forEach((n) => {
-        if (!seen.has(n.dataset.k)) { n.style.opacity = '0'; setTimeout(() => { if (!seen.has(n.dataset.k)) n.remove(); }, 500); }
+        if (seen.has(n.dataset.k) || constellationExitTimers.has(n)) return;
+        n.style.opacity = '0';
+        constellationExitTimers.set(n, setTimeout(() => {
+          constellationExitTimers.delete(n);
+          n.remove();
+        }, 500));
       });
     },
   };

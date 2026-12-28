@@ -74,10 +74,12 @@
     progressFillEl.style.setProperty('--work-progress', `${percent === null ? 0 : percent}%`);
   }
 
+  const updateCheckBusy = () => state === 'checking' || state === 'restarting';
+
   function render() {
     currentVersionElement.textContent = displayVersion(result?.currentVersion || currentVersion);
     checkButton.textContent = translate(state === 'pendingAvailable' ? 'appUpdate.updateNow' : 'appUpdate.check');
-    checkButton.disabled = state === 'checking';
+    checkButton.disabled = updateCheckBusy();
 
     if (state === 'checking') {
       // Once a real accept is underway, the server pushes its own progress
@@ -152,7 +154,7 @@
   }
 
   async function checkForUpdate() {
-    if (state === 'checking') return;
+    if (updateCheckBusy()) return;
     state = 'checking';
     result = null;
     cloudflareTargetVersion = null;

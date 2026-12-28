@@ -52,7 +52,8 @@ void EngineSession::setState(RunState s, const std::string& detail) {
   events_.push_back({"state", runStateName(s), detail});
 }
 
-bool EngineSession::start(std::string& error) {
+bool EngineSession::start(std::string& error, DeviceFailure* reason) {
+  if (reason) *reason = DeviceFailure::unknown;
   if (state_ == RunState::running || state_ == RunState::stopping) {
     error = "already running";
     return false;
@@ -68,7 +69,10 @@ bool EngineSession::start(std::string& error) {
   cr.lowLatency = settings_.lowLatencyCapture;
   pr.lowLatency = settings_.lowLatencyPlayback;
   cr.allowSubMs = pr.allowSubMs = allowSubMs();
-  if (!backend_.open(cr, pr, &engine_, capInfo_, pbInfo_, error)) return false;
+  if (!backend_.open(cr, pr, &engine_, capInfo_, pbInfo_, error)) {
+    if (reason) *reason = backend_.failureReason();
+    return false;
+  }
   devicesOpen_ = true;
   if (engine_.settings().inputChannel >= static_cast<int>(capInfo_.channels)) {
     error = "input channel out of range for this device";
@@ -99,6 +103,7 @@ bool EngineSession::start(std::string& error) {
   xrunHistory_.clear();
   awaitingFade_ = false;
   if (!backend_.start(error)) {
+    if (reason) *reason = backend_.failureReason();
     finishDeviceStop();
     return false;
   }

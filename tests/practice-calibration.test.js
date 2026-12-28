@@ -164,7 +164,7 @@ function audioContext() {
   return { sampleRate: 48000, currentTime: 0, destination: {}, audioWorklet: { addModule: async () => {} }, resume: async () => {},
     connections: [], tones: [],
     createGain: () => ({ ...connectable(), gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} } }),
-    createOscillator() { const tone = { ...connectable(), frequency: {}, start(at) { this.at = at; }, stop() { this.stopped = true; } }; this.tones.push(tone); return tone; },
+    createOscillator() { const tone = { ...connectable(), frequency: {}, start(at) { this.at = at; }, stop(...args) { this.stopped = true; if (!args.length) this.cancelled = true; } }; this.tones.push(tone); return tone; },
     createMediaStreamSource(stream) { this.connections.push(stream); return connectable(); },
   };
 }
@@ -186,10 +186,10 @@ function panel(options = {}) {
   const ctx = audioContext();
   let playback = { audioContext: ctx, valid: false, outputSignature: '["speaker-a",false,"","",0]', playing: false };
   let onPlayback, engineOptions;
-  const sent = [], revealed = [], take = { restarts: 0 };
+  const sent = [], revealed = [], take = { restarts: 0, pitches: [], playing: false };
   const engine = { style: { ...Fx.STYLE_DEFAULT }, getStyle() { return this.style; }, setStyle(s) { Object.assign(this.style, s); },
     getStats: () => ({ unscorable: false, scoreTarget: null, tiers: {}, techCount: {}, ratings: [] }), getGuide: () => null, setGuide() {}, setKey() {},
-    setPlaying() {}, resetInput() {}, startNewPass() { take.restarts++; }, pitch() {}, songTime: () => 0 };
+    setPlaying(on) { take.playing = on; }, resetInput() {}, startNewPass() { take.restarts++; }, pitch(data, frame) { take.pitches.push(frame); }, songTime: () => 0 };
   Object.assign(win, { PracticeCalibration: Calibration, PracticeFx: Fx, location: { origin: 'https://example.invalid' },
     I18n: { t: (key) => key }, AppShared: { subscribePracticePlayback(fn) { onPlayback = fn; fn(playback); }, subscribePracticePlaybackBoundary() {} } });
   const scope = { window: win, navigator: { mediaDevices: media }, document: { getElementById: get, createElement: element, addEventListener() {}, dispatchEvent: (e) => { revealed.push(e); return true; } },
@@ -197,7 +197,7 @@ function panel(options = {}) {
     localStorage: { getItem: (key) => store.get(key) || null, setItem: (key, value) => store.set(key, value) },
     PracticeClock, PracticeScoring: Scoring, PracticeEngine: { createPracticeEngine: (opts) => { engineOptions = opts; return engine; } }, URL,
     SocketClient: { connected: () => true, on() {}, sendWithCallback() {}, send: (event, data) => sent.push({ event, data }) },
-    PracticeFeedback: { create: () => ({ finish() {}, cancel() {}, render() {}, playback() {}, reset() {}, refresh() {}, contextChanged() {} }) },
+    PracticeFeedback: { create: () => ({ finish() {}, cancel() {}, render() {}, playback() {}, reset() {}, refresh() {}, contextChanged() {}, acceptsPitch: () => true }) },
     AudioWorkletNode: class { constructor() { this.port = {}; nodes.push(this); } connect(next) { return next; } disconnect() {} },
     setTimeout(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); },
     setInterval: () => 0, clearInterval() {},
@@ -298,6 +298,91 @@ test('closing or changing playback output during a measurement clears its pendin
     assert.equal(p.get('practice-calibration-apply').hidden, true);
     assert.equal(p.store.has(Calibration.STORAGE_KEY), false);
   }
+});
+
+function pausedSong(p) {
+  p.playback({ valid: true, track: { id: 'fixture', entryId: 'fixture-1', title: 'Synthetic' },
+    playing: false, sourceTime: 0, contextTime: 0, effectiveContextTime: 0,
+    durationSeconds: 90, pitchShift: 0, playbackRate: 1, generation: 1 });
+}
+
+test('confirmed playback cancels a standby acoustic calibration, not playback or scoring', async () => {
+  const p = panel();
+  const stream = await startMic(p);
+  pausedSong(p);
+  const tones = await startMeasurement(p);
+  assert.equal(tones.length, 8);
+  const { fn } = p.pendingCalibration();
+  p.playback({ valid: false, playing: false }); // Loading is not a playback confirmation.
+  pausedSong(p);
+  assert.equal(p.timerCount, 1);
+  assert.ok(tones.every(tone => !tone.cancelled));
+  p.playback({ playing: true, generation: 2 });
+  await flush();
+  assert.ok(tones.every(tone => tone.cancelled), 'all pending short tones must be stopped');
+  assert.equal(p.timerCount, 0);
+  assert.equal(p.get('practice-calibration-start').disabled, false);
+  assert.equal(p.get('practice-calibration-status').textContent, 'practice.calibrationInterruptedByPlayback');
+  assert.equal(stream.track.stopped, false, 'the original microphone is still available for singing');
+  assert.equal(p.take.playing, true);
+  const n = p.take.pitches.length;
+  p.pitch({ time: .4, f0: 440, rms: .1, clarity: .99 });
+  assert.equal(p.take.pitches.length, n + 1, 'pitch no longer goes to calibration');
+  assert.equal(p.take.pitches.at(-1).playing, true);
+  fn(); // A queued completion must never offer the abandoned calibration.
+  assert.equal(p.get('practice-calibration-apply').hidden, true);
+  assert.equal(p.store.has(Calibration.STORAGE_KEY), false);
+  pausedSong(p);
+  await measure(p); // Explicit measurement after pausing is still supported.
+});
+
+test('confirmed playback cancels a pending resume before any calibration tones are scheduled', async () => {
+  const p = panel();
+  await startMic(p);
+  pausedSong(p);
+  const resume = deferred();
+  p.ctx.resume = () => resume.promise;
+  await p.get('practice-calibrate').fire('click');
+  const starting = p.get('practice-calibration-start').fire('click');
+  p.playback({ playing: true, generation: 2 });
+  assert.equal(p.get('practice-calibration-start').disabled, false);
+  resume.resolve();
+  await starting;
+  assert.equal(p.ctx.tones.length, 0);
+  assert.equal(p.timerCount, 0);
+  assert.equal(p.get('practice-calibration-status').textContent, 'practice.calibrationInterruptedByPlayback');
+  assert.equal(p.get('practice-calibration-apply').hidden, true);
+  assert.equal(p.take.playing, true);
+});
+
+test('confirmed playback retains a completed result and does not change explicit starts during playback', async () => {
+  const p = panel();
+  await startMic(p);
+  pausedSong(p);
+  await measure(p);
+  const apply = p.get('practice-calibration-apply');
+  p.playback({ playing: true, generation: 2 });
+  assert.equal(apply.hidden, false);
+  assert.equal(apply.dataset.value, 120);
+  await apply.fire('click');
+  assert.equal(JSON.parse(p.store.get(Calibration.STORAGE_KEY)).profiles[0].ms, 120);
+  // Do not broaden the existing explicitly initiated calibration contract.
+  const tones = await startMeasurement(p);
+  p.playback({ playing: true, generation: 2 });
+  assert.equal(p.timerCount, 1);
+  assert.ok(tones.every(tone => !tone.cancelled));
+  p.get('practice-calibration').close();
+  assert.equal(p.timerCount, 0);
+});
+
+test('the interrupted-calibration reason is translated into all five languages', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/i18n.js'), 'utf8');
+  const m = source.match(/'practice\.calibrationInterruptedByPlayback': (\[[^\n]+\]),/);
+  assert.ok(m);
+  const messages = vm.runInNewContext(m[1]);
+  assert.equal(messages.length, 5);
+  assert.equal(new Set(messages).size, 5);
+  assert.ok(messages.every(s => typeof s === 'string' && s.length > 15));
 });
 
 test('panel keeps scoring available with 120 ms fallback, ignores legacy global and restores only matching profiles', async () => {
@@ -537,4 +622,73 @@ test('a report click queued for the previous practice result cannot open from th
   p.playback({ valid: true, track: { id: 'b', title: 'Synthetic B' }, playing: false });
   await report.fire('click');
   assert.deepEqual(opened, ['open']);
+});
+
+function sinkSnapshot(ctx, overrides = {}) {
+  const src = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
+  const a = src.indexOf('  function getPracticePlaybackSnapshot()'), b = src.indexOf('  function notifyPracticePlayback()', a);
+  assert.ok(a >= 0 && b > a);
+  return vm.runInNewContext(src.slice(a, b) + '\ngetPracticePlaybackSnapshot()', {
+    stCtx: ctx, loadedTrackEntryId: null, stReady: false, practiceSourceEntryId: null, state: { playlist: [] },
+    dualRoutingWired: false, dualHeadphoneDelay: null, dualAudioModeEnabled: false,
+    dualHeadphoneDeviceId: '', dualStreamDeviceId: '', separationCompLatencySec: 0, ...overrides,
+  });
+}
+const monitorDevices = [
+  { kind: 'audiooutput', deviceId: 'default', groupId: 'sp' },
+  { kind: 'audiooutput', deviceId: 'speaker-a', groupId: 'sp' },
+  { kind: 'audiooutput', deviceId: 'phones-b' },
+  { kind: 'audiooutput', deviceId: 'program-c' },
+];
+
+test('explicit no-output context is distinct from ordinary default, unsupported and dual output signatures', () => {
+  for (const sinkId of [undefined, null, {}, { type: 'unknown' }, '', 'default', 'speaker-a']) {
+    const route = sinkSnapshot({ sinkId, sampleRate: 48000 }).outputSignature;
+    const legacy = typeof sinkId === 'string' ? sinkId : '';
+    assert.equal(route, JSON.stringify([legacy, false, '', '', 0]));
+    assert.equal(Calibration.outputIdentity(route, monitorDevices), '["speaker-a",false,"","",0]');
+  }
+  const none = sinkSnapshot({ sinkId: { type: 'none' }, sampleRate: 48000 }).outputSignature;
+  assert.equal(none, '[null,false,"","",0]');
+  assert.equal(Calibration.outputIdentity(none, monitorDevices), null);
+  const dual = sinkSnapshot({ sinkId: 'phones-b', sampleRate: 48000 }, {
+    dualRoutingWired: true, dualHeadphoneDelay: { delayTime: { value: .12 } }, dualAudioModeEnabled: true,
+    dualHeadphoneDeviceId: 'phones-b', dualStreamDeviceId: 'program-c',
+  }).outputSignature;
+  assert.equal(dual, '["phones-b",true,"phones-b","program-c",0.12]');
+  assert.equal(Calibration.outputIdentity(dual, monitorDevices), dual);
+});
+
+test('mic profile and pending calibration belong to the real speaker, not a silent exclusive context', async () => {
+  const p = panel({ devices: monitorDevices });
+  p.ctx.sinkId = '';
+  const refresh = () => p.playback({ outputSignature: sinkSnapshot(p.ctx).outputSignature });
+  refresh();
+  await startMic(p);
+  const slider = p.get('practice-latency');
+  slider.value = '170'; await slider.fire('input');
+  const base = JSON.parse(p.store.get(Calibration.STORAGE_KEY));
+  assert.equal(base.profiles.length, 1); assert.equal(base.profiles[0].ms, 170);
+  const oldTones = await startMeasurement(p);
+  const completion = p.pendingCalibration().fn;
+  hear(p, oldTones, 750, 6);
+  p.ctx.sinkId = { type: 'none' };
+  refresh();
+  assert.equal(p.timerCount, 0, 'route change invalidates an unfinished calibration');
+  completion();
+  assert.equal(p.get('practice-calibration-apply').hidden, true);
+  assert.equal(Number(slider.value), 120);
+  slider.value = '370'; await slider.fire('input');
+  const saved = JSON.parse(p.store.get(Calibration.STORAGE_KEY));
+  assert.deepEqual(saved.profiles, base.profiles, 'the old physical profile is unchanged');
+  assert.equal(saved.fallback.ms, 370, 'unknown output retains the existing shared fallback');
+  p.ctx.sinkId = '';
+  refresh();
+  assert.equal(Number(slider.value), 170);
+  p.ctx.sinkId = 'phones-b';
+  refresh();
+  assert.equal(Number(slider.value), 120, 'another real output has its own settings');
+  p.ctx.sinkId = { type: 'none' };
+  refresh();
+  assert.equal(Number(slider.value), 370);
 });

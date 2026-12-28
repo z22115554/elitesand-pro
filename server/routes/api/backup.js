@@ -31,15 +31,26 @@ const {
 
 const log = createLogger('BackupAPI');
 
+function flushStoresForExport() {
+  defaultFlushStores();
+  // A readable older standby file is not sufficient if its current list failed to save.
+  if (require('../../services/bgm-playlist').hasUnsavedChanges()) {
+    const err = new Error('待機歌單的最新變更未能儲存，未建立備份檔。請確認資料磁碟可寫入後再試。');
+    err.code = 'BACKUP_EXPORT_BGM_SAVE_FAILED';
+    throw err;
+  }
+}
+
 const rawZipParser = express.raw({
   type: ['application/zip', 'application/octet-stream'],
   limit: '128mb',
 });
 
 function defaultFlushStores() {
+  try { require('../../services/state-store').saveNow?.(); } catch (_) { /* best effort */ }
+  let librarySaved = false;
+  try { librarySaved = require('../../services/library-store').flushForBackup() === true; } catch (_) { /* 下面統一回報 */ }
   for (const mod of [
-    '../../services/state-store',
-    '../../services/library-store',
     '../../services/saved-playlists',
     '../../services/bgm-playlist',
   ]) {
@@ -53,6 +64,11 @@ function defaultFlushStores() {
     err.code = 'BACKUP_EXPORT_NOTES_SAVE_FAILED';
     throw err;
   }
+  if (!librarySaved) {
+    const err = new Error('歌曲庫的最新變更未能儲存，未建立備份檔。請確認資料磁碟可寫入後再試。');
+    err.code = 'BACKUP_EXPORT_LIBRARY_SAVE_FAILED';
+    throw err;
+  }
 }
 
 function createBackupRouter(options = {}) {
@@ -62,7 +78,7 @@ function createBackupRouter(options = {}) {
   const requirePin = options.requirePin || defaultRequirePin;
   const flushStores = options.flushStores !== undefined
     ? options.flushStores
-    : (options.dataDir ? null : defaultFlushStores);
+    : (options.dataDir ? null : flushStoresForExport);
 
   function checkPlaybackActive(req) {
     const probe = options.isPlaybackActive || req.app?.locals?.isPlaybackActive;
@@ -117,8 +133,18 @@ function createBackupRouter(options = {}) {
       try { require('../../services/usage-telemetry').recordFeature('machine_backup'); } catch (_) { /* 不影響備份匯出 */ }
       log.info(`已匯出換機備份檔：${bundle.filename}（歌曲 ${bundle.manifest.counts.songs}、歌詞 ${bundle.manifest.counts.lyrics}）`);
     } catch (err) {
-      if (err.code === 'BACKUP_EXPORT_NOTES_SAVE_FAILED') {
+      if (err.code === 'BACKUP_EXPORT_NOTES_SAVE_FAILED' || err.code === 'BACKUP_EXPORT_LIBRARY_SAVE_FAILED') {
         log.warn(err.code + '：' + err.message);
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({ ok: false, code: err.code, error: err.message });
+      }
+      if (err.code === 'BACKUP_EXPORT_NOTES_READ_FAILED') {
+        log.warn('BACKUP_EXPORT_NOTES_READ_FAILED');
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({ ok: false, code: err.code, error: err.message });
+      }
+      if (err.code === 'BACKUP_EXPORT_BGM_SAVE_FAILED') {
+        log.warn('BACKUP_EXPORT_BGM_SAVE_FAILED');
         res.set('Cache-Control', 'no-store');
         return res.status(503).json({ ok: false, code: err.code, error: err.message });
       }
@@ -146,6 +172,11 @@ function createBackupRouter(options = {}) {
       }
       if (err.code === 'BACKUP_EXPORT_PLAYER_MODE_READ_FAILED') {
         log.warn('BACKUP_EXPORT_PLAYER_MODE_READ_FAILED');
+        res.set('Cache-Control', 'no-store');
+        return res.status(503).json({ ok: false, code: err.code, error: err.message });
+      }
+      if (err.code === 'BACKUP_EXPORT_PLAYLIST_READ_FAILED') {
+        log.warn('BACKUP_EXPORT_PLAYLIST_READ_FAILED');
         res.set('Cache-Control', 'no-store');
         return res.status(503).json({ ok: false, code: err.code, error: err.message });
       }

@@ -272,6 +272,76 @@ TEST(effect_params_and_per_effect_bypass) {
   CHECK(d.prog.state() == RunState::running);
 }
 
+// Capture starts first. A delayed OBS writer is a scheduling offset, not
+// clock drift. Measure the samples as well as the correction meter.
+TEST(tune_late_first_output_does_not_shift_program_pitch) {
+  for (double ppm : {0.0, -500.0, 500.0}) {
+    for (bool tune : {false, true}) {
+      auto c = baseConfig(SimSource::Kind::tone);
+      c.source.frequency = 225.0;
+      c.capture.ppm = ppm;
+      c.playback.periodFrames = 240;
+      Dual d(c, sameClockMonitor(c));
+      if (tune) {
+        CHECK(d.ok(d.cmd(R"("cmd":"tune_melody","melody":1,"first":true,"last":true,"runs":[0,3000,5700])")));
+        CHECK(d.ok(d.cmd(R"("cmd":"set_tune","mode":"heavy")")));
+      }
+      CHECK(d.startProgram());
+      d.psim.stallPlayback(0.060);
+      auto& engine = d.prog.engine();
+      const auto& h = engine.health();
+      // Let the startup fades settle before counting positive zero crossings.
+      engine.setSongClock({1, 1.0, 1.0, 0.0, true});
+      d.run(0.5);
+      CHECK(!h.driftSaturated.load());
+      double first = 0, last = 0;
+      float prev = 0;
+      int cycles = -1, frame = 0;
+      d.psim.setOutputTap([&](const float* x, std::uint32_t n, std::uint32_t ch, double) {
+        for (std::uint32_t i = 0; i < n; ++i, ++frame) {
+          const float v = x[i * ch];
+          if (prev < 0 && v >= 0) {
+            last = static_cast<double>(frame) - v / (v - prev);
+            if (++cycles == 0) first = last;
+          }
+          prev = v;
+        }
+      });
+      for (int i = 0; i < 12; ++i) {
+        engine.setSongClock({1, 1.5 + i * 0.5, 1.0, 0.0, true});
+        d.run(0.5);
+        if (tune) {
+          CHECK(engine.tuner().following());
+          const auto correction = engine.tuner().correctionCents();
+          CHECK_MSG(std::fabs(correction + 39.0) < 4.0, "correction %.2f cents", correction);
+        }
+      }
+      const double hz = cycles * c.playback.nominalRate / (last - first);
+      CHECK_NEAR(1200 * std::log2(hz / (tune ? 220.0 : 225.0)), 0.0, tune ? 4.0 : 1.5);
+      CHECK(h.underrunEvents.load() == 0 && h.overflowEvents.load() == 0 && h.resyncDrops.load() == 0);
+      CHECK(engine.tuner().lateGrains() == 0);
+    }
+  }
+}
+
+TEST(tune_preserves_priming_audio_when_output_catches_up) {
+  // The writer has already sent three silent blocks before it stalls.
+  // Its timeline is running, so the next callback must keep the backlog.
+  VocalEngine engine;
+  double now = 0;
+  engine.setClock([](void* p) noexcept { return *static_cast<double*>(p); }, &now);
+  engine.configure({48000, 1, 480}, {48000, 2, 240});
+  float input[480] = {}, output[480] = {};
+  for (int ms = 5; ms <= 80; ms += 5) {
+    now = 0.001 * ms;
+    if (ms % 10 == 0) engine.onCapture(input, 480, 1);
+    if (ms <= 15) engine.onPlayback(output, 240, 2);
+  }
+  for (int ms = 20; ms <= 80; ms += 5) engine.onPlayback(output, 240, 2);
+  CHECK(engine.health().underrunEvents.load() == 0);
+  CHECK(engine.health().resyncDrops.load() == 0);
+}
+
 // 即時修音走完整的控制流程：旋律、歌曲時鐘、模式都由協定送入。
 // 麥克風是固定的 226.45 Hz（A3 高 50 音分）；歌曲前 6 秒的目標是 A3，之後是 B♭3。
 TEST(tune_follows_melody_clock_and_releases_when_the_song_stops) {
@@ -380,6 +450,85 @@ TEST(tune_delay_never_leaks_audio_from_before_unmute) {
   CHECK(d.ptap.frames > 1000 && d.ptap.maxAbs == 0.0);
   d.run(0.5);
   CHECK(d.ptap.maxAbs > 0.2);
+}
+
+TEST(tune_reversing_crossfade_does_not_replay_muted_audio) {
+  Dual d(baseConfig(SimSource::Kind::tone), sameClockMonitor(baseConfig()));
+  CHECK(d.startProgram());
+  d.cmd(R"("cmd":"set_tune","mode":"heavy")");
+  d.run(0.5);
+  d.cmd(R"("cmd":"mute","muted":true)");
+  d.run(0.5);
+  d.cmd(R"("cmd":"set_tune","mode":"off")");
+  d.run(0.050);  // mostly dry, but the wet path is still buffering
+  CHECK(d.prog.engine().tuner().latencyFrames() == 0);
+  CHECK(d.prog.engine().tuner().buffering());
+  d.cmd(R"("cmd":"set_tune","mode":"light")");
+  d.run(0.020);
+  CHECK(d.prog.engine().tuner().latencyFrames() > 0);
+  d.ptap.reset();
+  d.cmd(R"("cmd":"mute","muted":false)");
+  d.run(0.030);
+  CHECK(d.ptap.frames > 1000 && d.ptap.maxAbs == 0.0);
+  d.run(0.5);
+  CHECK(d.ptap.maxAbs > 0.2);
+}
+
+TEST(tune_off_unmute_does_not_release_limiter_lookahead) {
+  for (unsigned frames : {32u, 144u}) {
+    auto e = std::make_unique<VocalEngine>();
+    CHECK(e->configureDuplexProgram({48000, 1, 144}, {48000, 2, 144}));
+    e->setGateFlag(kGateSafety, false);
+    e->setGateFlag(kGateUser, true);
+    std::vector<float> in(frames, 0.3f), out(frames * 2);
+    for (unsigned i = 0; i < 4800; i += frames) CHECK(e->onDuplex(in.data(), 1, out.data(), 2, frames));
+    CHECK(e->gateClosed());
+    CHECK(e->health().preGatePeak.load() > 0.2f);
+    e->setGateFlag(kGateUser, false);
+    std::fill(in.begin(), in.end(), 0.0f);
+    for (int i = 0; i < 5; ++i) {
+      CHECK(e->onDuplex(in.data(), 1, out.data(), 2, frames));
+      CHECK(std::all_of(out.begin(), out.end(), [](float x) { return x == 0.0f; }));
+    }
+    std::fill(in.begin(), in.end(), 0.3f);
+    for (unsigned i = 0; i < 4800; i += frames) CHECK(e->onDuplex(in.data(), 1, out.data(), 2, frames));
+    CHECK(out.back() > 0.2f);
+  }
+}
+
+TEST(tune_split_stream_does_not_queue_muted_capture) {
+  for (bool heavy : {false, true}) {
+    auto e = std::make_unique<VocalEngine>();
+    double now = 0.0;
+    e->setClock([](void* p) noexcept { return *static_cast<double*>(p); }, &now);
+    if (heavy) e->tuner().setMode(es::dsp::TuneMode::Heavy);
+    e->configure({48000, 1, 480}, {48000, 2, 240});
+    e->setGateFlag(kGateSafety, false);
+    e->setGateFlag(kGateUser, true);
+    float input[480], out[480];
+    float residual = 0, live = 0;
+    for (int frame = 240; frame <= 48000; frame += 240) {
+      now = frame / 48000.0;
+      if (frame % 480 == 0) {
+        // A whole packet enters the capture queue immediately before unmuting.
+        std::fill_n(input, 480, frame <= 28800 || frame > 38400 ? 0.3f : 0.0f);
+        e->onCapture(input, 480, 1);
+      }
+      if (frame == 28800) {
+        CHECK(e->gateClosed());
+        CHECK(e->health().inputPeak.load() > 0.2f);
+        e->setGateFlag(kGateUser, false);
+      }
+      e->onPlayback(out, 240, 2);
+      for (float v : out) {
+        if (frame >= 28800 && frame <= 38400) residual = std::max(residual, std::abs(v));
+        if (frame > 43200) live = std::max(live, std::abs(v));
+      }
+    }
+    CHECK(residual == 0.0f);
+    CHECK(live > 0.2f);
+    CHECK(e->health().underrunEvents.load() == 0);
+  }
 }
 
 TEST(tune_rejects_bad_requests) {

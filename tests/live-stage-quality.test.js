@@ -138,6 +138,67 @@ test('pictures never queue more than two deep on a saturated graphics card', () 
   assert.equal(Q.busy(gl, 3), false);
 });
 
+test('slow frame warnings and automatic quality do not carry across a hidden or held frame gap', () => {
+  for (const auto of [false, true]) for (const recovered of [false, true]) {
+    const { Q, context } = boot(JSON.stringify({mode:'full',adapt:auto,seen:true}));
+    const notes = [], byId = new Map(), nodes = [];
+    const el = (tag, text) => {
+      const node = {
+        tag, textContent:text || '', dataset:{}, children:[], classList:{toggle(){}},
+        append(...children){this.children.push(...children);},
+        before(){}, setAttribute(){}, addEventListener(){},
+      };
+      nodes.push(node);
+      return node;
+    };
+    Object.assign(context, {
+      window:{ready:true}, document:{body:el('body'),hidden:false},
+      location:{search:''},URLSearchParams, places:{celestia:'synthetic stage'},
+      el, $:id=>{if(!byId.has(id))byId.set(id,el('div'));return byId.get(id);},
+      press(){}, invalidate(){}, notice:text=>notes.push(text), addEventListener(){},
+      audio:{paused:false},program60:true,dispatch:{frame:0,fps:0,late:0,stamp:0},
+    });
+    vm.runInContext(read('stage-quality-ui.js'),context);
+    const entry = read('dispatch.js');
+    const begin = entry.indexOf('function countProgramFrame('), end = entry.indexOf('function updateDispatch(',begin);
+    assert.ok(begin >= 0 && end > begin);
+    vm.runInContext(entry.slice(begin,end),context);
+    context.StageQualityUI.sync();
+    const warning = nodes.find(node=>node.id==='qualityNote');
+    const frames = (start,count,fps=30) => {
+      for(let i=0;i<count;i++) context.countProgramFrame(start+i/fps);
+    };
+
+    frames(100,170); // the 3s grace period, then five slow half-second readings
+    assert.equal(Q.state.mode,'full');
+    assert.equal(warning.hidden,true);
+    assert.deepEqual(notes,[]);
+    // Hidden windows and held output omit dispatch frame callbacks; no samples
+    // arrive during this gap even though the last few samples were slow.
+    if(recovered) {
+      frames(130,180,60); // normal frames recovered after the gap
+      assert.equal(Q.state.mode,'full');
+      assert.equal(warning.hidden,true);
+      assert.deepEqual(notes,[]);
+    }
+    const resumed=recovered?133:130;
+    frames(resumed,76);
+    assert.equal(Q.state.mode,'full');
+    assert.equal(warning.hidden,true);
+    assert.deepEqual(notes,[]);
+    // A genuinely new uninterrupted slow period must still warn or switch.
+    frames(resumed+76/30,35);
+    if(auto){
+      assert.equal(Q.state.mode,'performance');
+      assert.equal(notes.length,1);
+    } else {
+      assert.equal(Q.state.mode,'full');
+      assert.equal(warning.hidden,false);
+      assert.equal(warning.dataset.kind,'slow');
+    }
+  }
+});
+
 test('a report is followed by a quiet period', () => {
   const { Q } = boot();
   assert.equal(play(Q, 20, 20), 20);
@@ -164,4 +225,62 @@ test('quality wording is translated in every language', () => {
     '「星穹歌劇院」是最精緻的舞台，比其他舞台更吃顯示卡。開播前先播一段副歌，不順就用高效能模式。');
   assert.ok(phrases.length > 15);
   for (const phrase of phrases) assert.equal(rows[phrase]?.length, 4, phrase);
+});
+
+
+test('rapid venue selections only build or report failure for the latest model request', async () => {
+  // Keep the scene picker, planner dispatch and script-loader deduplication real.
+  // Manually settle the generated scripts; count resource work at the WebGL boundary.
+  const sections = (file, start, end) => {
+    const source = read(file);
+    const a = source.indexOf(start), b = source.indexOf(end, a);
+    assert.ok(a >= 0 && b > a, start);
+    return source.slice(a, b);
+  };
+  function fixture() {
+    const scripts = new Map(), inserts = [], builds = [], releases = [], failures = [];
+    const env = {
+      window: {}, opts: {place:'shore',style:'fixed'}, wallFocus:{active:false},
+      editedStarts:false, liveLook:null, bus:{mode:'auto'}, track:{world:{scene:'shore'},meta:{}},
+      songSource:{}, plan:[], world:null, activeStylePersonality:()=>({}), pulseSetting:()=>1,
+      LivePV:{plan:({settings})=>({world:{scene:settings.place},meta:{}})},
+      prepareShow(){}, syncControls(){}, resolveShowWall(){}, schedule:()=>[], invalidate(){},
+      document:{
+        querySelector(selector){const id=selector.match(/data-stage="([^"]+)"/)[1];return {getAttribute:()=>id}},
+        createElement:()=>({}), head:{append(s){scripts.set(s.src,s);inserts.push(s.src)}}
+      },
+      stageOutput:{loading(){},begin:()=>true,failed:(why,e)=>failures.push([why,e.message])},
+      releaseScenery:()=>releases.push(env.world.scene),buildScenery:()=>builds.push(env.world.scene)
+    };
+    const api=vm.runInNewContext(read('engine/stages/stage-mesh.js')+'\n'+
+      sections('engine/theatre.js','function arrange(){','function buildScenery(){')+
+      sections('director.js','function makeShow(','function atShot(')+
+      sections('desk.js','function pref(','// Factory styles')+
+      '\n;({select:id=>pref("place",id),define:id=>StageMesh.define(id,[])})',env);
+    async function settle(id,ok=true){
+      if(ok){api.define(id);scripts.get(id).onload()}else scripts.get(id).onerror();
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    return {select:api.select,settle,builds,releases,failures,inserts};
+  }
+  const f=fixture();
+  for(const id of ['celestia','tidal','celestia','tidal','celestia'])f.select(id);
+  assert.deepEqual(f.inserts,['celestia','tidal']);
+  assert.deepEqual(f.releases,[], 'the live picture stays on air while loading');
+  await f.settle('tidal');
+  assert.deepEqual(f.builds,[], 'stale success must not affect the current picture');
+  await f.settle('celestia');
+  assert.deepEqual(f.builds,['celestia']);
+  assert.deepEqual(f.releases,['celestia']);
+  f.select('tidal');
+  assert.deepEqual(f.builds,['celestia','tidal'], 'a ready venue still switches immediately');
+
+  const g=fixture();
+  for(const id of ['celestia','tidal','celestia'])g.select(id);
+  await g.settle('tidal',false);
+  assert.deepEqual(g.failures,[], 'stale failure must not start recovery');
+  await g.settle('celestia',false);
+  assert.deepEqual(g.failures,[['model-failed','Missing stage model celestia']]);
+  g.select('celestia');await g.settle('celestia');
+  assert.deepEqual(g.builds,['celestia'], 'the current venue remains retryable');
 });

@@ -144,3 +144,59 @@ test('VTT ruby: preserve literal text, timestamps and ambiguous or broken annota
     assert.equal(text(cue), cue.replace(/<[^>]+>/g, ''), cue);
   }
 });
+
+function repeatedSubtitle(type, spans) {
+  const timestamp = (ms) => '00:00:' + (ms / 1000).toFixed(3).padStart(6, '0').replace('.', type === 'srt' ? ',' : '.');
+  const cues = spans.map(([start, end], i) =>
+    (type === 'srt' ? (i + 1) + '\r\n' : '') + timestamp(start) + ' --> ' + timestamp(end) + '\n合成試唱'
+  ).join('\n\n');
+  return (type === 'vtt' ? 'WEBVTT\n\n' : '') + cues + '\n';
+}
+
+test('separate, valid repeated SRT and WebVTT cues keep their explicit start and end times', () => {
+  const { LyricsEngine } = require('../server/services/lyrics-engine');
+  for (const type of ['srt', 'vtt']) {
+    const raw = repeatedSubtitle(type, [[1000, 1450], [1950, 2450], [2451, 2700]]);
+    const parsed = autoParseLyrics(raw);
+    assert.equal(parsed.type, type);
+    const timings = lines => lines.map(({time, duration}) => [time, time + duration]);
+    assert.deepEqual(timings(parsed.lines), [[1000, 1450], [1950, 2450], [2451, 2700]]);
+    assert.deepEqual(timings(LyricsEngine.parseByType(raw, type)), timings(parsed.lines));
+  }
+});
+
+test('same-start, overlapping, touching or nonpositive-duration repeats keep existing subtitle dedupe', () => {
+  for (const type of ['srt', 'vtt']) {
+    for (const spans of [
+      [[1000, 1450], [1000, 1800]],
+      [[1000, 1800], [1600, 2050]],
+      [[1000, 1450], [1450, 2000]],
+      [[1000, 950], [1550, 2050]],
+      [[1000, 1450], [1550, 1550]],
+      [[1000, 1450], [1550, 1500]],
+    ]) {
+      const times = autoParseLyrics(repeatedSubtitle(type, spans)).lines.map(line => line.time);
+      assert.deepEqual(times, [1000], `${type} ${JSON.stringify(spans)}`);
+    }
+  }
+});
+
+test('timed subtitle dedupe opt-in does not change LRC or KRC', () => {
+  const { LyricsEngine } = require('../server/services/lyrics-engine');
+  const lrc = '[00:01.000]合成試唱\n[00:01.950]合成試唱';
+  const krc = '[00:01.000]<450>合成試唱<0,450>\n[00:01.950]<500>合成試唱<0,500>';
+  for (const [type, raw] of [['lrc', lrc], ['krc', krc]]) {
+    assert.deepEqual(LyricsEngine.parseByType(raw, type).map(l => l.time), [1000]);
+  }
+});
+
+test('leaving a gap in a mixed run cannot suppress a later SRT or WebVTT cue', () => {
+  for (const type of ['srt', 'vtt']) {
+    for (const tailStart of [2300, 2500]) {
+      const spans = [[1000, 1400], [1900, 2500], [tailStart, 2700]];
+      const timings = autoParseLyrics(repeatedSubtitle(type, spans)).lines.map(({time, duration}) =>
+        [time, time + duration]);
+      assert.deepEqual(timings, [spans[0], spans[2]]);
+    }
+  }
+});

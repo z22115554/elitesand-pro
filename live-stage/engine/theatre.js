@@ -192,18 +192,21 @@ const stageOutput=(()=>{
 function arrange(){
  world=track.world;
  if(StageMesh.pending(world.scene)){fetchModel(world.scene);return}
+ modelRequest++; // An already available venue now owns the output.
  stageOutput.loading(false);
  if(!stageOutput.begin())return;
  try{releaseScenery();buildScenery()}
  catch(error){stageOutput.failed('build-failed',error)}
 }
-// Read a large venue on first use. The last complete picture stays on air.
+// Each selection owns its completion, even when A → B → A shares one loader promise.
+let modelRequest=0;
 function fetchModel(scene){
+ const request=++modelRequest;
  stageOutput.loading(true);
  return StageMesh.load(scene).then(()=>{
-   if(track.world.scene===scene){arrange();invalidate()}
+   if(request===modelRequest&&track.world.scene===scene){arrange();invalidate()}
  },error=>{
-   if(track.world.scene!==scene)return;
+   if(request!==modelRequest||track.world.scene!==scene)return;
    stageOutput.loading(false);stageOutput.failed('model-failed',error)
  })
 }

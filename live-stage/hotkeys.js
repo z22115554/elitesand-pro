@@ -5,8 +5,10 @@ window.StageKeys=(()=>{
  const storeKey='livepv.switcher.bindings.2';
  const oldIds=['playBasic','fullscreen','resume','double','cut','auto','lock','freeze','oneShot','record'];
  const pro='pro',both='both',local={transport:true},safe={duringReplay:true};
+ let importGeneration=0;
  let actions=new Map(),assigned=new Map(),bindings=new Map(),saved={},panel,group='',capture,pending;
  const trigger=id=>()=>$(id)?.click();
+ const unavailableInHost=a=>!!(window.StageHost?.active&&a.transport&&a.id!=='play'&&a.id!=='playBasic');
  const one=selector=>()=>document.querySelector(selector)?.click();
  function catalog(){
    const P=window.ProShow;
@@ -39,7 +41,7 @@ window.StageKeys=(()=>{
    add('lock','鎖定鏡頭','lock','KeyL');
    add('freeze','定格','freeze','KeyH');
    add('oneShot','指定一鏡','oneShot','KeyN');
-   add('ftb','FTB 淡入／淡出黑場','ftb');
+   add('ftb','FTB 淡入／淡出黑場','ftb','',pro,safe);
    add('third','停在 ⅓','third');
    add('zero','退回 0%','zero');
    add('rehearse','預演轉場','rehearse');
@@ -212,7 +214,7 @@ window.StageKeys=(()=>{
    if(target?.closest?.('button,a,summary,[role=button]')&&['Space','Enter','NumpadEnter'].includes(e.code))return;
    e.preventDefault();
    if(session.play&&!a.duringReplay)return;
-   if(a.transport&&window.StageHost?.active&&a.id!=='play'&&a.id!=='playBasic')return;
+   if(unavailableInHost(a))return notice('主控同步模式下，此快捷鍵不可用。請使用導播台或主控台上的對應操作。');
    a.run()
  }
  const hint='點按鍵欄再按新組合，可搭配 Ctrl、Alt、Shift 或 Meta。Esc 取消。';
@@ -227,10 +229,11 @@ window.StageKeys=(()=>{
  async function importKeys(file){
    if(!file)return;
    cancel();
+   const owner=importGeneration;
    try{
      if(file.size>512*1024)throw new Error('檔案太大');
      const data=JSON.parse(await file.text()),values=data?.bindings;
-     if(!panel.open)return;
+     if(!panel.open||owner!==importGeneration)return;
      if(data.format!==profile||data.version!==2||!values||typeof values!=='object'||Array.isArray(values))throw new Error('格式錯誤');
      const next=snapshot(),used=new Map();
      let skipped=0,updates=0;
@@ -252,7 +255,7 @@ window.StageKeys=(()=>{
      $('hkConfirm').textContent='確認匯入';
      status('將變更 '+updates+' 項快捷鍵。'+extra+'檔案未列出的操作會保留。',true);
      $('hkCancel').focus()
-   }catch{status('匯入失敗，請選擇由快捷鍵設定匯出的 JSON 檔。')}
+   }catch{if(panel.open&&owner===importGeneration)status('匯入失敗，請選擇由快捷鍵設定匯出的 JSON 檔。')}
  }
  function status(message=hint,confirm=false){
    $('hkNote').textContent=message;
@@ -260,6 +263,7 @@ window.StageKeys=(()=>{
    $('hkImport').hidden=$('hkExport').hidden=$('factoryKeys').hidden=confirm
  }
  function cancel(message){
+   importGeneration++;
    if(capture){
      capture.button.textContent=pretty(assigned.get(capture.action.id))||'未設定';
      capture.button.classList.remove('hkWaiting');capture=null
@@ -310,7 +314,7 @@ window.StageKeys=(()=>{
    const title=el('span',name);
    if(mode!==pro)title.append(el('small',mode==='basic'?'基礎':'共用'));
    else if(id==='play')title.append(el('small','專業'));
-   if(action.transport&&window.StageHost?.active)title.append(el('small','主控同步'));
+   if(action.transport&&window.StageHost?.active)title.append(el('small',unavailableInHost(action)?'主控同步時不可用':'主控同步'));
    if(code!==key)row.classList.add('hkChanged');
    const bind=el('button',pretty(code)||'未設定','hkBind'),clear=el('button','解除','hkClear'),reset=el('button','預設','hkDefault');
    bind.setAttribute('aria-label',title.textContent+'　'+(pretty(code)||'未設定')+'，設定按鍵');
@@ -332,13 +336,18 @@ window.StageKeys=(()=>{
  }
  function render(){
    const clean=s=>s.toLowerCase().replace(/\s/g,'');
+   const shown=s=>window.StageLocale?.t(s)??s;
    const query=clean($('hkFind').value);
    const sections=new Set(),list=[];
    for(const a of actions.values()){
      sections.add(a.section);
      const code=assigned.get(a.id)||'';
      if(group&&!(group==='bound'?code:group===a.section))continue;
-     if(query&&!clean([a.section,a.name,a.id,code,pretty(code)].join(' ')).includes(query))continue;
+     if(query){
+       const keyLabel=pretty(code);
+       if(!clean([a.section,a.name,a.id,code,keyLabel].join(' ')).includes(query)&&
+          !clean([shown(a.section),shown(a.name),shown(keyLabel)].join(' ')).includes(query))continue
+     }
      list.push(a)
    }
    const nav=$('hkSections');

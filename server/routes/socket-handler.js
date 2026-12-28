@@ -16,7 +16,9 @@
  * 以及把每個連線交給各 handler 註冊事件。
  */
 
+const { isDeepStrictEqual } = require('node:util');
 const { createLogger } = require('../utils/logger');
+const { sanitizeParsedLyrics } = require('../utils/track-schema');
 const { createAppState } = require('../state/app-state');
 const path = require('path');
 const { projectRoot, dataDir, downloadsDir } = require('../utils/app-paths');
@@ -139,6 +141,7 @@ module.exports = function socketHandler(io, {
   onTrackPlayback,
   songKeys,
   christmasEvent,
+  getPracticeCleanupClaims,
 } = {}) {
   // ─── 全域狀態（單一事實來源，含 state.json 還原）───
   let restoredLive = false;
@@ -155,7 +158,11 @@ module.exports = function socketHandler(io, {
   });
   ctx.onTrackPlayback = onTrackPlayback;
   ctx.liveSafety = createLiveSafety?.(restoredLive) ?? null;
-  const practiceOverlay = createPracticeOverlay({ onResult: () => cardShows?.result() });
+  const practiceOverlay = createPracticeOverlay({
+    onResult: () => cardShows?.result(),
+    onPlayingFrame: () => cardShows?.practiceFramePlaying?.(),
+    onReset: () => cardShows?.stopLayoutPreview?.(),
+  });
   const seasonalOverlays = new Map(SEASONAL_OVERLAYS);
   let christmasReward = null;
   const publishChristmas = (event, payload) => {
@@ -914,6 +921,7 @@ module.exports = function socketHandler(io, {
         onSavedPlaylistsChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
         onLibraryChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),
         isPlayerModePlaying: () => playerMode.isPlaying(),
+        getPracticeCleanupClaims,
       });
       registerSongNotesHandlers(io, socket);
       registerSetlistHandlers(io, socket, ctx);
@@ -976,6 +984,19 @@ module.exports = function socketHandler(io, {
     }
 
     // ─── 斷線處理 ───
+    // OBS 重整或卸載歌單時，瀏覽器會送 WebSocket 1001。Engine.IO 轉成 transport close
+    // 時會丟掉代碼，必須在它的 close 監聽器之前辨識。沒有代碼時仍按原本的斷線原因判斷。
+    let setlistClosedNormally = false;
+    if (socket.clientType === 'setlist') {
+      const watchClose = (transport) => {
+        if (transport?.name !== 'websocket') return;
+        transport.socket?.prependOnceListener?.('close', (code) => {
+          setlistClosedNormally = code === 1000 || code === 1001;
+        });
+      };
+      watchClose(socket.conn?.transport);
+      if (socket.conn?.transport?.name === 'polling') socket.conn.once?.('upgrade', watchClose);
+    }
     socket.on('disconnect', (reason) => {
       runtimeEvidence.recordSocketDisconnected({ socketId: socket.id });
       if (clients.controllers.delete(socket.id) && !clients.controllers.size) christmasCandle?.cancel();
@@ -995,22 +1016,8 @@ module.exports = function socketHandler(io, {
       emitClientCounts();
       log.info(`斷線: ${socket.id} (${socket.clientType || 'unknown'}, 原因: ${reason}) (剩餘連線: ${c.total})`);
 
-      // 正式 OBS 輸出（非預覽 iframe）意外斷線才算「事故」，跟 markCoreUsed()
-      // 判斷正式使用時用的同一組 clientType（'display'／'setlist'，不含
-      // -preview／-spout），維持全檔一致。
-      //
-      // 只有非使用者主動、非伺服器主動的斷線原因才算意外：
-      // 'transport close'／'ping timeout'／'transport error'／'parse error'。
-      // 'client namespace disconnect'（頁面正常關閉/切換）與
-      // 'server namespace disconnect'／'server shutting down'（伺服器主動踢除）
-      // 是正常流程，不算事故。
-      //
-      // 已知限制：OBS 若設定「來源不可見時關閉」，切場景時瀏覽器行程被直接砍掉，
-      // 來不及送出正常關閉信號，一樣會落在 'transport close'——這種場景切換仍可能
-      // 被誤記成事故。這是選擇「用 reason 過濾」這個做法時已知會有的雜訊，
-      // 不是實作疏漏；之後若這個訊號雜訊太大，才需要再補「近期是否有播放」之類
-      // 的門檻收斂。
-      if (UNEXPECTED_DISCONNECT_REASONS.has(reason)) {
+      // 正常關閉只排除歌單的 transport close。逾時、傳輸錯誤及解析錯誤仍是事故。
+      if (UNEXPECTED_DISCONNECT_REASONS.has(reason) && !(reason === 'transport close' && setlistClosedNormally)) {
         if (socket.clientType === 'display') usageTelemetry.recordIncident('obs_display_disconnect');
         else if (socket.clientType === 'setlist') usageTelemetry.recordIncident('obs_setlist_disconnect');
       }
@@ -1060,13 +1067,25 @@ module.exports = function socketHandler(io, {
     onSongKeyUpdate: ctx.onSongKeyUpdate,
     // 歌曲庫背景重洗歌詞後，播放清單／目前歌曲裡同一首的副本一起換掉（鐵則 17：
     // 不同步的話下次存檔或廣播會用舊快照蓋回去）。不廣播：避免 OBS 重跑入場動畫，
-    // 下一次正常同步就會帶到。手動指定歌詞的歌不會走到這裡。
-    replaceTrackParsedLyrics(trackId, parsedLyrics) {
+    // 下一次正常同步就會帶到。匯入歌單可能保留同一首歌的不同版本，只同步真正改過的那份。
+    replaceTrackParsedLyrics(trackId, parsedLyrics, previous) {
+      if (typeof previous?.lyrics !== 'string' || !Array.isArray(previous.parsedLyrics)) return 0;
       const { playState } = ctx;
       let touched = 0;
+      let previousLines;
       const tracks = [playState.currentTrack, ...(Array.isArray(playState.playlist) ? playState.playlist : [])];
       for (const t of new Set(tracks)) {
-        if (!t || t.id !== trackId || !Array.isArray(t.parsedLyrics)) continue;
+        if (!t || t.id !== trackId || t.lyrics !== previous.lyrics || t.lyricsType !== previous.lyricsType
+          || (t.lyricsSource || null) !== (previous.source || null)) continue;
+        const currentLines = t.parsedLyrics;
+        if (!Array.isArray(currentLines) || currentLines.length !== previous.parsedLyrics.length) continue;
+        // Socket/import copies normalize empty fields. Preserve edited lyrics/timing/phonetics
+        // even when the source and original text still match.
+        if (currentLines !== previous.parsedLyrics) {
+          previousLines ??= sanitizeParsedLyrics(previous.parsedLyrics);
+          if (previousLines.length !== currentLines.length
+            || !isDeepStrictEqual(sanitizeParsedLyrics(currentLines), previousLines)) continue;
+        }
         t.parsedLyrics = parsedLyrics.map((line) => ({ ...line }));
         touched++;
       }

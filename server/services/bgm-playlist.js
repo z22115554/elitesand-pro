@@ -22,6 +22,8 @@ const MAX_ID_LENGTH = 128;
 let trackIds = [];
 let updatedAt = Date.now();
 let _saveTimer = null;
+// A failed debounced write clears the timer, but the current list is still newer than the file.
+let _hasUnsavedChanges = false;
 let _errorReporter = null;
 
 const diskStore = createJsonStore({
@@ -65,7 +67,9 @@ function scheduleSave() {
 function saveNow() {
   _saveTimer = null;
   try {
-    return diskStore.save({ trackIds, updatedAt });
+    const saved = diskStore.save({ trackIds, updatedAt });
+    if (saved) _hasUnsavedChanges = false;
+    return saved;
   } catch (err) {
     log.warn(`BGM 清單寫入失敗: ${err.message}`);
     if (_errorReporter) _errorReporter({ area: 'BGM 清單保存', message: err.message });
@@ -74,6 +78,7 @@ function saveNow() {
 }
 
 function touch() {
+  _hasUnsavedChanges = true;
   updatedAt = Date.now();
   scheduleSave();
 }
@@ -137,6 +142,7 @@ function setErrorReporter(fn) { _errorReporter = typeof fn === 'function' ? fn :
 
 module.exports = {
   list, addTracks, removeTracks, setOrder, pruneTrackIds,
+  hasUnsavedChanges: () => _hasUnsavedChanges,
   saveNow, setErrorReporter,
   MAX_TRACKS,
 };

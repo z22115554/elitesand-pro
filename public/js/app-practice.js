@@ -60,6 +60,7 @@
   let guideState = { status: 'none', progress: 0, code: '' };
   let guideToken = 0;
   const guideStartAttempts = new Map();
+  let renderedRatingLines = null;
   let pollTimer = 0;
   let visible = false;
   let lastPlaying = false;
@@ -69,6 +70,7 @@
   const detector = { ctx: null, node: null, sink: null, stream: null, mic: null, gain: null, untapDemo: null, mode: 'off', loading: null,
     request: 0, targetCtx: null, sourceRevision: 0 };
   let calibration = null;
+  let calibrationStartedPaused = false;
   let feedback = null;
   let feedbackPoll = 0;
   let calibrationAttempt = 0;
@@ -127,7 +129,17 @@
       return;
     }
     if (nextId !== trackId) changeTrack(nextId, s);
+    else if (s.confirmedEntryId && loopStart != null) {
+      if (loopStartEntryId && loopStartEntryId !== s.confirmedEntryId) loopStart = null;
+      else loopStartEntryId = s.confirmedEntryId;
+    }
     if (s.playing && !lastPlaying) {
+      // A confirmed song start takes priority over an unfinished acoustic
+      // measurement begun in standby (including a queued AudioContext resume).
+      if (calibrationStartedPaused && (calibration || ui.calStart.disabled)) {
+        cancelCalibration(true);
+        if (ui.dialog.open) ui.calStatus.textContent = t('practice.calibrationInterruptedByPlayback');
+      }
       window.PracticeCards?.playbackStarted();
       if (s.sourceTime <= 0.25) cardMicStart = detector.mode === 'mic';
     }
@@ -575,6 +587,7 @@
   // ── A–B 循環與下一段（循環本身交給回饋控制器：等播放器確認跳轉才開始新一輪）──
   // 一顆按鈕走三步：按一下記 A（目前位置）→ 再按一下記 B 並開始循環 → 循環中再按就停
   let loopStart = null;
+  let loopStartEntryId = null;
   const playheadSeconds = () => { const c = currentClock(); return c ? c.t : (snapshot && snapshot.sourceTime) || 0; };
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   function loopEndUnavailable() {
@@ -609,11 +622,20 @@
     // 歌曲剛卸載時，按鈕可能還沒重畫；不要用失效位置結束 A–B 或重置結算。
     if (loopEndUnavailable()) return;
     const now = playheadSeconds();
-    if (loopStart == null) { loopStart = now; renderLoopControls(); return; }
+    if (loopStart == null) {
+      loopStart = now;
+      // A new A while loading is allowed; it has no confirmed row yet.
+      loopStartEntryId = snapshot?.valid ? snapshot.confirmedEntryId || null : null;
+      renderLoopControls(); return;
+    }
     const a = Math.min(loopStart, now), b = Math.max(loopStart, now);
     if (b - a < 0.5) { toast(t('practice.loop.tooShort'), 'info'); return; }
+    const savedStart = loopStart;
     loopStart = null;
-    feedback.loopRange(a, b, `${mmss(a)}–${mmss(b)}`);
+    if (!feedback.loopRange(a, b, `${mmss(a)}–${mmss(b)}`)) {
+      loopStart = savedStart;
+      toast(t('practice.loop.tooShort'), 'info');
+    }
     renderLoopControls();
   }
   // 下一段：歌詞句之間空 1 秒以上就算換段（主歌／副歌交界、前奏、間奏）；沒有歌詞時看音符空 3 秒以上。
@@ -900,6 +922,7 @@
 
   function cancelCalibration(invalidateResult = false) {
     calibrationAttempt++;
+    calibrationStartedPaused = false;
     if (invalidateResult) {
       const hadResult = calibration || calibrationResult || ui.calStart.disabled;
       calibrationResult = null; ui.calApply.hidden = true;
@@ -923,6 +946,7 @@
   async function runCalibration() {
     syncLatencyProfile();
     cancelCalibration(true);
+    calibrationStartedPaused = !snapshot?.playing;
     const attempt = calibrationAttempt;
     const token = latencyProfiles.token();
     ui.calApply.hidden = true; ui.calStart.disabled = true;
@@ -1076,19 +1100,34 @@
     renderScore();
     for (const [tier, id] of Object.entries(TIER_IDS)) { const node = $(id); if (node) node.textContent = st.tiers[tier] || 0; }
     ui.tech.textContent = Object.entries(st.techCount).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`).join(' · ');
-    const guide = engine.getGuide();
-    ui.lines.textContent = '';
-    if (!guide) return;
-    const byLine = new Map(st.ratings.map((r) => [r.line, r]));
-    guide.lines.forEach((line, i) => {
-      const r = byLine.get(i);
-      const li = document.createElement('li');
-      li.className = r ? `is-${r.tag.toLowerCase()}` : '';
-      const text = document.createElement('span'); text.className = 'practice-line-text'; text.textContent = line.text;
-      const tag = document.createElement('span'); tag.className = 'practice-line-tag mono'; tag.textContent = r ? r.tag : '';
-      li.append(text, tag);
-      li.addEventListener('click', () => { if (window.AppShared.seekPracticeTo) window.AppShared.seekPracticeTo(Math.max(0, line.start - 1), { resume: true, manual: true }); });
-      ui.lines.appendChild(li);
+    const lines = engine.getGuide()?.lines || null;
+    // 評等或技巧更新可能剛好在按下與放開滑鼠之間；同一份歌詞不要拆掉可點的列。
+    if (renderedRatingLines !== lines || ui.lines.children.length !== (lines?.length || 0)) {
+      renderedRatingLines = lines;
+      ui.lines.textContent = '';
+      lines?.forEach((_line, i) => {
+        const row = document.createElement('li');
+        const text = document.createElement('span'); text.className = 'practice-line-text';
+        const tag = document.createElement('span'); tag.className = 'practice-line-tag mono';
+        row.append(text, tag);
+        row.addEventListener('click', () => {
+          if (lines[i] && window.AppShared.seekPracticeTo) {
+            window.AppShared.seekPracticeTo(Math.max(0, lines[i].start - 1), { resume: true, manual: true });
+          }
+        });
+        ui.lines.appendChild(row);
+      });
+    }
+    if (!lines) return;
+    const byLine = new Map(st.ratings.map((r) => [r.line, r.tag]));
+    lines.forEach((line, i) => {
+      const row = ui.lines.children[i];
+      const [text, tag] = row.children;
+      const rating = byLine.get(i) || '';
+      const className = rating ? `is-${rating.toLowerCase()}` : '';
+      if (row.className !== className) row.className = className;
+      if (text.textContent !== line.text) text.textContent = line.text;
+      if (tag.textContent !== rating) tag.textContent = rating;
     });
   }
 
@@ -1235,7 +1274,11 @@
     // 設定是全域狀態，等其他監聽者更新完再讀。
     // 沒有 socket（單獨載入的測試頁）時跳過；直接呼叫會拋錯，讓後面的初始化整段停掉
     if (typeof SocketClient !== 'undefined') SocketClient.on('lyric-settings:update', () => setTimeout(refreshLyricText, 50));
-    ui.contour.addEventListener('change', () => { prefs.showContour = ui.contour.checked; writeJson(PREFS_KEY, prefs); });
+    ui.contour.addEventListener('change', () => {
+      prefs.showContour = ui.contour.checked;
+      writeJson(PREFS_KEY, prefs);
+      engine.refreshContour();
+    });
     ui.modelInstall.addEventListener('click', installModel);
     for (const button of [ui.obsCopy, $('copy-practice-url-general')]) {
       if (!button) continue;

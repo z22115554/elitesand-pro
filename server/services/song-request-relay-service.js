@@ -144,7 +144,7 @@ class SongRequestRelayService {
     this._emitStatus();
   }
 
-  stop() {
+  stop({ retryUnsavedPending = false } = {}) {
     this.stopped = true;
     this.started = false;
     this._clearReconnectTimer();
@@ -155,6 +155,9 @@ class SongRequestRelayService {
     }
     this.connected = false;
     this.connecting = false;
+    // Only application shutdown retries a known failed write. Use the
+    // current queue, never the snapshot from the failed decision.
+    if (retryUnsavedPending && this.pendingStorageFailureReported) this._persistPending();
     this._emitStatus();
   }
 
@@ -304,8 +307,8 @@ class SongRequestRelayService {
     // （entry.filename && exists(entry.filename)），這裡原本只查媒體庫紀錄還在，
     // 沒有重驗音檔——請求送出後、核准前這段等待時間裡音檔被清掉（例如「清除未用
     // 音檔」），會核准一首播放清單裡放不出聲音的歌。
-    const exists = this.libraryStore.getAudioExistsLookup ? this.libraryStore.getAudioExistsLookup() : () => true;
-    if (!entry.filename || !exists(entry.filename)) return { ok: false, code: 'PUBLIC_REQUEST_AUDIO_MISSING', error: '這首歌的音檔已不在本機，無法加入播放清單' };
+    // 核准是一次明確操作，只核對這首的即時檔案；公開目錄仍用批次快照。
+    if (!entry.filename || !this.libraryStore.audioExists(entry.filename)) return { ok: false, code: 'PUBLIC_REQUEST_AUDIO_MISSING', error: '這首歌的音檔已不在本機，無法加入播放清單' };
     const track = this.buildTrackFromEntry(entry);
     this.pendingRequests.splice(index, 1);
     this._persistPending();

@@ -102,6 +102,12 @@ function shouldClearPlaceholder(entry, isPlaceholder) {
 }
 
 const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
+const lyricRevision = (entry, source) => ({
+  lyrics: entry.lyrics,
+  lyricsType: entry.lyricsType,
+  source,
+  parsedLyrics: entry.parsedLyrics,
+});
 
 /**
  * 掃整個歌曲庫。每 10 首讓出一次事件迴圈，不卡住啟動中的直播。
@@ -135,10 +141,11 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
       }
       const lines = planReclean(entry.parsedLyrics, entry.lyrics, entry.lyricsType, parse);
       if (!lines) continue;
+      const previous = lyricRevision(entry, entry.lyricsSource);
       libraryStore.updateMeta(id, { parsedLyrics: lines });
       changed.push(id);
       log?.info?.(`歌詞重洗：${entry.title || id}（${entry.parsedLyrics.length} → ${lines.length} 行）`);
-      try { onUpdated?.(id, lines); } catch (e) { log?.warn?.(`重洗同步播放清單失敗：${e.message}`); }
+      try { onUpdated?.(id, lines, previous); } catch (e) { log?.warn?.(`重洗同步播放清單失敗：${e.message}`); }
     } catch (e) {
       log?.warn?.(`歌詞重洗跳過 ${id}：${e.message}`);
     }
@@ -154,7 +161,7 @@ async function recleanLibrary({ libraryStore, parse, onUpdated, log, markerFile,
       if (!lines || !manual.replace(entry.id, lines, entry)) continue;
       if (!changed.includes(entry.id)) changed.push(entry.id);
       log?.info?.(`歌詞重洗（選定的歌詞）：${entry.id}（${entry.parsedLyrics.length} → ${lines.length} 行）`);
-      try { onUpdated?.(entry.id, lines); } catch (e) { log?.warn?.(`重洗同步播放清單失敗：${e.message}`); }
+      try { onUpdated?.(entry.id, lines, lyricRevision(entry, entry.source)); } catch (e) { log?.warn?.(`重洗同步播放清單失敗：${e.message}`); }
     } catch (e) {
       log?.warn?.(`歌詞重洗跳過選定歌詞 ${entry && entry.id}：${e.message}`);
     }

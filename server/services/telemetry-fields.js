@@ -116,7 +116,10 @@ const ERROR_CODES = Object.freeze({
   // 開啟導播台：startup 啟動失敗／timeout 太久沒準備好／busy 已開著獨立導播台／crashed 準備好之前就結束
   stage: Object.freeze(['startup', 'timeout', 'busy', 'crashed', 'other']),
   // 啟動混音引擎：使用者還沒選麥克風、自己取消這類情況不算失敗，面板端就不送
-  mixer: Object.freeze(['engine_missing', 'device_error', 'timeout', 'not_running', 'other']),
+  mixer: Object.freeze([
+    'engine_missing', 'device_scan', 'input_open', 'output_open', 'bridge_busy', 'exclusive_unavailable',
+    'device_error', 'timeout', 'not_running', 'other',
+  ]),
   // 發放收藏卡：auth 要重新綁定／stopped 頻道已停止發卡／limited 達到上限／too_large 圖檔過大／service 發卡服務異常
   carddrop: Object.freeze(['auth', 'stopped', 'limited', 'too_large', 'service', 'timeout', 'network', 'other']),
 });

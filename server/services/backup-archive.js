@@ -408,7 +408,7 @@ function collectDirectoryFiles(rootDir, { fsImpl = fs, maxBytes = MAX_ASSET_DIR_
 /** 收集目前 dataDir 中所有白名單項目（供預覽統計與實際封裝共用）。 */
 function collectExportPlan({
   dataDir, clientPrefs = {}, fsImpl = fs, requireLyricRead = false, requireLibraryRead = false, requireStateRead = false,
-  requirePlayerModeRead = false,
+  requirePlayerModeRead = false, requireNotesRead = false, requirePlaylistRead = false,
 } = {}) {
   if (!dataDir) throw new Error('dataDir is required');
   const resolvedDataDir = path.resolve(dataDir);
@@ -477,7 +477,9 @@ function collectExportPlan({
     'typewriter-stickers-hidden.json',
   ];
   for (const filename of simpleJsonFiles) {
-    const parsed = readJsonSafe(path.join(resolvedDataDir, filename), fsImpl);
+    const onReadFailure = requireNotesRead && filename === 'song-notes.json' ? failNotesExport
+      : requirePlaylistRead && (filename === 'playlists.json' || filename === 'bgm-playlist.json') ? failPlaylistExport : undefined;
+    const parsed = readJsonSafe(path.join(resolvedDataDir, filename), fsImpl, onReadFailure);
     if (parsed == null) continue;
     const cleaned = stripSecretKeysDeep(parsed);
     if (filename === 'playlists.json') {
@@ -639,11 +641,23 @@ function failPlayerModeExport() {
   throw err;
 }
 
+function failNotesExport() {
+  const err = new Error('無法讀取歌曲筆記，未建立備份檔。請確認資料磁碟可存取後再試。');
+  err.code = 'BACKUP_EXPORT_NOTES_READ_FAILED';
+  throw err;
+}
+
+function failPlaylistExport() {
+  const err = new Error('無法讀取收藏或待機歌單，未建立備份檔。請確認資料磁碟可存取後再試。');
+  err.code = 'BACKUP_EXPORT_PLAYLIST_READ_FAILED';
+  throw err;
+}
+
 /** 建立換機備份 ZIP Buffer。 */
 function createBackupBuffer({ dataDir, appVersion = '0.0.0', clientPrefs = {}, createdAt = new Date(), fsImpl = fs } = {}) {
   const plan = collectExportPlan({
     dataDir, clientPrefs, fsImpl, requireLyricRead: true, requireLibraryRead: true, requireStateRead: true,
-    requirePlayerModeRead: true,
+    requirePlayerModeRead: true, requireNotesRead: true, requirePlaylistRead: true,
   });
   if (plan.overBudgetCategories.length > 0) {
     const err = new Error(`備份超過容量上限（${plan.overBudgetCategories.join('、')}），未產生不完整的備份檔。請保留原始資料，減少這些項目的容量後再試。`);

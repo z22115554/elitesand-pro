@@ -61,6 +61,8 @@ function registerPlaybackHandlers(io, socket, ctx) {
       return;
     }
 
+    const attempt = socket.clientType === 'controller' && Number.isSafeInteger(track.desktopMissingAudioAttempt)
+      && track.desktopMissingAudioAttempt > 0 ? track.desktopMissingAudioAttempt : null;
     const requestedTrack = sanitizeTrack(track);
     if (!requestedTrack) {
       log.warn(`play:track schema 驗證失敗: ${socket.id}`);
@@ -87,6 +89,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
       socket.emit('audio:error', {
         code: 'AUDIO_FILE_MISSING',
         trackId,
+        ...(attempt && track.entryId ? { desktopMissingAudioAttempt: attempt, entryId: track.entryId } : {}),
         title: track.title,
         retryable: canDownloadAgain,
         url: canDownloadAgain ? track.url : null,
@@ -107,6 +110,12 @@ function registerPlaybackHandlers(io, socket, ctx) {
       track.lyrics = manualLyrics.lyrics;
       track.lyricsType = manualLyrics.lyricsType;
       track.parsedLyrics = manualLyrics.parsedLyrics;
+    } else if (storedTrack) {
+      const recovered = ctx.recoverUnreadableRestoredLyrics?.(storedTrack);
+      if (recovered) {
+        Object.assign(storedTrack, recovered);
+        Object.assign(track, recovered);
+      }
     }
 
     // 套用該首記憶的 offset / 變調 / 變速（每首獨立，切歌自動回該首的設定）
@@ -530,7 +539,14 @@ function registerPlaybackHandlers(io, socket, ctx) {
   });
 
   socket.on('speed:change', (command) => {
-    const rate = transformValue(command);
+    let rate = transformValue(command);
+    // 無 value 且身份已通過才是手機 ± 步進；沿用 0.05x 刻度和 0.5–1.5x 範圍。
+    if (rate === undefined && socket.clientType === 'remote'
+      && playState.currentTrack?.id && playState.currentTrack.entryId
+      && (command.step === 1 || command.step === -1) && Number.isFinite(playState.playbackRate)) {
+      const tick = Math.round(playState.playbackRate * 20) + command.step;
+      rate = Math.max(10, Math.min(30, tick)) / 20;
+    }
     // 驗證 rate 為數字且在 0.5 到 1.5 之間
     if (typeof rate !== 'number' || !isFinite(rate)) {
       log.warn(`speed:change 收到無效的 rate: ${rate}`);

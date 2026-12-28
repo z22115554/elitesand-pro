@@ -153,6 +153,7 @@
       epoch++; revision++; refreshSerial++; trackId = nextTrackId; latest = null; comparison = null; history = []; selected = null;
       loop = null; pending = null; retrySave = null; ghostCache.clear(); statusKey = 'empty'; clearGhost(); clearRecap(); render();
     }
+    const confirmedEntry = s => s?.valid && typeof s.confirmedEntryId === 'string' && s.confirmedEntryId ? s.confirmedEntryId : null;
     function seekLoop(forceResume = false) {
       const s = getSnapshot();
       if (!loop || !s || !s.valid || !seek(loop.start, { resume: !!s.playing || forceResume })) { stopLoop(); return false; }
@@ -185,7 +186,7 @@
       if (latest !== take) return;
       const target = repeatTarget(take, line);
       if (!target) { render(); return; }
-      loop = target;
+      loop = { ...target, entryId:confirmedEntry(getSnapshot()) };
       engine.setRange(loop); clearGhost(); seekLoop(); render();
     }
     function stopLoop() {
@@ -194,6 +195,13 @@
     }
     function playback(s) {
       if (!s || !s.valid) { pending = null; return false; }
+      const entryId = confirmedEntry(s);
+      if (loop && entryId) {
+        if (loop.entryId && loop.entryId !== entryId) { cancel(); return false; }
+        // Unknown identity is not proof of a different row. An explicitly
+        // started unowned loop can adopt its first confirmed source.
+        if (!loop.entryId) loop.entryId = entryId;
+      }
       if (pending) {
         if (Date.now() > pending.deadline) { stopLoop(); return false; }
         if (s.generation !== pending.generation && Math.abs(s.sourceTime - pending.start) < .5) {
@@ -323,15 +331,25 @@
     }
     function loopRange(start, end, text = '') {
       const guide = engine.getGuide();
-      if (!guide || !(end - start >= 0.5)) return false;
-      loop = { start: Math.max(0, start), end: Math.min(guide.duration, end), text };
+      if (!guide || !Number.isFinite(start) || !Number.isFinite(end)) return false;
+      const playbackDuration = getSnapshot()?.durationSeconds;
+      const limit = Number.isFinite(playbackDuration) && playbackDuration > 0
+        ? Math.min(guide.duration, playbackDuration) : guide.duration;
+      const boundedStart = Math.max(0, start), boundedEnd = Math.min(limit, end);
+      // A and B come from the player clock, but the vocal guide may be shorter.
+      // Validate after clipping so the engine and the loop controller agree.
+      if (!Number.isFinite(boundedEnd) || boundedEnd - boundedStart < 0.5) return false;
+      loop = { start: boundedStart, end: boundedEnd, text, entryId:confirmedEntry(getSnapshot()) };
       engine.setRange(loop); clearGhost(); seekLoop(); render();
       return true;
+    }
+    function cancel() {
+      revision++; pending = null; loop = null; engine.setRange(null); clearRecap(); clearGhost(); render();
     }
     return { reset, refresh, render, finish, playback, boundary, loopRange, stopLoop, tick, isLooping: () => !!loop,
       acceptsPitch: mapped => !pending && (mapped.generation == null || !getSnapshot() || mapped.generation === getSnapshot().generation)
         && (!loop || mapped.t >= loop.start && mapped.t <= loop.end),
-      cancel: () => { revision++; pending = null; loop = null; engine.setRange(null); clearRecap(); clearGhost(); render(); },
+      cancel,
       contextChanged: () => { revision++; clearRecap(); clearGhost(); render(); updateGhost(); },
       reconnect: () => { if (recap) send({ type: 'recap', recap }); } };
   }

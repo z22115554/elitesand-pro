@@ -30,7 +30,8 @@ function createCustomTemplatesRouter({ store, onRemoved = () => {}, onInstalled 
 
   router.get('/', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ ok: true, templates: store.listInstalled(), dev: isLoopbackAddress(getClientAddress(req)) ? store.getDevState() : null });
+    res.json({ ok: true, templates: store.listInstalled(), dev: isLoopbackAddress(getClientAddress(req)) ? store.getDevState() : null,
+      ...(store.indexReadUnavailable?.() ? { indexReadUnavailable: true } : {}) });
   });
 
   router.post('/inspect', requirePin, (req, res) => {
@@ -45,14 +46,14 @@ function createCustomTemplatesRouter({ store, onRemoved = () => {}, onInstalled 
         return res.status(400).json({ ok: false, code: 'PACKAGE_WRONG_EXTENSION' });
       }
       const result = store.inspect(req.file.buffer);
-      if (!result.ok) return res.status(400).json({ ok: false, code: result.code, params: result.params || {} });
+      if (!result.ok) return res.status(result.code === 'INDEX_READ_UNAVAILABLE' ? 503 : 400).json({ ok: false, code: result.code, params: result.params || {} });
       return res.json(result);
     });
   });
 
   router.post('/install', requirePin, (req, res) => {
     const result = store.install(req.body && req.body.token);
-    if (!result.ok) return res.status(400).json(result);
+    if (!result.ok) return res.status(result.code === 'INDEX_READ_UNAVAILABLE' ? 503 : 400).json(result);
     onInstalled(result.id);
     // 匿名統計（EULA §7.9(b)，2.4.0 起）：只記「今天匯入過客製模板」，不送模板 ID 或名稱
     try { require('../../services/usage-telemetry').recordFeature('custom_template_import'); } catch (_) { /* 不影響安裝 */ }
@@ -61,7 +62,7 @@ function createCustomTemplatesRouter({ store, onRemoved = () => {}, onInstalled 
 
   router.delete('/:id', requirePin, (req, res) => {
     const result = store.remove(String(req.params.id || ''));
-    if (!result.ok) return res.status(404).json(result);
+    if (!result.ok) return res.status(result.code === 'INDEX_READ_UNAVAILABLE' ? 503 : 404).json(result);
     onRemoved(result.id);
     return res.json({ ...result, templates: store.listInstalled() });
   });

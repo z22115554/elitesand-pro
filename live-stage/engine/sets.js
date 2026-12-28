@@ -26,10 +26,17 @@ const LEGACY_STAGE_ALIAS={
  sail:'lumen',ruin:'shore',pier:'shore',
  winter:'abyss',orrery:'pocket',christmas:'noel',xmas:'noel',santa:'noel',holly:'noel'
 };
+// Canonical IDs only; an undocumented value is not a venue alias.
+function canonicalStagePlace(value){
+ if(typeof value!=='string')return null;
+ if(Object.hasOwn(places,value))return value;
+ const mapped=Object.hasOwn(LEGACY_STAGE_ALIAS,value)?LEGACY_STAGE_ALIAS[value]:null;
+ return mapped&&Object.hasOwn(places,mapped)?mapped:null
+}
 function interpret(w,input,choice='tour'){
  const F=w.features,words=input.lyrics.map(l=>l.text).join(' '),r=dice(w.seed^0xa725e2);
  const titleAll=words+' '+(input.meta?.title||'');
- const mapped=LEGACY_STAGE_ALIAS[choice]||choice;
+ const mapped=canonicalStagePlace(choice)||'tour';
  const scores={
    studio:.45*(1-w.pulse)+.35*F.room+(/不插電|翻唱|清唱|弾き語り|acoustic|unplugged|first take|a cappella/i.test(titleAll)?2.4:0),
    vermilion:.65*F.fire+.34*F.love+.45*w.pulse+(/朱|赤い|薔薇|紅蓮|紅色|flame|crimson|rouge/i.test(titleAll)?1.6:0),

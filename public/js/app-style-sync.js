@@ -82,6 +82,15 @@
     SocketClient.send('romanization:mode', nextMode);
   });
 
+  // This is the shared Classic display mode, also changed by the phone.
+  SocketClient.on('romanization:mode', (mode) => {
+    const select = dom.romanizationMode;
+    const next = mode === 'romanized' ? 'both' : mode;
+    if (next !== select.value && Array.from(select.options).some((option) => option.value === next)) {
+      select.value = next;
+    }
+  });
+
   // ═══════════════════════════════════════════
   // OBS URL 複製
   // ═══════════════════════════════════════════

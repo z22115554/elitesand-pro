@@ -23,15 +23,16 @@ const b = { id: 'b', entryId: 'entry-b', title: 'B', duration: 40 };
 function fixture() {
   const dom = Object.fromEntries(['btnPrev', 'btnPlay', 'btnNext', 'progressTrack', 'progressFill', 'timeCurrent',
     'timeTotal', 'playIcon', 'trackTitle', 'trackArtist', 'albumArt', 'playlist', 'offsetPlus01', 'offsetReset', 'btnLyricsDrop'].map(id => [id, handle()]));
-  const events = new Map(), seeks = [], edits = [];
+  const events = new Map(), seeks = [], edits = [], toggles = [], hints = [];
   dom.playlist.contains = () => true;
   dom.lyricsFileInput = { click: () => edits.push(['file', vm.runInContext('lyricsFileTrackId', scope)]) };
   const scope = vm.createContext({
     dom, currentTrackId: null, currentEntryId: null, currentTrackIndex: -1, lastDuration: 0, playlist: [],
-    isPlaying: false, currentOffsetMs: 0,
-    showToast() {}, renderPlaylist() {}, renderNextTrack() {}, announceSongKeyTrack() {},
+    isPlaying: false, currentOffsetMs: 0, hasPlaybackSnapshot: false,
+    showToast: (key, level) => hints.push([key, level]), renderPlaylist() {}, renderNextTrack() {}, announceSongKeyTrack() {},
     safeHttpUrl: () => '', t: key => key, formatTime: seconds => String(Math.floor(seconds)),
     SocketClient: { on: (name, fn) => events.set(name, fn), send(name, payload) {
+      if (name === 'play:toggle') toggles.push(name);
       if (name === 'play:track') edits.push([name, payload.id]);
       if (name === 'offset:adjust') edits.push([name, payload.trackId]);
       if (name === 'offset:reset') edits.push([name, payload]);
@@ -55,7 +56,7 @@ function fixture() {
   ].join('\n'), scope);
   return {
     edits, pick: index => dom.playlist.fire('click', { target: { closest: () => ({ dataset: { index: String(index) } }) } }),
-    seeks, dom, send: (name, payload) => events.get(name)(payload),
+    seeks, toggles, hints, dom, send: (name, payload) => events.get(name)(payload),
     tap: () => dom.progressTrack.fire('click', { clientX: 100 }),
   };
 }
@@ -179,4 +180,38 @@ test('a remote play request does not retarget offsets or a new lyric file before
   f.dom.btnLyricsDrop.fire('click');
   assert.equal(f.dom.trackTitle.textContent, 'B');
   assert.deepEqual(f.edits.slice(4), [['play:track', 'b'], ['offset:adjust', 'b'], ['file', 'b']]);
+});
+
+test('mobile play shows an add-song hint only for a confirmed empty playlist and no current song', () => {
+  const f = fixture();
+  const play = () => f.dom.btnPlay.fire('click');
+  const empty = { playlist: [], currentTrack: null, isPlaying: false };
+  play(); // Initial/reconnecting transport without an authoritative pair.
+  f.send('state:sync', { playlist: [] });
+  play();
+  assert.equal(f.toggles.length, 2);
+  f.send('state:sync', empty);
+  play();
+  assert.equal(f.toggles.length, 2);
+  assert.deepEqual(f.hints, [['controller.addFromPanel', 'info']]);
+
+  f.send('play:toggle', { playing: true });
+  play(); // A Pause request can still clear a state set by external control.
+  assert.equal(f.toggles.length, 3);
+  f.send('state:sync', { ...empty, playlist: [a] });
+  play(); // Non-empty but not-yet selected: actual start policy is unchanged.
+  f.send('state:sync', { ...empty, playlist: [a], currentTrack: a });
+  play();
+  assert.equal(f.toggles.length, 5);
+  f.send('state:sync', empty);
+  play();
+  assert.equal(f.toggles.length, 5);
+  f.send('connection-change', false);
+  f.send('connection-change', true);
+  play();
+  assert.equal(f.toggles.length, 6);
+  f.send('state:sync', empty);
+  play();
+  assert.equal(f.toggles.length, 6);
+  assert.equal(f.hints.length, 3);
 });

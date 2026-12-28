@@ -26,6 +26,8 @@
 #vocal-desk header, #vocal-desk footer, .vx-input { padding: 12px 18px; border-bottom: 1px solid var(--border); }
 #vocal-desk footer { border: 0; border-top: 1px solid var(--border); }
 #vx-notice { color: var(--text-dim); line-height: 1.55; overflow-wrap: anywhere; }
+#vx-scene-unsaved { color: var(--accent-ink); line-height: 1.55; overflow-wrap: anywhere; }
+#vx-scene-unsaved:empty { margin: 0; padding: 0; }
 #vx-notice[data-error], #vx-state[data-active] { color: var(--accent-ink); }
 #vocal-desk select, #vx-spare, #vx-label { padding: 5px 8px; height: 32px; background-color: var(--bg-inset); font-size: 13px; }
 #vx-mic, #vx-out { min-width: 120px; flex: 1; }
@@ -227,4 +229,87 @@
 #vx-guide #vx-restore-note[data-alert] { color: var(--accent-ink); }
 @media(max-width:420px) {
   #vx-guide #vx-signal > div, #vx-guide #vx-checks > div { grid-template-columns: 76px minmax(0,1fr); gap: 6px; }
+}
+
+/* 第一次設定 · 一次一步，右下角只有一個主鈕 */
+#vocal-desk[data-steps] { visibility:hidden; }
+#vx-guide:not([data-steps]) :is(#vx-steps, #vx-steps-foot),
+#vx-guide[data-steps] :is(.vx-guide-body, #vx-guide-close) { display:none; }
+#vx-steps { padding:14px 18px 4px; overflow-y:auto; line-height:1.6; }
+#vx-steps ol { list-style:none; margin:4px 0 0; padding:0; counter-reset:step; }
+#vx-steps li { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:12px 0; border-top:1px solid var(--border); counter-increment:step; }
+#vx-steps li::before {
+  content:counter(step); width:24px; height:24px; box-sizing:border-box; border:1px solid var(--border-strong); border-radius:50%;
+  display:grid; place-items:center; font:12px var(--font-mono); color:var(--text-dim);
+}
+#vx-steps li[data-state="now"]::before { background:var(--accent); border-color:var(--accent); color:var(--accent-text); }
+#vx-steps li[data-state="done"]::before {
+  content:''; background:var(--accent-ink); border:0;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.vx-step-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; min-height:24px; align-items:center; }
+.vx-step-head strong { font-weight:600; }
+.vx-step-head .sub { overflow-wrap:anywhere; }
+#vx-steps li[data-state="later"] strong { color:var(--text-dim); font-weight:400; }
+#vx-steps li[data-state="now"] strong { font-size:15px; }
+#vx-step-body { display:grid; gap:10px; justify-items:start; padding-top:4px; }
+#vx-guide #vx-step-text { margin:0; color:var(--text); overflow-wrap:anywhere; }
+#vx-guide #vx-step-text[data-alert] { color:var(--accent-ink); }
+#vx-step-pick { display:grid; gap:8px; width:100%; }
+#vx-step-pick label { display:grid; grid-template-columns:var(--vx-check-width, 64px) minmax(0,1fr); align-items:center; gap:8px; margin:0; font-size:12px; color:var(--text-dim); }
+#vx-step-pick select { width:100%; min-width:0; height:32px; padding:5px 8px; background-color:var(--bg-inset); font-size:13px; }
+#vx-scenes { width:100%; min-width:0; box-sizing:border-box; margin:0; padding:0; border:0; }
+#vx-scenes legend { padding:0 0 6px; font-size:12px; color:var(--text-dim); }
+#vx-scenes-list { max-height:min(190px, 34vh); overflow-y:auto; border:1px solid var(--border); background:var(--bg-inset); }
+#vx-scenes label { display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:10px; margin:0; padding:7px 10px; font-size:13px; color:var(--text); cursor:pointer; }
+#vx-scenes label + label { border-top:1px solid var(--border); }
+#vx-scenes label:has(:disabled) { cursor:default; }
+#vx-scenes input { width:16px; height:16px; margin:0; accent-color:var(--accent); }
+#vx-scenes span { overflow-wrap:anywhere; }
+#vx-scenes small { font-size:11px; color:var(--text-dim); }
+#vx-guide #vx-scenes .sub { margin:6px 0 0; }
+#vx-step-level { width:100%; height:8px; background:var(--track-off); }
+#vx-step-level i { display:block; height:100%; width:0; background:var(--accent); }
+#vx-step-go { margin-left:auto; }
+#vx-steps-foot { padding:12px 18px; border-top:1px solid var(--border); }
+#vx-guide .vx-flow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 6px; color:var(--text); font-size:12px; }
+.vx-flow span { border:1px solid var(--border-strong); border-radius:var(--r-sm); padding:3px 9px; }
+.vx-flow i { width:7px; height:7px; border:solid var(--text-dim); border-width:1px 1px 0 0; transform:rotate(45deg); margin:0 3px 0 0; }
+#vx-guide details :is(ol, ul) { margin:4px 0 10px; padding-left:20px; color:var(--text-dim); }
+#vx-guide details li { margin:3px 0; }
+#vx-next { padding:9px 18px; border-top:1px solid var(--border); background:var(--accent-soft); line-height:1.55; }
+#vocal-desk #vx-tune-plugin { flex-basis:100%; margin:0 0 9px; color:var(--accent-ink); font-size:12px; line-height:1.6; }
+#vx-tune-plugin .btn { margin-left:6px; }
+@media(max-width:740px) { #vx-next { padding:8px 12px; } }
+
+/* 快速 · 只留直播當下會用到的，其餘在簡易和專業。進行中的狀態一定留著出口。 */
+#vocal-desk:not([data-mode="quick"]) #vx-auto-note { display:none; }
+#vocal-desk[data-mode="quick"] :is(#vx-save, #vx-update, #vx-remove, #vx-import, #vx-export, #vx-song, #vx-name, #vx-redo, #vx-reset),
+#vocal-desk[data-mode="quick"] :is(#vx-undo[title=""], #vx-dry:not([aria-pressed="true"])),
+#vocal-desk[data-mode="quick"][data-running] #vx-refresh,
+#vocal-desk[data-mode="quick"]:not([data-mine]) :is(#vx-user-title, #vx-user),
+#vocal-desk[data-mode="quick"]:not([data-auto]) :is(#vx-routing > .vx-pick, #vx-shortcuts),
+#vocal-desk[data-mode="quick"][data-auto] #vx-auto-note,
+#vocal-desk[data-mode="quick"][data-auto]:not([data-draft]) .vx-bank,
+#vocal-desk[data-mode="quick"]:not([data-draft]) #vx-slots,
+#vocal-desk[data-mode="quick"]:not([data-ab]) :is(.vx-slot-picks, #vx-play-a, #vx-play-b),
+#vocal-desk[data-mode="quick"][data-held]:not([data-ab]) #vx-exit-edit { display:none; }
+#vocal-desk[data-mode="quick"] .vx-grid { grid-template-columns:minmax(0,1fr); }
+#vocal-desk[data-mode="quick"]:not([data-auto]) #vx-routing { display:block; }
+#vocal-desk[data-mode="quick"] .vx-bank { grid-row:1; border:0; padding-bottom:0; }
+#vocal-desk[data-mode="quick"] #vx-stock { grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); margin:10px 0 0; }
+#vocal-desk[data-mode="quick"] #vx-user { max-width:320px; }
+#vocal-desk[data-mode="quick"] #vx-user-title { margin-top:12px; }
+#vocal-desk[data-mode="quick"] .vx-tools { grid-row:2; padding-top:6px; }
+#vocal-desk[data-mode="quick"] .vx-tools > .vx-edge > * { flex:0 0 auto; }
+@media (min-width:741px) {
+  #vocal-desk[data-mode="quick"] #vx-stock { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  #vocal-desk[data-mode="quick"] .vx-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px; align-items:start; }
+  #vocal-desk[data-mode="quick"] .vx-tools > .vx-edge { grid-area:1 / 2; justify-content:flex-end; }
+  #vocal-desk[data-mode="quick"] #vx-desc { grid-area:1 / 1; min-height:32px; margin:0; align-content:center; }
+  #vocal-desk[data-mode="quick"] #vx-slots { grid-area:2 / 1 / auto / -1; }
+  #vocal-desk[data-mode="quick"] #vx-audition { grid-area:3 / 1; margin-top:10px; }
+  #vocal-desk[data-mode="quick"] #vx-monitor { grid-area:3 / 2; }
+  #vocal-desk[data-mode="quick"] .vx-tools > div.vx-divider { grid-row:4; }
 }

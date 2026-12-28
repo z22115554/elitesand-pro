@@ -20,6 +20,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #ifdef _WIN32
+void es_register_backing_filter();
 void es_setup_start();
 void es_setup_stop();
 #endif
@@ -39,6 +40,7 @@ bool obs_module_load(void)
 {
 	es_register_vocal_bridge_source();
 #ifdef _WIN32
+	es_register_backing_filter();
 	es_setup_start();
 #endif
 	obs_log(LOG_INFO, "plugin loaded (version %s)", PLUGIN_VERSION);

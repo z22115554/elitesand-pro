@@ -125,7 +125,7 @@ function importFixture({ previous = null, restoreTrackId = '', duplicate = null 
   audio.measureLoudnessQueued = async () => -12;
   audio.renameToReadableFilename = () => '自編 - 新抓的.mp3';
   audio.requireDownloadedAudio = () => {};
-  return { audio, saved, restores, searches, run: () => audio._processYouTube('https://www.youtube.com/watch?v=abcdefghijk&list=PL123', restoreTrackId ? { restoreTrackId } : {}) };
+  return { audio, saved, restores, searches, run: () => audio._processYouTube('https://www.youtube.com/watch?v=abcdefghijk&list=PL123', restoreTrackId ? { restoreTrackId, restoreTargetCurrent: () => true } : {}) };
 }
 
 test('YouTube 匯入（貼網址／搜尋／播放清單／Twitch／BGM／歌曲庫加歌都走這裡）把網址與影片 id 存進媒體庫', async () => {
@@ -1214,6 +1214,32 @@ test('伺服器第二次拒絕長度時不再彈同一個確認，之後仍可�
   assert.ok(m.toasts.some((toast) => toast.type === 'error'));
   assert.equal((await m.api.reattach(a, 'again.wav')).filename, 'again.wav');
   assert.deepEqual(files, ['first.wav', 'first.wav', 'again.wav']);
+});
+
+test('搬完尚未重開時的手動補回顯示重啟說明，維持缺檔及下次手動操作', async () => {
+  for (const afterConfirmation of [false, true]) {
+    const track = missingLocalTrack('restore-after-move');
+    const attempts = [];
+    let prompts = 0;
+    const panel = loadPanelModule({
+      playlist: [track], confirmReattach: async () => { prompts++; return true; },
+      reattachImpl: async (_url, { body }) => {
+        attempts.push(body.has('confirmDurationMismatch'));
+        if (afterConfirmation && attempts.length === 1) return reattachMismatch();
+        if (body.get('file') === 'after-restart.wav') return reattachSuccess('after-restart.wav');
+        return { status: 409, ok: false, json: async () => ({
+          ok: false, code: 'MEDIA_MIGRATION_RESTART_REQUIRED', error: 'server fallback',
+        }) };
+      },
+    });
+    assert.equal(await panel.api.reattach(track, 'before-restart.wav'), null);
+    assert.equal(track.audioMissing, true);
+    assert.equal(panel.api.statusOf(track).key, 'reimport');
+    assert.equal(prompts, afterConfirmation ? 1 : 0);
+    assert.deepEqual(panel.toasts, [{ message: 'library.storage.finishRestart', type: 'warning' }]);
+    assert.deepEqual(attempts, afterConfirmation ? [false, true] : [false]);
+    assert.equal((await panel.api.reattach(track, 'after-restart.wav')).filename, 'after-restart.wav');
+  }
 });
 
 test('取消檔案長度確認不重傳，隨後同一首仍可選正確檔案', async () => {

@@ -476,6 +476,7 @@
     updateActions();
     const custom = !!desktop && el('choose').checked;
     let count = 0;
+    let skipped = 0;
     try {
       if (custom) {
         const pick = await desktop('choose');
@@ -488,11 +489,15 @@
       for (const [index, card] of cards.entries()) {
         if (card.signatureId && !signatures.has(card.signatureId)) {
           const result = await request('image', { id: card.signatureId });
-          if (!result?.ok || !result.png) throw new Error();
+          const missing = result?.ok === true && result.png === null;
+          if (!missing && (!result?.ok || !result.png)) throw new Error();
           signatures.set(card.signatureId, result.png);
         }
+        const signature = signatures.get(card.signatureId);
+        // A confirmed missing original must never produce an unsigned replacement.
+        if (signature === null) { skipped += 1; continue; }
         const png = await ChristmasCardArt.png(card, {
-          signature: signatures.get(card.signatureId),
+          signature,
           t: (key, vars) => key === 'for' ? heading : key === 'number' ? numbers[index] : t(key, vars),
         });
         const data = { id: card.id, date: card.date, png, custom };
@@ -502,9 +507,11 @@
         if (desktop) el('open').hidden = false;
         message('exportProgress', { n: count, total: cards.length });
       }
-      message(desktop ? 'exported' : 'exportedLocal', { n: count, date: cards[0].date });
+      if (skipped) message('exportSkippedMissingSignature', { n: count, total: cards.length, skipped });
+      else message(desktop ? 'exported' : 'exportedLocal', { n: count, date: cards[0].date });
     } catch (_) {
-      message('exportFailed', { n: count, total: cards.length });
+      if (skipped) message('exportInterruptedMissingSignature', { n: count, total: cards.length, skipped });
+      else message('exportFailed', { n: count, total: cards.length });
     } finally {
       busy = false;
       updateActions();

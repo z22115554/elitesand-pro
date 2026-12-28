@@ -7,7 +7,7 @@
 **為 VTuber 歌回與直播演出打造的本機歌詞演出系統**
 *A local lyric-performance system for VTubers, singing streamers, and live performers*
 
-**最新版本 / Latest：`v1.4.0`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
+**最新版本 / Latest：`v1.4.1`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
 繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文)
 
@@ -133,8 +133,9 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 
 #### Live Stage、人聲混音與收藏卡
 
-- Live Stage：把 VTube Studio 角色帶上 15 座 3D 舞台，鏡頭、燈光和歌詞跟著音樂變化；導播台可以切鏡、換舞台，畫面直接送進 OBS。附逐步新手教學。
+- Live Stage：把 VTube Studio 角色帶上 15 座 3D 舞台，鏡頭、燈光和歌詞跟著音樂變化；導播台可以切鏡、換舞台，畫面直接送進 OBS，也能用動畫轉場在自己的 OBS 場景與舞台間來回切換。所有舞台都可選高效能或 30 FPS。附逐步新手教學。
 - 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。
+- 即時修音：關閉、輕修或重修，跟著歌曲旋律修正送給觀眾的歌聲，耳機仍是原音，伴奏自動對齊。歌曲要先建立旋律，僅支援 Windows。
 - 演唱收藏卡：用麥克風唱完整首並取得分數就能拆卡包，卡面可用自己的立繪；可把卡片發給觀眾收進卡冊，觀眾用聊天室或頻道點數在直播上秀卡。
 
 #### AI 人聲分離（實驗性，預設關閉）
@@ -179,7 +180,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 請只從官方 GitHub Releases 下載，並核對隨附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 ```
 
 ### OBS 設定
@@ -343,8 +344,9 @@ Fourteen performance templates, each with independent style settings (font, size
 
 #### Live Stage, vocal mixer & performance cards
 
-- Live Stage: take your VTube Studio avatar to 15 3D stages where cameras, lights and lyrics follow the music. Cut cameras and change stages from the control desk, and send the picture straight to OBS. Includes a step-by-step guide.
+- Live Stage: take your VTube Studio avatar to 15 3D stages where cameras, lights and lyrics follow the music. Cut cameras and change stages from the control desk, send the picture straight to OBS, and switch between your own OBS scene and the stage with animated transitions. Every stage offers a Performance mode and 30 FPS. Includes a step-by-step guide.
 - Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only.
+- Live pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound and the backing is aligned automatically. Build the song’s melody first; Windows only.
 - Performance cards: finish a scored song with your mic to open a card pack, with your own artwork if you like. Share cards with viewers for their albums, and let them show a card on stream through chat or Channel Points.
 
 #### AI vocal separation (experimental, off by default)
@@ -389,7 +391,7 @@ The build is **currently unsigned**, so Windows SmartScreen shows a blue warning
 Download only from the official GitHub Releases page and verify the bundled `.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 ```
 
 ### OBS setup
@@ -553,8 +555,9 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 #### Live Stage・ボーカルミックス・歌唱コレクション
 
-- Live Stage：VTube Studio のアバターで 15 の 3D ステージへ。カメラ、照明、歌詞が音楽に合わせて動きます。操作卓でカメラやステージを切り替え、映像はそのまま OBS へ。手順ガイド付き。
+- Live Stage：VTube Studio のアバターで 15 の 3D ステージへ。カメラ、照明、歌詞が音楽に合わせて動きます。操作卓でカメラやステージを切り替え、映像はそのまま OBS へ。自分の OBS シーンとステージはアニメーション付きで切り替えられます。全ステージで軽量画質と 30 FPS を選択可能。手順ガイド付き。
 - ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。
+- リアルタイム音程補正：オフ・弱め・強め。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンは元の音のまま、伴奏のタイミングも自動でそろいます。先に曲のメロディーを作成してください（Windows のみ）。
 - 歌唱コレクション：マイクで 1 曲歌い切って採点されるとカードパックを開封。絵柄は自分のイラストに変更できます。視聴者に配ってアルバムに集めてもらい、チャットやチャンネルポイントで配信に表示してもらえます。
 
 #### AI ボーカル分離（試験的・既定オフ）
@@ -599,7 +602,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 配布元は公式 GitHub Releases のみ。同梱の `.sha256` を照合してください：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 ```
 
 ### OBS 設定
@@ -763,8 +766,9 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 
 #### Live Stage·보컬 믹싱·노래 컬렉션 카드
 
-- Live Stage: VTube Studio 캐릭터로 15개 3D 무대에 서면 카메라, 조명, 가사가 음악에 맞춰 움직입니다. 콘솔에서 카메라와 무대를 바꾸고 화면은 바로 OBS로 보냅니다. 단계별 가이드가 있습니다.
+- Live Stage: VTube Studio 캐릭터로 15개 3D 무대에 서면 카메라, 조명, 가사가 음악에 맞춰 움직입니다. 콘솔에서 카메라와 무대를 바꾸고 화면은 바로 OBS로 보냅니다. 내 OBS 장면과 무대를 애니메이션 전환으로 오갈 수 있고, 모든 무대에서 고성능 화질과 30 FPS를 선택할 수 있습니다. 단계별 가이드가 있습니다.
 - 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다.
+- 실시간 음정 보정: 끄기, 약하게, 강하게. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰은 원음 그대로이며 반주 타이밍도 자동으로 맞춥니다. 먼저 곡의 멜로디를 만들어야 하며 Windows 전용입니다.
 - 노래 컬렉션 카드: 마이크로 한 곡을 끝까지 부르고 점수를 받으면 카드 팩을 엽니다. 카드 그림은 내 일러스트로 바꿀 수 있습니다. 시청자에게 나눠 준 카드는 앨범에 모이고, 채팅이나 채널 포인트로 방송에 띄울 수 있습니다.
 
 #### AI 보컬 분리(실험적, 기본 꺼짐)
@@ -809,7 +813,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 공식 GitHub Releases에서만 내려받고 동봉된 `.sha256`을 확인하세요:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 ```
 
 ### OBS 설정
@@ -973,8 +977,9 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 
 #### Live Stage、人声混音与收藏卡
 
-- Live Stage：把 VTube Studio 角色带上 15 座 3D 舞台，镜头、灯光和歌词跟着音乐变化；导播台可以切镜、换舞台，画面直接送进 OBS。附逐步新手教学。
+- Live Stage：把 VTube Studio 角色带上 15 座 3D 舞台，镜头、灯光和歌词跟着音乐变化；导播台可以切镜、换舞台，画面直接送进 OBS，也能用动画转场在自己的 OBS 场景与舞台间来回切换。所有舞台都可选高性能或 30 FPS。附逐步新手教学。
 - 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。
+- 实时修音：关闭、轻修或重修，跟着歌曲旋律修正送给观众的歌声，耳机仍是原声，伴奏自动对齐。歌曲要先建立旋律，仅支持 Windows。
 - 演唱收藏卡：用麦克风唱完整首并取得分数就能拆卡包，卡面可用自己的立绘；可把卡片发给观众收进卡册，观众用聊天室或频道点数在直播上秀卡。
 
 #### AI 人声分离（实验性，默认关闭）
@@ -1019,7 +1024,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 请只从官方 GitHub Releases 下载，并核对随附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.0.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 ```
 
 ### OBS 设置

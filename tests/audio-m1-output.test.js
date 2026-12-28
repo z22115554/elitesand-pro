@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.j
 const applySource = source.slice(source.indexOf('  async function applyDualDeviceSinksNow('), source.indexOf('\n  /**\n   * 將裝置切換'));
 
 function fixture({ monitor = 'headset', program = 'broadcast', available = ['headset', 'broadcast'], fail } = {}) {
-  const operations = [];
+  const operations = [], confirmed = [];
   const stCtx = { state: 'running', async setSinkId(id) { this.sinkId = id; operations.push('monitor'); } };
   const dualStreamAudioEl = {
     pause() {},
@@ -30,15 +30,17 @@ function fixture({ monitor = 'headset', program = 'broadcast', available = ['hea
     async () => ({ ready: await applyDualDeviceSinksNow(1, 'routes'), failure: routeFailure })
   `, {
     stCtx, dualStreamAudioEl, dualHeadphoneDeviceId: monitor, dualStreamDeviceId: program,
+    notifyPracticePlayback: () => confirmed.push([stCtx.sinkId,dualStreamAudioEl.sinkId]),
     navigator: { mediaDevices: { enumerateDevices: async () => available.map((deviceId) => ({ kind: 'audiooutput', deviceId })) } },
   });
-  return { run, operations };
+  return { run, operations, confirmed };
 }
 
 test('verified independent sinks are opened before playback', async () => {
-  const { run, operations } = fixture();
+  const { run, operations, confirmed } = fixture();
   assert.equal((await run()).ready, true);
   assert.deepEqual(operations, ['monitor', 'program', 'play']);
+  assert.deepEqual(confirmed,[['headset','broadcast']]);
 });
 
 test('failure keeps dual stopped and distinguishes missing, shared, and refused outputs', async () => {
@@ -48,12 +50,13 @@ test('failure keeps dual stopped and distinguishes missing, shared, and refused 
     [{ monitor: 'broadcast' }, 'same', 'monitor'],
     [{ fail: true }, 'connect', 'program'],
   ]) {
-    const { run, operations } = fixture(options);
+    const { run, operations, confirmed } = fixture(options);
     const result = await run();
     assert.equal(result.ready, false);
     assert.equal(result.failure.code, code);
     assert.equal(result.failure.role, role);
     assert.equal(operations.includes('play'), false);
+    assert.deepEqual(confirmed,[]);
   }
 });
 
@@ -160,7 +163,7 @@ test('one available output keeps the dual route visible and lets the user turn i
 });
 
 
-function initialDualToggleFixture(initial) {
+function initialDualToggleFixture(initial, { controlled = false } = {}) {
   const nav = fs.readFileSync(path.join(__dirname, '../public/js/nav.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   const start = nav.indexOf('(function wireDualAudioRouting()');
@@ -169,6 +172,10 @@ function initialDualToggleFixture(initial) {
   const nodes = new Map();
   const outputs = [];
   const recordedModes = [];
+  const microphoneReplies = [], labels = [], toasts = [];
+  let microphoneStops = 0;
+  let resolvePermission;
+  const permission = controlled ? new Promise(resolve => { resolvePermission = resolve; }) : null;
   let queried = 0;
   let deviceWrites = 0;
   let microphoneRequests = 0;
@@ -179,9 +186,10 @@ function initialDualToggleFixture(initial) {
       nodes.set(id, {
         value: '', checked: /\bchecked(?=[\s>])/.test(attributes),
         disabled: /\bdisabled(?=[\s>])/.test(attributes),
-        events: {}, dataset: {},
+        events: {}, dataset: {}, options: [],
         addEventListener(name, fn) { (this.events[name] ||= []).push(fn); },
-        replaceChildren() {}, appendChild() {},
+        replaceChildren() { this.options = []; },
+        appendChild(option) { this.options.push(option); },
       });
     }
     return nodes.get(id);
@@ -189,8 +197,12 @@ function initialDualToggleFixture(initial) {
   vm.runInNewContext(nav.slice(start, end + 5), {
     document: { getElementById: el, addEventListener() {}, createElement: () => ({}) },
     window: { I18n: { t: key => key }, addEventListener() {} },
-    navigator: { mediaDevices: {
-      async getUserMedia() { microphoneRequests++; return { getTracks: () => [] }; },
+    navigator: { ...(controlled ? { permissions: { query: () => permission } } : {}), mediaDevices: {
+      async getUserMedia() {
+        microphoneRequests++;
+        if (controlled) await new Promise((resolve, reject) => microphoneReplies.push({ resolve, reject }));
+        return { getTracks: () => [{ stop() { microphoneStops++; } }] };
+      },
       enumerateDevices() {
         queried++;
         return new Promise((resolve, reject) => outputs.push({ resolve, reject }));
@@ -203,13 +215,17 @@ function initialDualToggleFixture(initial) {
         mode = { ...mode, enabled }; // the existing playback setter changes the flag synchronously
       },
       setDualAudioDevices() { deviceWrites++; },
-      showToast() {},
+      rememberAudioOutputLabels(list) { labels.push(Array.from(list, d => d.deviceId)); },
+      showToast(text, tone) { toasts.push([text, tone]); },
     },
   });
   const toggle = el('dual-audio-mode-toggle');
   const refresh = el('dual-audio-refresh-devices');
   return {
-    toggle, refresh, outputs, recordedModes,
+    toggle, refresh, outputs, recordedModes, microphoneReplies, labels, toasts,
+    monitor: el('dual-audio-headphone-device'), program: el('dual-audio-stream-device'),
+    grant() { resolvePermission({ state: 'granted' }); },
+    micStops: () => microphoneStops,
     counts: () => [queried, deviceWrites, microphoneRequests],
     state() { return mode; },
     supply(enabled) {
@@ -223,6 +239,113 @@ function initialDualToggleFixture(initial) {
     startRefresh() { return Promise.all(refresh.events.click.map(fn => fn())); },
   };
 }
+
+const outputRefreshTick = () => new Promise(resolve => setImmediate(resolve));
+const fakeOutputs = (...ids) => ids.map(deviceId => ({ kind: 'audiooutput', deviceId, label: deviceId }));
+
+test('manual output Refresh owns the UI while the startup permission query is still pending', async () => {
+  const f = initialDualToggleFixture({ enabled: false }, { controlled: true });
+  const manual = f.startRefresh();
+  assert.equal(f.refresh.disabled, true);
+  f.grant();
+  await outputRefreshTick();
+  assert.deepEqual(f.counts(), [0, 0, 1], 'startup must not begin a second enumeration');
+  f.microphoneReplies[0].resolve();
+  await outputRefreshTick();
+  f.outputs[0].resolve(fakeOutputs('monitor', 'program'));
+  await manual;
+  assert.deepEqual(f.counts(), [1, 0, 1]);
+  assert.equal(f.micStops(), 1);
+  assert.equal(f.monitor.value, 'monitor');
+  assert.equal(f.program.value, 'program');
+  assert.equal(f.toggle.disabled, false);
+  assert.equal(f.refresh.disabled, false);
+  assert.deepEqual(f.labels, [['monitor', 'program']]);
+  assert.deepEqual(f.toasts.map(([, tone]) => tone), ['success']);
+  assert.deepEqual(f.recordedModes, []);
+});
+
+for (const silentFirst of [true, false]) {
+  test('already in-flight silent output results never own a manual refresh; silent settles ' + (silentFirst ? 'first' : 'last'), async () => {
+    const f = initialDualToggleFixture({ enabled: false }, { controlled: true });
+    f.grant();
+    await outputRefreshTick();
+    assert.deepEqual(f.counts(), [1, 0, 0]);
+    // Invoke the bound handler to cover an already delivered manual action even
+    // if the fake DOM has painted the silent pass's temporarily disabled button.
+    const manual = f.startRefresh();
+    f.microphoneReplies[0].resolve();
+    await outputRefreshTick();
+    assert.deepEqual(f.counts(), [2, 0, 1]);
+    if (silentFirst) {
+      f.outputs[0].resolve(fakeOutputs('program'));
+      await outputRefreshTick();
+      assert.equal(f.refresh.disabled, true, 'obsolete finally cannot clear pending manual busy');
+      assert.deepEqual(f.labels, [], 'no old labels or device options are applied');
+    }
+    f.outputs[1].resolve(fakeOutputs('monitor', 'program'));
+    await manual;
+    if (!silentFirst) {
+      f.outputs[0].resolve(fakeOutputs('program'));
+      await outputRefreshTick();
+    }
+    assert.equal(f.refresh.disabled, false);
+    assert.equal(f.toggle.disabled, false);
+    assert.equal(f.monitor.value, 'monitor');
+    assert.deepEqual(f.monitor.options.map(o => o.value), ['', 'monitor', 'program']);
+    assert.deepEqual(f.labels, [['monitor', 'program']]);
+    assert.deepEqual(f.toasts.map(([, tone]) => tone), ['success']);
+    assert.deepEqual(f.recordedModes, []);
+    assert.equal(f.micStops(), 1);
+  });
+}
+
+test('granted startup with no manual action still silently lists outputs without a microphone request', async () => {
+  const f = initialDualToggleFixture({ enabled: false }, { controlled: true });
+  f.grant();
+  await outputRefreshTick();
+  assert.deepEqual(f.counts(), [1, 0, 0]);
+  f.outputs[0].resolve(fakeOutputs('monitor', 'program'));
+  await outputRefreshTick();
+  assert.equal(f.monitor.value, 'monitor');
+  assert.equal(f.program.value, 'program');
+  assert.equal(f.toggle.disabled, false);
+  assert.equal(f.refresh.disabled, false);
+  assert.deepEqual(f.labels, [['monitor', 'program']]);
+  assert.deepEqual(f.toasts, []);
+});
+
+test('manual audio-output read failure remains retryable, and an already-enabled route can turn Off', async () => {
+  const f = initialDualToggleFixture({ enabled: true }, { controlled: true });
+  f.grant();
+  await outputRefreshTick();
+  const failed = f.startRefresh();
+  f.microphoneReplies[0].reject({ name: 'NotAllowedError' });
+  await outputRefreshTick();
+  f.outputs[1].reject(Error('fixture census error'));
+  await failed;
+  f.outputs[0].resolve(fakeOutputs('program'));
+  await outputRefreshTick();
+  assert.equal(f.refresh.disabled, false);
+  assert.equal(f.toggle.disabled, false, 'turning Off never depends on outputs');
+  assert.equal(f.toggle.checked, true);
+  assert.deepEqual(f.labels, []);
+  assert.deepEqual(f.toasts.map(([, tone]) => tone), ['error']);
+  await f.clickToggle();
+  assert.deepEqual(f.recordedModes, [false]);
+  const retry = f.startRefresh();
+  f.microphoneReplies[1].resolve();
+  await outputRefreshTick();
+  f.outputs[2].resolve(fakeOutputs('monitor', 'program'));
+  await retry;
+  assert.equal(f.monitor.value, 'monitor');
+  assert.equal(f.toggle.checked, false);
+  assert.equal(f.toggle.disabled, false);
+  assert.deepEqual(f.toasts.map(([, tone]) => tone), ['error', 'success']);
+  assert.deepEqual(f.counts(), [3, 0, 2]);
+  assert.equal(f.micStops(), 1);
+  assert.deepEqual(f.recordedModes, [false], 'enumeration never turns the route back on');
+});
 
 test('saved dual audio mode can be turned off before an output list is read', async (t) => {
   const f = initialDualToggleFixture({ enabled: true });

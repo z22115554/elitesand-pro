@@ -35,6 +35,10 @@ function fixture(overrides, devices = { inputs: ['mic'], outputs: ['phones'] }) 
 
 const bridgeLocales = ['zh-TW','en-US','ja-JP','ko-KR','zh-CN'];
 const kitFiles = ['bin/64bit/elitesand-vocal-bridge.dll',...bridgeLocales.map(tag=>'data/locale/'+tag+'.ini')];
+const engineResource = 'tools/vocal/elitesand-vocal-engine.exe';
+const kitResources = ['tools/vocal/obs/install-plugin.cmd','tools/vocal/obs/install-plugin.ps1',
+  ...kitFiles.map(f=>'tools/vocal/obs/obs-plugin/elitesand-vocal-bridge/'+f)];
+const bundledManifest = files => ({schemaVersion:1,files:Object.fromEntries(files.map(f=>[f,'a'.repeat(64)]))});
 
 test('OBS bridge ships five complete translations with matching printf arguments', () => {
   const dir = path.join(__dirname, '../native/audio-engine/obs-bridge/plugin/data/locale');
@@ -84,7 +88,7 @@ test('OBS guide returns the running channel and reveals only the supplied instal
   assert.ok((await host.invoke('reveal_obs_plugin')).ok);
   assert.deepEqual(calls,[path.join('/app','native','audio-engine','obs-bridge','windows','out','install-plugin.cmd')]);
   assert.equal(instances.length,0);
-  const packaged=fixture({resourcesPath:'/resources',reveal:f=>calls.push(f)}).host;
+  const packaged=fixture({resourcesPath:'/resources',packagedResourceIntegrity:bundledManifest(kitResources),reveal:f=>calls.push(f)}).host;
   assert.ok((await packaged.invoke('reveal_obs_plugin')).ok);
   assert.equal(calls[1],path.join('/resources','tools','vocal','obs','install-plugin.cmd'));
   for (const options of [{platform:'darwin'},{exists:()=>false}]) {
@@ -129,7 +133,7 @@ test('OBS installer is explicit, fixed to the kit, idempotent and independent of
     });
     fs.writeFileSync(manifest,['\ufeff# test',...lines,'manifest  '+manifest,''].join('\r\n'));
   }});
-  const {host,instances} = fixture({resourcesPath,exists:fs.existsSync,makeInstaller});
+  const {host,instances} = fixture({resourcesPath,packagedResourceIntegrity:bundledManifest(kitResources),exists:fs.existsSync,makeInstaller});
   assert.equal((await host.invoke('obs_guide')).result.pluginState,'absent');
   for (const args of [{path:'another.cmd'},{args:[]},{PortableObs:'elsewhere'}])
     assert.equal((await host.invoke('install_obs_plugin',args)).error.code,'bad_request');
@@ -176,6 +180,72 @@ test('OBS installer is explicit, fixed to the kit, idempotent and independent of
   fs.unlinkSync(path.join(src,'data/locale/en-US.ini'));
   assert.equal((await host.invoke('install_obs_plugin')).error.code,'plugin_missing');
   assert.equal(calls,1);
+});
+
+test('packaged optional mixer tools follow the current manifest rather than leftovers from an older update', async () => {
+  for (const [files,engineIncluded,kitIncluded] of [
+    [[engineResource,...kitResources],true,true],
+    [[engineResource],true,false],
+    [kitResources,false,true],
+    [[],false,false],
+    [[engineResource,...kitResources.slice(0,-1)],true,false],
+    [[engineResource,...kitResources.filter(f=>!f.endsWith('install-plugin.ps1'))],true,false],
+  ]) {
+    // All old physical files still exist. Only files in this release's
+    // startup-verified manifest can be offered as this bundle.
+    const reveal=[],install=[],state=[];
+    const {host,instances}=fixture({resourcesPath:'/resources',exists:()=>true,
+      packagedResourceIntegrity:bundledManifest(files),reveal:f=>reveal.push(f),
+      makeInstaller:()=>({state:async()=>{state.push(true);return 'different'},
+        install:async()=>{install.push(true);return 'installed'}})});
+    const guide=(await host.invoke('obs_guide')).result;
+    assert.equal(guide.installer,kitIncluded);
+    assert.equal(guide.pluginState,kitIncluded?'different':'missing');
+    assert.equal(state.length,kitIncluded?1:0);
+    assert.equal(install.length,0);
+    const manual=await host.invoke('install_obs_plugin');
+    const revealed=await host.invoke('reveal_obs_plugin');
+    const open=await host.invoke('open');
+    assert.equal(manual.ok,kitIncluded);
+    assert.equal(revealed.ok,kitIncluded);
+    assert.equal(open.ok,engineIncluded);
+    if (!kitIncluded) {
+      assert.equal(manual.error.code,'plugin_missing');
+      assert.equal(revealed.error.code,'plugin_missing');
+    }
+    if (!engineIncluded) assert.equal(open.error.code,'engine_missing');
+    assert.equal(reveal.length,kitIncluded?1:0);
+    assert.equal(install.length,kitIncluded?1:0);
+    assert.equal(instances.length,engineIncluded?1:0);
+    await host.close();
+  }
+  // Manifest membership doesn't mask a missing current bundled file.
+  const {host}=fixture({resourcesPath:'/resources',
+    packagedResourceIntegrity:bundledManifest([engineResource,...kitResources]),
+    exists:file=>!file.endsWith('elitesand-vocal-engine.exe')&&!file.endsWith('/ko-KR.ini')&&!file.endsWith('\\ko-KR.ini')});
+  assert.equal((await host.invoke('obs_guide')).result.installer,false);
+  assert.equal((await host.invoke('open')).error.code,'engine_missing');
+  // A real packaged shell already refuses invalid startup manifests.
+  // Development still accepts locally built files without such a manifest.
+  const dev=fixture({}).host;
+  assert.equal((await dev.invoke('obs_guide')).result.installer,true);
+  assert.ok((await dev.invoke('open')).ok);
+  await dev.close();
+  const unverified=fixture({resourcesPath:'/resources'}).host;
+  assert.equal((await unverified.invoke('obs_guide')).result.installer,false);
+  assert.equal((await unverified.invoke('open')).error.code,'engine_missing');
+  // Exercise the real shell's host construction in isolation. The verified
+  // manifest must be forwarded, not reconstructed from directory contents.
+  const shell=fs.readFileSync(path.join(__dirname,'../electron/shell.js'),'utf8');
+  const start=shell.indexOf('  const vocalHost = createVocalHost({');
+  const end=shell.indexOf('  });',start);
+  assert.ok(start>=0 && end>start);
+  const manifest=bundledManifest([engineResource]);
+  const options=vm.runInNewContext(shell.slice(start,end+5)+'\nvocalHost;',{
+    createVocalHost:args=>args,shellRoot:'/app',app:{isPackaged:true},
+    processObject:{resourcesPath:'/resources',platform:'win32'},packagedResourceIntegrity:manifest
+  });
+  assert.equal(options.packagedResourceIntegrity,manifest);
 });
 
 test('scene setup checks the OBS instance, program scene and device pair before requesting any write', async () => {
@@ -305,6 +375,45 @@ test('preflight is read-only and undo checks the instance, scene and live state 
   await host.close();
 });
 
+test('further OBS scenes are listed read-only and added only by an up-to-date plugin after consent', async () => {
+  const {createObsSetup} = require('../electron/obs-scene-setup');
+  const ready={code:'ready',api:2,multi:true,id:'a',scene:'唱歌',live:true,outputs:['stream'],rate:48000,bridge:'inactive',here:'off',places:2};
+  const sent=[];
+  const list=[{id:'a',name:'唱歌',state:'on',voice:true},{id:'b',name:'講話',state:'odd',voice:'yes'},{id:7,name:'壞的'}];
+  const {host}=fixture({channel:'qa',makeSetup:channel=>createObsSetup(channel,{
+    list:async()=>['Elitesand-Vocal-Setup-v1-17'],
+    send:async(_name,body)=>{
+      sent.push(body.action);
+      if (body.action==='scenes') return {code:'ready',id:'a',scene:'唱歌',scenes:list};
+      if (body.action!=='add') return ready;
+      if (!body.allowLive) return {code:'live',outputs:['stream']};
+      assert.deepEqual(body,{action:'add',id:'a',scene:'唱歌',channel:'qa',allowLive:true,scenes:['b','c']});
+      return {code:'added',added:1,skipped:['別支',4]};
+    }
+  })});
+  const ask=async(cmd,args)=>(await host.invoke(cmd,args)).result;
+  const now=await ask('check_obs_scene');
+  assert.deepEqual([now.multi,now.here,now.places],[true,'off',2]);
+  const found=await ask('list_obs_scenes');
+  assert.equal(found.target,now.target);
+  assert.deepEqual(found.scenes,[{id:'a',name:'唱歌',state:'on',voice:true,current:true},{id:'b',name:'講話',state:'off',voice:false,current:false}]);
+  const add={target:now.target,scenes:['b','c']};
+  assert.equal((await ask('add_obs_scenes',add)).code,'live');
+  assert.deepEqual(await ask('add_obs_scenes',{...add,allowLive:true}),{code:'added',added:1,skipped:['別支']});
+  assert.equal((await ask('add_obs_scenes',{...add,target:'other'})).code,'changed');
+  // The plugin of 1.4.0 knows one scene: say so, and send it nothing it would misread.
+  delete ready.multi;
+  sent.length=0;
+  assert.equal((await ask('list_obs_scenes')).code,'outdated');
+  assert.equal((await ask('add_obs_scenes',add)).code,'outdated');
+  assert.ok(!sent.includes('add') && !sent.includes('scenes'));
+  for (const bad of [{},{target:''},{scenes:[]},{scenes:'b'},{scenes:['b','b']},{scenes:['../x']},{scenes:[7]},
+    {scenes:Array.from({length:201},(_,i)=>'s'+i)},{allowLive:'yes'},{extra:1}])
+    assert.equal((await host.invoke('add_obs_scenes',Object.keys(bad).length ? {...add,...bad} : {})).error.code,'bad_request',JSON.stringify(bad));
+  assert.equal((await fixture({platform:'darwin'}).host.invoke('list_obs_scenes')).error.code,'unsupported');
+  await host.close();
+});
+
 test('a lost reply is uncertain only when a write was actually sent', async () => {
   const {createObsSetup} = require('../electron/obs-scene-setup');
   const ready={code:'ready',api:2,id:'a',scene:'s',live:false,rate:48000,bridge:'missing'};
@@ -392,7 +501,7 @@ test('only the current desktop panel may open the audio engine, and losing it re
 });
 
 test('vocal client keeps settings ephemeral, routes the program to OBS and enumerates headphones separately', async () => {
-  const { host, instances } = fixture({ resourcesPath: '/resources', channel: 'round2qa' });
+  const { host, instances } = fixture({ resourcesPath: '/resources', packagedResourceIntegrity:bundledManifest([engineResource]), channel: 'round2qa' });
   const [a, b] = await Promise.all([host.invoke('open'), host.invoke('open')]);
   assert.deepEqual(a, b);
   assert.equal(a.result.channel, 'round2qa');

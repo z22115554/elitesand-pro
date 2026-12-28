@@ -10,7 +10,7 @@ function initTimeline(){
  panel.setAttribute('aria-labelledby','tlTitle');
  panel.innerHTML=`
   <div class="tlHead">
-   <h2 id="tlTitle">演出時間軸</h2><span id="tlSong"></span>
+   <h2 id="tlTitle">演出時間軸</h2><span id="tlSong" translate="no"></span>
    <small id="tlStats"></small>
    <button id="tlReroll" title="保留鎖定與手動指定的內容，重新編排其餘鏡頭">換一版演出</button>
    <button id="tlClose">回導播台</button>
@@ -172,8 +172,24 @@ function initTimeline(){
    }
  }
  function capture(){
-   return {data:JSON.stringify({list:cues,overrides:[...cuesByTime],seed:showSeed}),index,t:audio.currentTime}
+   const overrides=[...cuesByTime];
+   let lastCam=-1;
+   for(const [,edit] of overrides){
+     const current=edit?.cam,original=edit?.lockedOriginal?.cam;
+     if(Number.isInteger(current))lastCam=Math.max(lastCam,current);
+     if(Number.isInteger(original))lastCam=Math.max(lastCam,original)
+   }
+   return {data:JSON.stringify({list:cues,overrides,seed:showSeed}),lastCam,index,t:audio.currentTime}
  }
+ // Camera slots after a deletion refer to different rigs. Keep the contiguous
+ // safe suffix of each history stack; a skipped undo step would jump states.
+ timelineMonitor.removedCamera=i=>{
+   for(const stack of [undo,redo]){
+     const last=stack.findLastIndex(s=>s.lastCam>=i);
+     if(last>=0)stack.splice(0,last+1)
+   }
+   if(Number.isInteger(clipboard?.cam)&&clipboard.cam>=i)clipboard=null
+ };
  function record(before){
    anchor=capture().data;
    if(before.data===anchor)return;
@@ -209,8 +225,13 @@ function initTimeline(){
      // A lower cut frequency may temporarily group multiple saved cues.
      // Do not overwrite the inactive ones when another shot is edited.
      const s=plan[target];
-     for(const t of cuesByTime.keys())if(t>=s.start-.001&&t<s.end-.001)cuesByTime.delete(t);
-     if(Object.keys(edits[target]).length)cuesByTime.set(s.start,edits[target])
+     const edit=edits[target],write=Object.keys(edit).length>0;
+     let anchor=null;
+     for(const t of cuesByTime.keys())if(t>=s.start-.001&&t<s.end-.001){
+       if(write)anchor=anchor==null?t:Math.max(anchor,t);
+       else cuesByTime.delete(t)
+     }
+     if(write)cuesByTime.set(anchor??s.start,edit)
    }
    rebuildShots();index=clamp(target,0,plan.length-1);
    const s=shot(),t=audio.currentTime;
@@ -365,6 +386,15 @@ function initTimeline(){
    c.append(el('span',text));c.title=text;
    return c
  }
+ // Timeline line text is editable data, not a UI translation key. Keep
+ // the text (including the full hover text) literal, and localize only
+ // the editing instruction when the desk language changes.
+ function lineTitle(c){
+   const hint='雙擊編輯這句歌詞';
+   const title=c.firstChild.textContent+'　·　'+(window.StageLocale?.t(hint)??hint);
+   if(c.title!==title)c.title=title
+ }
+ window.addEventListener('stage-language-change',()=>{for(const c of lines)lineTitle(c)});
  function drawCurve(canvas,w,h,env,op,editor=false){
    const g=canvas2d(canvas,w,h);
    const x=t=>t*w,y=a=>h*(1-op*a/100);
@@ -414,7 +444,7 @@ function initTimeline(){
    lines.length=0;
    for(const {cut} of authored){
      const c=clip('line',cut.start,Math.min(duration,cut.end),track.lines[cut.line].text);
-     c.title+='　·　雙擊編輯這句歌詞';
+     c.setAttribute('translate','no');lineTitle(c);
      if(lineOverrides.has(lineToken(cut)))c.classList.add('tlMark');
      lines.push(c)
    }
@@ -566,7 +596,9 @@ function initTimeline(){
  sheet.ondblclick=e=>{
    const bounds=row.line.getBoundingClientRect();
    if(!lines.length||e.clientY<bounds.top||e.clientY>=bounds.bottom)return;
-   const t=timeAt(e),i=authored.findIndex(({cut:c})=>t>=c.start&&t<c.end);
+   // Fast lyrics can overlap. Edit the clip the operator actually clicked.
+   const clicked=lines.indexOf(e.target?.closest?.('.tlClip'));
+   const t=timeAt(e),i=clicked>=0?clicked:authored.findLastIndex(({cut:c})=>t>=c.start&&t<c.end);
    if(i<0)return;
    panel.close();$('score').click();switchSheet(true);selectLine(i)
  };
@@ -615,6 +647,9 @@ function initTimeline(){
  }
  function commitCurve(){
    if(locked(index))return;
+   // A focus click or drag back to the original curve is not a manual Cue.
+   const env=envelope(shot());
+   if(graphState.opacity===views[index].opacity&&graphState.env.every((v,i)=>v===env[i]))return;
    update(edits=>{edits[index].keyEnvelope=graphState.env;edits[index].opacity=graphState.opacity})
  }
  for(const k of Object.keys(controls))$('tl-'+k).onchange=e=>{
@@ -648,7 +683,11 @@ function initTimeline(){
  on('tlPrev',()=>step(-1));on('tlNext',()=>step(1));
  on('tlLocate',()=>{followTime=true;selectShot(atShot(audio.currentTime),null,true)});
  on('tlSnap',()=>press('tlSnap',snap=!snap));
- on('tlLoop',()=>{
+ if(window.StageHost?.active){
+   const button=$('tlLoop');
+   button.disabled=true;
+   button.textContent=button.title='循環試播（主控同步時不可用）';
+ }else on('tlLoop',()=>{
    press('tlLoop',loop=!loop);
    if(loop){seek(shot().start);playSong()}
  });

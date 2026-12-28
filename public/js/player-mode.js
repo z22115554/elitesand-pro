@@ -152,7 +152,11 @@
     const from = info.from || mode;
     mode = next === 'player' ? 'player' : 'live';
     const isPlayer = mode === 'player';
-    if (isPlayer && from !== mode) window.AppShared?.cancelAudioErrorSkip?.();
+    if (isPlayer && from !== mode) {
+      window.AppShared?.cancelAudioErrorSkip?.();
+      // 播放模式蓋住直播校準面板；停止測試音，不拆歌曲的雙路輸出。
+      window.AppShared?.stopDualAudioClickTest?.();
+    }
     // 聲音先處理（立刻），轉場之後才開始
     window.PlayerModeSwitch.modeEffects(from, mode, {
       isLivePlaying: () => !!window.AppShared?.isPlaying?.(),
@@ -359,7 +363,7 @@
         if (update.status === 'active') {
           job.phase = 'downloading';
           if (Number.isFinite(update.percent)) job.percent = Math.round(update.percent);
-          renderStatuses();
+          renderStatuses(null, item.key);
         }
       },
     }).then(() => {
@@ -404,6 +408,7 @@
   // ═══════════════════════ 伺服器事件 ═══════════════════════
 
   function absorbState(next, keepPreview = false) {
+    if (view.readingBlockStatus) view.readingBlockStatus = false;
     state = next;
     for (const item of next.queue.items) known.set(item.key, item);
     switcher.fromServer(next.mode);
@@ -435,14 +440,17 @@
   });
 
   SocketClient.on('player:state', (next) => {
-    // 順序或循環切換不含新歌詞。重建整首會讓目前唱字縮回去再進場一次。
+    // 佇列增刪、順序或循環更新不含新歌詞；同一首的實際歌詞更新仍由 player:now 重畫。
     const sameTrack = now?.key && now.key === state?.queue.currentKey && now.key === next.queue.currentKey;
+    const queueSizeChanged = Array.isArray(state?.queue.items) && Array.isArray(next.queue.items) &&
+      state.queue.items.length !== next.queue.items.length;
     const keepPreview = sameTrack && state.mode === 'player' && next.mode === 'player' &&
-      (state.queue.shuffle !== next.queue.shuffle || state.queue.repeat !== next.queue.repeat) &&
+      (queueSizeChanged || state.queue.shuffle !== next.queue.shuffle || state.queue.repeat !== next.queue.repeat) &&
       ['started', 'isPlaying', 'wantPlay', 'outputSocketId'].every(k => state.playback?.[k] === next.playback?.[k]);
     absorbState(next, keepPreview);
   });
   SocketClient.on('player:now', (payload) => {
+    if (view.readingBlockStatus) view.readingBlockStatus = false;
     now = payload || null;
     if (now) {
       // 全文只由 now 負責：換歌單後，已離開佇列的列不會再用摘要覆蓋。
@@ -478,6 +486,7 @@
   SocketClient.on('connection-change', (connected) => {
     if (connected) refresh();
     else {
+      if (view.readingBlockStatus) view.readingBlockStatus = false;
       mayRecoverOutput = true;
       state = null;
       if (loadedKey) stopAudio();
@@ -600,25 +609,40 @@
   }
 
   async function openPlaylist(id) {
-    setListView({ kind: 'playlist', id, query: '' });
+    const opening = { kind: 'playlist', id, query: '', readingBlockStatus: true };
+    setListView(opening);
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
     const result = await send('player:playlist:get', { id });
-    if (view.kind !== 'playlist' || view.id !== id) return;
+    if (view !== opening) return;
     if (!result.ok) { openQueue(); return; }
     viewItems = result.playlist.items;
-    for (const item of viewItems) if (!known.has(item.key)) known.set(item.key, item);
+    // A newer playback snapshot can arrive while this list is opening. Only
+    // reconcile an explicit block-state change when no such snapshot won during
+    // this read; never write that display decision into the shared row cache.
+    const sameAuthority = opening.readingBlockStatus;
+    opening.readingBlockStatus = false;
+    for (const item of viewItems) {
+      const cached = known.get(item.key);
+      if (!cached) {
+        known.set(item.key, item);
+      } else if (sameAuthority && confirmedRowStatus(cached.status) && confirmedRowStatus(item.status)
+          && (cached.status === 'blocked') !== (item.status === 'blocked')) {
+        (opening.confirmedBlockRows ||= new WeakMap()).set(item, cached);
+      }
+    }
     renderAll();
   }
 
   async function openLibrary() {
-    setListView({ kind: 'library', id: null, query: '' });
+    const requestedView = { kind: 'library', id: null, query: '' };
+    setListView(requestedView);
     viewItems = [];
     renderList(t('playerMode.list.loading'));
     renderSources();
     const result = await send('player:library:list');
-    if (view.kind !== 'library') return;
+    if (view !== requestedView) return;
     viewItems = result.ok ? result.items : [];
     for (const item of viewItems) known.set(item.key, item);
     renderAll();
@@ -803,6 +827,10 @@
       const res = await PinAuth.fetchWithPin(`/api/player/playlists/${encodeURIComponent(playlist.id)}/refresh`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (data.code === 'PLAYLIST_REFRESH_SUPERSEDED') return;
+      if (!res.ok && data.success === false && data.code === 'PLAYLIST_REFRESH_SAVE_FAILED') {
+        toast(t('playerMode.playlist.refreshSaveFailed'), 'error');
+        return;
+      }
       if (!res.ok || !data.success) throw new Error(data.error || data.code || String(res.status));
       toast(t('playerMode.playlist.refreshed', { title: data.playlist.title }), 'success');
       if (view.kind === 'playlist' && view.id === playlist.id) openPlaylist(playlist.id);
@@ -889,8 +917,9 @@
   });
   els.queueFilterInput?.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    event.preventDefault();
     event.stopPropagation();
+    if (event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
     if (queueFilter) clearQueueFilter(); else els.queueFilterInput.blur();
   });
   els.queueFilterClear?.addEventListener('click', () => {
@@ -963,7 +992,7 @@
 
   function statusFor(item) {
     const job = jobs.get(item.key);
-    const info = { ...item, ...(known.get(item.key) || {}) };
+    const info = rowInfo(item);
     if (info.status === 'blocked') return { text: t('playerMode.status.blocked'), cls: 'is-blocked', title: info.reason || '' };
     if (job && job.phase === 'downloading') return { text: t('playerMode.status.downloading', { percent: job.percent || 0 }), cls: 'is-busy', ring: job.percent || 0 };
     if (job) return { text: t('playerMode.status.waiting'), cls: 'is-wait', ring: -1 };
@@ -987,8 +1016,23 @@
       item.status === 'waiting' && item.ready !== true && item.audioUrl == null;
   }
 
+  function confirmedRowStatus(status) {
+    return status === 'blocked' || status === 'ready' || status === 'waiting' || status === 'failed';
+  }
+
+  function rowInfo(item) {
+    const cached = known.get(item.key);
+    const info = { ...item, ...cached };
+    // Reference equality also lets a later row/queue push win after opening.
+    if (cached && view.confirmedBlockRows?.get(item) === cached) {
+      info.status = item.status;
+      info.reason = item.reason;
+    }
+    return info;
+  }
+
   function lyricTag(item) {
-    const info = { ...item, ...(known.get(item.key) || {}) };
+    const info = rowInfo(item);
     if (info.status === 'blocked') return { text: t('playerMode.tag.blocked'), cls: 'pm-tag--blocked' };
     if (!info.lyricLevel) return null;
     if (info.lyricLevel === 'none' && info.lyricsPending) return { text: t('playerMode.tag.searching'), cls: '' };
@@ -1134,7 +1178,7 @@
     row.dataset.key = item.key;
     row.setAttribute('role', 'listitem');
     row.classList.toggle('is-current', isCurrent);
-    const info = { ...item, ...(known.get(item.key) || {}) };
+    const info = rowInfo(item);
     row.classList.toggle('is-blocked', info.status === 'blocked');
     const idx = el('span', 'pm-row-i');
     if (!fromRec) renderIndexCell(idx, index, isCurrent);
@@ -1167,11 +1211,17 @@
   }
 
   /** 只更新狀態欄（下載進度每秒變好幾次，不必整份清單重畫）。 */
-  function renderStatuses(retiredKey) {
-    const nodes = retiredKey
-      ? Array.from(els.list.querySelectorAll('.pm-row-s.is-busy, .pm-row-s.is-wait'))
-        .filter((node) => node.dataset.statusKey === retiredKey)
-      : els.list.querySelectorAll('[data-status-key]');
+  function renderStatuses(retiredKey, progressKey) {
+    // Active progress only changes the job's cells; lifecycle and general refreshes still use the whole list.
+    let nodes;
+    if (progressKey) {
+      nodes = els.list.querySelectorAll(`[data-status-key="${CSS.escape(progressKey)}"]`);
+    } else if (retiredKey) {
+      nodes = Array.from(els.list.querySelectorAll('.pm-row-s.is-busy, .pm-row-s.is-wait'))
+        .filter((node) => node.dataset.statusKey === retiredKey);
+    } else {
+      nodes = els.list.querySelectorAll('[data-status-key]');
+    }
     if (nodes.length) {
       // 下載進度一秒可能更新多次。同一輪只整理一次，重複 key 保留原 find() 的第一筆。
       const byKey = new Map();
@@ -1348,11 +1398,32 @@
       renderProgress();
       return;
     }
-    const time = Number(els.seek.value) / 10;
+    commitPlayerSeek(Number(els.seek.value) / 10);
+  });
+
+  function commitPlayerSeek(time) {
     audio.currentTime = time;
     SocketClient.send('player:seek', { key: loadedKey, time });
     SocketClient.send('player:sync', { key: loadedKey, currentTime: time, duration: audio.duration || 0, seeking: true });
-  });
+  }
+
+  // A handled shortcut must never fall through to the hidden live transport.
+  function handleSeekShortcut(delta) {
+    if (switcher.pending()) return true;
+    if (mode !== 'player') return false;
+    const dragging = seeking || seekGesture?.generation === audioGeneration;
+    if (!canAlignCurrentLine() || state?.queue?.currentKey !== loadedKey
+        || startPending || dragging || !Number.isFinite(delta)) return true;
+    const duration = audio.duration;
+    const current = audio.currentTime;
+    if (!(Number.isFinite(duration) && duration > 0 && Number.isFinite(current))) return true;
+    const target = Math.max(0, Math.min(duration, current + delta));
+    if (target !== current) {
+      commitPlayerSeek(target);
+      renderProgress();
+    }
+    return true;
+  }
 
   // Only the in-window play/pause shortcut uses this; the desktop media key is separate.
   function handlePanelPlayShortcut(event, nativeSpace) {
@@ -1892,12 +1963,19 @@
   // 規則、上限、回覆、退款都是直播模式 Twitch 頁那一套（伺服器 player-mode-requests.js）；這裡只選收歌方式、處理待決定的點歌。
 
   let requests = { requestMode: 'review', twitch: { connected: false }, items: [] };
+  let requestModeOwner = null;
+  let confirmedRequestMode = requests.requestMode;
   const reqBusy = new Set();
 
   function absorbRequests(payload) {
     if (!payload || typeof payload !== 'object') return;
+    const validMode = ['off', 'review', 'auto'].includes(payload.requestMode);
+    if (validMode) {
+      confirmedRequestMode = payload.requestMode;
+      requestModeOwner = null;
+    }
     requests = {
-      requestMode: ['off', 'review', 'auto'].includes(payload.requestMode) ? payload.requestMode : 'review',
+      requestMode: validMode ? payload.requestMode : 'review',
       twitch: payload.twitch || { connected: false },
       items: Array.isArray(payload.items) ? payload.items : [],
     };
@@ -2020,11 +2098,22 @@
   els.reqMode?.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-pm-req-mode]');
     if (!button || button.dataset.pmReqMode === requests.requestMode) return;
-    const previous = requests.requestMode;
+    const owner = {};
+    requestModeOwner = owner;
     requests.requestMode = button.dataset.pmReqMode;
     renderRequests();
     const result = await send('player:requests:mode', { mode: button.dataset.pmReqMode });
-    if (!result.ok) { requests.requestMode = previous; renderRequests(); toast(t('playerMode.toast.failed', { message: result.code || '' }), 'error'); }
+    // 更新的操作或伺服器確認值已接管；舊的失敗回覆不得蓋掉它。
+    if (requestModeOwner === owner) {
+      requestModeOwner = null;
+      if (!result.ok) {
+        requests.requestMode = confirmedRequestMode;
+        renderRequests();
+      } else if (result.requestMode === button.dataset.pmReqMode) {
+        confirmedRequestMode = result.requestMode;
+      }
+    }
+    if (!result.ok) toast(t('playerMode.toast.failed', { message: result.code || '' }), 'error');
   });
   // 單選鈕組：左右方向鍵換選項
   els.reqMode?.addEventListener('keydown', (event) => {
@@ -2070,6 +2159,7 @@
   window.PlayerMode = Object.freeze({
     isActive: () => mode === 'player',
     handlePanelPlayShortcut,
+    handleSeekShortcut,
     mode: () => mode,
     getAudioDiagnostics: () => ({
       playerAudioPaused: audio.paused,

@@ -12,7 +12,7 @@ assert.ok(start >= 0 && end > start);
 function setup() {
   const listeners = new Map();
   const timers = new Map();
-  const requests = [];
+  const requests = [], toasts = [];
   const card = { hidden: true };
   let buttons = [];
   let click;
@@ -28,7 +28,7 @@ function setup() {
       createElement: () => ({ dataset: {} }),
     },
     t: (key, values) => values?.name || key,
-    showToast() {},
+    showToast(...args) { toasts.push(args); },
     setTimeout(fn, ms) {
       assert.equal(ms, 4000);
       const id = Symbol();
@@ -43,7 +43,7 @@ function setup() {
   });
 
   return {
-    requests, timers, card,
+    requests, timers, card, toasts,
     connect: (connected = true) => listeners.get('connection-change')(connected),
     push: (list) => listeners.get('savedPlaylists:list')(list),
     get buttons() { return buttons; },
@@ -144,4 +144,60 @@ test('bad reconnect replies in any delivery order cannot erase a recently pushed
     assert.equal(ui.requests[0].event, 'savedPlaylists:load');
     assert.equal(ui.requests[0].data.id, pushed.id);
   }
+});
+
+test('a changed collection needs a fresh pair of taps after a push or reconnect', () => {
+  const original = { ...playlist, trackIds: ['a', 'b', 'c'] };
+  for (const update of [
+    { name: 'New name' },
+    { trackIds: ['a', 'b', 'c', 'd'] },
+    { trackIds: ['b', 'c'] },
+    { trackIds: ['c', 'a', 'b'] },
+    { trackIds: ['a', 'b', 'd'] },
+  ]) for (const reconnect of [false, true]) {
+    const ui = setup();
+    ui.push([original]);
+    ui.tap(ui.buttons[0]);
+    const changed = { ...original, ...update };
+    if (reconnect) {
+      ui.connect();
+      ui.requests.shift().ack([changed]);
+    } else ui.push([changed]);
+
+    assert.equal(ui.timers.size, 0);
+    assert.equal(ui.buttons[0].textContent, changed.name + ' · ' + changed.trackIds.length);
+    assert.deepEqual(ui.toasts, [['controller.collectionChanged', 'warning']]);
+    ui.tap(ui.buttons[0]);
+    assert.equal(ui.requests.length, 0);
+    assert.match(ui.buttons[0].className, / armed$/);
+    ui.tap(ui.buttons[0]);
+    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.requests[0].event, 'savedPlaylists:load');
+    assert.equal(ui.requests[0].data.id, original.id);
+    assert.equal(ui.timers.size, 0);
+  }
+});
+
+test('unrelated changes and equivalent snapshots preserve the original confirmation deadline', () => {
+  const ui = setup();
+  ui.push([playlist]);
+  ui.tap(ui.buttons[0]);
+  const [timer] = ui.timers.keys();
+  const same = { ...playlist, updatedAt: 42, trackIds: [...playlist.trackIds] };
+  ui.push([{ ...playlist, id: 'other' }, same]);
+  ui.connect();
+  ui.requests.shift().ack([same]);
+  assert.deepEqual([...ui.timers.keys()], [timer]);
+  assert.deepEqual(ui.toasts, []);
+  ui.tap(ui.buttons[0]);
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests[0].event, 'savedPlaylists:load');
+  assert.equal(ui.requests[0].data.id, playlist.id);
+});
+
+test('the changed collection warning is translated in all five locales', () => {
+  const { LOCALES, catalogs } = require('../public/js/i18n.js');
+  const messages = LOCALES.map((locale) => catalogs[locale]['controller.collectionChanged']);
+  assert.ok(messages.every((message) => message?.trim()));
+  assert.equal(new Set(messages).size, 5);
 });

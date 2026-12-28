@@ -189,3 +189,55 @@ test('missing audio progress may update separately, then source recovery removes
   assert.equal(changes.length, 2);
   assert.doesNotMatch(changes[1], /音檔遺失/);
 });
+
+function liveSearch(size) {
+  const { loadPlaylist } = require('./helpers/runtime-audit-fixtures');
+  const field = Object.assign(new EventTarget(), { value: '' });
+  const ui = loadPlaylist(undefined, { filterInput: field });
+  ui.state.playlist = Array.from({ length: size }, (_, i) => ({
+    id: String(i), title: (i % 2 ? '海風' : '風鈴') + i,
+  }));
+  ui.renderPlaylist();
+  let renders = 0;
+  Object.defineProperty(ui.dom.playlistFilterResult, 'textContent', {
+    set() { renders++; },
+  });
+  const event = (type, value, composing) => {
+    field.value = value;
+    field.dispatchEvent(Object.assign(new Event(type), { isComposing: composing }));
+  };
+  const visible = () => ui.dom.playlist.children.filter(row => !row.hidden).length;
+  return { event, visible, renders: () => renders };
+}
+
+test('live search keeps the painted queue while choosing IME candidates, then filters once', () => {
+  const f = liveSearch(2000);
+  f.event('compositionstart', '');
+  for (const draft of ['ㄏ', 'ㄏㄞ', '海', '海ㄈ', '海ㄈㄥ']) {
+    f.event('input', draft, false); // some input methods only send the composition lifecycle
+  }
+  assert.equal(f.visible(), 2000);
+  assert.equal(f.renders(), 0);
+  f.event('compositionend', '海風');
+  f.event('input', '海風', false); // Chromium may emit a trailing commit input
+  assert.equal(f.visible(), 1000);
+  assert.equal(f.renders(), 1);
+});
+
+test('live search still filters normal input immediately; canceled or unchanged input does not repaint', () => {
+  const f = liveSearch(4);
+  f.event('input', '風鈴', false);
+  assert.equal(f.visible(), 2);
+  f.event('input', 'か', true); // isComposing-only input before final input
+  assert.equal(f.visible(), 2);
+  f.event('input', '海', false);
+  assert.equal(f.visible(), 2);
+  f.event('compositionstart', '海');
+  f.event('input', '海ㄈ', true);
+  f.event('compositionend', '海'); // canceled: pre-composition value is restored
+  f.event('input', '海', false);
+  assert.equal(f.renders(), 2);
+  f.event('input', '', false);
+  assert.equal(f.visible(), 4);
+  assert.equal(f.renders(), 3);
+});

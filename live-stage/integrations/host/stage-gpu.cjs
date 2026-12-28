@@ -85,8 +85,18 @@ function reserve(){
  });
 }
 function send(packet){
- if(listening&&packet&&desk&&!desk.isDestroyed())desk.webContents.send('stage-playback',packet);
+ if(!listening||!packet||!desk||desk.isDestroyed())return;
+ if(!deskVersion&&(packet.type==='track'||packet.type==='wait'&&packet.idle)){
+   deskVersion=packet.type==='track'?packet.version:'standby';
+   if(pendingManualBlack){
+     pendingManualBlack=false;
+     desk.webContents.send('stage-playback',{type:'manual-black-handoff'});
+   }
+ }
+ desk.webContents.send('stage-playback',packet);
 }
+// Private to this running sidecar. Nothing is saved to the profile, URL, show or OBS.
+let deskVersion=null,pendingManualBlack=false;
 ipcMain.on('stage-listening',event=>{
  if(!desk||desk.isDestroyed()||event.sender!==desk.webContents||event.senderFrame!==desk.webContents.mainFrame||
    !event.senderFrame.url.startsWith(site+'/index.html?'))return;
@@ -125,6 +135,15 @@ ipcMain.handle('stage-transport',(event,action,seconds,version)=>{
    try{process.send({type:'transport',action,request,...target},err=>{if(err)finish(fail('主控台連線中斷。'))})}
    catch{finish(fail('主控台連線中斷。'))}
  });
+});
+// Only replace this trusted desk's document for a new, already received host version.
+ipcMain.handle('stage-track-reload-black',event=>{
+ if(!listening||quitting||!process.connected||!desk||desk.isDestroyed()||event.sender!==desk.webContents||
+    event.senderFrame!==desk.webContents.mainFrame||!event.senderFrame?.url.startsWith(site+'/index.html?')||
+    !deskVersion||!source||source.version===deskVersion||pendingManualBlack)return false;
+ pendingManualBlack=true;
+ try{desk.webContents.reload();return true}
+ catch{pendingManualBlack=false;return false}
 });
 function closeStage(){
  if(desk&&!desk.isDestroyed())desk.close();
@@ -360,7 +379,7 @@ app.whenReady().then(async()=>{
    if(!e.isMainFrame||e.isSameDocument)return;
    // The old renderer cannot accept new textures while the document reloads.
    // In-flight promises still own their slots until Electron releases them.
-   enabled=false;listening=false;generation++;pending=0;
+   deskVersion=null;enabled=false;listening=false;generation++;pending=0;
  });
  desk.webContents.on('render-process-gone',()=>app.quit());
  desk.webContents.on('will-navigate',(e,url)=>{

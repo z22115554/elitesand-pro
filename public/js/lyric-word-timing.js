@@ -470,9 +470,11 @@
     return { draft: cloneDraft(draft), next: 0, last: null, history: [], finished: false };
   }
   /** 敲一下：前 n 下是每個字的開頭；第 n+1 下是最後一個字的結尾。比上一下早的敲擊不算。 */
-  function tapStamp(state, t) {
-    if (state.finished || !finite(t)) return { accepted: false, reason: 'finished' };
-    if (state.last != null && t < state.last) return { accepted: false, reason: 'early' };
+  function tapStamp(state, rawTime) {
+    if (state.finished || !finite(rawTime)) return { accepted: false, reason: 'finished' };
+    // 排序和復原保留負偏移的先後；寫入草稿的時間不得早於零或微調後的行首。
+    const t = Math.max(0, rawTime);
+    if (state.last != null && (rawTime < state.last || t < state.draft.lineTime)) return { accepted: false, reason: 'early' };
     const n = state.draft.units.length;
     if (!n) return { accepted: false, reason: 'empty' };
     state.history.push({ draft: cloneDraft(state.draft), next: state.next, last: state.last });
@@ -483,10 +485,11 @@
       if (first) state.draft.lineTime = t;
       state.next += 1;
     } else {
-      state.draft.end = t;
+      // 負結尾沿用原本的 fallbackEnd，恰好零則是有效結尾。
+      state.draft.end = rawTime < 0 ? null : t;
       state.finished = true;
     }
-    state.last = t;
+    state.last = rawTime;
     return { accepted: true, first, finished: state.finished };
   }
   function tapUndo(state) {

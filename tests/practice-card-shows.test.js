@@ -208,6 +208,65 @@ test('song starting during OBS load or display preempts, ignores stale ACK, pres
   assert.equal((await m.submit(request('2'))).reason, 'shown');
 });
 
+test('connected OBS load timeout explains a paused queue, without resending, losing the card or settling twice',async()=>{
+  const outcomes=[], journalData=[];
+  const journal={load:()=>null,remove:()=>true,save:data=>{journalData.push(structuredClone(data));return true;}};
+  const {manager:m,starts,stops,calls,visible,advance}=fixture({journal});
+  assert.equal((await m.submit(request('1',{settle:ok=>outcomes.push(ok)}))).ok,true);
+  const id=m.snapshot().active.id;
+  advance(19999);assert.equal(m.snapshot().loadTimedOut,undefined);
+  advance(1);const paused=m.snapshot();
+  assert.equal(paused.reason,'paused');assert.equal(paused.loadTimedOut,true);assert.equal(paused.recovered,false);
+  assert.deepEqual(paused.queue.map(item=>item.id),[id]);assert.equal(paused.active,null);
+  starts[0].ready();advance(40000);
+  assert.equal(starts.length,1);assert.equal(stops.length,1);assert.deepEqual(visible,[]);assert.deepEqual(outcomes,[]);
+  m.action({action:'resume'});assert.equal(m.snapshot().loadTimedOut,undefined);
+  assert.equal(starts.length,2);assert.equal(m.snapshot().active.id,id);assert.equal(calls.length,1);
+  starts[0].ready();assert.deepEqual(visible,[]);
+  starts[1].ready();advance(7000);await Promise.resolve();
+  assert.equal(visible.length,1);assert.deepEqual(outcomes,[true]);
+  assert.ok(journalData.every(data=>!Object.hasOwn(data,'loadTimedOut')));
+});
+
+test('manual pause, offline, singing, removed cards and restarted channels are not classified as load timeouts',async()=>{
+  for(const op of ['pause','offline','singing','clear','remove','channel','disable']){
+    const {manager:m,state,advance}=fixture();
+    await m.submit(request()); const id=m.snapshot().active.id;
+    if(['clear','remove','channel','disable'].includes(op)){
+      advance(20000);assert.equal(m.snapshot().loadTimedOut,true);
+      if(op==='channel'){state.owner='twitch:77';m.tick();}
+      else if(op==='disable')m.update({enabled:false});
+      else m.action({action:op,id});
+    } else {
+      if(op==='pause')m.action({action:'pause'});
+      if(op==='offline')state.online=false;
+      if(op==='singing')state.playing=true;
+      advance(25000);assert.equal(m.snapshot().reason,op==='pause'?'paused':op);
+    }
+    assert.equal(m.snapshot().loadTimedOut,undefined,op);
+  }
+});
+
+test('the timeout guidance names the existing resume control in all five languages and logs only its fixed stage',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+  const lang=read('public/js/i18n.js');
+  const row=key=>{
+    const line=lang.split('\n').find(s=>s.includes("'practice.cards.shows."+key+"':"));
+    assert.ok(line,key);return JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1));
+  };
+  const hint=row('loadTimedOut'),buttons=row('resume');
+  assert.equal(hint.length,5); for(let i=0;i<5;i++){
+    assert.ok(hint[i].includes('20')); assert.ok(hint[i].includes('OBS')); assert.ok(hint[i].includes(buttons[i]));
+  }
+  const renderer=read('public/js/app-practice-cards.js');
+  assert.match(renderer,/next\.paused && next\.loadTimedOut \? 'shows\.loadTimedOut' : 'shows\.hint'/);
+  const service=read('server/services/practice-card-shows.js');
+  const branch=service.slice(service.indexOf('loadTimeoutId = active.item.id;'),service.indexOf("if (reason() === 'ready')"));
+  assert.deepEqual(branch.split('\n').filter(line=>line.includes('log.warn')).map(line=>line.trim()),
+    ["log.warn('OBS 練唱來源在 20 秒內未確認秀卡載入，已暫停佇列。');"]);
+});
+
 test('manual approval cannot override a pause or a missing source, clear refunds, identity changes cancel admission', async () => {
   const { manager:m, starts, state, advance } = fixture({confirm:true});
   const decisions = [];
@@ -581,4 +640,299 @@ test('a host presentation releases the audience stage when its last original OBS
     assert.deepEqual(f.settled,[true]);assert.equal(shows.countShows(0,state.now+1),1);
     assert.equal(f.stops.filter(x=>x===session).length,order==='offline-start'?0:1);
   }
+});
+
+test('a normal audience card with a missing required autograph does not pause other shows', {
+  skip:!process.getBuiltinModule?.('node:sqlite'),
+}, async t=>{
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm'),express=require('express');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'card-ink-fixture-'));
+  const {createPracticeCards}=require('../server/services/practice-cards');
+  const {createPublisher,editions}=require('../server/services/practice-card-drops');
+  const {mountPracticeCardRoutes}=require('../server/routes/practice-cards');
+  const {install}=require('../server/services/practice-card-twitch');
+  const {createWorker}=await import('../cloudflare/cards-worker/src/index.mjs');
+  const db=new (process.getBuiltinModule('node:sqlite').DatabaseSync)(':memory:');
+  const store=createPracticeCards({dir:path.join(dir,'album'),random:()=>.08});
+  t.after(()=>{store.close();db.close();fs.rmSync(dir,{recursive:true,force:true})});
+  db.exec(fs.readFileSync(path.join(__dirname,'../cloudflare/cards-worker/schema.sql'),'utf8'));
+  const prints=new Map();
+  const env={CARD_SIGNING_KEY:'fixture-only-'.repeat(4),
+    DB:{prepare(query){const stmt=db.prepare(query);return {bind(...args){return {
+      first:()=>stmt.get(...args),run:()=>stmt.run(...args)}}}}},
+    ART:{head:async(key)=>prints.has(key),put:async(key,bytes)=>prints.set(key,bytes),
+      get:async(key)=>prints.has(key)?{json:async()=>JSON.parse(new TextDecoder().decode(prints.get(key)))}:null},
+  };
+  const worker=createWorker(()=> 'twitch:42',()=>{},()=>{});
+  const endpoint='https://cards.example';
+  let clock=Date.now();
+  const publisher=createPublisher({endpoint,clientId:'test',now:()=>clock,request:async(url,init)=>{
+    if(url.startsWith(endpoint+'/'))return worker.fetch(new Request(url,init),env);
+    return Response.json({device:{device_code:'fixture',user_code:'FIXTURE',expires_in:300},
+      token:{access_token:'fixture-token'},validate:{user_id:'42',client_id:'test',login:'fixture',expires_in:600}}
+      [url.split('/').pop()]);
+  }});
+  await publisher.handle('bind');clock+=6000;await publisher.handle('bind');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6jyFcAAAAASUVORK5CYII=','base64');
+  const ink=Buffer.from(png);ink.writeUInt32BE(600,16);ink.writeUInt32BE(180,20);
+  const {assetId}=store.putAsset(png,'image/png'),autographId=store.putAsset(ink,'image/png').assetId;
+  const signed=store.saveProfile({name:'Signed',assetId,autographId});
+  const unsigned=store.saveProfile({name:'Unsigned',assetId});
+  const award=(p,song)=>{store.update({enabled:true,profileId:p.id});
+    return store.open(store.issue({eventId:song,song,result:{source:'mic',scope:{type:'full'},score:96}}).card.id)};
+  const first=award(signed,'Signed performance'),second=award(unsigned,'Unsigned performance');
+  const webp=(w,h)=>{const b=Buffer.alloc(30);b.write('RIFF');b.writeUInt32LE(22,4);b.write('WEBPVP8 ',8);
+    b.writeUInt32LE(10,16);b.set([157,1,42],23);b.writeUInt16LE(w,26);b.writeUInt16LE(h,28);return b.toString('base64')};
+  const post=async(route,body)=>{const response=await worker.fetch(new Request(endpoint+'/v1/'+route,{
+    method:'POST',headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)}),env);
+    assert.equal(response.status,200);return response.json()};
+  async function publish(card,guest){
+    const art={print:webp(720,1040),depth:webp(144,208),...(card.portrait.autographId?{stamp:webp(400,120)}:{})};
+    const {url}=await publisher.handle('publish',{id:card.id,minutes:5,
+      materials:Object.fromEntries(editions(card).map(spec=>[spec.seriesId,art]))},store);
+    const receipt=await post('drops/'+new URL(url).searchParams.get('drop')+'/claim',{guest});
+    const ticket=await post('show/code',{payload:receipt.payload,signature:receipt.signature});
+    return {receipt,ticket};
+  }
+  const missing=await publish(first,'1'.repeat(32)),good=await publish(second,'2'.repeat(32));
+  assert.equal(store.showCard({spec:missing.receipt.payload.spec,art:true}).portrait.autographId,autographId);
+  fs.unlinkSync(store.assetPath(autographId)); // only the disposable synthetic historical ink file
+  const app=express();app.use(express.json());mountPracticeCardRoutes(app,()=>store,publisher);
+  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+
+  // The shipped renderer is real; only browser drawing, image decoding and
+  // animation frames are simulated. The missing file is an actual HTTP 404.
+  class N {
+    width=300;height=150;children=[];dataset={};style={setProperty(){},removeProperty(){}};
+    classList={toggle(){},add(){},remove(){}};
+    addEventListener(){}removeEventListener(){}append(...c){this.children.push(...c)}
+    replaceChildren(...c){this.children=c}appendChild(c){this.append(c);return c}
+    getBoundingClientRect(){return {x:0,y:0,width:320,height:448}}
+    getContext(type){if(type!=='2d')return null;const gradient=()=>({addColorStop(){}});
+      return this.context ||= new Proxy({canvas:this,drawImage(){},clearRect(){},setTransform(){},
+        getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4).fill(255)}),
+        createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4).fill(255)}),
+        measureText:s=>({width:String(s).length*9}),createLinearGradient:gradient,
+        createRadialGradient:gradient,createConicGradient:gradient,createPattern:()=>({setTransform(){}}),
+      },{get:(target,key)=>key in target?target[key]:()=>{}})}
+  }
+  const create=()=>new N(),document={createElement:create,createElementNS:create,documentElement:create(),body:create(),
+    fonts:{load:async()=>[],ready:Promise.resolve()},addEventListener(){},removeEventListener(){}};
+  const context={document,Blob,URL,performance:{now:()=>clock},crypto,devicePixelRatio:1,
+    innerWidth:1920,innerHeight:1080,navigator:{userAgent:'fixture'},setTimeout,clearTimeout,
+    requestAnimationFrame(){return 1},cancelAnimationFrame(){},addEventListener(){},removeEventListener(){},
+    matchMedia:()=>({matches:false}),console:{log(){},error(){},warn(){}},Path2D:class{rect(){}},DOMMatrix:class{},
+    Image:class{width=16;height=16;naturalWidth=16;naturalHeight=16;
+      set src(_){if(this.onload)queueMicrotask(()=>this.onload())}async decode(){}}};
+  context.window=context.self=context;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/vendor/practice-cards/card-engine.js'),'utf8'),context);
+  const engine=context.PracticeCardEngine;
+  const reads=[],assetReads=[],starts=[],presents=[],loads=[],errors=[],decisions=[];
+  const asset=id=>{
+    const task=(async()=>{const res=await fetch('http://127.0.0.1:'+server.address().port+'/practice-cards/portrait/'+encodeURIComponent(id));
+      reads.push([id,res.status]);if(!res.ok)throw Error('無法讀取收藏立繪');return res.blob()})();
+    assetReads.push(task);return task;
+  };
+  const io={to:()=>({emit(_event,data){if(data?.message?.kind==='stop')engine.unmountTheatre()}})};
+  const ctx={playState:{}};
+  const shows=attachShows(io,ctx,publisher,()=>store,deps=>createCardShows({
+    ...deps,now:()=>clock,schedule:()=>null,cancel(){},initial:{enabled:true,confirm:false,trigger:'both',globalSeconds:0,personalSeconds:0},
+  }));
+  t.after(()=>shows.dispose());
+  shows.connect({timeout(){return this},emit(_event,{message},ack){
+    if(message.kind==='start'){
+      starts.push(message.card.spec.song);
+      engine.mountTheatre(Object.fromEntries(['root','stage','sparkCanvas','mount','stamp','case'].map(key=>[key,create()])),{isObs:true});
+      loads.push(engine.receiveObs(message,asset,()=>ack(null,true)).catch(e=>errors.push(e.message)));
+    } else if(message.kind==='present')presents.push(message.session);
+  }});
+  const twitch={auth:{userId:'42'},seenRedemptions:new Map(),rewardSubscriptionReady:true,
+    rewardSettings:{title:'點歌',rewardId:'fixture-song'},
+    requireRedemptionAuthorization:async()=>{},helix:async(_url,{method})=>Response.json({data:method==='GET'?[]:[{id:'dedicated'}]}),
+    async updateRewardRedemptionStatus({id},status){decisions.push([id,status]);return {confirmed:true,status}},
+    setChatInterceptor(fn){this.chatInterceptor=fn},addRedemptionInterceptor(fn){this.redeem=fn}};
+  const bridge=install(twitch,{shows,directory:path.join(dir,'reward')});
+  t.after(()=>bridge.shutdown());
+  assert((await bridge.create({title:shows.settings().rewardTitle,cost:100})).ok);
+  const event=(id,userId,code)=>({id,status:'UNFULFILLED',broadcaster_user_id:'42',user_id:userId,
+    reward:{id:'dedicated',title:shows.settings().rewardTitle},user_input:code,user_name:'Fixture'});
+  const broken=event('missing-ink','1',missing.ticket.code);
+  assert.equal(await twitch.redeem(broken),true);
+  await Promise.all([...loads]);
+  await Promise.allSettled([...assetReads]);
+  clock+=20001;shows.tick();await bridge.sync();
+  if(shows.snapshot().paused){
+    assert.deepEqual(Object.fromEntries(reads),{[assetId]:200,[autographId]:404});
+    assert.deepEqual(starts,['Signed performance']);assert.deepEqual(presents,[]);
+    assert.deepEqual(errors,['無法讀取收藏立繪']);assert.deepEqual(decisions,[]);
+  }
+  assert.equal(shows.snapshot().paused,false,'a known missing autograph must not pause the OBS queue');
+  assert.deepEqual(starts,[]);
+  assert.deepEqual(decisions,[['missing-ink','CANCELED']]);
+  await twitch.redeem(broken);assert.equal(decisions.length,1);
+  assert.equal(await twitch.redeem(event('unsigned-good','2',good.ticket.code)),true);
+  await Promise.all([...loads]);
+  assert.deepEqual(starts,['Unsigned performance']);assert.equal(presents.length,1,JSON.stringify({errors,reads}));
+  assert.deepEqual(errors,[]);assert.deepEqual(reads,[[assetId,200]]);
+  clock+=7000;shows.tick();await bridge.sync();
+  assert.deepEqual(decisions,[['missing-ink','CANCELED'],['unsigned-good','FULFILLED']]);
+  assert.deepEqual(store.get(first.id),first);assert.deepEqual(store.get(second.id),second);
+  assert.equal(store.putAsset(ink,'image/png').assetId,autographId);
+  assert.equal(store.showCard({spec:missing.receipt.payload.spec,art:true}).portrait.autographId,autographId);
+  // An independent legitimately signed card still receives a fresh show;
+  // fixing a missing file does not automatically replay the old refund.
+  const third=await publish(award(signed,'Intact signed performance'),'3'.repeat(32));
+  assert.equal(await twitch.redeem(event('signed-good','3',third.ticket.code)),true);
+  await Promise.all([...loads]);
+  assert.deepEqual(starts,['Unsigned performance','Intact signed performance']);
+  assert.equal(presents.length,2);assert(reads.some(([id,status])=>id===autographId&&status===200));
+  clock+=7000;shows.tick();await bridge.sync();
+  assert.deepEqual(decisions,[['missing-ink','CANCELED'],['unsigned-good','FULFILLED'],['signed-good','FULFILLED']]);
+});
+
+const fs = require('node:fs'),path = require('node:path'),os = require('node:os');
+
+const runtime = fs.mkdtempSync(path.join(os.tmpdir(),'show-approval-'));
+
+for(const k of ['DATA','AI_DATA','DOWNLOADS','LOGS'])process.env['ELITESAND_'+k+'_DIR']=path.join(runtime,k.toLowerCase());
+
+test.after(()=>fs.rmSync(runtime,{recursive:true,force:true}));
+
+const http=require('node:http'),{once}=require('node:events');
+
+const {Server}=require('socket.io'),{io:client}=require(path.join(path.dirname(require.resolve('socket.io')),'../client-dist/socket.io.js'));
+
+const {ROOM,EVENT}=require('../server/services/practice-overlay');
+
+const {CONTROL_ROOM}=require('../server/utils/socket-broadcast');
+
+async function approvalFixture(t,{confirm=false,sources=2}={}){
+  const server=http.createServer(),io=new Server(server,{serveClient:false}),clients=[],ctx={playState:{}};
+  let clock=1000,redemptions=0,saveOK=true;const decisions=[],events=[];
+  const store=()=>({summary:()=>({settings:{}}),showCard:r=>r});
+  const shows=attachShows(io,ctx,{owner:()=> 'twitch:42',redeem:async()=>({
+    spec:{source:'audience',sample:false,mintId:String(++redemptions).repeat(32),grade:'UR',song:'Synthetic show'}
+  })},store,deps=>createCardShows({...deps,initial:{enabled:true,confirm,trigger:'both',globalSeconds:0,personalSeconds:0,once:false},
+    save:()=>saveOK,now:()=>clock,schedule:()=>null,cancel(){}}));
+  t.after(async()=>{clients.forEach(c=>c.disconnect());await shows.dispose();await new Promise(resolve=>io.close(resolve))});
+  io.on('connection',socket=>{
+    if(socket.handshake.auth.source){socket.join(ROOM);shows.connect(socket);socket.on('disconnect',()=>shows.disconnect(socket))}
+    else{socket.clientType='controller';socket.join(CONTROL_ROOM);registerPracticeCards(io,socket,store,shows)}
+    socket.on('fixture:barrier',ack=>ack(true));
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  for(const source of [false,...Array(sources).fill(true)]){
+    const c=client('ws://127.0.0.1:'+server.address().port,{autoConnect:false,transports:['websocket'],forceNew:true,reconnection:false,auth:{source}});
+    clients.push(c);const connected=once(c,'connect');c.connect();await connected;
+  }
+  const [panel,...sourceClients]=clients;
+  for(const [i,source] of sourceClients.entries()){
+    source.on(EVENT,(data,ack)=>{if(data.type==='card-show')events.push({message:data.message,ack,i,source})});
+  }
+  const wait=async pred=>{
+    const end=Date.now()+1500;
+    while(!pred()&&Date.now()<end)await new Promise(r=>setImmediate(r));
+    assert.ok(pred(),'synthetic source did not receive the expected event');
+  };
+  const find=(kind,i)=>events.filter(e=>e.message.kind===kind&&(i===undefined||e.i===i));
+  const rpc=(action,payload={})=>panel.timeout(2500).emitWithAck('practice-card:'+action,payload);
+  const submit=(id,code)=>shows.submit({source:'points',channelId:'42',userId:String(id),code,displayName:'Fixture',settle:ok=>decisions.push([id,ok])});
+  async function ack(event){event.ack(true);assert.equal(await event.source.timeout(2500).emitWithAck('fixture:barrier'),true)}
+  function advance(ms){clock+=ms;shows.tick()}
+  return {shows,rpc,submit,ack,advance,elapse:ms=>{clock+=ms},find,wait,decisions,redemptions:()=>redemptions,blockSave:()=>{saveOK=false},ctx};
+}
+
+test('switching to required approval must not expose an auto-approved card still awaiting OBS', {timeout:10000},async t=>{
+  const f=await approvalFixture(t);
+  assert.equal((await f.submit(1,'ABCD2345')).ok,true);
+  await f.wait(()=>f.find('start').length===2);
+  const first=f.find('start',0)[0],late=f.find('start',1)[0];
+  const before=(await f.rpc('show-state')).data;
+  assert.equal(before.active.awaitingObs,true);
+  const id=before.active.id;
+  await f.submit(2,'BCDE2345');
+  const secondId=(await f.rpc('show-state')).data.queue[0].id;
+  const changed=await f.rpc('show-update',{confirm:true});
+  assert.equal(changed.ok,true);
+  await f.ack(first);
+  const after=(await f.rpc('show-state')).data;
+  if(after.active&&!after.active.awaitingObs){
+    await f.wait(()=>f.find('present',0).length===1);
+    t.diagnostic('old auto-approved card was actually presented after require-approval was enabled');
+  }
+  assert.equal(after.active,null,'an unshown old auto-approved card must return to approval queue');
+  assert.deepEqual(after.queue.map(x=>[x.id,x.approved]),[[id,false],[secondId,false]]);
+  await f.wait(()=>f.find('stop').length===2);
+  assert(f.find('stop').every(e=>e.message.session===first.message.session));
+  assert.deepEqual(f.find('present'),[]);
+  assert.deepEqual(f.decisions,[]);
+  const approved=await f.rpc('show-action',{action:'approve',id});
+  assert.equal(approved.ok,true);
+  await f.wait(()=>f.find('start').length===4);
+  const second=f.find('start',0)[1],secondOther=f.find('start',1)[1];
+  assert.notEqual(second.message.session,first.message.session);
+  await f.ack(late);assert.deepEqual(f.find('present'),[]);
+  await f.ack(second);await f.ack(secondOther);
+  await f.wait(()=>f.find('present').length===2);
+  assert(f.find('present').every(e=>e.message.session===second.message.session));
+  f.advance(7000);await Promise.resolve();
+  assert.deepEqual(f.decisions,[[1,true]]);
+  assert.equal(f.redemptions(),2);
+  assert.deepEqual((await f.rpc('show-state')).data.queue.map(x=>[x.id,x.approved]),[[secondId,false]]);
+  // Explicit removal, not the approval transition, refunds the unshown second item.
+  assert.equal((await f.rpc('show-action',{action:'remove',id:secondId})).ok,true);
+  await Promise.resolve();assert.deepEqual(f.decisions,[[1,true],[2,false]]);
+});
+
+test('switching to required approval leaves a card already seen on air undisturbed',{timeout:10000},async t=>{
+  const f=await approvalFixture(t);
+  assert.equal((await f.submit(1,'ABCD2345')).ok,true);
+  await f.wait(()=>f.find('start').length===2);await f.ack(f.find('start',0)[0]);
+  await f.wait(()=>f.find('present',0).length===1);
+  const active=(await f.rpc('show-state')).data.active;
+  assert.ok(active&&!active.awaitingObs);
+  assert.equal((await f.submit(2,'BCDE2345')).ok,true);
+  const result=await f.rpc('show-update',{confirm:true});
+  assert.equal(result.ok,true);
+  assert.equal(result.data.active.id,active.id);
+  assert.equal(result.data.queue[0].approved,false);
+  assert.equal(f.find('stop').length,0);
+  // A second original source can finish loading this already presented session.
+  await f.ack(f.find('start',1)[0]);await f.wait(()=>f.find('present',1).length===1);
+  f.advance(7000);await Promise.resolve();
+  assert.deepEqual(f.decisions,[[1,true]]);
+  assert.equal(f.find('start').length,2);
+  assert.equal((await f.rpc('show-state')).data.queue[0].approved,false);
+});
+
+test('approval transition preserves expired load pause, save rejection and existing confirm-off behavior',{timeout:15000},async t=>{
+  const due=await approvalFixture(t,{sources:1});
+  await due.submit(1,'ABCD2345');await due.wait(()=>due.find('start').length===1);
+  const first=due.find('start')[0],id=(await due.rpc('show-state')).data.active.id;
+  due.elapse(20000);
+  const changed=await due.rpc('show-update',{confirm:true});
+  assert.equal(changed.ok,true);
+  assert.equal(changed.data.paused,true,'the already-due load timeout must still pause');
+  assert.deepEqual(changed.data.queue.map(x=>[x.id,x.approved]),[[id,false]]);
+  await due.ack(first);assert.deepEqual(due.find('present'),[]);
+  const off=await due.rpc('show-update',{confirm:false});
+  assert.equal(off.data.queue[0].approved,false,'disabling approval still does not auto-approve a waiting item');
+  await due.rpc('show-action',{action:'approve',id});
+  assert.equal(due.find('start').length,1,'manual approval still cannot override the timeout pause');
+  await due.rpc('show-action',{action:'resume'});
+  await due.wait(()=>due.find('start').length===2);
+  await due.ack(due.find('start')[1]);await due.wait(()=>due.find('present').length===1);
+  due.advance(7000);await Promise.resolve();
+  assert.deepEqual(due.decisions,[[1,true]]);assert.equal(due.redemptions(),1);
+
+  const failed=await approvalFixture(t,{sources:1});
+  await failed.submit(1,'ABCD2345');await failed.wait(()=>failed.find('start').length===1);
+  failed.blockSave();
+  assert.equal((await failed.rpc('show-update',{confirm:true})).ok,false);
+  assert.equal((await failed.rpc('show-state')).data.settings.confirm,false);
+  await failed.ack(failed.find('start')[0]);await failed.wait(()=>failed.find('present').length===1);
+  failed.advance(7000);await Promise.resolve();
+  assert.deepEqual(failed.decisions,[[1,true]]);
+  assert.equal(failed.redemptions(),1);
 });

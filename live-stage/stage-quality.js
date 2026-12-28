@@ -49,7 +49,9 @@ globalThis.StageQuality=(()=>{
    if(!on){watch.from=0;watch.slow=0;watch.on=null;return null}
    if(watch.on!==on){watch.on=on;watch.rest=now+3;watch.from=0;watch.slow=0}
    if(now<watch.rest)return null;
-   if(!watch.from||now-watch.last>1){watch.from=watch.last=now;watch.frames=0;return null}
+   // A hidden or held picture may deliver no samples for a while. Do not
+   // carry pre-gap slow readings into a new continuous measurement.
+   if(!watch.from||now-watch.last>1){watch.from=watch.last=now;watch.frames=watch.slow=0;return null}
    watch.last=now;watch.frames++;
    const span=now-watch.from;
    if(span<.5)return null;

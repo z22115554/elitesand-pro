@@ -189,3 +189,130 @@ test('cancel or rejection keeps both collections and never clears the current se
   assert.equal(f.f.savedPlaylists.length, 2);
   assert.deepEqual(f.notices, [['failure', 'error']]);
 });
+
+test('playlist picker stays open for its own captured scrolls, but still dismisses on outside interaction', () => {
+  const closeStart = source.indexOf('  function closePlaylistPopover()');
+  const openStart = source.indexOf('  function openPlaylistPopover(', closeStart);
+  const eventsStart = source.indexOf("  document.addEventListener('pointerdown'", openStart);
+  const eventsEnd = source.indexOf('  if (chipsEl)', eventsStart);
+  assert.ok(closeStart >= 0 && openStart > closeStart && eventsStart > openStart && eventsEnd > eventsStart);
+  const body = source.slice(closeStart, openStart) + source.slice(eventsStart, eventsEnd);
+  const cases = [
+    ['picker scroll', 'scroll', 'picker', true],
+    ['descendant scroll', 'scroll', 'child', true],
+    ['library scroll', 'scroll', 'library', false],
+    ['document scroll', 'scroll', 'document', false],
+    ['non-Node/window scroll', 'scroll', 'window', false],
+    ['null scroll target', 'scroll', 'null', false],
+    ['Escape', 'keydown', 'document', false],
+    ['outside pointer', 'pointerdown', 'library', false],
+    ['inside pointer', 'pointerdown', 'child', true],
+    ['anchor pointer', 'pointerdown', 'anchor', true],
+    ['other key', 'keydown', 'document', true],
+    ['no picker', 'scroll', 'library', false],
+    ['no picker/window', 'scroll', 'window', false],
+  ];
+  const actual = [];
+  for (const [name, type, targetName, keep] of cases) {
+    class FixtureNode {
+      constructor(id, parent = null) { this.id = id; this.parent = parent; }
+      contains(target) {
+        if (!(target instanceof FixtureNode)) throw new TypeError('expected a Node');
+        for (let node = target; node; node = node.parent) if (node === this) return true;
+        return false;
+      }
+      closest(selector) { return this.id === 'anchor' && selector === '.lib-playlist-add' ? this : null; }
+    }
+    const document = new FixtureNode('document');
+    const picker = new FixtureNode('picker', document);
+    const targets = {
+      document, picker, child: new FixtureNode('child', picker),
+      library: new FixtureNode('library', document),
+      anchor: new FixtureNode('anchor', document), window: {}, null: null,
+    };
+    const events = new Map();
+    document.addEventListener = (type, handler, capture) => events.set(type, { handler, capture });
+    let removed = 0;
+    picker.remove = () => { removed++; };
+    const initial = name.startsWith('no picker') ? null : picker;
+    const ctx = { document, Node: FixtureNode, playlistPopover: initial };
+    vm.runInNewContext(body, ctx);
+    assert.equal(events.get('scroll').capture, true);
+    events.get(type).handler({ target: targets[targetName], key: name === 'other key' ? 'Enter' : 'Escape' });
+    actual.push([name, ctx.playlistPopover === picker, removed]);
+  }
+  assert.deepEqual(actual, cases.map(([name, , , keep]) => [name, keep, !keep && !name.startsWith('no picker') ? 1 : 0]));
+});
+
+test('playlist picker fits its measured content within viewport edges, flipping up when needed', () => {
+  const start = source.indexOf('  function openPlaylistPopover(');
+  const pos = source.indexOf('    const rect = anchor.getBoundingClientRect();', start);
+  const end = source.indexOf('    playlistPopover = pop;', pos);
+  assert.ok(start >= 0 && pos > start && end > pos);
+  const cssRule = fs.readFileSync(path.join(__dirname, '../public/css/panel.css'), 'utf8')
+    .match(/^\.lib-playlist-popover\s*\{([^}]+)\}/m)?.[1];
+  const baseCss = fs.readFileSync(path.join(__dirname, '../public/css/base.css'), 'utf8');
+  assert.ok(cssRule && /position:\s*fixed/.test(cssRule));
+  // CSS dimensions include padding and border in this panel; do not assume content-box sizing.
+  assert.ok(/\*\s*\{\s*box-sizing:\s*border-box;\s*\}/.test(baseCss));
+  assert.ok(!/box-sizing:\s*content-box/.test(cssRule));
+  const cssWidth = Number(cssRule.match(/(?:^|;)\s*width:\s*(\d+)px/)?.[1]);
+  const cssMaxHeight = Number(cssRule.match(/(?:^|;)\s*max-height:\s*(\d+)px/)?.[1]);
+  assert.ok(cssWidth > 0 && cssMaxHeight > 0 && /overflow-y:\s*auto/.test(cssRule));
+  const cases = [
+    // name, viewport w/h, anchor top/bottom/right, natural picker height, expected x/y
+    ['ordinary', 1280, 720, 250, 280, 900, 110, 680, 286],
+    ['short picker at bottom edge', 1280, 720, 680, 709, 1000, 82, 780, 592],
+    ['long picker at bottom edge', 1280, 720, 675, 705, 1200, 650, 980, 389],
+    ['right edge', 800, 600, 140, 174, 818, 80, 572, 180],
+    ['left edge', 800, 600, 140, 174, 35, 50, 8, 180],
+    ['neither side fits', 800, 380, 173, 208, 700, 650, 480, 8],
+    ['short synthetic viewport', 800, 180, 72, 102, 700, 650, 480, 8],
+    ['narrow synthetic viewport', 200, 500, 100, 132, 190, 94, 8, 138],
+    ['fractional anchor', 1024, 768, 137.4, 169.2, 710.4, 80, 490, 175],
+  ];
+  const observed = [];
+  for (const [name, vw, vh, top, bottom, right, naturalHeight] of cases) {
+    let mounted = false;
+    const style = {};
+    const pop = {
+      style,
+      getBoundingClientRect() {
+        assert.ok(mounted, 'measure the mounted picker');
+        return {
+          width: Math.min(cssWidth, parseFloat(style.maxWidth) || Infinity),
+          height: Math.min(cssMaxHeight, parseFloat(style.maxHeight) || Infinity, naturalHeight),
+        };
+      },
+    };
+    const anchor = { getBoundingClientRect: () => ({ top, bottom, right }) };
+    const document = {
+      documentElement: { clientWidth: vw, clientHeight: vh },
+      body: { appendChild(el) { assert.equal(el, pop); mounted = true; } },
+    };
+    vm.runInNewContext(source.slice(pos, end), { pop, anchor, document });
+    const { width, height } = pop.getBoundingClientRect();
+    const x = parseFloat(style.left), y = parseFloat(style.top);
+    observed.push([name, x, y, x >= 0 && y >= 0 && x + width <= vw && y + height <= vh]);
+  }
+  assert.deepEqual(observed, cases.map(([name, , , , , , , x, y]) => [name, x, y, true]));
+});
+
+test('resizing dismisses a picker before forcing a virtual window refresh and still refreshes with no picker', () => {
+  const close = source.indexOf('  function closePlaylistPopover()');
+  const open = source.indexOf('  function openPlaylistPopover(', close);
+  const start = source.indexOf("  window.addEventListener('resize',", 0);
+  const end = source.indexOf('  function openEditDialog(', start);
+  assert.ok(close >= 0 && open > close && start >= 0 && end > start);
+  let resize;
+  const calls = [];
+  const c = {
+    window: { addEventListener(name, handler) { if (name === 'resize') resize = handler; } },
+    playlistPopover: { remove() { calls.push('close'); } },
+    scheduleVirtualRender(force) { calls.push(['render', force, c.playlistPopover === null]); },
+  };
+  vm.runInNewContext(source.slice(close, open) + source.slice(start, end), c);
+  resize();
+  resize();
+  assert.deepEqual(calls, ['close', ['render', true, true], ['render', true, true]]);
+});

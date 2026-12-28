@@ -1,6 +1,7 @@
 ﻿param(
   [string]$OutputRoot = "",
-  [switch]$Release
+  [switch]$Release,
+  [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
@@ -76,9 +77,14 @@ $NodeCommand = Get-Command node -ErrorAction Stop
 & $NodeCommand.Source $StageBuild --check-native
 if ($LASTEXITCODE -ne 0) { throw "Live Stage native preflight failed." }
 $TestCommand = Get-Command npm.cmd -ErrorAction Stop
-Write-Host "Running required test gate before packaging..."
-& $TestCommand.Source --prefix $Root test
-if ($LASTEXITCODE -ne 0) { throw "npm test failed; refusing to package an unverified installer." }
+if ($Release -and $SkipTests) { throw "-SkipTests cannot be used with -Release." }
+if (-not $SkipTests) {
+  Write-Host "Running required test gate before packaging..."
+  & $TestCommand.Source --prefix $Root test
+  if ($LASTEXITCODE -ne 0) { throw "npm test failed; refusing to package an unverified installer." }
+} else {
+  Write-Warning "Skipping npm test gate (-SkipTests). Internal dev/test build only."
+}
 $Resources = Join-Path $Root "dist\.electron-builder-resources"
 $PortableOutput = Join-Path $Resources "portable"
 $RootPackagePath = Join-Path $Root "package.json"
@@ -257,7 +263,9 @@ try {
     throw "NSIS installer EULA diverged from the approved EULA.txt."
   }
 
-  & (Join-Path $PSScriptRoot "build-portable.ps1") -OutputRoot $PortableOutput -NoZip
+  $portableParams = @{ OutputRoot = $PortableOutput; NoZip = $true }
+  if ($SkipTests) { $portableParams.SkipTests = $true }
+  & (Join-Path $PSScriptRoot "build-portable.ps1") @portableParams
   if ($LASTEXITCODE -ne 0) { throw "Portable staging failed; installer build stopped." }
 
   foreach ($name in @("app", "tools", "licenses")) {

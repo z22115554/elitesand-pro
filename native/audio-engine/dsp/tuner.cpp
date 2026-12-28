@@ -44,7 +44,7 @@ void Tuner::prepare(double sampleRate) {
     stride_ = std::max(1, static_cast<int>(std::lround(fs_ / 48000.0)));
     ahead_ = static_cast<int>(0.005 * fs_);
     need_ = ahead_ + (win_ / 2 + 4) * dec_ + 1;
-    fadeLen_ = std::max(1, static_cast<int>(kFadeSeconds * fs_));
+    fadeLen_ = std::max(1, 2 * look_);
     warmLen_ = static_cast<int>(kWarmSeconds * fs_);
 
     std::int64_t size = 1024;
@@ -106,7 +106,7 @@ void Tuner::reset() noexcept {
     activeMode_ = mode_.load(std::memory_order_acquire);
     tuned_ = running_ = activeMode_ != 0;
     warm_ = warmLen_;
-    fade_ = fadeLen_;
+    mix_ = tuned_ ? fadeLen_ : 0;
     latency_.store(tuned_ ? look_ : 0, std::memory_order_release);
     resetCore();
 }
@@ -121,32 +121,36 @@ void Tuner::process(float* io, int n, const TuneSong& song) noexcept {
     activeHold_ = hold_.load(std::memory_order_acquire);
     const bool on = wanted != 0;
     if (on) activeMode_ = wanted;  // 關閉時沿用原本的力道，直到淡出結束
-    if (!on && !tuned_ && !running_ && fade_ == fadeLen_) return;  // 關閉：完全不碰聲音
+    if (!on && !running_) return;
     if (on && !running_) {
         resetCore();
         running_ = true;
         warm_ = 0;
     }
-    if (!on && !tuned_) running_ = false;  // 暖機途中又關掉
 
+    // 兩路相差 look_。關閉時若直接回原聲，會跳過延遲裡的短音。
+    // 讓原聲和修音交疊兩倍延遲，時間軸上的每個樣本至少有一路保留。
+    // 開啟時不會跳過樣本，用較短的淡化。中途反悔就從當前比例折返。
     const std::int64_t start = n_;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n && (on || mix_ > 0); ++i) {
         const float dry = io[i];
-        const float wet = running_ ? tick(dry, song, start) : 0.0f;
-        if (running_ && warm_ < warmLen_) ++warm_;
-        if (tuned_ != on && (!on || warm_ >= warmLen_)) {
-            if (--fade_ <= 0) {
-                fade_ = 0;
-                tuned_ = on;
-                latency_.store(tuned_ ? look_ : 0, std::memory_order_release);
-            }
-        } else if (fade_ < fadeLen_) {
-            ++fade_;
+        const float wet = tick(dry, song, start);
+        if (warm_ < warmLen_) ++warm_;
+        if (!on) --mix_;
+        else if (warm_ >= warmLen_) mix_ = std::min(mix_ + 4, fadeLen_);
+
+        const bool mostlyWet = mix_ >= look_;
+        if (mostlyWet != tuned_) {
+            tuned_ = mostlyWet;
+            latency_.store(tuned_ ? look_ : 0, std::memory_order_release);
         }
-        const float v = tuned_ ? wet : dry;
-        io[i] = fade_ == fadeLen_ ? v : v * static_cast<float>(0.5 - 0.5 * std::cos(kPi * fade_ / fadeLen_));
+        if (mix_ == fadeLen_) io[i] = wet;
+        else if (mix_ > 0) {
+            const float w = static_cast<float>(mix_) / static_cast<float>(fadeLen_);
+            io[i] = sanitizeSample(dry) * (1.0f - w) + wet * w;
+        }
     }
-    if (!on && !tuned_ && running_) {
+    if (!on && mix_ == 0) {
         running_ = false;
         meterCents_.store(0.0f, std::memory_order_relaxed);
         meterFollowing_.store(false, std::memory_order_relaxed);

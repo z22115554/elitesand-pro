@@ -198,7 +198,7 @@
     fetchBtn.addEventListener('click', routeToSearch, true);
     url.addEventListener('keydown', (event) => {
       // 選字的 Enter 留給輸入法，不能切到搜尋頁並取消前一次查詢。
-      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) routeToSearch(event);
+      if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229) routeToSearch(event);
     }, true);
 
     // 本機檔案：整個清單欄都能拖檔進來，轉交給原本的拖放區
@@ -233,10 +233,14 @@
         label.textContent = T('liveSlim.uploading', { count: names.length, name: names[0] });
         row.scrollIntoView({ block: 'nearest' });
       };
-      let seq = 0;
-      const ids = [];
-      document.addEventListener('upload:start', (e) => { const id = ++seq; ids.push(id); pending.set(id, e.detail.names || []); sync(); });
-      document.addEventListener('upload:end', () => { const id = ids.shift(); pending.delete(id); sync(); });
+      document.addEventListener('upload:start', ({ detail }) => {
+        if (!Array.isArray(detail?.names) || pending.has(detail)) return;
+        pending.set(detail, detail.names);
+        sync();
+      });
+      document.addEventListener('upload:end', ({ detail }) => {
+        if (pending.delete(detail)) sync();
+      });
       window.addEventListener('i18n:change', sync);
     }
 

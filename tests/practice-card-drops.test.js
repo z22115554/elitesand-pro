@@ -146,6 +146,89 @@ test('card binding opens Twitch once, keeps a fallback link and polls through Pi
   }
 });
 
+test('Only the current single-card form can finish preparation and publish its composed materials', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/app-practice-cards.js'), 'utf8');
+  const code = source.slice(source.indexOf('async function manageDrop'), source.indexOf('function updateTheatreObsButton'));
+  const defer = () => { let ok, fail; const promise = new Promise((r,j) => { ok=r; fail=j; }); return {promise,ok,fail}; };
+  async function scenario({ phase, pool=false, step='keep', fail=false, publishError=false }) {
+    const wait=defer(), started=defer(), errors=[], calls=[], progress=[], panels=[];
+    let linked=true, first=true, content;
+    class Elem {
+      constructor(tag, ...nodes) { this.tag=tag; this.nodes=nodes; this.style={}; }
+      setAttribute() {} addEventListener() {} focus() {}
+      append(...nodes) { this.nodes.push(...nodes); }
+      replaceChildren(...nodes) { this.nodes=nodes; }
+      set textContent(v) { this.nodes=[v]; }
+      showModal() { this.open=true; }
+      close() { this.open=false; }
+      reportValidity() { return true; }
+    }
+    const el=(tag,cls,...nodes)=>{
+      const n=new Elem(tag,...nodes);
+      if(tag==='dialog')panels.push(n);
+      if(cls==='pc-drop-content'){content=n;panels.at(-1).content=n;}
+      return n;
+    };
+    const makeBtn=(label,op)=>Object.assign(el('button',''),{label,async click(){try{await op(this);}catch(e){errors.push(e.message);}}});
+    const walk=n=>n instanceof Elem?[n,...n.nodes.flatMap(walk)]:[];
+    const button=(label,node=content)=>walk(node).find(x=>x.label===label);
+    async function pending(where) {
+      if(first&&phase===where){first=false;started.ok();await wait.promise;}
+    }
+    const ctx={el,makeBtn,makeSelect:()=>({value:'15'}),t:k=>k,asset(){},
+      rpc:async(_,{id})=>{await pending('prepare');return {song:id,grade:'N'};},
+      window:{ElitesandShell:{},PracticeCardEngine:{async audienceMaterials(){await pending('compose');return {};}},
+        PracticeArtPool:{async compose(_engine,_data,_asset,report){await pending('compose');const active=report(1,1);progress.push(active);return active?{}:null;}}},
+      document:{body:{appendChild(){}}},setTimeout:()=>1,clearTimeout(){},
+      PinAuth:{async fetchWithPin(url,options) {
+        const a=url.split('/').pop(),id=JSON.parse(options.body).id;calls.push([a,id]);
+        if(a==='unbind')linked=false;if(a==='bind')linked=true;
+        const auth={bound:linked,login:linked?'local-fixture':''};
+        const reply=a==='lookup'?{state:'new',variants:[],...(pool?{artPool:{name:'pool',entries:[]}}:{})}
+          :a==='publish'?(publishError?{error:'confirmed test failure'}:{state:'done'}):auth;
+        return {ok:!(a==='publish'&&publishError),json:async()=>reply};
+      }}};
+    const manage=require('node:vm').runInNewContext(code+'\nmanageDrop',ctx);
+    let work=manage('card-A');
+    if(phase==='compose'){await work;work=button('dropStart').click();}
+    await started.promise;
+    if(step==='unlink'||step==='relink'){
+      await button('dropUnbind').click();
+      if(step==='relink')await button('dropBind').click();
+    }else if(step==='close/new'){
+      panels[0].close();await manage('card-B');
+    }
+    const before=calls.length;
+    if(fail)wait.fail(Error('local material failure'));else wait.ok();
+    await work;
+    const done=calls.slice(before).map(([a,id])=>a+':'+id),has=(label)=>!!button(label);
+    if(step!=='keep'){
+      assert.deepEqual(done,[],'superseded local work must not initiate any new action');
+      assert.deepEqual(errors,[]);
+      if(step==='unlink'){assert.ok(has('dropBind'));assert.ok(!has('dropStart'));}
+      if(step==='relink'||step==='close/new'){
+        assert.ok(has('dropStart'));assert.ok(!has('dropBind'));
+        const id=step==='relink'?'card-A':'card-B';await button('dropStart').click();
+        assert.deepEqual(calls.filter(([a])=>a==='publish'),[['publish',id]]);
+      }
+      if(pool&&phase==='compose'&&!fail)assert.equal(progress[0],false,'stop rendering the obsolete pool');
+    }else if(fail){
+      if(phase==='prepare'){assert.ok(content.nodes.includes('local material failure'));assert.ok(!has('dropStart'));}
+      else{assert.deepEqual(errors,['local material failure']);assert.ok(has('dropStart'));}
+      assert.equal(calls.filter(([a])=>a==='publish').length,0);
+    }else if(phase==='compose'){
+      assert.deepEqual(done,['status:card-A','publish:card-A']);assert.equal(errors.length,0);
+      assert.ok(content.nodes.includes(publishError?'confirmed test failure':'dropDone')||
+        walk(content).some(n=>n.nodes.includes('dropDone')));
+    }else assert.ok(has('dropStart'));
+  }
+  for(const phase of ['prepare','compose'])for(const pool of [false,true]){
+    for(const step of ['unlink','relink','close/new'])for(const fail of [false,true])await scenario({phase,pool,step,fail});
+    for(const fail of [false,true])await scenario({phase,pool,fail});
+  }
+  await scenario({phase:'compose',publishError:true});
+});
+
 test('opened performances alone can issue, all designs keep the original score and family', () => {
   const card = makeCard();
   assert.throws(() => editions({ ...card, opened: false }));
@@ -738,4 +821,399 @@ test('additive migration keeps prior drops, signatures, current stock and downlo
   const summary = await (await post('/v1/manage/report',{from:Date.now()-60000})).json();
   assert.equal(summary.claimed,2);
   assert.equal(summary.partial,true);
+});
+
+test('identical simultaneous host publication uses one upload attempt and one publication', { skip: !sqlite }, async t => {
+  const env = environment(t);
+  const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const worker = createWorker(() => 'twitch:21', () => {}, () => {});
+  const card = makeCard();
+  const requests = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const pub = await session(async req => {
+    if (req.method === 'POST' && req.url.endsWith('/v1/publish/' + card.id)) {
+      requests.push(await req.clone().text());
+      await gate;
+    }
+    return worker.fetch(req, env);
+  });
+  const express = require('express');
+  const app = express();
+  app.use(express.json());
+  const { mountPracticeCardRoutes } = require('../server/routes/practice-cards');
+  mountPracticeCardRoutes(app, () => ({ get: () => card }), pub);
+  const server = await new Promise(resolve => {
+    const h = app.listen(0, '127.0.0.1', () => resolve(h));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const local = 'http://127.0.0.1:' + server.address().port + '/api/practice-cards/drop/';
+  const post = async (action, body) => {
+    const response = await fetch(local + action, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const wait = () => new Promise(resolve => setImmediate(resolve));
+  // Both HTTP requests reach the registered route while the first remote
+  // request is deliberately held open.
+  let entered = 0;
+  const handle = pub.handle;
+  pub.handle = (...args) => {
+    if (args[0] === 'publish') entered++;
+    return handle(...args);
+  };
+  const input = { id:card.id, minutes:15, claimLimit:30 };
+  const a = post('publish',input), b = post('publish',{...input});
+  const deadline = Date.now() + 2000;
+  while (entered < 2 && Date.now() < deadline) await wait();
+  release();
+  assert.equal(entered, 2);
+  const [one,two] = await Promise.all([a,b]);
+  assert.equal(one.url, two.url);
+  const manager = await pub.handle('history',{login:'test'});
+  assert.equal(manager.history.length,1);
+  assert.equal(manager.published,1);
+  assert.equal(requests.length,1);
+  // An explicit later request goes through the existing Worker lookup and
+  // does not consume a fresh publication when the original link is known.
+  assert.equal((await post('publish',input)).url,one.url);
+  assert.equal(requests.length,2);
+  assert.equal((await pub.handle('history',{login:'test'})).published,1);
+});
+
+test('publication sharing never retains failures or crosses explicit different requests and control actions', async () => {
+  const card = makeCard();
+  const other = makeCard();
+  const requests = [], controls=[];
+  const pub = await session(req => {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith('/v1/publish/') && req.method === 'POST' && !url.pathname.endsWith('/close')) {
+      return new Promise(resolve => requests.push({ url:url.pathname, req, resolve }));
+    }
+    controls.push([req.method, url.pathname]);
+    if (url.pathname.startsWith('/v1/manage/')) return Response.json({ history: [] });
+    return Response.json({ state:'closed', id:'a'.repeat(40), expires:1000000 });
+  });
+  const store = { get:id => id === card.id ? card : other };
+  const base = { id:card.id, minutes:15, claimLimit:20 };
+  const publish = input => pub.handle('publish', input, store);
+  const ok = () => Response.json({ state:'active', id:'a'.repeat(40), expires:1000000 });
+  const a = publish(base), b = publish({...base});
+  assert.equal(requests.length,1);
+  requests[0].resolve(new Response(null,{status:502}));
+  const failed = await Promise.allSettled([a,b]);
+  assert.deepEqual(failed.map(r=>r.status), ['rejected','rejected']);
+  const c = publish(base);
+  assert.equal(requests.length,2,'an explicit retry sends a new request');
+  const d = publish({...base,claimLimit:21});
+  const e = publish({...base,minutes:60});
+  const f = publish({...base,id:other.id});
+  assert.equal(requests.length,5,'different caps, durations and cards are independent');
+  await pub.handle('lookup', {id:card.id},store);
+  assert.deepEqual(controls[0],['GET','/v1/publish/'+card.id]);
+  await pub.handle('close',{id:card.id},store);
+  const g = publish(base);
+  assert.equal(requests.length,6,'a request after closing must not join an earlier publication');
+  await pub.handle('stop',{login:'test'});
+  await pub.handle('resume',{login:'test'});
+  const h = publish(base);
+  assert.equal(requests.length,7,'explicit controls supersede any pending sharing');
+  assert.deepEqual(controls.slice(1),[
+    ['POST','/v1/publish/'+card.id+'/close'],['POST','/v1/manage/stop'],['POST','/v1/manage/resume'],
+  ]);
+  const portraitCard = { ...card, portrait: { signature:'Fixture' } };
+  const art = { print:webpFrame(720,1040), depth:webpFrame(144,208) };
+  const materials = Object.fromEntries(editions(portraitCard).map(spec=>[spec.seriesId, art]));
+  const changed = structuredClone(materials);
+  changed[Object.keys(changed)[0]].print=webpFrame(950,1330);
+  const i = pub.handle('publish',{...base,materials},{get:()=>portraitCard});
+  const j = pub.handle('publish',{...base,materials:changed},{get:()=>portraitCard});
+  assert.equal(requests.length,9,'different baked images must be independent requests');
+  for (const p of requests.slice(1)) p.resolve(ok());
+  await Promise.all([c,d,e,f,g,h,i,j]);
+  assert.equal(requests.length,9,'late results never send another publication');
+});
+
+test('pending publication sharing is not carried across a host account rebind', async () => {
+  let ms=0, account=0;
+  const sent=[];
+  const pub=createPublisher({endpoint,clientId:'test',now:()=>ms,request:async (url,init)=>{
+    if (url.startsWith(endpoint + '/')) {
+      const body=init.body;
+      return new Promise(resolve=>sent.push({body,resolve}));
+    }
+    const token={device:{device_code:'fixture-code',user_code:'CODE',expires_in:300},
+      token:{access_token:'fixture-session-' + account},validate:{...user,user_id:String(account+1),login:'fixture-'+account},
+      revoke:{}}[url.split('/').pop()];
+    return Response.json(token);
+  }});
+  async function bind() {
+    await pub.handle('bind');
+    ms+=6000;
+    assert.equal((await pub.handle('bind')).bound,true);
+  }
+  const card=makeCard();
+  const input={id:card.id,minutes:5};
+  const store={get:()=>card};
+  await bind();
+  const a=pub.handle('publish',input,store);
+  await pub.handle('unbind');
+  account++;
+  await bind();
+  const b=pub.handle('publish',input,store);
+  assert.equal(sent.length,2);
+  const old=assert.rejects(a,{status:409});
+  sent[0].resolve(Response.json({state:'active',id:'a'.repeat(40),expires:1000000}));
+  sent[1].resolve(Response.json({state:'active',id:'b'.repeat(40),expires:1000000}));
+  await old;
+  assert.ok((await b).url.endsWith('b'.repeat(40)));
+  assert.equal(pub.status().login,'fixture-1');
+  assert.equal(sent.length,2);
+});
+
+test('a shared upload obeys real Worker stop and resume while its already reserved print is pending', {skip:!sqlite}, async t=>{
+  const env=environment(t);
+  const {createWorker}=await import('../cloudflare/cards-worker/src/index.mjs');
+  const worker=createWorker(()=> 'twitch:21',()=>{},()=>{});
+  let started, release;
+  const entered=new Promise(resolve=>{started=resolve});
+  const until=new Promise(resolve=>{release=resolve});
+  t.after(release);
+  const prints=new Map();
+  env.ART={
+    head:async key=>prints.has(key),
+    put:async(key,bytes)=>{started();await until;prints.set(key,bytes)},
+  };
+  const card=makeCard();
+  card.portrait={signature:'Fixture'};
+  const material={print:webpFrame(720,1040),depth:webpFrame(144,208)};
+  const input={id:card.id,minutes:5,materials:Object.fromEntries(editions(card).map(s=>[s.seriesId, material]))};
+  let uploads=0;
+  const pub=await session(req=>{
+    if(req.url.endsWith('/v1/publish/'+card.id)&&req.method==='POST') uploads++;
+    return worker.fetch(req,env);
+  });
+  const manage=action=>pub.handle(action,{login:'test'});
+  const publish=()=>pub.handle('publish',input,{get:()=>card});
+  const pending=Promise.allSettled([publish(),publish()]);
+  await Promise.race([entered,new Promise((_,reject)=>{
+    const timer=setTimeout(()=>reject(Error('fixture upload not reached')),2000);
+    timer.unref();
+  })]);
+  assert.equal((await manage('history')).published,1);
+  assert.equal((await manage('stop')).paused,true);
+  assert.equal((await manage('resume')).paused,false);
+  release();
+  const rejected=await pending;
+  assert.deepEqual(rejected.map(r=>[r.status,r.reason?.status]),[['rejected',409],['rejected',409]]);
+  assert.equal(uploads,1);
+  assert.equal((await manage('history')).history.length,0);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal((await publish()).state,'active','only explicit new publication after resume can succeed');
+  assert.equal(uploads,2);
+  const history=await manage('history');
+  assert.equal(history.published,2,'original failed reserved upload still counts by existing policy');
+  assert.equal(history.history.length,1);
+});
+
+const runtime = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'card-drops-test-'));
+
+for (const k of ['DATA','AI_DATA','DOWNLOADS','LOGS']) process.env['ELITESAND_'+k+'_DIR'] = path.join(runtime,k.toLowerCase());
+
+test.after(()=>fs.rmSync(runtime,{recursive:true,force:true}));
+
+test('a report whose body finishes after an account switch cannot reach the new control room or OBS', {skip:!sqlite,timeout:15000}, async t=>{
+  const express=require('express'), {once}=require('node:events'), http=require('node:http');
+  const {Server}=require('socket.io');
+  const {io:client}=require(path.join(path.dirname(require.resolve('socket.io')),'../client-dist/socket.io.js'));
+  const {ROOM,EVENT}=require('../server/services/practice-overlay');
+  const showsService=require('../server/services/practice-card-shows');
+  let shows;
+  // Route-local synthetic show manager, no application journal or real OBS.
+  // Other publication tests may already have loaded this module; isolate its
+  // captured dependency for this test and restore the earlier module afterwards.
+  const routePath=require.resolve('../server/routes/practice-cards');
+  const previousRoute=require.cache[routePath];
+  delete require.cache[routePath];
+  t.after(()=>{
+    if(previousRoute)require.cache[routePath]=previousRoute;
+    else delete require.cache[routePath];
+  });
+  t.mock.method(showsService,'getCardShows',()=>shows);
+  const {mountPracticeCardRoutes,attachShows,registerPracticeCards}=require(routePath);
+  const {createWorker}=await import('../cloudflare/cards-worker/src/index.mjs');
+  const env=environment(t);
+  const a={...user,user_id:'21',login:'fixture-a'},b={...user,user_id:'22',login:'fixture-b'};
+  const worker=createWorker(req=>req.headers.get('Authorization')==='Bearer fixture-a'?'twitch:21':'twitch:22',()=>{},()=>{});
+  const now=Date.now();
+  let clock=now,identity=a,delay,afterHandle,holdUnauthorized,malformed=false,httpError=0;
+  const publisher=createPublisher({endpoint,clientId:'test',now:()=>clock,request:async(url,init)=>{
+    if(!url.startsWith(endpoint+'/')){
+      const data={device:{device_code:'fixture-device',user_code:'FIXTURE',expires_in:300},
+        token:{access_token:identity.login},validate:identity,revoke:{}}[url.split('/').pop()];
+      assert.ok(data);return Response.json(data);
+    }
+    const response=await worker.fetch(new Request(url,init),env);
+    if(url.endsWith('/v1/manage/report')){
+      if(holdUnauthorized){
+        const d=holdUnauthorized;holdUnauthorized=null;
+        await new Promise(resolve=>d.started(resolve));
+        return new Response(null,{status:401});
+      }
+      if(httpError){const status=httpError;httpError=0;return new Response(null,{status})}
+      if(malformed){malformed=false;return new Response('{',{status:200})}
+    }
+    if(!delay||!url.endsWith(delay.path||'/v1/manage/report'))return response;
+    const d=delay;delay=null;
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    let controller;
+    const body=new Response(new ReadableStream({start(c){controller=c}}),{status:response.status,headers:response.headers});
+    const json=body.json.bind(body);
+    body.json=()=>{
+      d.started(()=>{controller.enqueue(bytes);controller.close()});
+      return json();
+    };
+    return body;
+  }});
+  const handle=publisher.handle;
+  t.mock.method(publisher,'handle',async(action,input,store)=>{
+    const data=await handle(action,input,store);
+    if(action==='report'&&afterHandle){
+      const d=afterHandle;afterHandle=null;
+      await new Promise(resolve=>d.started(resolve));
+    }
+    return data;
+  });
+  const cards=[makeCard(),makeCard()];
+  cards[0].spec.song='First synthetic channel';cards[1].spec.song='Second synthetic channel';
+  let expireBeforeCache=false;
+  const countLocal=()=>{if(expireBeforeCache){expireBeforeCache=false;clock+=300001}return 0};
+  const store={get:id=>cards.find(c=>c.id===id),summary:()=>({settings:{}}),
+    state:()=>{countLocal();return {records:[]}},countPerformances:countLocal};
+  const app=express();app.use(express.json());mountPracticeCardRoutes(app,()=>store,publisher);
+  const server=http.createServer(app),io=new Server(server,{serveClient:false}),clients=[];
+  shows=attachShows(io,{playState:{}},publisher,()=>store,deps=>showsService.createCardShows({
+    ...deps,now:()=>clock,schedule:()=>null,cancel(){},
+  }));
+  let cached=0;
+  const cache=shows.cacheReport;
+  shows.cacheReport=(...args)=>{cached++;return cache(...args)};
+  t.after(async()=>{clients.forEach(c=>c.disconnect());await new Promise(resolve=>io.close(resolve));await shows.dispose()});
+  io.on('connection',socket=>{
+    if(socket.handshake.auth.source){socket.join(ROOM);shows.connect(socket);socket.on('disconnect',()=>shows.disconnect(socket))}
+    else {socket.clientType='controller';registerPracticeCards(io,socket,()=>store,shows)}
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const local='http://127.0.0.1:'+server.address().port;
+  for(const source of [false,true]){
+    const c=client(local,{autoConnect:false,transports:['websocket'],forceNew:true,reconnection:false,auth:{source}});
+    clients.push(c);const connected=once(c,'connect');c.connect();await connected;
+  }
+  const [panel,source]=clients, reports=[];
+  source.on(EVENT,event=>{if(event.type==='card-report')reports.push(event.report)});
+  const post=async(action,body={})=>{
+    const res=await fetch(local+'/api/practice-cards/drop/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    return {status:res.status,data:await res.json()};
+  };
+  const bind=async next=>{
+    identity=next;
+    assert.equal((await post('bind')).data.code,'FIXTURE');
+    clock+=6000;
+    assert.equal((await post('bind',{poll:true})).data.login,next.login);
+  };
+  const switchTo=async next=>{assert.equal((await post('unbind')).data.bound,false);await bind(next)};
+  const publish=async(card,guests)=>{
+    const {status,data}=await post('publish',{id:card.id,minutes:5});
+    assert.equal(status,200);
+    const route='/v1/drops/'+new URL(data.url).searchParams.get('drop')+'/claim';
+    for(const guest of guests){
+      const res=await worker.fetch(new Request(endpoint+route,{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({guest})}),env);
+      assert.equal(res.status,200);
+    }
+  };
+  const range={from:now-60000,to:now+60000};
+  const read=who=>post('report',{...range,login:who.login});
+  const project=id=>panel.timeout(2500).emitWithAck('practice-card:project-report',{id});
+  async function projectAndRead(id){
+    const event=once(source,EVENT);
+    assert.equal((await project(id)).ok,true);
+    const [message]=await event;assert.equal(message.type,'card-report');
+    return message.report;
+  }
+  const normal=async(who,song,count)=>{
+    const res=await read(who);assert.equal(res.status,200);
+    assert.equal(res.data.claimed,count);assert.equal(res.data.songs[0].song,song);
+    assert.equal((await projectAndRead(res.data.reportId)).songs[0].song,song);
+    return res.data.reportId;
+  };
+  await bind(a);await publish(cards[0],['1'.repeat(32)]);
+  const old=await normal(a,cards[0].spec.song,1);
+  await switchTo(b);await publish(cards[1],['2'.repeat(32),'3'.repeat(32)]);
+  await normal(b,cards[1].spec.song,2);
+  assert.equal((await project(old)).ok,false);
+  await switchTo(a);
+  for(const [next,stage] of [[b,'body'],[b,'body'],[b,'afterHandle'],[a,'afterHandle'],[null,'body']]) {
+    const before=cached,forwarded=reports.length,previous=identity;
+    const started=new Promise(resolve=>{
+      if(stage==='body')delay={started:resolve};
+      else afterHandle={started:resolve};
+    });
+    const pending=read(identity);
+    const release=await started;
+    try {
+      if(next)await switchTo(next);else assert.equal((await post('unbind')).data.bound,false);
+    } finally {release()}
+    const res=await pending;
+    if(res.status===200 && previous===a && next===b && before===2){
+      // Baseline: the regular old report was mistakenly labelled with B's
+      // current identity and was accepted by the real socket projection route.
+      assert.equal(res.data.songs[0].song,cards[0].spec.song);
+      assert.equal((await projectAndRead(res.data.reportId)).songs[0].song,cards[0].spec.song);
+      t.diagnostic('Baseline projected the first synthetic channel report after binding the second channel.');
+    }
+    assert.equal(res.status,409,'a completed old-session report must be rejected');
+    assert.equal(res.data.reportId,undefined);
+    assert.equal(cached,before);
+    assert.equal(reports.length,forwarded);
+  }
+  await bind(b);await normal(b,cards[1].spec.song,2);
+  // A management request (with no report-cache guard) must independently
+  // reject a completed body from a retired binding.
+  for(const next of [b,a]){
+    const started=new Promise(resolve=>{delay={started:resolve,path:'/v1/manage/history'}});
+    const history=post('history',{login:b.login});
+    const release=await started;
+    try {await switchTo(next)} finally {release()}
+    assert.equal((await history).status,409);
+  }
+  const healthy=await post('history',{login:a.login});
+  assert.equal(healthy.status,200);
+  assert.equal(healthy.data.history.length,1);
+  assert.equal(healthy.data.history[0].song,cards[0].spec.song);
+  const before=cached;
+  const unauthorized=new Promise(resolve=>{holdUnauthorized={started:resolve}});
+  const stale=read(a);
+  const release=await unauthorized;
+  try {await switchTo(b)} finally {release()}
+  assert.equal((await stale).status,409);
+  assert.equal((await post('status')).data.login,b.login);
+  malformed=true;assert.equal((await read(b)).status,502);
+  httpError=503;assert.equal((await read(b)).status,502);
+  httpError=401;assert.equal((await read(b)).status,401);
+  assert.equal((await post('status')).data.bound,false);
+  assert.equal(cached,before);
+  await bind(b);
+  await normal(b,cards[1].spec.song,2);
+  const beforeExpiry=cached;
+  expireBeforeCache=true;
+  const expired=await read(b);
+  assert.equal(expired.status,409);
+  assert.equal(expired.data.reportId,undefined);
+  assert.equal(cached,beforeExpiry);
+  assert.equal((await post('status')).data.bound,false);
+  await bind(b);
+  await normal(b,cards[1].spec.song,2);
 });

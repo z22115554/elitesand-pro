@@ -11,6 +11,7 @@ test.beforeEach(async ({page})=>{
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,tag=>/src="\/js\/(vocal-|new-badges)/.test(tag)?tag:'');
   await page.route('**/panel',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.addInitScript(()=>{
+    localStorage.setItem('elitesand.vocal.setup.1','1'); // The first-time steps have their own spec.
     const f=window.fixture={source:true,backup:'wasapi:mic',armed:false,bypass:false,actions:[]};
     const ok=(result={})=>({ok:true,result});
     window.electronVocal={async invoke(cmd,args){

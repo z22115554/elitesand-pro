@@ -103,6 +103,60 @@ test('Preload captures replaced canvases, page errors and scene milestones witho
   assert.doesNotMatch(JSON.stringify(records),/secret/);
 });
 
+test('the switcher cannot start the next song while it still shows the previous one', async () => {
+  const win = new EventTarget(), reads = [], packets = [], starts = [], jobs = new Map();
+  let current, playing = false, libraryOpens = 0, receive, timer = 0, request = 0;
+  const shared = win.AppShared = { state: { currentOffsetMs: 0 }, isPlaying: () => playing,
+    getPlaybackPositionMs: () => 0, getPlaybackRate: () => 1, getLoadedDurationMs: () => 120000,
+    seekToSeconds: () => true, requestPlayback: value => { starts.push([current.id, value]); playing = value; } };
+  const song = (id, entryId) => ({ id, entryId, title: entryId, duration: 120, parsedLyrics: [{ time: 0, text: 'Test' }] });
+  const choose = (id, entryId) => { current = song(id, entryId); win.dispatchEvent(new Event('track:loaded')); };
+  const advance = () => { for (const [id, fn] of jobs) { jobs.delete(id); fn(); } };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const ready = async ok => {
+    reads.shift()({ ok, json: async () => ({ ok, bpm: 120, beats: [], energy: [1], energyRate: 1 }) });
+    await settle();
+  };
+  win.VKState = { getCurrentTrack: () => current };
+  win.ElitesandShell = { liveStageSupported: true, liveStage: async () => ({ phase: 'waiting' }),
+    onLiveStageStatus: f => { receive = f; return () => {}; }, sendStageClock: p => packets.push(p) };
+  const doc = { readyState: 'loading', querySelector: () => ({ click: () => libraryOpens++ }) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-live-stage.js'), 'utf8'), {
+    window: win, document: doc, AppShared: shared, AbortController,
+    PinAuth: { fetchWithPin: () => new Promise(resolve => reads.push(resolve)) },
+    setTimeout: fn => { const id = ++timer; jobs.set(id, fn); return id; }, clearTimeout: id => jobs.delete(id),
+    setInterval: () => 1, clearInterval() {}, console,
+  });
+  const act = (action, extra) => {
+    receive({ type: 'transport', request: ++request, action, ...extra });
+    const reply = packets.at(-1); assert.equal(reply.type, 'transport-result');
+    return reply;
+  };
+  const lastVersion = () => packets.filter(p => p.type === 'track').at(-1).version;
+  const blocked = () => { const r = act('play'); assert.equal(r.ok, false); assert.match(r.error, /同步.*歌曲/); };
+  current = song('id', 'entry-A'); receive({ phase: 'waiting' }); await ready(true);
+  const a = lastVersion(); assert.equal(act('play').ok, true);
+  current = song('id', 'entry-B'); // A and B may even be two queue entries of the same song.
+  blocked(); assert.equal(act('pause').ok, true);
+  choose('id', 'entry-B'); blocked(); advance(); blocked();
+  assert.equal(act('seek', { seconds: 7, version: a }).ok, false);
+  assert.deepEqual(starts, [['id', true], ['id', false]]);
+  await ready(false); // Failed/idle removes the displayed title; no older visible track remains.
+  assert.equal(act('select').ok, true);
+  receive({ phase: 'waiting' }); assert.equal(act('play').ok, true); assert.equal(act('pause').ok, true);
+  await ready(true); const b = lastVersion(); assert.notEqual(a, b);
+  assert.equal(act('seek', { seconds: 7, version: b }).ok, true);
+  choose('id', 'entry-B'); assert.equal(act('play').ok, true); advance(); assert.equal(act('pause').ok, true);
+  assert.equal(act('play').ok, true); await ready(true);
+  assert.equal(act('play').ok, true); assert.equal(act('pause').ok, true);
+  // Reconnect needs a fresh beatmap, but never disables emergency pause or manual selection.
+  receive({ phase: 'idle' }); receive({ phase: 'waiting' });
+  assert.equal(act('play').ok, true); assert.equal(act('pause').ok, true); await ready(true);
+  assert.equal(act('play').ok, true); assert.equal(act('pause').ok, true);
+  current = null; win.dispatchEvent(new Event('track:unloaded')); advance();
+  assert.equal(act('play').action, 'select'); assert.equal(act('select').ok, true); assert.equal(libraryOpens, 3);
+});
+
 test('Long seek needs a trusted drag of the slider and can be used only once',async()=>{
   const calls=[],ipcRenderer=new EventEmitter();
   ipcRenderer.invoke=async(...args)=>{calls.push(args);return {ok:true}};

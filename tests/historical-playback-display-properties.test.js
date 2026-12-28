@@ -45,13 +45,13 @@ function fakeNode() {
   };
 }
 
-function displayFixture(search = '', fontProbe = null, { width = 1280, height = 720, typewriter = false } = {}) {
+function displayFixture(search = '', fontProbe = null, { width = 1280, height = 720, typewriter = false, historyMotion = false } = {}) {
   let now = 1;
   let id = 0;
   let renderedTemplate = '';
   const visible = new Map(), mounted = [], hooks = [], frames = [], fastModes = [], audioHide = [], reports = [];
   const byId = new Map(), sockets = new Map(), windowEvents = new Map(), templates = new Map();
-  const animationFrames = new Map(), timeoutJobs = new Map();
+  const animationFrames = new Map(), timeoutJobs = new Map(), historyTweens = new Map(), killedHistoryTweens = [];
   const element = (name) => {
     if (!byId.has(name)) byId.set(name, fakeNode());
     return byId.get(name);
@@ -71,7 +71,10 @@ function displayFixture(search = '', fontProbe = null, { width = 1280, height = 
     },
     ElitesandFontProbe: fontProbe,
     StylePresets: { init: noop, setStyle: noop, setOverrides: noop, getParams: () => ({ animation: { lineRemove: {} } }) },
-    gsap: { set: noop, to: noop, from: noop, fromTo: noop, killTweensOf: noop },
+    gsap: { set: noop, from: noop, fromTo: noop,
+      to(el, motion) { if (historyMotion && motion?.onComplete) historyTweens.set(el, motion.onComplete); },
+      killTweensOf(el) { if (historyMotion) { historyTweens.delete(el); killedHistoryTweens.push(el); } },
+    },
     LyricTemplates: { register: (template) => templates.set(template.id, template),
       has: (id) => templates.has(id), get: (id) => templates.get(id) },
     DisplayAudioViz: { attach: noop, setTrack: noop, applySettings: noop, setHidden: (hidden) => audioHide.push(hidden) },
@@ -118,6 +121,8 @@ function displayFixture(search = '', fontProbe = null, { width = 1280, height = 
   return {
     send: (event, packet) => sockets.get(event).forEach((fn) => fn(packet)),
     tick, element, mounted, hooks, frames, fastModes, audioHide, reports, engine, body: sandbox.document.body, root: sandbox.document.documentElement,
+    killedHistoryTweens,
+    finishHistoryTweens() { for (const [el, finish] of [...historyTweens]) if (historyTweens.delete(el)) finish(); },
     visible: () => engine.getRequestedTemplate() === 'classic' ? text(element('lyrics-active'))
       : visible.get(renderedTemplate) || '',
   };
@@ -574,7 +579,7 @@ test('onboarding acknowledges a prepared lyric only after its marked nonempty te
   }
 });
 
-function motionTemplate(name, extras = {}, inspect = '') {
+function motionTemplate(name, extras = {}, inspect = '', stubKtvMetrics = true) {
   let template;
   const context = vm.createContext({
     innerWidth: 1280, innerHeight: 720,
@@ -587,7 +592,7 @@ function motionTemplate(name, extras = {}, inspect = '') {
   });
   context.window = context;
   vm.runInContext(read('lyric-motion-kernel.js'), context);
-  if (name === 'ktv') vm.runInContext('LyricMotion.measureCharOffsets = text => Array.from({length: Array.from(text).length + 1}, (_, i) => i * 10)', context);
+  if (name === 'ktv' && stubKtvMetrics) vm.runInContext('LyricMotion.measureCharOffsets = text => Array.from({length: Array.from(text).length + 1}, (_, i) => i * 10)', context);
   const source = read('lyric-template-' + name + '.js');
   vm.runInContext(inspect ? source.replace('  LyricTemplates.register({', inspect + '\n  LyricTemplates.register({') : source, context);
   assert.ok(template);
@@ -1608,4 +1613,253 @@ test('dialogue stickers preserve both singer sides and finish the duet in source
   assert.deepEqual(f.lyrics().map(dialogueVisible), ['春風吹過河邊小路', '秋雨落在屋頂邊緣', '新']);
   assert.equal(a.classList.contains('tw-done'), true);
   assert.equal(b.classList.contains('tw-done'), true);
+});
+
+function historySettingsFixture() {
+  const f = displayFixture('', null, { historyMotion: true });
+  const history = f.element('lyrics-history');
+  history.querySelectorAll = (selector) => selector === '.lyrics-history-line'
+    ? history.children.filter(node => node.className === 'lyrics-history-line') : [];
+  const setting = count => f.send('lyric-settings:update', { template: 'classic', historyLines: count });
+  const advance = index => f.engine.update(index * 1000 + 100);
+  setting(4);
+  f.send('play:track', { id: 'synthetic-history', autoplay: false,
+    parsedLyrics: Array.from({ length: 12 }, (_, i) => ({ time: i * 1000, text: 'Synthetic row ' + i })) });
+  f.engine.setFastMode(true);
+  for (let i = 0; i <= 4; i++) advance(i);
+  assert.equal(history.children.length, 4);
+  return { f, history, setting, advance };
+}
+
+test('Classic history limit decreases immediately on a paused OBS source without replacing active or surviving lines', () => {
+  const { f, history, setting, advance } = historySettingsFixture();
+  const prior = history.children.slice();
+  const active = f.element('lyrics-active').children[0];
+  const frames = f.frames.length;
+  setting(3);
+  assert.equal(history.children.length, 3);
+  history.children.forEach((row, i) => assert.equal(row, prior[i + 1]));
+  assert.equal(f.element('lyrics-active').children[0], active);
+  assert.equal(f.frames.length, frames, 'no transport frame or lyric animation is replayed');
+  assert.ok(f.killedHistoryTweens.includes(prior[0]), 'retired line animation is cancelled');
+  setting(3);
+  assert.equal(history.children.length, 3);
+  history.children.forEach((row, i) => assert.equal(row, prior[i + 1], 'unchanged setting leaves live nodes alone'));
+  for (let i = 5; i <= 8; i++) {
+    advance(i);
+    f.finishHistoryTweens();
+    assert.equal(history.children.length, 3);
+  }
+  // Increasing a count permits new history naturally; it does not fabricate missing rows.
+  setting(4);
+  advance(9);
+  f.finishHistoryTweens();
+  assert.equal(history.children.length, 4);
+});
+
+test('Classic history zero immediately hides old lyrics and never paints a previous line at a later cue', () => {
+  const { f, history, setting, advance } = historySettingsFixture();
+  // One extra row can still be present while its exit animation is finishing.
+  advance(5);
+  assert.equal(history.children.length, 5);
+  setting(0);
+  assert.equal(history.children.length, 0);
+  const active = f.element('lyrics-active').children[0];
+  f.finishHistoryTweens();
+  assert.equal(history.children.length, 0, 'cancelled exit cannot affect the current row');
+  assert.equal(f.element('lyrics-active').children[0], active);
+  for (let i = 6; i <= 9; i++) {
+    advance(i);
+    assert.equal(history.children.length, 0, 'zero must not briefly show a previous lyric');
+  }
+  setting(1);
+  advance(10);
+  f.finishHistoryTweens();
+  assert.equal(history.children.length, 1);
+});
+
+test('Pulse clears already exiting rows on rewind or lyric replacement, not on a natural transition', () => {
+  const makeElement = (tag) => {
+    const el = fakeNode();
+    el.querySelectorAll = (selector) => el.children.flatMap(child => {
+      const include = selector === '*' || selector === '.' + child.className;
+      return (include ? [child] : []).concat(child.querySelectorAll(selector));
+    });
+    if (tag === 'canvas') el.getContext = () => ({ measureText: text => ({ width: text.length * 10 }) });
+    return el;
+  };
+  const fades = new Set(), killed = new Set();
+  const { template } = motionTemplate('pulse', {
+    document: { body: makeElement(), documentElement: makeElement(), createElement: makeElement },
+    LyricWordEngine: {
+      startBreathing: () => ({ kill:noop }), animateLineEnter:noop, snapWordStates:noop,
+      createWord({text}) { const el=makeElement(); el.className='gw-word'; el.textContent=text; return {el,tweens:[]}; },
+      destroyWords(states) { states.forEach(({el})=>el.remove()); },
+      animateLineExit(line) { fades.add(line); },
+    },
+    gsap: {
+      set:noop, fromTo:noop,
+      killTweensOf(target) {
+        if (Array.isArray(target)) target.forEach(el=>killed.add(el));
+        else { killed.add(target); fades.delete(target); }
+      },
+    },
+  });
+  const host = makeElement();
+  let lyrics = [1000,4500,8400].map((time,i)=>({time,text:['甲','乙','丙'][i]}));
+  let line = 0;
+  const ctx = { getLyrics:()=>lyrics, getLineIndex:()=>line, isFastMode:()=>false };
+  template.mount(host, ctx);
+  const root = host.children[0];
+  const shown = () => root.querySelectorAll('.pulse-line');
+  const guide = root.querySelectorAll('.stage-safe-zone-guide')[0];
+  template.onLineChange(-1,0,ctx);
+  template.onLineChange(0,1,ctx);
+  const [outgoing, current] = shown();
+  assert.equal(fades.has(outgoing),true);
+  assert.ok(current);
+  assert.equal(shown().length,2);
+  // Both outgoing animations are still live if playback rapidly crosses another line.
+  template.onLineChange(1,2,ctx);
+  assert.equal(fades.size,2);
+  const oldRail=outgoing.querySelectorAll('.pulse-sand-rail')[0];
+  template.onSeek(2200,ctx);
+  assert.deepEqual(shown().map(row=>row.querySelectorAll('.gw-word').map(word=>word.textContent).join('')),['甲']);
+  assert.equal(fades.size,0);
+  assert.ok(killed.has(outgoing) && killed.has(current) && killed.has(oldRail));
+  assert.equal(root.querySelectorAll('.stage-safe-zone-guide')[0],guide);
+
+  template.onLineChange(0,1,ctx);
+  assert.equal(fades.size,1);
+  lyrics=[{time:500,text:'新'}];
+  template.onLyricsLoaded(lyrics,ctx);
+  assert.deepEqual(shown(),[]);
+  assert.equal(fades.size,0);
+  template.onSeek(600,ctx);
+  assert.deepEqual(shown().map(row=>row.querySelectorAll('.gw-word').map(word=>word.textContent).join('')),['新']);
+  template.onLyricsLoaded([],ctx);
+  assert.deepEqual(shown(),[]);
+  assert.equal(root.querySelectorAll('.stage-safe-zone-guide')[0],guide);
+  template.destroy();
+  assert.equal(host.children.length,0);
+});
+
+test('KTV rewraps on relevant late font load without disturbing other measurements', () => {
+  const input = 'I will sing in the quiet light';
+  const lines = [{ time: 1000, text: input, duration: 12000 }];
+  const ctx = { getLyrics: () => lines, getCurrentTimeMs: () => 1400 };
+  const family = '"Synthetic Web, One", serif';
+  const events = new Map();
+  let width = 20, measurements = 0;
+  const { template, context } = motionTemplate('ktv', {
+    document: {
+      body: fakeNode(), documentElement: fakeNode(),
+      createElement(tag) {
+        if (tag !== 'canvas') return fakeNode();
+        return { getContext: () => ({ measureText: () => { measurements++; return { width }; } }) };
+      },
+      fonts: { addEventListener: (name, fn) => events.set(name, fn) },
+    },
+    getComputedStyle: () => ({ getPropertyValue: (name) => name === '--display-font-family' ? family : '' }),
+  }, '', false);
+  const emit = (finished) => events.get('loadingdone')?.({ fontfaces: [{ family: finished }] });
+  const measureOther = vm.runInContext('LyricMotion.measureCharOffsets', context);
+  const other = measureOther(input, '900 66.56px ' + family);
+  const root = fakeNode();
+  function mount() {
+    template.mount(root, ctx);
+    template.onLyricsLoaded(lines, ctx);
+    template.onSeek(1400, ctx);
+  }
+  const currentText = () => root.children[0].children[0].children[0].textContent;
+  mount();
+  assert.equal(currentText(), input);
+  width = 48;
+  const before = measurements;
+  emit('Some Other Family');
+  assert.equal(measurements, before, 'unrelated fonts do not remeasure the visible lyrics');
+  assert.equal(currentText(), input);
+  emit('Synthetic Web, One');
+  assert.ok(measurements > before);
+  const wrapped = currentText();
+  assert.ok(input.startsWith(wrapped + ' '), 'the newly wider font wraps the current line');
+  assert.strictEqual(measureOther(input, '900 66.56px ' + family), other, 'other layouts keep their cache scope');
+
+  template.destroy();
+  width = 20;
+  emit('Synthetic Web, One');
+  mount();
+  assert.equal(currentText(), input, 'switching back uses the face that loaded while KTV was unmounted');
+  template.destroy();
+});
+
+test('dialogue stickers wait for explicit sung timing without dropping the end of a bubble', async () => {
+  const { template, context } = motionTemplate('typewriter', {
+    requestAnimationFrame: (fn) => fn(),
+    fetch: async () => ({ ok: true, json: async () => ({ builtin: [{ id: 'one', url: '/one' }] }) }),
+  });
+  const holder = fakeNode();
+  let lines = [];
+  const kernel = vm.runInContext('LyricMotion', context);
+  const ctx = { getLyrics: () => lines, kernel };
+  const bubbles = () => holder.children[0].children;
+  const stickers = () => bubbles().filter((bubble) => bubble.className.includes('tw-sticker')).length;
+  const firstVisible = () => bubbles()[0].children[0].children
+    .filter((glyph) => glyph.classList.contains('on')).map((glyph) => glyph.textContent).join('');
+  template.mount(holder, ctx);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const text = '春風慢慢唱';
+  const words = [...text].map((glyph, i) => ({ text: glyph, start: [0, 1800, 3400, 4800, 5900][i], duration: 900 }));
+  for (const [line, nextMs, firstStickerAt] of [
+    [{ text, duration: 6800, words }, 12000, null], // 短於 6 秒
+    [{ text, duration: 6800, words }, 13800, 9000], // 剛好第 6 秒
+    [{ text, words }, 15500, 9000], // 只有逐字知道真正唱多久
+    [{ text, duration: 6800 }, 15500, 9000], // SRT/VTT 式有行結束、無逐字
+    [{ text, duration: 3000, words }, 15500, 9000], // 不採信比最後字更早的行尾
+  ]) {
+    lines = [{ time: 1000, ...line }, { time: nextMs, duration: 1500, text: '新章' }];
+    template.onLyricsLoaded();
+    template.onFrame(1000, ctx);
+    template.onFrame(4299, ctx);
+    assert.equal(stickers(), 0, '並非真間奏，不可提前跳出');
+    template.onFrame(7300, ctx);
+    assert.equal(firstVisible(), text);
+    template.onFrame(8999, ctx);
+    assert.equal(stickers(), 0);
+    template.onFrame(9000, ctx);
+    assert.equal(stickers(), firstStickerAt == null ? 0 : 1);
+    template.onSeek(5300, ctx);
+    assert.equal(stickers(), 0);
+    template.onSeek(9160, ctx);
+    assert.equal(stickers(), firstStickerAt == null ? 0 : 1);
+  }
+
+  // 兩聲部都只有句首：不得拿另一聲部的字數估算覆蓋原本較晚一句的貼圖時間。
+  lines = [
+    { time: 1000, text: '甲'.repeat(16), singer: 'a' },
+    { time: 1150, text: '乙', singer: 'b' },
+    { time: 10200, text: '結尾' },
+  ];
+  template.onLyricsLoaded();
+  template.onFrame(1250, ctx);
+  template.onFrame(2629, ctx);
+  assert.equal(stickers(), 0);
+  template.onFrame(2630, ctx);
+  assert.equal(stickers(), 1);
+
+  // 同時起唱：較早開始的甲仍唱到 9 秒，不可只看較短的乙。
+  for (const [nextMs, expected] of [[14000, 0], [16000, 1]]) {
+    lines = [
+      { time: 1000, text: '甲仍在唱', singer: 'a', duration: 8000 },
+      { time: 1200, text: '乙已唱完', singer: 'b', duration: 1000 },
+      { time: nextMs, text: '結尾' },
+    ];
+    template.onLyricsLoaded();
+    template.onFrame(1230, ctx);
+    template.onFrame(9999, ctx);
+    assert.equal(stickers(), 0);
+    template.onFrame(10200, ctx);
+    assert.equal(stickers(), expected);
+  }
 });

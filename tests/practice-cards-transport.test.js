@@ -115,6 +115,64 @@ function rpc(socket, action, payload = {}) {
 }
 const relay = (socket, fields) => socket.emit('practice-card:relay', { session: 'first', ...fields });
 
+test('only a pure saved layout update broadcasts a compact controller hint',()=>{
+  const {connect,out}=fixture(),panel=connect('layout');
+  const last=()=>out.filter(x=>x.room===CONTROL_ROOM && x.event==='practice-card:changed').at(-1)?.data;
+  rpc(panel,'update',{obsX:-28,obsY:42,obsScale:91});
+  assert.deepEqual(last(),{action:'update',layoutV1:{x:-28,y:42,scale:91}});
+  rpc(panel,'update',{obsY:2.34});assert.deepEqual(last().layoutV1,{x:-28,y:2.3,scale:91});
+  for(const patch of [{},{obs:true,obsY:0},{singer:'sample'},{obsScale:90,extra:1}]){
+    rpc(panel,'update',patch);assert.deepEqual(last(),{action:'update'});
+  }
+  rpc(panel,'open',{id:'real'});assert.deepEqual(last(),{action:'open'});
+});
+
+test('layout-only changes retain a settled album cache; uncertain or overlapping reads still reconcile every record',async()=>{
+  const vm=require('node:vm'),fs=require('node:fs');
+  const src=fs.readFileSync(require.resolve('../public/js/app-practice-cards'),'utf8');
+  const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  const controls=cut('  const sideFields =','\n  for (const [name, key] of Object.entries(sideFields)) {');
+  const start=src.includes('  function acceptLayoutChange(')?'  function acceptLayoutChange(':'  function sync(event)';
+  const syncCode=cut(start,"  SocketClient.on('practice-card:changed'");
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  function controller(){
+    const reads=[],pending=[],renders=[],errors=[];
+    let state={settings:{enabled:true,obs:true,obsX:0,obsY:0,obsScale:100},records:[{id:'a'}],profiles:[],pending:0},deferred=false,connected=true;
+    const ctx={SocketClient:{connected:()=>connected},viewActive:true,activePage:'layout',fullState:null,settings:null,
+      stateId:0,summaryId:0,confirmedStateId:0,canRecoverOfflinePage:()=>false,listChanged:false,theatreOpen:false,nextPack:null,
+      ui:()=>null,document:{getElementById:()=>null},notify:e=>errors.push(e),renderActivePage:async options=>{renders.push(options)},
+      rpc(action){reads.push(action);const reply=JSON.parse(JSON.stringify(state));if(action==='summary')delete reply.records;
+        if(deferred)return new Promise(resolve=>pending.push(()=>resolve(reply)));
+        return Promise.resolve(reply)}
+    };
+    const notify=vm.runInNewContext(controls+syncCode+'\n;sync',ctx);
+    return {ctx,reads,pending,renders,errors,notify,add(id){state.records.push({id})},
+      coords(x){Object.assign(state.settings,{obsX:x,obsY:0,obsScale:100})},defer(v){deferred=v},connected(v){connected=v}};
+  }
+  const make=x=>({action:'update',layoutV1:{x,y:0,scale:100}});
+  const f=controller(),peer=controller();
+  for(const c of [f,peer]){c.notify(make(0));await tick();assert.deepEqual(c.reads,['summary','state']);c.reads.length=0}
+  const original=f.ctx.fullState,records=original.records,settings=original.settings;
+  for(let x=1;x<=20;x++)for(const c of [f,peer]){c.coords(x);c.notify(make(x))}
+  assert.deepEqual(f.reads,[]);assert.deepEqual(peer.reads,[]);assert.deepEqual(f.renders,[]);
+  assert.equal(f.ctx.fullState.records,records);assert.equal(settings.obsX,0);
+  assert.equal(f.ctx.fullState.settings.obsX,20);assert.equal(peer.ctx.settings.obsX,20);
+  for(const message of [{action:'update'},{action:'issue'},make(51),{action:'update',layoutV1:{x:0,y:0}},
+      {action:'update',layoutV1:{x:0,y:0,scale:80,extra:1}},{...make(5),layoutV2:{}}]){
+    f.reads.length=0;f.notify(message);await tick();assert.deepEqual(f.reads,['summary','state']);
+  }
+  f.reads.length=0;f.defer(true);f.add('b');f.notify({action:'issue'});
+  f.coords(22);f.notify(make(22));assert.deepEqual(f.reads,['summary','state','summary','state']);
+  for(const resolve of f.pending.splice(2))resolve();await tick();
+  for(const resolve of f.pending.splice(0))resolve();await tick();
+  assert.deepEqual(Array.from(f.ctx.fullState.records,r=>r.id),['a','b']);assert.equal(f.ctx.settings.obsX,22);
+  f.reads.length=0;f.defer(false);f.connected(false);f.notify(make(30));await tick();
+  assert.equal(f.ctx.settings.obsX,22);f.connected(true);f.coords(30);f.notify();await tick();
+  assert.deepEqual(f.reads,['summary','state']);assert.equal(f.ctx.fullState.settings.obsX,30);
+  f.ctx.activePage='collection';f.reads.length=0;f.notify(make(31));await tick();assert.deepEqual(f.reads,['summary','state']);
+  f.notify({action:'restore'});assert.equal(f.renders.at(-1)?.forceState,true);assert.deepEqual(f.errors,[]);
+});
+
 test('only writable panel sockets control local cards and OBS', () => {
   const { connect } = fixture();
   for (const type of ['practice-overlay', 'display', 'remote', 'setlist', 'controller']) {
@@ -375,7 +433,7 @@ function cardSourcePage() {
   const overlay = read('../public/js/practice-overlay.js'), studio = read('../public/vendor/practice-cards/obs.js');
   const events = new EventEmitter(), frames = [], active = new Set(), timers = new Map();
   let nextTimer = 0, reports = 0, reportVisible = false, sourceClock = 0;
-  const root = {classList:{add(){},remove(){}},querySelector:()=>null};
+  const root = {classList:{add(){},remove(){},toggle(){}},querySelector:()=>null};
   const window = {PracticeCardReport:{clear(){reportVisible=false;},present(){reports++;reportVisible=true;}}};
   const timer = (fn, ms) => {timers.set(++nextTimer, {fn,ms,at:sourceClock+ms}); return nextTimer;};
   function newFrame() {
@@ -710,4 +768,784 @@ test('an expired manual OBS inspection releases its matching audience hold', asy
     t.mock.timers.reset();
     peers.forEach(c=>c.disconnect());await new Promise(r=>io.close(r));
   }
+});
+
+test('audience prepare ACK is invisible and silent until its matching session is presented', async()=>{
+  const fs=require('node:fs');
+  const css=fs.readFileSync(require.resolve('../public/css/practice-overlay.css'),'utf8');
+  assert.match(css,/#card-source\s*\{[^}]*visibility:\s*hidden/);
+  const p=cardSourcePage(),other=cardSourcePage();let loaded=0;
+  p.send(p.start('unapproved'),ok=>{if(ok)loaded++});
+  const first=p.frames[0];await first.ready();first.loaded();
+  assert.equal(loaded,1);
+  assert.notEqual(first.style.visibility,'visible');
+  assert.deepEqual(first.calls,[]);
+  other.send(other.start('different-session'));const separate=other.frames[0];
+  await separate.ready();separate.loaded();other.send({kind:'present',session:'different-session'});
+  assert.equal(separate.style.visibility,'visible');
+  p.send({kind:'stop',session:'unapproved'});
+  other.send({kind:'stop',session:'unapproved'});
+  assert.equal(p.active.size,0);assert.equal(other.active.size,1);
+  p.send({kind:'present',session:'unapproved'});first.step(500);
+  assert.equal(first.calls.filter(s=>s==='enter'||s==='flip'||s==='sound').length,0);
+  p.send(p.start('approved'));const fresh=p.frames[1];await fresh.ready();fresh.loaded();
+  p.send({kind:'present',session:'approved'});
+  assert.equal(fresh.style.visibility,'visible');assert.equal(fresh.calls.filter(s=>s==='enter').length,1);
+});
+
+// The production SocketClient and card panel talk to the real local receipt
+// and issue handlers. Hold or drop only a transport acknowledgement; the
+// actual collector and the independent take-history HTTP route write temp data.
+async function earnedReceiptFixture(t,json=false){
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm'),express=require('express');
+  const {once}=require('node:events'),{setTimeout:wait}=require('node:timers/promises');
+  const {Server}=require('socket.io');
+  const {io:client}=require(path.join(path.dirname(require.resolve('socket.io')),'../client-dist/socket.io.js'));
+  const {createPracticeCards}=require('../server/services/practice-cards');
+  const {createPracticeHistoryService}=require('../server/services/practice-history');
+  const {createPracticeFeedbackRouter}=require('../server/routes/practice-feedback');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'earned-receipt-'));
+  const make=()=>createPracticeCards({dir:path.join(dir,'album'),random:()=>0,...(json?{sqlite:null}:{})});
+  let store=make();
+  store.update({enabled:true,mode:'auto'});
+  const history=createPracticeHistoryService({file:path.join(dir,'takes.json')});
+  const app=express();app.use(express.json());app.use('/api/practice',createPracticeFeedbackRouter({historyService:history}));
+  const server=require('node:http').createServer(app),io=new Server(server,{serveClient:false}),peers=[];
+  const issueCalls=[],receiptCalls=[],issuePlans=[],receiptPlans=[],lateIssues=[],lateReceipts=[],toasts=[];
+  let revealAttempts=0,serverSocket,carrier,virtual=0,nextTimer=0;
+  const timers=new Map();
+  io.on('connection',s=>{
+    s.clientType=s.handshake.auth.clientType;
+    s.readOnly=s.handshake.auth.readOnly===true;
+    s.on('fixture:barrier',ack=>ack());
+    if(!s.readOnly&&s.clientType==='controller'){serverSocket=s;s.join(CONTROL_ROOM);}
+    registerPracticeCards(io,s,()=>store);
+    for(const [action,plans,calls,held] of [
+      ['issue',issuePlans,issueCalls,lateIssues],['issue-receipt',receiptPlans,receiptCalls,lateReceipts]
+    ]){
+      const event='practice-card:'+action,original=s.listeners(event)[0];
+      if(!original)continue;
+      s.removeAllListeners(event);
+      s.on(event,(request,ack)=>{
+        calls.push(request.eventId);
+        const plan=plans.shift();
+        if(plan==='not-committed'){s.disconnect(true);return;}
+        original(request,response=>{
+          if(plan==='timeout'||plan==='disconnect'){
+            held.push(()=>ack(response));
+            if(plan==='disconnect')s.disconnect(true);
+          }else ack(response);
+        });
+      });
+    }
+  });
+  t.after(async()=>{peers.forEach(c=>c.disconnect());await new Promise(r=>io.close(r));store.close();fs.rmSync(dir,{recursive:true,force:true});});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const local='http://127.0.0.1:'+server.address().port;
+  const nodes=new Map(),element=id=>({id,type:id==='pc-enabled'?'checkbox':'button',hidden:false,textContent:'',disabled:false,
+    addEventListener(){},replaceChildren(){},classList:{add(){},toggle(){},remove(){}}});
+  for(const id of ['pc-enabled','pc-packs','practice-cards-nav-badge','pc-topbar-summary'])nodes.set(id,element(id));
+  const document={getElementById:id=>nodes.get(id)||null,addEventListener(){},querySelector(){return null;}};
+  const window={addEventListener(){},I18n:{t:k=>k},AppShared:{showToast:(msg,type)=>toasts.push([msg,type])},
+    PracticeCardEngine:{init:async()=>{revealAttempts++;throw Error('No automatic reveal belongs to an uncertain receipt.');}}};
+  const context=vm.createContext({window,document,Option:class{},console,
+    setTimeout(fn,ms){timers.set(++nextTimer,{fn,at:virtual+ms});return nextTimer;},clearTimeout:id=>timers.delete(id),
+    io:opts=>{
+      carrier=client(local,{...opts,transports:['websocket'],reconnection:false,autoConnect:false,forceNew:true});
+      peers.push(carrier);return carrier;
+    }});
+  const read=f=>fs.readFileSync(require.resolve(f),'utf8');
+  vm.runInContext(read('../public/js/socket-client')+'\nglobalThis.sc=SocketClient;',context);
+  vm.runInNewContext(read('../public/js/app-practice-cards'),context);
+  const sc=context.sc,until=async(fn,label)=>{for(let i=0;i<350;i++){if(fn())return;await wait(1);}assert.fail(label);};
+  const connectRaw=async()=>{const ready=once(carrier,'connect');carrier.connect();await ready;};
+  const connect=async()=>{await connectRaw();await until(()=>sc.connected()&&!nodes.get('pc-enabled').disabled,'fresh summary');};
+  const barrier=()=>carrier.emitWithAck('fixture:barrier');
+  sc.init('controller');await connect();await until(()=>nodes.get('pc-enabled').checked===true,'initial enabled setting');
+  const track={trackId:'fixture-track',song:'Fixture'};
+  const take=n=>({at:1700000000000+n,source:'mic',scope:{type:'full',start:0,end:12},score:92,
+    observedSeconds:10,requiredSeconds:12,voicedSeconds:9,duration:12,seconds:10,key:0,tempo:1,
+    guideId:'fixture',scoreVersion:'fixture',allowOctave:false,mixedContext:false,lineFeedback:[],pitchTrace:[],
+    completed:true,valid:true});
+  const eventId=n=>track.trackId+':'+take(n).at;
+  const issue=n=>window.PracticeCards.issue(take(n),track);
+  async function saveTake(n){
+    const response=await fetch(local+'/api/practice/takes',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...take(n),trackId:track.trackId,clientTakeId:'fixture-'+n,title:track.song})});
+    assert.equal(response.status,200);assert((await response.json()).take);
+  }
+  const advance=ms=>{
+    virtual+=ms;
+    for(const [id,timer] of timers)if(timer.at<=virtual){timers.delete(id);timer.fn();}
+  };
+  const recovered=()=>toasts.filter(([m,type])=>m==='practice.cards.issueRecovered'&&type==='success');
+  const warnings=()=>toasts.filter(([m,type])=>['practice.cards.issueOfflineUnconfirmed','practice.cards.issueUnconfirmed'].includes(m)&&type==='warning');
+  return {sc,carrier,window,connect,connectRaw,barrier,until,timers,advance,issue,saveTake,eventId,history,issueCalls,receiptCalls,
+    issuePlans,receiptPlans,lateIssues,lateReceipts,toasts,recovered,warnings,revealAttempts:()=>revealAttempts,
+    album:()=>store,reopen(){store.close();store=make();return store;},
+    unauthorized:async({readOnly,clientType})=>{
+      const peer=client(local,{auth:{readOnly,clientType},transports:['websocket'],reconnection:false,forceNew:true,autoConnect:false});
+      peers.push(peer);const ready=once(peer,'connect');peer.connect();await ready;
+      let received=false;peer.emit('practice-card:issue-receipt',{eventId:eventId(2)},()=>{received=true;});
+      await peer.emitWithAck('fixture:barrier');
+      const s=io.sockets.sockets.get(peer.id);
+      assert.equal(s.listenerCount('practice-card:issue-receipt'),0);assert.equal(received,false);peer.disconnect();
+    }};
+}
+
+for(const json of [true,false])test((json?'JSON':'SQLite')+' earned receipt confirms a committed pack after reconnect, not an unsent take',async t=>{
+  const f=await earnedReceiptFixture(t,json);
+  f.carrier.disconnect();assert.equal(f.sc.connected(),false);
+  await f.saveTake(1);await f.issue(1);
+  assert.equal(f.warnings().length,1);assert.equal(f.recovered().length,0);
+  assert.deepEqual(f.warnings()[0],['practice.cards.issueOfflineUnconfirmed','warning']);
+  assert.deepEqual(f.issueCalls,[]);assert.equal(f.album().summary().pending,0);
+  await f.connect();await f.barrier();
+  assert.deepEqual(f.receiptCalls,[]);assert.deepEqual(f.issueCalls,[]);
+  assert.equal(f.album().summary().pending,0,'an unsent request is not automatically drawn later');
+
+  await f.saveTake(2);
+  f.issuePlans.push('disconnect');await f.issue(2);
+  assert.equal(f.sc.connected(),false);assert.equal(f.album().summary().pending,1);
+  assert.equal(f.warnings().length,2);assert.equal(f.recovered().length,0);
+  const original=f.album().get(f.album().state().records[0].id);
+  assert.equal(original.eventId,f.eventId(2));
+  f.reopen();assert.deepEqual(f.album().get(original.id),original);
+  // Later new playback, an explicitly closed theatre, and a disabled future
+  // draw setting must not suppress or replay this already-durable receipt.
+  f.window.PracticeCards.playbackStarted();f.window.PracticeCards.close();
+  f.album().update({enabled:false,mode:'auto'});
+  await f.connect();
+  await f.until(()=>f.recovered().length===1,'one read-only confirmation after reconnect');
+  assert.deepEqual(f.receiptCalls,[f.eventId(2)]);
+  assert.deepEqual(f.issueCalls,[f.eventId(2)]);
+  f.lateIssues[0]();await f.barrier();
+  assert.equal(f.recovered().length,1);assert.equal(f.revealAttempts(),0);
+  assert.equal(f.album().summary().pending,1);assert.equal(f.album().summary().owned,0);
+  assert.deepEqual(f.album().get(original.id),original);
+  assert.equal(f.history.list('fixture-track').takes.length,2);
+  const query=eventId=>f.carrier.emitWithAck('practice-card:issue-receipt',{eventId});
+  assert.deepEqual(await query(f.eventId(2)),{ok:true,data:{committed:true}});
+  assert.deepEqual(await query(f.eventId(1)),{ok:true,data:{committed:false}});
+  assert.deepEqual(await query(f.eventId(2)+'x'),{ok:true,data:{committed:false}});
+  for(const invalid of [null,'',' ','x'.repeat(513),42])assert.equal((await query(invalid)).ok,false);
+  await f.unauthorized({readOnly:true,clientType:'controller'});
+  await f.unauthorized({readOnly:false,clientType:'remote'});
+  assert.equal(f.album().summary().pending,1);
+});
+
+test('a lost issue ACK on the current connection confirms only the exact event without another draw',async t=>{
+  const f=await earnedReceiptFixture(t);
+  f.issuePlans.push('timeout');
+  const result=f.issue(3);
+  await f.until(()=>f.album().summary().pending===1&&f.timers.size===1,'issue committed and its ACK alone still held');
+  f.window.PracticeCards.playbackStarted();f.window.PracticeCards.close();
+  f.advance(8000);await result;
+  assert.deepEqual(f.issueCalls,[f.eventId(3)]);
+  assert.deepEqual(f.receiptCalls,[f.eventId(3)]);
+  assert.equal(f.recovered().length,1);assert.equal(f.warnings().length,0);
+  f.lateIssues[0]();await f.barrier();
+  assert.equal(f.recovered().length,1);assert.equal(f.revealAttempts(),0);
+  assert.equal(f.album().summary().pending,1);assert.equal(f.album().state().records[0].eventId,f.eventId(3));
+});
+
+test('missing or disconnected receipt leaves an honest warning and never re-sends an issue or another lookup',async t=>{
+  const f=await earnedReceiptFixture(t);
+  f.issuePlans.push('not-committed');await f.issue(4);
+  assert.equal(f.sc.connected(),false);assert.equal(f.album().summary().pending,0);
+  assert.equal(f.warnings().length,1);
+  await f.connect();await f.until(()=>f.receiptCalls.length===1,'one lookup of the absent exact receipt');
+  await f.barrier();
+  assert.deepEqual(f.receiptCalls,[f.eventId(4)]);assert.equal(f.recovered().length,0);
+  // Another request commits, but its confirmation also loses the connection.
+  // No new connection may make the stale lookup succeed or silently retry.
+  f.issuePlans.push('disconnect');await f.issue(5);
+  assert.equal(f.album().summary().pending,1);assert.equal(f.warnings().length,2);
+  f.receiptPlans.push('disconnect');await f.connectRaw();
+  await f.until(()=>f.receiptCalls.length===2&&!f.sc.connected(),'second interruption during receipt read');
+  await f.connect();await f.barrier();
+  f.lateReceipts[0]();await f.barrier();
+  assert.deepEqual(f.receiptCalls,[f.eventId(4),f.eventId(5)]);
+  assert.deepEqual(f.issueCalls,[f.eventId(4),f.eventId(5)]);
+  assert.equal(f.recovered().length,0);assert.equal(f.warnings().length,2);
+  assert.equal(f.revealAttempts(),0);assert.equal(f.album().summary().pending,1);
+});
+
+test('an explicit issue refusal is still authoritative and a timed-out receipt does not poll or reissue',async t=>{
+  const f=await earnedReceiptFixture(t);
+  // The server disabled new draws after this panel received its last settings.
+  f.album().update({enabled:false});
+  await f.issue(6);
+  assert.deepEqual(f.issueCalls,[f.eventId(6)]);assert.deepEqual(f.receiptCalls,[]);
+  assert.equal(f.warnings().length,0);assert.equal(f.recovered().length,0);
+  assert.deepEqual(f.toasts.at(-1),['演唱收藏尚未開啟。','error']);
+  assert.equal(f.album().summary().pending,0);
+
+  f.album().update({enabled:true});
+  f.issuePlans.push('timeout');f.receiptPlans.push('timeout');
+  const result=f.issue(7);
+  await f.until(()=>f.album().summary().pending===1&&f.timers.size===1,'committed award awaiting ACK');
+  f.advance(8000);
+  await f.until(()=>f.receiptCalls.length===1&&f.timers.size===1,'the sole read-only receipt is pending');
+  f.advance(8000);await result;
+  assert.equal(f.warnings().length,1);assert.equal(f.recovered().length,0);
+  f.lateReceipts[0]();await f.barrier();
+  f.carrier.disconnect();await f.connect();await f.barrier();
+  assert.deepEqual(f.receiptCalls,[f.eventId(7)]);
+  assert.deepEqual(f.issueCalls,[f.eventId(6),f.eventId(7)]);
+  assert.equal(f.album().summary().pending,1);assert.equal(f.revealAttempts(),0);
+});
+
+// Real local transports and production practice-frame sender/receiver. Holding
+// a frame generated by panel A while panel B stops the main player models
+// delayed delivery across independent controller connections. No audio device,
+// OBS instance, paid redemption API, or actual user is involved.
+async function audienceFrameFixture(t) {
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+  const {once}=require('node:events'),{setTimeout:wait}=require('node:timers/promises');
+  const {Server}=require('socket.io');
+  const {io:client}=require(path.join(path.dirname(require.resolve('socket.io')),'../client-dist/socket.io.js'));
+  const {loadEngine,fakeRoot}=require('./helpers/practice-engine-harness');
+  const Scoring=require('../public/js/practice/practice-scoring');
+  const {createPracticeOverlay}=require('../server/services/practice-overlay');
+  const {createCardShows}=require('../server/services/practice-card-shows');
+  const registerPlayback=require('../server/routes/handlers/playback');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'card-practice-frame-'));
+  const server=require('node:http').createServer(),io=new Server(server,{serveClient:false}),peers=[];
+  let clock=1000,redeems=0,schedules=0;
+  const decisions=[],feedback=[],messages=[];
+  const ctx={playState:{currentTrack:{id:'old-song',entryId:'old-entry'},currentTrackStarted:true,isPlaying:true},
+    emitSetlist(){},persistState(){},recordSessionSong(){},broadcastState(){shows.tick();}};
+  const store=()=>({showCard:x=>x,summary:()=>({settings:{obs:true,holdSeconds:9}}),
+    get:id=>({id,spec:{source:'practice',sample:false,grade:'UR',song:'Fixture manual card'}})});
+  const drops={owner:()=> 'twitch:42',redeem:async()=>({spec:{mintId:String(++redeems).repeat(32),source:'audience',
+    sample:false,grade:'UR',song:'Fixture audience card'}}),feedback:(code,state)=>feedback.push([code,state])};
+  const shows=attachShows(io,ctx,drops,store,deps=>createCardShows({...deps,
+    initial:{enabled:true,confirm:false,trigger:'both',personalSeconds:0,globalSeconds:0},
+    now:()=>clock,schedule(){schedules++;return null;},cancel(){}}));
+  const overlay=createPracticeOverlay({file:path.join(dir,'overlay.json'),onResult:()=>shows.result(),
+    onPlayingFrame:()=>shows.practiceFramePlaying?.()});
+  const senderFrames=[];
+  const engine=loadEngine().createPracticeEngine({role:'panel',root:fakeRoot(),clock:()=>({t:5,playing:true,tempo:1}),
+    onSync:m=>senderFrames.push(structuredClone(m))});
+  t.after(async()=>{
+    engine.destroy();await shows.dispose();peers.forEach(c=>c.disconnect());
+    await new Promise(resolve=>io.close(resolve));overlay.flush();fs.rmSync(dir,{recursive:true,force:true});
+  });
+  io.on('connection',s=>{
+    s.clientType=s.handshake.auth.role;
+    if(s.clientType==='practice-overlay') {
+      overlay.greet(s);shows.connect(s);
+      s.on('disconnect',()=>shows.disconnect(s));
+    } else {
+      registerPlayback(io,s,ctx);registerPracticeCards(io,s,store,shows);
+      s.on(EVENT,(m,ack)=>{const forwarded=overlay.handle(io,s,m);ack?.(forwarded?.type||null);});
+      s.on('disconnect',()=>overlay.disconnect(io,s.id));
+    }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  async function connect(role,attach) {
+    const c=client('http://127.0.0.1:'+server.address().port,{auth:{role},autoConnect:false,
+      forceNew:true,reconnection:false,transports:['websocket']});
+    peers.push(c);attach?.(c);const ready=once(c,'connect');c.connect();await ready;return c;
+  }
+  async function until(check,message) {
+    for(let i=0;i<300;i++){if(check())return;await wait(1);}
+    assert.fail(message);
+  }
+  const a=await connect('controller'),b=await connect('controller');
+  let obs;
+  async function connectSource(){
+    const page=cardSourcePage(),received=[],startAcks=[];
+    const client=await connect('practice-overlay',c=>{
+      c.on(EVENT,(m,ack)=>{
+        received.push(m);messages.push(m);
+        if(m.type==='card-show'&&m.message?.kind==='start'&&typeof ack==='function')
+          startAcks.push({session:m.message.session,ack});
+        page.events.emit(EVENT,m,ack);
+      });
+      c.on('disconnect',()=>page.events.emit('connection-change',false));
+    });
+    obs={...page,client,received,startAcks};return obs;
+  }
+  await connectSource();
+  engine.setGuide(Scoring.prepareGuide({guideId:'guide',trackId:'old-song',title:'Fixture previous track',
+    duration:60,tuning:0,lines:[],notes:[{start:1,end:10,midi:60,line:0,word:0}]}));
+  engine.setPlaying(true,5);engine.syncFrame();
+  const song=senderFrames.find(m=>m.type==='song'),delayed=senderFrames.filter(m=>m.type==='frame'&&m.clock.playing).at(-1);
+  assert(song&&delayed);assert.equal(delayed.clock.playing,true);
+  await a.timeout(2000).emitWithAck(EVENT,song);
+  assert.equal(overlay.getSnapshot().song.trackId,'old-song');
+  const rpc=async(action,payload={})=>{
+    const ret=await b.timeout(2000).emitWithAck('practice-card:'+action,payload);
+    assert.equal(ret.ok,true);return ret.data;
+  };
+  async function stopTrack() {
+    const track=ctx.playState.currentTrack;
+    const stopped=once(b,'play:stop');
+    b.emit('play:stop',{reason:'ended',endedTrackId:track.id,endedEntryId:track.entryId});
+    await stopped;
+    assert.equal(ctx.playState.currentTrack,null);assert.equal(ctx.playState.isPlaying,false);
+  }
+  async function startTrack(){
+    ctx.playState.currentTrack={id:'new-song',entryId:'new-entry'};ctx.playState.currentTrackStarted=false;
+    const toggled=once(b,'play:toggle');b.emit('play:toggle',true);await toggled;
+    assert.equal(ctx.playState.isPlaying,true);
+  }
+  async function playingFrame(){
+    // Only the delivery of old, genuinely generated renderer data is delayed.
+    // Wait for the actual accepted/broadcast frame, including coalesced sends.
+    const count=obs.received.filter(m=>m.type==='frame'&&m.clock?.playing).length;
+    await a.timeout(2000).emitWithAck(EVENT,delayed);
+    await until(()=>obs.received.filter(m=>m.type==='frame'&&m.clock?.playing).length>count,'playing frame not delivered');
+  }
+  const advance=(ms,tick=true)=>{clock+=ms;if(tick)shows.tick();};
+  const submit=async(id='1',code='ABCD2345')=>{
+    assert.deepEqual(await shows.submit({source:'points',code,userId:id,channelId:'42',displayName:'Fixture',
+      settle:ok=>decisions.push([code,ok])}),{ok:true});
+    return shows.snapshot().queue.at(-1)?.id;
+  };
+  async function startFrame({load=true}={}){
+    await until(()=>obs.frames.length>0,'source did not receive card start');
+    const frame=obs.frames.at(-1);
+    await frame.ready();
+    if(load){frame.loaded();await until(()=>frame.style.visibility==='visible','source did not receive present');}
+    return frame;
+  }
+  return {a,b,shows,ctx,decisions,feedback,messages,overlay,rpc,stopTrack,startTrack,playingFrame,advance,submit,startFrame,
+    until,connectSource,source:()=>obs,redeems:()=>redeems,schedules:()=>schedules};
+}
+
+test('a delayed validated playing frame that removes a visible card requeues the same paid request until quiet',async t=>{
+  const f=await audienceFrameFixture(t),id=await f.submit();
+  await f.stopTrack();
+  f.advance(1999);assert.equal(f.source().frames.length,0);
+  f.advance(1);const old=await f.startFrame();
+  assert.equal(f.shows.snapshot().active.id,id);
+  f.advance(500,false);await f.playingFrame();
+  assert.equal(f.source().active.size,0,'the existing immediate source interruption stays');
+  assert.equal(f.ctx.playState.isPlaying,false,'main player has already ended');
+  assert.equal(f.shows.snapshot().active,null,'a removed presentation cannot still count as on air');
+  assert.deepEqual(f.shows.snapshot().queue.map(x=>x.id),[id]);
+  assert.deepEqual(f.decisions,[]);
+  const scheduled=f.schedules();
+  for(let i=0;i<12;i++){
+    f.advance(500,false);
+    await f.playingFrame();
+    assert.equal(f.schedules(),scheduled+i,'a repeated frame must not itself reschedule the tick');
+    f.shows.tick(); // model the already scheduled bounded timer, no wall-clock soak
+    assert.equal(f.source().frames.length,1,'continuing frames preclude repeated loads');
+    assert.equal(f.shows.snapshot().active,null);
+  }
+  old.loaded();
+  assert.equal(f.source().active.size,0);
+  f.advance(1999);assert.equal(f.shows.snapshot().active,null);
+  assert.deepEqual(f.decisions,[]);
+  f.advance(1);
+  await f.until(()=>f.source().frames.length===2,'fresh presentation after quiet interval');
+  const fresh=await f.startFrame();
+  assert.notEqual(fresh,old);assert.equal(f.shows.snapshot().active.id,id);
+  old.loaded();assert.equal(f.source().active.size,1);
+  f.advance(7000);await Promise.resolve();
+  assert.deepEqual(f.decisions,[['ABCD2345',true]]);
+  assert.equal(f.redeems(),1);
+  assert.equal(f.feedback.filter(([,state])=>state==='shown').length,1);
+});
+
+test('loading interruptions ignore a late load acknowledgment, retain the queue across reconnect and permit explicit clear',async t=>{
+  const f=await audienceFrameFixture(t),id=await f.submit();
+  await f.stopTrack();f.advance(2000);
+  const old=await f.startFrame({load:false});
+  assert.equal(f.shows.snapshot().active.id,id);
+  f.advance(250,false);await f.playingFrame();
+  assert.equal(f.shows.snapshot().active,null);
+  const originalSource=f.source();
+  assert.equal(originalSource.active.size,0);
+  old.loaded();
+  assert.deepEqual(f.decisions,[]);
+  f.advance(2000);
+  await f.until(()=>originalSource.frames.length===2,'new loading session after quiet');
+  const newer=await f.startFrame({load:false});
+  // Model the old acknowledgement already queued on this transport before the
+  // removal. It must not acknowledge the freshly loading session.
+  originalSource.startAcks[0].ack(true);
+  await new Promise(r=>setTimeout(r,10));
+  assert.equal((await f.rpc('show-state')).active.awaitingObs,true);
+  assert.notEqual(newer.style.visibility,'visible');
+  assert.equal(f.shows.snapshot().active.id,id);
+  newer.loaded();await f.until(()=>newer.style.visibility==='visible','fresh real acknowledgement');
+  originalSource.client.disconnect();
+  await f.until(()=>f.shows.snapshot().reason==='offline'&&f.shows.snapshot().queue[0]?.id===id,'source disconnected');
+  await f.rpc('show-action',{action:'pause'});
+  const newSource=await f.connectSource();
+  old.loaded();
+  assert.equal(newSource.frames.length,0);
+  assert.deepEqual(f.shows.snapshot().queue.map(x=>x.id),[id]);
+  await f.playingFrame();
+  const cleared=await f.rpc('show-action',{action:'clear'});
+  assert.deepEqual(cleared.queue,[]);assert.equal(cleared.active,null);
+  await Promise.resolve();assert.deepEqual(f.decisions,[['ABCD2345',false]]);
+  await f.rpc('show-action',{action:'resume'});
+  f.advance(2000);
+  assert.equal(newSource.frames.length,0);
+  // A new explicit request is still allowed once the existing settling ends.
+  await f.submit('2','ABCD2346');
+  await f.until(()=>newSource.frames.length===1,'new request must be showable');
+  await f.startFrame();assert.notEqual(f.shows.snapshot().active.id,id);
+  const activeId=f.shows.snapshot().active.id;
+  await f.rpc('show-action',{action:'stop',id:activeId});
+  await Promise.resolve();
+  assert.deepEqual(f.decisions,[['ABCD2345',false],['ABCD2346',false]]);
+  assert.equal(f.redeems(),2);
+  assert.equal(f.feedback.filter(([,state])=>state==='shown').length,0);
+});
+
+test('real playback preempts immediately and a playing practice frame does not stop a manual host relay',async t=>{
+  const f=await audienceFrameFixture(t),id=await f.submit();
+  await f.stopTrack();f.advance(2000);
+  await f.startFrame();
+  await f.startTrack();
+  assert.equal(f.shows.snapshot().active,null);
+  assert.equal(f.shows.snapshot().queue[0].id,id);
+  assert.equal(f.shows.snapshot().reason,'singing');
+  assert.deepEqual(f.decisions,[]);
+  const scheduled=f.schedules();
+  await f.playingFrame();
+  assert.equal(f.schedules(),scheduled,'true main playback already blocks the show; no additional timer churn');
+  f.source().flushFades();
+  assert.equal(f.source().active.size,0);
+  await f.stopTrack();
+  f.advance(2000);
+  await f.until(()=>f.source().frames.length===2,'audience show after real playback');
+  await f.startFrame();
+  await f.rpc('show-action',{action:'stop',id});
+  await Promise.resolve();
+  assert.deepEqual(f.decisions,[['ABCD2345',false]]);
+  f.source().flushFades();
+  f.b.emit('practice-card:relay',{kind:'start',session:'explicit-host',id:'fixture-host'});
+  await f.until(()=>f.source().frames.length===3,'manual host relay');
+  const manual=await f.startFrame();
+  await f.playingFrame();
+  assert.equal(f.source().active.has(manual),true,'playing frames only clear audience shows at the source');
+  assert.equal(f.shows.snapshot().reason,'host');
+  f.b.emit('practice-card:relay',{kind:'stop',session:'explicit-host'});
+  await f.until(()=>f.source().active.size===0,'manual stop remains available');
+  assert.deepEqual(f.decisions,[['ABCD2345',false]]);
+});
+
+// Connect the real practice-overlay and card transport over loopback, using the
+// production initializer and controller callback, two shipped OBS pages on a
+// synthetic DOM, and fake local receipts. No real source or provider is contacted.
+async function previewResetFixture(t, sourceCount = 2) {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+  const { createServer } = require('node:http');
+  const { Server } = require('socket.io');
+  const { io: client } = require(path.join(path.dirname(require.resolve('socket.io')), '../client-dist/socket.io.js'));
+  const { createCardShows } = require('../server/services/practice-card-shows');
+  const { createPracticeOverlay } = require('../server/services/practice-overlay');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'card-preview-reset-'));
+  const http = createServer(), io = new Server(http);
+  const clients = [], sources = [], ended = [], decisions = [], lookups = [];
+  let now = 10000;
+  const settings = {obs:false, holdSeconds:9};
+  const card = {spec:{source:'audience', sample:false, mintId:'1'.repeat(32), grade:'UR', song:'Synthetic'}};
+  const store = () => ({summary:()=>({settings}),showCard:r=>r,get:()=>card});
+  const ctx = {playState:{}};
+  const shows = attachShows(io, ctx,
+    {owner:()=> 'twitch:42',redeem:code=>{lookups.push(code);return card;}}, store,
+    deps=>createCardShows({...deps, initial:{enabled:true,confirm:false,trigger:'both',personalSeconds:0,globalSeconds:0},
+      now:()=>now,schedule:()=>null,cancel(){}}));
+  // Use the exact production initializer and registration statement, not a
+  // mocked overlay reset callback that would hide missing server wiring.
+  const wiring = fs.readFileSync(require.resolve('../server/routes/socket-handler'),'utf8');
+  const initializer = wiring.match(/const practiceOverlay = (createPracticeOverlay\([\s\S]*?\));/)[1];
+  const practiceOverlay = vm.runInNewContext(initializer,{cardShows:shows,
+    createPracticeOverlay:opts=>createPracticeOverlay({...opts,file:path.join(directory,'practice-overlay.json')})});
+  const register = wiring.match(/socket\.on\('practice:overlay', \(message\) => practiceOverlay\.handle\(io, socket, message\)\);/)[0];
+  io.on('connection', socket=>{
+    socket.clientType=socket.handshake.auth.type;
+    if(socket.clientType==='controller') {
+      registerPracticeCards(io,socket,store,shows);
+      vm.runInNewContext(register,{socket,practiceOverlay,io});
+    } else {
+      socket.readOnly=true;
+      practiceOverlay.greet(socket);
+      shows.connect(socket);
+    }
+    socket.on('fixture:barrier',ack=>ack(true));
+    socket.on('disconnect',()=>{
+      practiceOverlay.disconnect(io,socket.id);
+      if(socket.clientType==='practice-overlay')shows.disconnect(socket);
+    });
+  });
+  t.after(async()=>{
+    for(const socket of clients)socket.disconnect();
+    await shows.dispose();
+    await io.close();
+    fs.rmSync(directory,{recursive:true,force:true});
+  });
+  await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
+  async function connect(type,page) {
+    const socket=client('http://127.0.0.1:'+http.address().port,{auth:{type},transports:['websocket'],reconnection:false,autoConnect:false});
+    clients.push(socket);
+    if(page) socket.on(EVENT,(msg,ack)=>page.events.emit(EVENT,msg,ack));
+    await new Promise((resolve,reject)=>{socket.once('connect',resolve);socket.once('connect_error',reject);socket.connect();});
+    return socket;
+  }
+  const panel=await connect('controller'),other=await connect('controller');
+  panel.on('practice-card:layout-ended',session=>ended.push(session));
+  async function addSource(){
+    const page=cardSourcePage();const obs=await connect('practice-overlay',page);
+    sources.push({page,obs});return {page,obs};
+  }
+  for(let i=0;i<sourceCount;i++)await addSource();
+  const barrier=async()=>{
+    for(const socket of clients)await socket.timeout(1000).emitWithAck('fixture:barrier');
+  };
+  const call=async(socket,action,body={})=>{
+    const result=await socket.timeout(1000).emitWithAck('practice-card:'+action,body);
+    assert.equal(result.ok,true,JSON.stringify(result));return result.data;
+  };
+  const reset=async(socket,msg)=>{socket.emit(EVENT,msg);await barrier();};
+  const song={key:'synthetic',duration:30,lines:[],notes:[]};
+  const start=async (session,owner=panel)=>{
+    const result=await call(owner,'layout-test',{session,spec:{sample:true,score:98,stats:[98,99,100]}});
+    await barrier();return result;
+  };
+  const load=async()=>{
+    for(const {page} of sources){const f=page.frames.at(-1);await f.ready();f.loaded();}
+    await barrier();
+  };
+  const submit=()=>shows.submit({userId:'1',channelId:'42',source:'points',displayName:'Synthetic',code:'ABCD2345',settle:ok=>decisions.push(ok)});
+  const advance=async ms=>{now+=ms;shows.tick();await barrier();};
+  await reset(other,{type:'song',song});
+  return {panel,other,sources,shows,ended,decisions,lookups,call,reset,song,start,load,submit,advance,barrier,settings,addSource};
+}
+
+for (const [kind, loaded, count] of [['song',true,2],['seek',false,1],['clear',true,2]]) {
+  test('validated practice '+kind+' ends exactly the superseded layout preview on '+count+' OBS source(s)',async t=>{
+    const f=await previewResetFixture(t,count);
+    const all=n=>Array(count).fill(n);
+    assert.equal(await f.start('layout-old'),'sent');
+    assert.deepEqual(f.sources.map(x=>x.page.active.size),all(1));
+    if(loaded)await f.load();
+    const oldFrames=f.sources.map(x=>x.page.frames.at(-1));
+    assert.equal(f.shows.snapshot().reason,'host');
+    // A legitimate paid entry waits behind the sample; no actual points used.
+    assert.deepEqual(await f.submit(),{ok:true});
+    const queued=f.shows.snapshot().queue[0].id;
+    const message=kind==='song'?{type:kind,song:{...f.song,key:'next'}}:kind==='seek'?{type:kind,offset:5}:{type:kind};
+    await f.reset(f.other,message);
+    assert.deepEqual(f.sources.map(x=>x.page.active.size),all(0), 'every actual source page script removed the preview');
+    assert.equal(f.shows.snapshot().reason,'settling','no phantom preview owner after the source reset');
+    assert.deepEqual(f.ended,['layout-old']);
+    assert.equal(f.shows.snapshot().queue[0].id,queued);
+    assert.deepEqual(f.decisions,[]);
+    if(!loaded)for(const frame of oldFrames){await frame.ready();frame.loaded();}
+    // Late preview traffic does not revive the sample. Then the originally
+    // queued item presents once, with the original ID and settlement contract.
+    f.panel.emit('practice-card:relay',{kind:'layout',session:'layout-old',x:12,y:0,scale:100});
+    await f.barrier();
+    assert.deepEqual(f.sources.map(x=>x.page.active.size),all(0));
+    await f.advance(2000);
+    assert.deepEqual(f.sources.map(x=>x.page.active.size),all(1));
+    assert.equal(f.shows.snapshot().active.id,queued);
+    await f.load();
+    assert.deepEqual(f.sources.map(x=>x.page.frames.at(-1).style.visibility),all('visible'));
+    await f.advance(7000);
+    for(const {page} of f.sources)page.flushFades();
+    assert.deepEqual(f.decisions,[true]);
+    assert.deepEqual(f.lookups,['ABCD2345']);
+    assert.equal(f.settings.obs,false);
+    assert.equal(await f.start('layout-new',f.other),'sent');
+    assert.deepEqual(f.sources.map(x=>x.page.active.size),all(1));
+  });
+}
+
+test('unrelated or rejected overlay messages and ordinary audience/host ownership keep their existing lifecycle',async t=>{
+  const f=await previewResetFixture(t);
+  assert.equal(await f.start('layout-control'),'sent');await f.load();
+  await f.reset(f.panel,{type:'clear'}); // not the active practice controller; not forwarded
+  await f.reset(f.other,{type:'song',song:{duration:0}});
+  await f.reset(f.other,{type:'frame',clock:{playing:false,t:2}});
+  assert.deepEqual(f.sources.map(x=>x.page.active.size),[1,1]);
+  assert.deepEqual(f.ended,[]);
+  assert.equal(f.shows.snapshot().reason,'host');
+  f.panel.emit('practice-card:relay',{kind:'stop',session:'layout-control'});
+  await f.barrier();await f.advance(2000);
+  assert.deepEqual(f.ended,['layout-control']);
+  // Normal host relay remains under existing host ownership; only sample
+  // preview is released by the new reset path.
+  f.settings.obs=true;
+  f.panel.emit('practice-card:relay',{kind:'start',session:'ordinary',id:'card'});
+  await f.barrier();assert.deepEqual(f.sources.map(x=>x.page.active.size),[1,1]);
+  await f.reset(f.other,{type:'song',song:f.song});
+  assert.equal(f.shows.snapshot().reason,'host');
+  assert.deepEqual(f.ended,['layout-control']);
+  f.panel.emit('practice-card:relay',{kind:'stop',session:'ordinary'});
+  await f.barrier();await f.advance(2000);
+  assert.deepEqual(await f.submit(),{ok:true});await f.barrier();await f.load();
+  assert.ok(f.shows.snapshot().active);
+  await f.reset(f.other,{type:'seek',offset:4});
+  assert.ok(f.shows.snapshot().active);
+  assert.deepEqual(f.sources.map(x=>x.page.frames.at(-1).style.visibility),['visible','visible']);
+  assert.deepEqual(f.decisions,[]);
+  await f.advance(7000);
+  assert.deepEqual(f.decisions,[true]);
+});
+
+test('one original preview source is released, not an independent host hold or a new preview after reconnect',async t=>{
+  const f=await previewResetFixture(t,1);
+  assert.equal(await f.start('single'),'sent');await f.load();
+  const first=f.sources[0];
+  assert.equal(first.page.active.size,1);
+  await f.reset(first.obs,{type:'song',song:f.song}); // a read-only source may not drive practice
+  assert.equal(first.page.active.size,1);
+  assert.deepEqual(f.ended,[]);
+  // A newcomer only receives a greeting; don't mistake that private snapshot
+  // for a broadcast that reset the original source's sample.
+  const newcomer=await f.addSource();await f.barrier();
+  assert.deepEqual([first.page.active.size,newcomer.page.active.size],[1,0]);
+  assert.deepEqual(f.ended,[]);
+  f.other.emit('practice-card:host-busy',true);await f.barrier();
+  await f.reset(f.other,{type:'seek',offset:7});
+  assert.deepEqual([first.page.active.size,newcomer.page.active.size],[0,0]);
+  assert.deepEqual(f.ended,['single']);
+  assert.equal(f.shows.snapshot().reason,'host','independent host lock is untouched');
+  f.other.emit('practice-card:host-busy',false);await f.barrier();
+  assert.equal(f.shows.snapshot().reason,'settling');
+  await f.advance(2000);
+  assert.equal(f.shows.snapshot().reason,'ready');
+  assert.equal(await f.start('replacement',f.other),'sent');await f.load();
+  f.panel.emit('practice-card:relay',{kind:'stop',session:'single'});await f.barrier();
+  assert.deepEqual(f.sources.map(x=>x.page.active.size),[1,1]);
+  f.other.emit('practice-card:relay',{kind:'stop',session:'replacement'});await f.barrier();
+  assert.deepEqual(f.sources.map(x=>x.page.active.size),[0,0]);
+  assert.deepEqual(f.ended,['single'],'only its matching owner gets layout-ended');
+});
+
+test('newly earned cards respect the acknowledged post-song opening mode after prepare and portrait loading',async()=>{
+  const fs=require('node:fs'),vm=require('node:vm');
+  const script=fs.readFileSync(require.resolve('../public/js/app-practice-cards'),'utf8');
+  const gate=()=>{let release;const done=new Promise(r=>{release=r});return {done,release}};
+  const turn=()=>new Promise(resolve=>setImmediate(resolve));
+  async function panel(mode,delay){
+    const settings={enabled:true,obs:true,mode},seen=gate(),resume=gate(),sent=[],busy=[],opened=[],toasts=[];
+    const hooks={},select={tagName:'SELECT',value:mode,addEventListener:(k,f)=>{hooks[k]=f}};
+    const root={hidden:true},nodes={'pc-enabled':{type:'checkbox',addEventListener(){}},'pc-mode':select,'pc-theatre':root};
+    const waitAt=async(stage,id)=>{if(id==='earned'&&delay===stage){seen.release();await resume.done}};
+    let updateOk=true,unmounts=0;
+    const SocketClient={on(){},connected:()=>true,send:(e,v)=>{if(e==='practice-card:host-busy')busy.push(v)},
+      sendWithCallback(e,data,ack){
+        const action=e.slice('practice-card:'.length);
+        const ok=v=>ack({ok:true,data:v});sent.push([action,data.id]);
+        if(action==='summary')return ok({settings:{...settings},profiles:[],pending:0});
+        if(action==='issue')return ok({card:{id:'earned'},reused:false});
+        if(action==='prepare'){waitAt('prepare',data.id).then(()=>ok({id:data.id}));return}
+        if(action==='update'){if(updateOk&&typeof updateOk==='object'){updateOk.done.then(()=>{Object.assign(settings,data);ok({...settings})});return}if(updateOk){Object.assign(settings,data);return ok({...settings})}return ack({ok:false,error:'not saved'})}
+        throw Error('unexpected '+action);
+      }};
+    const engine={init:async()=>{},unmountPreview(){},mountTheatre(){},unmountTheatre(){unmounts++},
+      unpackCard:async c=>{await waitAt('portrait',c.id);return {official:c.id}},
+      openInTheatre:async(c,o)=>{opened.push([c.official,o.play,o.auto,o.relayObs])}};
+    const window={PracticeCardEngine:engine,I18n:{t:k=>k},AppShared:{showToast:m=>toasts.push(m)},addEventListener(){}};
+    const document={getElementById:id=>nodes[id]||null};
+    vm.runInNewContext(script,{SocketClient,window,document,clearTimeout,setTimeout,Option:class{}});
+    await turn();
+    const api=window.PracticeCards;
+    return {seen,resume,busy,opened,toasts,sent,root,api,unmounts:()=>unmounts,
+      issue:()=>api.issue({source:'mic',scope:{type:'full'},score:91,at:1,observedSeconds:20,voicedSeconds:19},{trackId:'fixture',song:'Fixture'}),
+      change:async(value,ok=true)=>{updateOk=ok;select.value=value;await hooks.change()}};
+  }
+  for(const delay of ['prepare','portrait']){
+    for(const [initial,next,ack,automatic] of [
+      ['auto','queue',true,null],['manual','queue',true,null],['auto','manual',true,false],['manual','auto',true,true],
+      ['auto','queue',false,true],['manual','manual',true,false]
+    ]){
+      const h=await panel(initial,delay),p=h.issue();await h.seen.done;
+      await h.change(next,ack);h.resume.release();await p;
+      assert.deepEqual(h.opened,automatic===null?[]:[['earned',true,automatic,true]]);
+      assert.equal(h.root.hidden,automatic===null);assert.deepEqual(h.busy,automatic===null?[true,false]:[true]);
+      assert.equal(h.toasts.includes('practice.cards.earned'),automatic===null);
+      assert.equal(h.sent.filter(x=>x[0]==='issue').length,1);
+      assert.equal(h.sent.filter(x=>x[0]==='prepare').length,1);
+      if(automatic!==null){await h.change('queue');assert.equal(h.unmounts(),0);assert.equal(h.root.hidden,false)}
+    }
+    { // A pending choice is not confirmed. It must not cancel an opening already in progress.
+      const h=await panel('auto',delay),p=h.issue();await h.seen.done;
+      const ack=gate(),choice=h.change('queue',ack);h.resume.release();await p;
+      assert.deepEqual(h.opened,[['earned',true,true,true]]);ack.release();await choice;
+      assert.equal(h.unmounts(),0);assert.equal(h.root.hidden,false);
+    }
+    for(const action of ['close','song','new-card']){
+      const h=await panel('auto',delay),p=h.issue();await h.seen.done;
+      await h.change('queue');
+      if(action==='new-card')await h.api.show({page:'play',id:'clicked',auto:false});
+      else if(action==='close')h.api.close();else h.api.playbackStarted();
+      h.resume.release();await p;
+      assert.deepEqual(h.opened,action==='new-card'?[['clicked',true,false,true]]:[]);
+      assert.deepEqual(h.busy,action==='new-card'?[true]:[true,false]);
+      assert.equal(h.toasts.includes('practice.cards.earned'),false);
+    }
+  }
+});
+
+test('manual streamer presentation matches the OBS emergency cut and restarts on the first explicit click', async () => {
+  const fs=require('node:fs'), vm=require('node:vm');
+  const read=p=>fs.readFileSync(require.resolve(p),'utf8');
+  const root=Object.assign(new EventEmitter(),{hidden:true,addEventListener(){}}), nodes=new Map();
+  const button=Object.assign(new EventEmitter(),{setAttribute(k,v){this[k]=v;},addEventListener(k,fn){this.on(k,fn);}});
+  nodes.set('pc-enabled',{addEventListener(){}});nodes.set('pc-theatre',root);nodes.set('pc-theatre-obs',button);
+  const hooks=new EventEmitter(), panel=Object.assign(new EventEmitter(),{id:'fixture',clientType:'controller'}), out=[];
+  panel.on('practice-card:relay-ended',id=>hooks.emit('practice-card:relay-ended',id));
+  const io={emit:(e,...v)=>hooks.emit(e,...v),to:room=>({emit:(e,d)=>{if(room===ROOM&&e===EVENT)out.push(d.message);}})};
+  let online=true,enabledAtServer=true,opening;
+  const settings={obs:true,enabled:true}, store=()=>({summary:()=>({settings:{...settings,obs:enabledAtServer},profiles:[]}),get:id=>({id,spec:{score:90}})});
+  const ctx={playState:{}};const shows=attachShows(io,ctx,{},store,()=>({host(){},tick(){}}));
+  shows.connect(Object.assign(new EventEmitter(),{id:'obs-source'})); // A manual show needs a connected OBS source.
+  registerPracticeCards(io,panel,store,shows);require('../server/routes/handlers/playback')(io,panel,ctx);
+  const SocketClient={connected:()=>online,on:(k,cb)=>hooks.on(k,cb),send:(k,p)=>panel.emit(k,p),
+    sendWithCallback:(k,p,ack)=>panel.emit(k,p,ack)};
+  let n=0;
+  const actual=read('../public/vendor/practice-cards/card-engine.js');
+  const fn=actual.slice(actual.indexOf('  function startInspectRelay('),actual.indexOf('  function announce(',actual.indexOf('  function startInspectRelay(')));
+  const engine=vm.runInNewContext("let session='',isObsMode=false,hostMode='theatre',backSide=false,lastMove,lastTilt,drawTime=0,theatreCallbacks;"+
+    "const buildRelayStartPayload=rec=>({id:rec.official,play:false});"+fn+
+    "({isRelaying,startInspectRelay,stopRelay,init:async()=>{},unmountPreview(){},getSound:()=>false,"+
+    "mountTheatre(refs,cb){theatreCallbacks=cb},unpackCard:async c=>({official:c.id,spec:c.spec}),"+
+    "openInTheatre:async function(rec,o){const wait=load();if(wait){await wait;if(o.relayObs){session=crypto.randomUUID();emitRelay('start',{id:rec.official});}}theatreCallbacks.onState('focus',rec,false);}})",
+    {load:()=>opening?.promise,performance,crypto:{randomUUID:()=>String(++n)}});
+  const window={PracticeCardEngine:engine,addEventListener(){}};
+  const document={getElementById:id=>nodes.get(id)||null,addEventListener(){}};
+  vm.runInNewContext(read('../public/js/app-practice-cards.js'),{window,document,SocketClient,clearTimeout,setTimeout});
+  await new Promise(r=>setImmediate(r));
+  await window.PracticeCards.show({page:'play',id:'card'});
+  const messages=()=>out.map(m=>m.kind);
+  button.emit('click');assert.equal(button['aria-pressed'],'true');assert.deepEqual(messages(),['start']);
+  panel.emit('emergency:hide');assert.deepEqual(messages(),['start','stop']);
+  assert.equal(button['aria-pressed'],'false','do not tell the host their card is still being shown');
+  assert.equal(root.hidden,false,'keep the local card open');
+  assert.equal(button.disabled,true);button.emit('click');assert.deepEqual(messages(),['start','stop']);
+  panel.emit('emergency:show');assert.deepEqual(messages(),['start','stop'],'never automatically re-show');
+  button.emit('click');assert.deepEqual(messages(),['start','stop','start']);
+  assert.notEqual(out[0].session,out[2].session);
+  // Old owner feedback cannot cancel the new projection.
+  hooks.emit('practice-card:relay-ended',out[0].session);assert.equal(button['aria-pressed'],'true');
+  const other=Object.assign(new EventEmitter(),{id:'second-host',clientType:'controller'});
+  registerPracticeCards(io,other,store,shows);relay(other,{kind:'start',id:'card',session:'other'});
+  assert.equal(button['aria-pressed'],'false','server takeover ends only the old host projection');
+  enabledAtServer=false;button.emit('click');
+  assert.equal(button['aria-pressed'],'false','server rejection corrects the panel');
+  enabledAtServer=true;button.emit('click');assert.equal(button['aria-pressed'],'true');
+  panel.emit('disconnect');online=false;hooks.emit('connection-change',false);
+  assert.equal(button.disabled,true);assert.equal(button['aria-pressed'],'false');
+  const before=out.length;online=true;hooks.emit('connection-change',true);await new Promise(r=>setImmediate(r));
+  assert.equal(button.disabled,false);assert.equal(out.length,before,'no auto-replay on reconnect');
+  // Allow the application to begin a slow auto reveal, then hide and restore before the renderer emits its start.
+  opening=Promise.withResolvers();
+  const slow=window.PracticeCards.show({page:'play',id:'card'});await new Promise(r=>setImmediate(r));
+  panel.emit('emergency:hide');panel.emit('emergency:show');opening.resolve();await slow;
+  assert.equal(out.length,before,'do not send an automatic reveal that crossed a cut');
+  assert.equal(button['aria-pressed'],'false');button.emit('click');
+  assert.equal(out.at(-1).kind,'start','fresh explicit request still works');
 });

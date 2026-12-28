@@ -224,6 +224,7 @@ class VocalEngine final : public StreamCallbacks {
   enum class Flow { priming, running };
   Flow flow_ = Flow::priming;
   bool flushedAfterFade_ = false;
+  int mutedLookahead_ = 0;
   double inPeriodFrames_ = 480.0, outPeriodFramesIn_ = 480.0;
 
   std::atomic<std::uint32_t> gate_{kGateSafety};

@@ -48,6 +48,7 @@ function createCustomTemplateStore({
   const getKeys = typeof trustedKeys === 'function' ? trustedKeys : () => trustedKeys || [];
 
   let index = { version: INDEX_VERSION, templates: {} };
+  let indexReadUnavailable = false;
   const status = new Map();       // id → 'ok' | 'damaged' | 'untrusted' | 'needs-app-update' | 'needs-template-update'
   const pending = new Map();      // token → { result, expires }
   const listeners = new Set();
@@ -60,6 +61,20 @@ function createCustomTemplateStore({
 
   function readJson(file, fallback) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return fallback; }
+  }
+  function readInstalledIndex() {
+    indexReadUnavailable = false;
+    let contents;
+    try { contents = fs.readFileSync(indexFile, 'utf8'); } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        indexReadUnavailable = true;
+        pending.clear();
+        warn('CUSTOM_TEMPLATE_INDEX_READ_UNAVAILABLE');
+      }
+      return null;
+    }
+    // Keep the existing malformed-JSON recovery behavior distinct from I/O.
+    try { return JSON.parse(contents); } catch (_) { return null; }
   }
   function writeIndex() {
     fs.mkdirSync(rootDir, { recursive: true });
@@ -136,7 +151,7 @@ function createCustomTemplateStore({
   }
 
   function init() {
-    const raw = readJson(indexFile, null);
+    const raw = readInstalledIndex();
     index = { version: INDEX_VERSION, templates: {} };
     if (raw && raw.version === INDEX_VERSION && raw.templates && typeof raw.templates === 'object') {
       for (const [id, entry] of Object.entries(raw.templates)) {
@@ -181,6 +196,7 @@ function createCustomTemplateStore({
   function inspect(buffer) {
     const result = pkg.readPackage(buffer, { trustedKeys: getKeys() });
     if (!result.ok) return result;
+    if (indexReadUnavailable) return { ok: false, code: 'INDEX_READ_UNAVAILABLE' };
     const { manifest } = result;
     if (defaults.BUILTIN_TEMPLATE_IDS.includes(manifest.id)) return { ok: false, code: 'ID_CONFLICT_BUILTIN', params: { id: manifest.id } };
     const existing = index.templates[manifest.id];
@@ -190,7 +206,7 @@ function createCustomTemplateStore({
     if (blocked) return blocked;
     prunePending();
     const token = crypto.randomBytes(16).toString('hex');
-    pending.set(token, { result, expires: now() + PENDING_TTL_MS });
+    pending.set(token, { result, installedRev: existing?.rev, expires: now() + PENDING_TTL_MS });
     prunePending();
     const preview = result.files.get(manifest.preview);
     return {
@@ -234,6 +250,7 @@ function createCustomTemplateStore({
 
   /** 第二步：使用者在確認框按下安裝。同 id 再安裝＝更新（使用者設定保留在歌詞設定裡，不受影響）。 */
   function install(token) {
+    if (indexReadUnavailable) return { ok: false, code: 'INDEX_READ_UNAVAILABLE' };
     prunePending();
     const item = typeof token === 'string' ? pending.get(token) : null;
     if (!item) return { ok: false, code: 'INSTALL_TOKEN_EXPIRED' };
@@ -245,6 +262,8 @@ function createCustomTemplateStore({
     const id = manifest.id;
     const packageRevision = packageHash.slice(0, 16);
     const previous = index.templates[id] || null;
+    // 確認框只適用於檢查當下的安裝狀態，避免把更新變成降版或裝回已移除的模板。
+    if (previous?.rev !== item.installedRev) return { ok: false, code: 'INSTALL_TARGET_CHANGED' };
     let rev = (previous?.packageRevision || previous?.rev) === packageRevision ? previous.rev : packageRevision;
     let finalDir = packageDir(id, rev);
     let createdDir = null;
@@ -302,6 +321,7 @@ function createCustomTemplateStore({
   }
 
   function remove(id) {
+    if (indexReadUnavailable) return { ok: false, code: 'INDEX_READ_UNAVAILABLE' };
     if (!index.templates[id]) return { ok: false, code: 'NOT_INSTALLED' };
     delete index.templates[id];
     status.delete(id);
@@ -515,6 +535,7 @@ function createCustomTemplateStore({
     install,
     remove,
     listInstalled,
+    indexReadUnavailable: () => indexReadUnavailable,
     runtimeList,
     readFile,
     previewFile,

@@ -103,6 +103,7 @@ function createPublisher({
 } = {}) {
   const configured = Boolean(clientId && endpoint && /^https:\/\/[a-z0-9.-]+$/i.test(endpoint));
   let pending, session, revision = 0;
+  const publishing = new Map();
   function status() {
     if (pending?.until <= now()) pending = null;
     if (session?.until <= now()) session = null;
@@ -163,6 +164,7 @@ function createPublisher({
     if (action === 'bind') return bind(input?.poll === true);
     if (action === 'unbind') {
       revision++;
+      publishing.clear();
       const token = session?.token;
       session = pending = null;
       if (token) await oauth('revoke', { token }).catch(() => {});
@@ -175,10 +177,17 @@ function createPublisher({
       if (action === 'inventory') {
         const pool = store.summary().settings.artPool;
         if (!pool || input.pool !== pool.id) reject(409, '卡池已變更，請重新載入。');
+        // A draft may re-add a previously removed portrait without creating a
+        // new campaign. Include its saved cap and real issued count so a removed
+        // sold-out slot does not look replenished in the editor.
+        const known = [...pool.entries, ...(pool.removed || [])];
+        if (new Set(known.map(e => e.profileId)).size !== known.length) {
+          reject(409, '活動庫存與本機設定不一致，請更新卡池。');
+        }
         const result = await remote(current, '/v1/manage/inventory', true, JSON.stringify({ pool: pool.id }));
         if (result.pool !== pool.id || !Array.isArray(result.slots)) reject(502, '無法讀取庫存。');
         const slots = new Map(result.slots.map(e => [e.slot, e]));
-        const stock = pool.entries.map(({profileId, limit}) => {
+        const stock = known.map(({profileId, limit}) => {
           const entry = slots.get(require('node:crypto').createHash('sha256').update(profileId).digest('hex').slice(0,32));
           if (entry && (limit !== entry.cap || !Number.isSafeInteger(entry.issued) || entry.issued < 0 ||
               (limit && entry.issued > limit))) reject(409, '活動庫存與本機設定不一致，請更新卡池。');
@@ -200,6 +209,7 @@ function createPublisher({
     if (management) {
       if (input.login !== current.login) reject(409, '發卡帳號已變更，請重新開啟管理。');
       if (action === 'end' && !/^[a-f0-9]{40}$/.test(input.dropId)) reject(400, '無效的發卡紀錄。');
+      if (action !== 'history') publishing.clear();
       const data = await remote(current, '/v1/manage/' + action, action !== 'history',
         action === 'end' ? JSON.stringify({ id: input.dropId }) : undefined);
       if (!Array.isArray(data.history) || data.history.length > 30) reject(502, '發卡服務回應異常。');
@@ -219,8 +229,10 @@ function createPublisher({
       });
       if (Buffer.byteLength(body) > (card.artPool ? 12 : 2) * 1024 * 1024) reject(413, '合成卡面過大，請先縮小立繪。');
     }
-    const data = await remote(current, '/v1/publish/' + card.id + (action === 'close' ? '/close' : ''),
-      action !== 'lookup', body);
+    // Ending a link is a separate host intent, never shared with an earlier upload.
+    if (action === 'close') publishing.delete(card.id);
+    const data = await (action === 'publish' ? publishOnce(current, card.id, body)
+      : remote(current, '/v1/publish/' + card.id + (action === 'close' ? '/close' : ''), action !== 'lookup'));
     if (data.state === 'new') {
       requireActivePool(card.artPool, now());
       if (card.artPool && data.artPools !== true) reject(503, '觀眾端尚未支援立繪卡池，請稍後再發放。');
@@ -236,6 +248,19 @@ function createPublisher({
     }
     return result;
   }
+  function publishOnce(current, id, body) {
+    const earlier = publishing.get(id);
+    if (earlier?.session === current && earlier.body === body) return earlier.task;
+    // Two controllers may ask to publish the same immutable card simultaneously.
+    // Reuse only the exact request still in flight, not a completed result or
+    // a different duration, cap, artwork, session or later stop/resume intent.
+    const entry = { session: current, body };
+    entry.task = remote(current, '/v1/publish/' + id, true, body).finally(() => {
+      if (publishing.get(id) === entry) publishing.delete(id);
+    });
+    publishing.set(id, entry);
+    return entry.task;
+  }
   async function remote(current, path, post, body) {
     const response = await request(endpoint + path, {
       method: post ? 'POST' : 'GET', body,
@@ -247,7 +272,17 @@ function createPublisher({
     if (response.status === 409) reject(409, '頻道已停止發卡，請至發卡管理恢復。');
     if (response.status === 429) reject(429, '已達發放上限或操作太頻繁，請稍後重試。');
     if (!response.ok) reject(502, '發卡服務暫時無法使用。');
-    return response.json();
+    const data = await response.json();
+    // fetch resolves at headers; reading the body can outlive a binding.
+    if (session !== current) reject(409, '發卡帳號已變更。');
+    return data;
+  }
+  // A report route may still be awaiting its result when this binding is
+  // replaced, even by the same Twitch account. Keep the credential private.
+  function captureBinding() {
+    status();
+    const current = session;
+    return () => !!current && status().bound && session === current;
   }
   function owner() { return status().bound ? session.issuer : null; }
   async function redeem(code, minGrade = 'N') {
@@ -284,6 +319,6 @@ function createPublisher({
     tails.set(code, task);
     return task;
   }
-  return { handle, status, owner, redeem, feedback };
+  return { handle, status, owner, redeem, feedback, captureBinding };
 }
 module.exports = { createPublisher, editions };

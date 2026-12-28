@@ -82,6 +82,7 @@ router.get('/fonts/assets/:assetId/:faceId', requireLocalFontAsset, async (req, 
   try {
     const { resolveFontAssetFace } = require('../../services/font-scanner');
     const face = await resolveFontAssetFace(req.params.assetId, req.params.faceId);
+    if (res.destroyed) return;
     if (!face) return res.status(404).json({ success: false, error: '字型資源已不存在，請重新選擇' });
     const mime = face.format === 'opentype' ? 'font/otf' : 'font/ttf';
     res.set({
@@ -92,15 +93,22 @@ router.get('/fonts/assets/:assetId/:faceId', requireLocalFontAsset, async (req, 
     });
     res.type(mime);
     const stream = fs.createReadStream(face.file);
+    // pipe() detaches on an early response close, but does not close the file.
+    const closeSource = () => {
+      if (!res.writableFinished) stream.destroy();
+    };
+    res.once('close', closeSource);
+    stream.once('close', () => res.off('close', closeSource));
     stream.on('error', (err) => {
       log.warn(`讀取本機字型檔失敗: ${err.message}`);
+      if (res.destroyed) return;
       if (!res.headersSent) res.status(404).end();
       else res.destroy(err);
     });
     stream.pipe(res);
   } catch (err) {
     log.error('傳送本機字型資源失敗', err);
-    if (!res.headersSent) res.status(500).json({ success: false, error: '傳送本機字型資源失敗' });
+    if (!res.destroyed && !res.headersSent) res.status(500).json({ success: false, error: '傳送本機字型資源失敗' });
   }
 });
 

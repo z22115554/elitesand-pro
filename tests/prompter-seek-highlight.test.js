@@ -161,3 +161,125 @@ test('a paused playlist reorder keeps the lyric rows but a changed view or playb
   state.isPlaying = false; redraw();
   delete track.entryId; redraw(); redraw();
 });
+
+function playlistPressFixture() {
+  const callbacks = new Map();
+  const listeners = new Map();
+  const sends = [];
+  function node() {
+    return {
+      children: [], dataset: {}, parentNode: null,
+      appendChild(row) { row.parentNode = this; this.children.push(row); },
+      removeChild(row) { row.parentNode = null; this.children.splice(this.children.indexOf(row), 1); },
+      set innerHTML(value) { this.markup = value; if (!value) this.children = []; },
+      closest(selector) { return selector === '.pt-playlist-item' && this.className?.startsWith('pt-playlist-item') ? this : null; },
+    };
+  }
+  const playlistDom = Object.assign(node(), {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    contains(row) { return row.parentNode === this; },
+  });
+  const ctx = {
+    playlist: [], currentTrackIndex: -1, currentTrackId: null, currentEntryId: null, s2tEnabled: true,
+    escapeHtml: String, t: String, reconcileCurrentTrackIndex() {},
+    document: { createElement: node }, dom: { playlist: playlistDom },
+    SocketClient: { on(type, fn) { callbacks.set(type, fn); }, send(...args) { sends.push(args); } },
+  };
+  const render = src.slice(src.indexOf('  let playlistRows = [];'), src.indexOf('  // 歌詞（整句'));
+  const updates = src.slice(src.indexOf("  SocketClient.on('playlist:update'"), src.indexOf("  window.addEventListener('i18n:change'"));
+  vm.runInNewContext(render + updates, ctx);
+  return {
+    sends,
+    update(items) { callbacks.get('playlist:update')(items); },
+    sync(items) { callbacks.get('state:sync')({ playlist: items }); },
+    row(index = 0) { return playlistDom.children[index]; },
+    point(type, target, fields = {}) {
+      listeners.get(type)?.({ target, button: 0, isPrimary: true, pointerId: 1, ...fields });
+    },
+    click(target, detail = 1, fields = {}) { listeners.get('click')({ target, detail, ...fields }); },
+  };
+}
+
+const firstPressTrack = { id: 'song-a', entryId: 'entry-a', title: 'A', artist: 'Singer' };
+const secondPressTrack = { id: 'song-b', entryId: 'entry-b', title: 'B', artist: 'Singer' };
+const repeatedPressTrack = { ...firstPressTrack, entryId: 'entry-a-reprise' };
+
+test('a different song replacing the pressed prompter row does not play; a new press plays its replacement', () => {
+  const f = playlistPressFixture();
+  f.update([firstPressTrack, secondPressTrack]);
+  const row = f.row();
+  f.point('pointerdown', row);
+  f.update([secondPressTrack, firstPressTrack]);
+  assert.equal(f.row(), row);
+  f.click(row);
+  assert.deepEqual(f.sends, []);
+  f.point('pointerdown', row);
+  f.click(row);
+  assert.deepEqual(f.sends, [['play:track', secondPressTrack]]);
+});
+
+test('an authoritative touch update cannot retarget an identical-looking, different prompter occurrence', () => {
+  const f = playlistPressFixture();
+  f.update([firstPressTrack, repeatedPressTrack]);
+  const row = f.row();
+  const markup = row.markup;
+  f.point('pointerdown', row, { pointerType: 'touch', pointerId: 17 });
+  f.sync([repeatedPressTrack, firstPressTrack]);
+  assert.equal(f.row(), row);
+  assert.equal(row.markup, markup);
+  f.point('pointerup', row, { pointerType: 'touch', pointerId: 17 });
+  f.point('lostpointercapture', row, { pointerType: 'touch', pointerId: 17 });
+  f.click(row, 1, { pointerType: 'touch', pointerId: 17 });
+  assert.deepEqual(f.sends, []);
+});
+
+test('a same prompter occurrence may receive new metadata or have only its legacy song ID', () => {
+  for (const track of [firstPressTrack, { ...firstPressTrack, entryId: undefined }]) {
+    const f = playlistPressFixture();
+    f.update([track, secondPressTrack]);
+    const row = f.row();
+    f.point('pointerdown', row);
+    const updated = { ...track, title: 'Corrected title' };
+    f.update([updated, secondPressTrack]);
+    f.click(row, 1, { pointerId: 1 });
+    assert.deepEqual(f.sends, [['play:track', updated]]);
+  }
+});
+
+test('cancelled, missing, and abandoned prompter presses do not swallow the next independent activation', () => {
+  const f = playlistPressFixture();
+  f.update([firstPressTrack, secondPressTrack]);
+  const row = f.row();
+  // Cancelled gesture produces no click; another input need not have sent pointerdown here.
+  f.point('pointerdown', row, { pointerId: 4 });
+  f.point('pointercancel', row, { pointerId: 4 });
+  f.update([secondPressTrack, firstPressTrack]);
+  f.click(row, 1);
+  assert.deepEqual(f.sends, [['play:track', secondPressTrack]]);
+  // Old press never got to click. A different native pointer's click is not that press.
+  f.point('pointerdown', row, { pointerId: 7 });
+  f.update([firstPressTrack, secondPressTrack]);
+  f.click(row, 1, { pointerId: 9 });
+  // Programmatic/assistive click shape is not a pointer completion either.
+  f.point('pointerdown', row);
+  f.update([secondPressTrack, firstPressTrack]);
+  f.click(row, 0);
+  assert.deepEqual(f.sends.map(([, item]) => item.entryId), ['entry-b', 'entry-a', 'entry-b']);
+});
+
+test('only matching pointercancel clears the prompter press; a detached row still cannot request playback', () => {
+  const f = playlistPressFixture();
+  f.update([firstPressTrack, secondPressTrack]);
+  const first = f.row();
+  const detached = f.row(1);
+  f.point('pointerdown', first, { pointerId: 14 });
+  f.point('pointercancel', first, { pointerId: 99 });
+  f.update([secondPressTrack]);
+  f.click(detached);
+  assert.deepEqual(f.sends, []);
+  f.point('pointerdown', first, { pointerId: 14 });
+  f.update([firstPressTrack]);
+  f.point('pointercancel', first, { pointerId: 99 });
+  f.click(first, 1, { pointerId: 14 });
+  assert.deepEqual(f.sends, []);
+});

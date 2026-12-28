@@ -32,7 +32,15 @@ function editFor(a,b){
  return result
 }
 function remapShowCams(i=null){
- busRig.clear();bus.autoSrc=opts.keySrc;
+ // Removing one numbered camera leaves the surviving cameras' live motions
+ // intact. Replacing the full bank still discards all temporary overrides.
+ const frozen=i==null?[]:[...busRig];
+ busRig.clear();
+ for(const [id,rig] of frozen){
+   const next=id>i?id-1:id;
+   if(id!==i&&channels.includes(next))busRig.set(next,rig)
+ }
+ bus.autoSrc=opts.keySrc;
  for(const raw of cuesByTime.values())for(const edit of [raw,raw.lockedOriginal].filter(Boolean)){
    if(i!=null&&edit.cam===i)delete edit.cam;
    if(i!=null&&edit.cam>i)edit.cam--;
@@ -46,6 +54,8 @@ const macros=[
 ];
 function setMacro(k){
  liveLook=k==null?null:macros[k];
+ // A later selection, even of the same look, belongs to the operator again.
+ setMacro.activation=liveLook?{}:null;
  for(const [i,b] of Array.from($('looks').children).entries())press(b,i===k);
  invalidate()
 }
@@ -82,11 +92,17 @@ function sceneIntent(t,s=plan[atShot(t)],i=plan.indexOf(s),live=liveLook){
  const insetY=fc==='auto'&&type==='side'?style.insetY:undefined;
  return {type,light,intensity,wall,blend,active,phrase,sec,chorus,final,fc,wc,serial,shot:s,i,insetY}
 }
-function paintCues(){
- const old=$('marks');old.replaceChildren();
+function paintCues(reuse=false){
+ const old=$('marks'),duration=track.meta.duration;
+ const look=s=>s.cueEdit?'set':s.key?'key':'';
+ // Only opacity inputs request reuse. A new song, edited cue or replaced strip
+ // must still work even when the most recent full repaint hasn't run yet.
+ if(reuse===true&&old._cueDuration===duration&&old.children.length===plan.length&&
+    plan.every((s,i)=>old.children[i]._cueStart===s.start&&old.children[i].className===look(s)))return;
+ old.replaceChildren();old._cueDuration=duration;
  for(const [i,s] of plan.entries()){
-   const m=el('span');m.style.left=100*s.start/track.meta.duration+'%';
-   m.className=s.cueEdit?'set':s.key?'key':'';old.append(m)
+   const m=el('span');m._cueStart=s.start;m.style.left=100*s.start/duration+'%';
+   m.className=look(s);old.append(m)
  }
 }
 let selectedShot=0;
@@ -121,9 +137,16 @@ function commitCue(clear=false){
  if(!clear)for(const k of ['cam','typeStyle','light','wall','transition','key','atmosphere']){
    const v=$('q-'+k).value;delete edit[k];if(v)edit[k]=k==='cam'?+v:v
  }
- for(const t of cuesByTime.keys())if(t>=s.start-.001&&t<s.end-.001)cuesByTime.delete(t);
  if(edit.cam!==s.cueEdit?.cam)delete edit.lockedRig;
- if(Object.keys(edit).length)cuesByTime.set(s.start,edit);
+ // A slower cut rate can group authored Cues. Write at editFor's effective
+ // anchor; only a clear (including an empty form) resets the whole shot.
+ const write=Object.keys(edit).length>0;
+ let anchor=null;
+ for(const t of cuesByTime.keys())if(t>=s.start-.001&&t<s.end-.001){
+   if(write)anchor=anchor==null?t:Math.max(anchor,t);
+   else cuesByTime.delete(t)
+ }
+ if(write)cuesByTime.set(anchor??s.start,edit);
  saveScore();plan=schedule();paintCues();listCues();chooseCue(selectedShot);
  print('result',edit.key==='on'&&!plan[selectedShot].key?'需全身主鏡及半身疊影，本鏡已略過':clear?'已恢復這一鏡的自動編排':'已套用至這首歌');
  invalidate()

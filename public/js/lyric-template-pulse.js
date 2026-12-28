@@ -188,6 +188,12 @@
     currentLineIndex = lineIndex;
   }
 
+  function removeLineNow(el) {
+    gsap.killTweensOf(el);
+    gsap.killTweensOf(el.querySelectorAll('*'));
+    if (el.parentNode) el.parentNode.removeChild(el);
+  }
+
   function retireCurrentLine(ctx, snap) {
     if (!currentLineEl) return;
     const el = currentLineEl;
@@ -198,8 +204,7 @@
 
     if (snap || ctx.isFastMode() || typeof gsap === 'undefined') {
       LyricWordEngine.destroyWords(states);
-      gsap.killTweensOf(el);
-      if (el.parentNode) el.parentNode.removeChild(el);
+      removeLineNow(el);
       return;
     }
     // 舊行退場與新行進場同時進行：先停掉詞層 tween 再讓容器整體退場
@@ -209,6 +214,8 @@
 
   function clearAll(ctx) {
     retireCurrentLine(ctx, true);
+    // 舊行的退場 tween 還在跑，但它已不是 currentLineEl。跳轉或重載時不能留在新行下面。
+    rootEl?.querySelectorAll('.pulse-line').forEach(removeLineNow);
     currentLineIndex = -1;
     currentTempo = null;
   }

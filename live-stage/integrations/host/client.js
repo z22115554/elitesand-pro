@@ -8,6 +8,13 @@
   let version, resolve, ended = false, stale = false;
   let clock = { time: 0, duration: 0, rate: 1, playing: false, stamp: 0 };
   const first = new Promise(ok => { resolve = ok; });
+  let failedBlackVersion = null;
+  async function reloadInBlack(nextVersion) {
+    try { if (await bridge.reloadInBlack?.()) return; } catch {}
+    // Keep transport disabled on the old song; only a later revision can retry the handoff.
+    failedBlackVersion = nextVersion;
+    if (typeof notice === 'function') notice('保留手動黑場，舞台未換歌。請在 OBS 確認畫面安全後重開導播台。');
+  }
   function time() {
     const delta = clock.playing ? Math.min(180, performance.now() - clock.stamp) * clock.rate / 1000 : 0;
     return Math.min(clock.duration, Math.max(0, clock.time + delta));
@@ -31,17 +38,21 @@
     if (on === hasTrack) return;
     hasTrack = on;
     window.dispatchEvent(new CustomEvent('stage-track-change', { detail: { hasTrack } }));
+    // Both unloading and accepting the source again must repaint a paused program.
+    if (window.ready) invalidate();
   }
   function wait(idle) {
+    window.cancelPendingReplay?.();
     if (idle) setTrack(false);
     pause();
     if (!idle) return;
+    // A host unload is not a TAKE; honor the same rescue interlock as TalkCamera.automatic().
     if (!version) {
       version = 'standby';
       clock.duration = 60;
       resolve({ meta: { id: version, title: '待機', artist: '', duration: 60 }, lyrics: [],
         beatmap: { bpm: 100, beats: [], duration: 60, energyRate: 10, energy: Array(600).fill(32) } });
-    } else if (!ended && window.ready && window.TalkCamera?.settings?.auto) {
+    } else if (!ended && window.ready && window.TalkCamera?.settings?.auto && !window.LiveStageAPI?.isRescueBust?.()) {
       window.TalkCamera.set(true);
     }
   }
@@ -58,6 +69,8 @@
     active: true, explicitEnded: true, audio, transport,
     get hasTrack() { return hasTrack; },
     get lyricsHidden() { return lyricsHidden; },
+    // Valid in this document only; not an acknowledgement of main transport.
+    get hasCurrentSource() { return hasTrack && !!version && !stale; },
     source: () => first,
   });
   // Only sample the already painted program. Drop a late JPEG on tab
@@ -104,7 +117,8 @@
   }
   setInterval(report, 1200);
   bridge.onPlayback(msg => {
-    if (stale || !msg) return;
+    if (!msg) return;
+    if (stale && (!failedBlackVersion || msg.type !== 'track' || msg.version === failedBlackVersion || msg.version === version)) return;
     if (msg.type === 'preview') {
       if (msg.locale) window.StageLocale?.set(msg.locale);
       visible = msg.visible === true;
@@ -124,14 +138,17 @@
     }
     if (msg.type === 'wait') return wait(msg.idle);
     if (msg.type === 'track') {
-      setTrack(true);
-      if (msg.version === version) return;
+      if (msg.version === version) { setTrack(true); return; }
       if (version) {
-        stale = true;
+        stale = true; failedBlackVersion = null;
+        window.cancelPendingReplay?.();
         window.dispatchEvent(new Event('stage-reload'));
-        location.reload();
+        if (bridge.manualBlackHandoff?.() || (typeof bus !== 'undefined' && bus.manualFtb === true && bus.ftb)) void reloadInBlack(msg.version);
+        else location.reload();
         return;
       }
+      // Only this document's own accepted source can make its lyrics current.
+      setTrack(true);
       version = msg.version;
       clock.duration = msg.source.beatmap.duration;
       resolve(msg.source);

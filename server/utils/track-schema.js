@@ -13,7 +13,7 @@ const MAX_LYRICS_LENGTH = 1024 * 1024;
 const MAX_OFFSET_MS = 300000;
 // 歌詞格式白名單。vtt 是 WebVTT 匯入（PR #50）新增的格式：沒列進來時，存檔重開後
 // 播放清單上的 lyricsType 被清成 null、手動歌詞被改標成 lrc。
-const LYRICS_TYPES = ['lrc', 'krc', 'srt', 'vtt', 'txt'];
+const LYRICS_TYPES = Object.freeze(['lrc', 'krc', 'srt', 'vtt', 'txt']);
 const KNOWN_LYRIC_SOURCES = Object.freeze(['betterlyrics', 'paxsenix', 'kugou', 'qqmusic', 'lrclib', 'netease', 'lrcred', 'manual']);
 
 function text(value, max = 500, fallback = '') {
@@ -264,4 +264,5 @@ module.exports = {
   MAX_PLAYLIST_SIZE,
   MAX_LYRICS_LENGTH,
   KNOWN_LYRIC_SOURCES,
+  LYRICS_TYPES,
 };

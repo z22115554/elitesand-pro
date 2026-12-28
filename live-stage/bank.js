@@ -41,29 +41,46 @@ function showCameraActions(i){
 }
 function commitCameras(removed=null){
  reindexCameras();
- if(removed!==null)remapShowCams(removed);
+ if(removed!==null){
+   remapShowCams(removed);
+   if(typeof timelineMonitor==='function')timelineMonitor.removedCamera?.(removed)
+ }
  rebuildSources();
- plan=schedule();syncControls();invalidate();
- $('editor').close()
+ plan=schedule();const stored=syncControls();invalidate();
+ $('editor').close();
+ return stored
 }
 function saveCamera(){
  endTest();
  draft.name=draft.name.trim()||freshCamera(editedIndex).name;
  draft.edited=draft.edited||editedIndex>=BASE_CAMS;
+ // Inspecting and saving an untouched rig must not release an operator's held camera.
+ const keepOverride=busRig.has(editedIndex)&&!changed&&JSON.stringify(rigs[editedIndex])===JSON.stringify(draft);
  rigs[editedIndex]=copy(draft);
- // Manual takeover freezes each camera's auto path. Replace just this one.
- busRig.delete(editedIndex);
- commitCameras();
- notice('已儲存 '+camLabel(editedIndex))
+ if(!keepOverride)busRig.delete(editedIndex);
+ if(commitCameras()!==false)notice('已儲存 '+camLabel(editedIndex))
 }
 function removeCamera(){
  const i=editedIndex;
  if(i<BASE_CAMS||i>=rigs.length)return;
  const label=camLabel(i);
  const onAir=i===bus.pg||i===bus.pv&&bus.level>0;
- const warning=onAir?'此機正在播出，移除後會改切其他機位。':'';
- if(!confirm(warning+'確定移除「'+label+'」？其後的機位會依序遞補。'))return;
+ const {mode,src,level}=layers.me;
+ // Only inputs that contribute to the configured program mix need this warning.
+ const inMix=layers.auxPG==='me'&&(
+   (mode==='quad'&&src.slice(0,4).includes(i))||
+   ((mode==='pip'||mode==='split')&&src.slice(0,2).includes(i))||
+   (mode==='mix'&&((level<1&&src[0]===i)||(level>0&&src[1]===i))));
+ // Remember the not-yet-mixed camera take before the blocking confirmation.
+ const preRoll=i===bus.pv&&bus.level===0&&bus.run&&bus.run.start>nowSec()&&
+   layers.next[0]&&!layers.auxPV&&!bus.frozen&&!FlyDesk.state.pending&&!FlyDesk.state.interlude?bus.run:null;
+ const t=s=>globalThis.StageLocale?.t(s)??s;
+ const warning=onAir?t('此機正在播出，移除後會改切其他機位。'):inMix?t('目前的 PGM 合成使用這個機位，移除後會改用 CAM 1。'):'';
+ if(!confirm((warning?warning+'\n':'')+t('確定移除「{0}」？其後的機位會依序遞補。').replace('{0}',()=>label)))return;
+ // A replacement PVW is not the camera the operator asked AUTO to take.
+ if(preRoll&&bus.run===preRoll&&bus.level===0&&bus.pv===i)bus.run=null;
  const move=(id,fallback)=>id===i?fallback:id>i?id-1:id;
+ if(i===bus.pv&&typeof FlyDesk!=='undefined')FlyDesk.removedCamera(i);
  bus.pg=move(bus.pg,bus.pv===0?1:0);
  bus.pv=move(bus.pv,bus.pg===0?1:0);
  if(onAir){bus.level=0;bus.run=null}
@@ -77,7 +94,9 @@ function removeCamera(){
  for(const k of ['keySrc','ledSrc','wallSrc'])opts[k]=move(opts[k],baseline[k]);
  for(const entry of layers.fx)if(Number.isInteger(entry.src))entry.src=move(entry.src,0);
  layers.me.src=layers.me.src.map(id=>move(id,0));
- cancelDispatch();rigs.splice(i,1);
- commitCameras(i);
- notice('已移除 '+label)
+ // The operation desk follows the surviving physical camera, not its old slot number.
+ const operate=$('operate'),selected=Number(operate?.value);
+ if(selected>i&&rigs[selected])operate.value=String(selected-1);
+ cancelDispatch(move);rigs.splice(i,1);
+ if(commitCameras(i)!==false)notice('已移除 '+label)
 }

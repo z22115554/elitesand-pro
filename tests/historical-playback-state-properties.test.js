@@ -687,7 +687,7 @@ test('practice cancels a pending A point only while applicable and returns local
       feedback: {
         isLooping: () => looping,
         stopLoop() { looping = false; actions.push(['stop']); },
-        loopRange(a, b) { looping = true; actions.push(['set', a, b]); },
+        loopRange(a, b) { looping = true; actions.push(['set', a, b]); return true; },
       },
       document: { addEventListener: (_name, fn) => { keydown = fn; }, querySelector: () => active ? {} : null },
     };
@@ -951,7 +951,7 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
     let complete, reject, calls = 0;
     const env = {
       installStatus: { active: true, stage: 'downloading' },
-      statusRequest: null, installRequest: null, installModal: {}, installSubscribers: new Set(),
+      cancellation: null, statusRequest: null, installRequest: null, installModal: {}, installSubscribers: new Set(),
       currentStatus: null, cancelArmed: false, cancelPending: false, cancelTimer: null,
       failedAttempt: false, requestError: '', renderInstallNotice: noop,
       modal: { hidden: false }, resolveModal: (value) => observed.push(['resolved', value]),
@@ -1041,4 +1041,57 @@ test('跟唱：變速只影響下一段間隔，不回頭改變剛唱過的時�
   api.scrub(3000);
   speed(0.75);
   assert.equal(api.time(), 3000, '拖曳預覽位置由指標控制');
+});
+
+test('desktop restart only accepts the still-owned server after its health reply', async () => {
+  const { EventEmitter } = require('node:events');
+  const source = read('electron/shell');
+  const childExitListener = section(source, "    child.on('exit', (code) => {", '\n    // 反應式 WebGPU 引擎');
+  const lifecycle = [
+    section(source, '  async function waitForHealthyServer()', '  function mediaConfigReadHint('),
+    section(source, '  async function handleUnexpectedServerExit(code)', '  function startServer()'),
+    'function startServer() { const child = fakeFork(); serverProcess = child;',
+    childExitListener, 'return child; }',
+    'this.handleCrash = handleUnexpectedServerExit;',
+  ].join('\n');
+  const healthy = { state: 'healthy', payload: { status: 'ok' } };
+  for (const kind of ['healthy', 'exited-healthy', 'unhealthy', 'declined', 'quit-healthy', 'quit-unhealthy',
+    'replaced-healthy', 'replaced-unhealthy']) {
+    const children = [], dialogs = [];
+    let finishProbe, focused = 0, quitCalls = 0;
+    const env = {
+      serverReady: true, isQuitting: false, serverRestartAttempted: false,
+      startupExitCode: 9, serverProcess: null, serverListeningHint: null,
+      performance: { now: () => 0 }, startTimeoutMs: 10, port: 1234, serverHealthKey: 'inert fixture',
+      probeHealthImpl: () => new Promise((resolve) => { finishProbe = resolve; }),
+      fakeFork() { const child = new EventEmitter(); children.push(child); return child; },
+      dialog: { showMessageBoxSync(options) { dialogs.push(options); return kind === 'declined' ? 1 : 0; } },
+      focusWindow() { focused++; }, app: { quit() { quitCalls++; } }, mediaConfigReadHint: () => null,
+    };
+    runInNewContext(lifecycle, env);
+    const pending = env.handleCrash(9);
+    const successor = kind.startsWith('replaced-') ? new EventEmitter() : null;
+    if (kind === 'declined') {
+      await pending;
+      assert.equal(children.length, 0);
+    } else {
+      assert.equal(children.length, 1);
+      if (kind.startsWith('quit-')) env.isQuitting = true;
+      if (kind === 'exited-healthy' || kind === 'quit-healthy') children[0].emit('exit', 52);
+      if (kind === 'exited-healthy') assert.equal(env.serverProcess, null);
+      if (successor) Object.assign(env, { serverProcess: successor, serverReady: true, serverRestartAttempted: false });
+      finishProbe(kind.endsWith('unhealthy') ? { state: 'occupied' } : healthy);
+      await pending;
+    }
+    const succeeded = kind === 'healthy';
+    const failed = kind === 'exited-healthy' || kind === 'unhealthy';
+    assert.equal(env.serverReady, succeeded || !!successor, kind);
+    if (successor) assert.equal(env.serverProcess, successor);
+    assert.equal(focused, succeeded ? 1 : 0, kind);
+    assert.equal(quitCalls, failed || kind === 'declined' ? 1 : 0, kind);
+    assert.equal(dialogs.length, failed ? 2 : 1, kind);
+    if (failed) assert.deepEqual(Array.from(dialogs[1].buttons), ['結束']);
+    if (kind === 'exited-healthy') assert.match(dialogs[1].message, /52/);
+    if (succeeded) assert.equal(env.serverRestartAttempted, false);
+  }
 });

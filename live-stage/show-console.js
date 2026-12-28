@@ -90,6 +90,11 @@ window.ShowConsole=(()=>{
    fill(select,[['','跟隨演出'],...P.catalog[key]]);
    select.onchange=()=>P.set(key,select.value||null);
    select.disabled=!P.catalog[key].some(([v])=>P.supported(key,v));
+   for(const option of select.options){
+     if(!option.value||P.supported(key,option.value))continue;
+     const reason=track.world.scene!=='studio'&&quickTweaks.lessFx?'已啟用「少一點特效」':'此舞台未配置對應設備';
+     option.disabled=true;option.title=reason;option.textContent+=' · '+reason
+   }
    label.append(select);return label
  }
  function palette(){
@@ -113,6 +118,7 @@ window.ShowConsole=(()=>{
    for(const b of row.children){
      const c=LiveStageDefaults.lighting.palettes[b.dataset.value]||window.StagePalettes.custom(b.dataset.value);
      b.title=c.label;
+     if(window.StagePalettes?.custom(b.dataset.value))b.setAttribute('translate','no');
      b.replaceChildren(elt('span','toneTitle',c.label));
      const swatch=elt('span','ldSwatch');
      const rgb=a=>'rgb('+a.map(v=>Math.round(v*255)).join(',')+')';
@@ -377,7 +383,13 @@ window.ShowConsole=(()=>{
    on('ldCopy',takeLook);on('ldPaste',()=>{if(clipboard&&!session.play)P.recall(clipboard)});
    on('ldPrev',()=>jump(atShot(audio.currentTime)-1));on('ldNext',()=>jump(atShot(audio.currentTime)+1));
    on('ldWrite',()=>P.store());on('ldClear',()=>P.store(true));
-   on('showCue',()=>{$('scoring').close();jump(selectedShot);toggle(true)});
+   on('showCue',()=>{
+     // The hosted lighting desk follows the main transport and cannot seek to a selected score cue.
+     if(window.StageHost?.active&&selectedShot!==atShot(audio.currentTime)){
+       print('result','請先在聲嶼主控台定位到所選鏡頭，再開啟燈控。要調整正在播出的鏡頭，請用導播台的「燈控與演出」。');return
+     }
+     $('scoring').close();jump(selectedShot);toggle(true)
+   });
    document.addEventListener('keydown',e=>{
      if(open&&e.key==='Escape'&&!document.querySelector('dialog[open]')&&!e.target.matches('select'))toggle(false)
    });

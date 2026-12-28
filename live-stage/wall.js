@@ -466,7 +466,10 @@ window.LiveVJ=(()=>{
      owner=scenery;canvas=paper(width,height);map=texture(canvas.canvas);
      map.generateMipmaps=false;map.minFilter=T.LinearFilter;map.anisotropy=1;reusable.push(map);stamp=null
    }
-   const key=[t,window.StageHost?.lyricsHidden===true,s.mode,s.palette,s.section,s.power,s.gain,s.clock,s.accent].join('/');
+   // At exactly zero gain the final opaque black fill covers this feed.
+   // Retain the first draw on a mode/palette change (including the filament cache).
+   const key=s.gain===0?'black/'+s.mode+'/'+s.palette:
+     [t,window.StageHost?.lyricsHidden===true,s.mode,s.palette,s.section,s.power,s.gain,s.clock,s.accent].join('/');
    if(stamp===key)return map;
    stamp=key;
    const c=canvas,{mode,primary:a,secondary:b,back,clock:f,power:p,accent:k}=s;

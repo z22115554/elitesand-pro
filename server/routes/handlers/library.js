@@ -77,6 +77,7 @@ function isPlayerModeActivePlayback(playerMode) {
 function registerLibraryHandlers(io, socket, ctx, {
   onSavedPlaylistsChanged = () => {},
   onLibraryChanged = () => {},
+  getPracticeCleanupClaims = () => [],
   isPlayerModePlaying = typeof ctx?.isPlayerModePlaying === 'function'
     ? ctx.isPlayerModePlaying
     : () => isPlayerModeActivePlayback(ctx?.playerMode),
@@ -159,7 +160,9 @@ function registerLibraryHandlers(io, socket, ctx, {
     const entry = libraryStore.getEntry(id);
     if (!entry) { reply({ error: 'not_found' }); return; }
 
-    if (entry.filename && libraryStore.audioExists(entry.filename)) {
+    const audio = libraryStore.reimportAudioStatus(entry.filename);
+    if (audio === 'unreadable') { reply({ error: 'audio_storage_unavailable' }); return; }
+    if (audio === 'available') {
       const track = buildTrackFromEntry(entry);
       reply({ track });
     } else if (entry.url) {
@@ -231,6 +234,15 @@ function registerLibraryHandlers(io, socket, ctx, {
     // 一首歌可能同時引用原檔／人聲／伴奏三個實體資產。播放清單、待命/播放中的
     // currentTrack，以及仍在分離中的來源都不可被 cleanup 刪掉。
     const keep = libraryStore.getProcessingMediaFilenames();
+    for (const { trackId, vocalsFile } of getPracticeCleanupClaims()) {
+      if (vocalsFile) keep.add(vocalsFile);
+      const track = libraryStore.peekEntry(trackId);
+      if (track?.separationStatus !== 'done' || !track.vocalsFile || (vocalsFile && track.vocalsFile !== vocalsFile)) continue;
+      // A queued guide still needs the current vocal source at dispatch.
+      // Removing its matching backing file also invalidates the separation
+      // state that practice guide creation validates, so retain the two stems.
+      libraryStore.collectMediaFilenames({ vocalsFile: track.vocalsFile, instrumentalFile: track.instrumentalFile }, keep);
+    }
     for (const track of playState.playlist) libraryStore.collectMediaFilenames(track, keep);
     libraryStore.collectMediaFilenames(playState.currentTrack, keep);
     // 預覽後別的面板可能已換到播放模式。只保護當前這首的實體檔，不鎖整張佇列。

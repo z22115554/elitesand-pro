@@ -494,3 +494,232 @@ test('player now keeps timed lyrics only for the active view, not the row status
   assert.equal(context.now, null);
   assert.equal(Object.hasOwn(context.known.get('yt:next'), 'parsedLyrics'), false);
 });
+
+function refreshDurabilityFixture({ fault = '', deferred = false, translate = key => key } = {}) {
+  const configDir = '/synthetic-data';
+  const stateFile = configDir + '/player-mode.json';
+  const playlistId = 'test-list';
+  const url = 'https://example.invalid/playlist';
+  const initial = JSON.stringify({
+    schemaVersion: 1, mode: 'player', autoplay: false,
+    playlists: [{ id: playlistId, url, playlistId: 'fixture-list', title: 'Original', updatedAt: 100,
+      entries: [{ videoId: 'oldSong01', title: 'Original song' }] }],
+  });
+  const disk = new Map([[stateFile, initial], [stateFile + '.last-good', initial]]);
+  const timers = new Map();
+  const pending = [];
+  const toasts = [];
+  const opens = [];
+  const emissions = [];
+  const writes = [];
+  let response = { title: 'Refresh', entries: [{ id: 'newSong01', title: 'New song' }] };
+  let nonce = 0;
+  const faultError = code => Object.assign(new Error(code), { code });
+  const posix = {
+    join: (...parts) => parts.join('/'),
+    basename: file => file.split('/').at(-1),
+    dirname: file => file.slice(0, file.lastIndexOf('/')),
+  };
+  const noOp = () => {};
+  const vfs = {
+    mkdirSync: noOp, openSync: file => file, fsyncSync: noOp, closeSync: noOp,
+    existsSync: file => disk.has(file),
+    statSync(file, options) {
+      if (disk.has(file)) return { size: disk.get(file).length };
+      if (options?.throwIfNoEntry === false) return undefined;
+      throw faultError('ENOENT');
+    },
+    readFileSync(file) {
+      if (!disk.has(file)) throw faultError('ENOENT');
+      return disk.get(file);
+    },
+    writeFileSync(file, raw) {
+      writes.push(file);
+      if (fault === 'ENOSPC' && file.startsWith(stateFile + '.tmp-')) throw faultError(fault);
+      disk.set(file, raw);
+    },
+    renameSync(from, to) {
+      if (fault === 'EIO' && from.startsWith(stateFile + '.tmp-') && to === stateFile) throw faultError(fault);
+      if (!disk.has(from)) throw faultError('ENOENT');
+      disk.set(to, disk.get(from));
+      disk.delete(from);
+    },
+    unlinkSync(file) {
+      if (!disk.delete(file)) throw faultError('ENOENT');
+    },
+  };
+  const logger = { info: noOp, warn: noOp, error: noOp };
+  const deps = {
+    fs: vfs, path: posix, crypto: { randomUUID: () => ++nonce },
+    './lrc-parser': {}, './player-mode-blacklist': { findNeverPlayMatch: () => null },
+    'node:util': require('node:util'),
+    './player-mode-sources': { accountStatus: () => ({ available: false }), anonymousFirst: run => run([]) },
+    '../utils/logger': { createLogger: () => logger }, '../utils/socket-broadcast': { CONTROL_ROOM: 'control' },
+    '../utils/track-schema': {}, '../utils/youtube-url': {
+      parseYouTubeUrl: value => value === url ? { url, playlistId: 'fixture-list' } : null,
+    },
+    '../utils/japanese-song': {},
+    './player-mode-cache': { createPlayerCache: () => ({ load: noOp, usage: () => ({}), has: () => false, get: () => undefined }), lyricLevelOf: () => 'none' },
+  };
+  function compile(file) {
+    const module = { exports: {} };
+    vm.runInNewContext(read(file), {
+      module, process: { pid: 1 },
+      require(name) { if (!Object.hasOwn(deps, name)) throw new Error('Unexpected dependency ' + name); return deps[name]; },
+      setTimeout(fn, delay) { const handle = {}; timers.set(handle, { fn, delay }); return handle; },
+      clearTimeout(handle) { timers.delete(handle); },
+    });
+    return module.exports;
+  }
+  deps['./atomic-store-file'] = compile('server/services/atomic-store-file.js');
+  deps['./json-store'] = compile('server/services/json-store.js');
+  deps['./player-mode-queue'] = compile('server/services/player-mode-queue.js');
+  const { createPlayerMode } = compile('server/services/player-mode.js');
+  const make = () => createPlayerMode({
+    io: { to: () => ({ emit: name => emissions.push(name) }) }, ctx: { playState: {} },
+    dataDir: configDir, downloadsDir: '/unused', libraryStore: { getLibrary: () => [] }, now: () => 200,
+    getAudioProcessor: () => ({ getPlaylistDetails() {
+      if (deferred) return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+      if (response instanceof Error) return Promise.reject(response);
+      return Promise.resolve(response);
+    } }),
+  });
+  const player = make();
+  const api = read('server/routes/api/player-mode.js');
+  const start = api.indexOf("router.post('/player/playlists/:id/refresh'");
+  const end = api.indexOf("router.post('/player/library-add'", start);
+  let handler;
+  vm.runInNewContext(api.slice(start, end), {
+    router: { post: (_route, _middleware, fn) => { handler = fn; } },
+    requirePin: noOp, service: () => player, log: logger,
+  });
+  const replies = [];
+  const view = { kind: 'playlist', id: playlistId };
+  const src = read('public/js/player-mode.js');
+  const refresh = vm.runInNewContext(src.slice(src.indexOf('  async function refreshPlaylist('),
+    src.indexOf('  async function removePlaylist(')) + '\nrefreshPlaylist;', {
+    PinAuth: { async fetchWithPin() {
+      const reply = { status: 200, body: null };
+      await handler({ params: { id: playlistId } }, {
+        status(value) { reply.status = value; return this; }, json(value) { reply.body = value; },
+      });
+      replies.push(JSON.parse(JSON.stringify(reply)));
+      return { ok: reply.status < 400, status: reply.status, json: async () => reply.body };
+    } },
+    t: translate, toast: (text, kind) => toasts.push([text, kind]), openPlaylist: id => opens.push(id), view,
+  });
+  return {
+    player, refresh: () => refresh({ id: playlistId }), pending, replies, toasts, opens, view, emissions, writes, timers,
+    stored: () => JSON.parse(disk.get(stateFile)),
+    lastGood: () => JSON.parse(disk.get(stateFile + '.last-good')),
+    current: () => player.getPlaylist(playlistId)?.title,
+    reopened: () => make().getPlaylist(playlistId)?.title,
+    resetFault() { fault = ''; },
+    respondWith(value) { response = value; },
+    flush() { for (const [token, { fn }] of [...timers]) { timers.delete(token); fn(); } },
+  };
+}
+
+test('saved-playlist reload reports an uncommitted storage update without consuming an unrelated pending save', async () => {
+  const f = refreshDurabilityFixture({ fault: 'ENOSPC' });
+  f.player.setRepeat('one');
+  const token = [...f.timers.keys()][0];
+  const sent = f.emissions.length;
+  await f.refresh();
+  assert.deepEqual(f.replies.at(-1), { status: 500, body: { success: false, code: 'PLAYLIST_REFRESH_SAVE_FAILED' } });
+  assert.deepEqual(f.toasts, [['playerMode.playlist.refreshSaveFailed', 'error']]);
+  assert.deepEqual(f.opens, []);
+  assert.equal(f.emissions.length, sent);
+  assert.equal(f.current(), 'Original');
+  assert.equal(f.stored().playlists[0].title, 'Original');
+  assert.equal(f.lastGood().playlists[0].title, 'Original');
+  assert.equal(f.timers.has(token), true);
+  f.resetFault();
+  f.flush();
+  assert.equal(f.stored().queue.repeat, 'one');
+  assert.equal(f.reopened(), 'Original');
+  await f.refresh();
+  assert.equal(f.replies.at(-1).status, 200);
+  assert.equal(f.current(), 'Refresh');
+  assert.equal(f.reopened(), 'Refresh');
+  assert.equal(f.lastGood().playlists[0].title, 'Original');
+  assert.deepEqual(f.opens, ['test-list']);
+
+  f.player.setRepeat('all');
+  const covered = [...f.timers.keys()][0];
+  f.respondWith({ title: 'Second refresh', entries: [{ id: 'newSong02', title: 'Newer song' }] });
+  await f.refresh();
+  assert.equal(f.timers.has(covered), false, 'a durable refresh already included the pending queue change');
+  assert.equal(f.stored().queue.repeat, 'all');
+  assert.equal(f.reopened(), 'Second refresh');
+});
+
+test('saved-playlist reload keeps the prior backup recoverable after an interrupted atomic rotation', async () => {
+  const f = refreshDurabilityFixture({ fault: 'EIO' });
+  await f.refresh();
+  assert.equal(f.replies.at(-1).status, 500);
+  assert.equal(f.current(), 'Original');
+  assert.equal(f.lastGood().playlists[0].title, 'Original');
+  assert.equal(f.reopened(), 'Original');
+});
+
+test('a newer saved-playlist reload supersedes an older one, even when the newer read cannot be saved', async () => {
+  for (const fault of ['', 'ENOSPC']) {
+    const f = refreshDurabilityFixture({ fault, deferred: true });
+    const older = f.refresh();
+    const newer = f.refresh();
+    f.pending[1].resolve({ title: 'Newer', entries: [{ id: 'newSong01', title: 'Newer song' }] });
+    await newer;
+    const before = f.writes.length;
+    f.resetFault();
+    f.pending[0].resolve({ title: 'Older', entries: [{ id: 'oldSong02', title: 'Older song' }] });
+    await older;
+    assert.equal(f.replies.at(-1).body.code, 'PLAYLIST_REFRESH_SUPERSEDED');
+    assert.equal(f.writes.length, before);
+    assert.equal(f.current(), fault ? 'Original' : 'Newer');
+    assert.equal(f.reopened(), fault ? 'Original' : 'Newer');
+    assert.equal(f.toasts.length, 1);
+  }
+});
+
+test('empty or failed reads and a removed playlist leave the saved-playlist reload contract unchanged', async () => {
+  const f = refreshDurabilityFixture();
+  f.respondWith({ entries: [] });
+  await f.refresh();
+  assert.equal(f.replies.at(-1).body.code, 'EMPTY_PLAYLIST');
+  f.respondWith(new Error('fixture provider failure'));
+  await f.refresh();
+  assert.equal(f.replies.at(-1).body.code, 'PLAYLIST_READ_FAILED');
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.current(), 'Original');
+
+  const g = refreshDurabilityFixture({ deferred: true });
+  const pending = g.refresh();
+  assert.equal(g.player.removePlaylist('test-list').ok, true);
+  g.pending[0].resolve({ title: 'Removed list', entries: [{ id: 'newSong01', title: 'New song' }] });
+  await pending;
+  assert.equal(g.replies.at(-1).body.code, 'PLAYLIST_REFRESH_SUPERSEDED');
+  assert.equal(g.current(), undefined);
+  assert.equal(g.reopened(), undefined);
+  assert.deepEqual(g.toasts, []);
+});
+
+test('saved-playlist reload storage failure uses the five localized non-success messages', async () => {
+  const { catalogs } = require('../public/js/i18n.js');
+  const semantics = {
+    'zh-TW': /無法儲存.*保留原清單.*重新讀取/,
+    en: /Could not save.*previous list was kept.*Reload/i,
+    ja: /保存できなかった.*元のリスト.*再読み込み/,
+    ko: /저장하지 못해.*이전 목록.*다시 불러오기/,
+    'zh-CN': /无法保存.*保留原列表.*重新读取/,
+  };
+  for (const [locale, meaning] of Object.entries(semantics)) {
+    const dictionary = catalogs[locale];
+    const f = refreshDurabilityFixture({ fault: 'ENOSPC', translate: key => dictionary[key] || key });
+    f.view.id = 'another-open-playlist';
+    await f.refresh();
+    assert.match(f.toasts[0]?.[0] || '', meaning, locale);
+    assert.equal(f.toasts[0]?.[1], 'error');
+    assert.deepEqual(f.opens, []);
+  }
+});

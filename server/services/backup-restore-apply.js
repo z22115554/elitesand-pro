@@ -10,7 +10,7 @@
  * 安全作法（比照 AI 元件搬移）：
  * 1. 執行中只驗證備份檔並暫存到 <dataDir>/pending-backup-restore/。
  * 2. 下次啟動時、在 stateStore／libraryStore／customTemplates 載入之前執行套用。
- * 3. 套用前自動把現有白名單資料備份至 <dataDir>/backup-pre-restore-<timestamp>/（最多保留 2 份）；
+ * 3. 套用前自動把現有白名單資料備份至 <dataDir>/backup-pre-restore-<timestamp>/（成功後清理至 2 份）；
  *    若套用中途發生任何錯誤立即回滾並記錄失敗，絕不導致啟動當機或無限重試。
  * 4. 憑證、登入檔（*-auth*、*.sealed）、PIN、裝置配對、EULA、install-id 等機敏／本機檔完全不碰。
  */
@@ -39,12 +39,14 @@ const ARCHIVE_FILE_NAME = 'archive.zip';
 const PLAN_FILE_NAME = 'plan.json';
 const PENDING_CLIENT_PREFS_FILE_NAME = 'pending-client-prefs.json';
 const LAST_RESTORE_RESULT_FILE_NAME = 'last-restore-result.json';
-// Used only when the user dismisses the sole completion evidence while its plan may remain.
+// 關閉通知時保留防止重播和確認偏好所需的識別碼。
 const COMMITTED_RESTORE_FILE_NAME = 'committed-backup-restore.json';
 const RESTORE_COMPLETION_UNVERIFIED = 'BACKUP_RESTORE_COMPLETION_UNVERIFIED';
 const RESTORE_COMPLETION_MESSAGE = '無法確認換機還原狀態，本次不會套用。請檢查資料夾的檔案占用與讀取權限，再重新開啟此區確認。';
 const ROLLBACK_PREFIX = 'backup-pre-restore-';
 const MAX_ROLLBACK_FOLDERS = 2;
+const PREFLIGHT_INCOMPLETE = 'BACKUP_RESTORE_PREFLIGHT_INCOMPLETE';
+const ROLLBACK_INCOMPLETE = 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE';
 
 // 每個 JSON store 對應的 .last-good 備份檔，還原時需一併備份與清理，避免舊 last-good 與新資料不一致。
 const LAST_GOOD_SIDECARS = Object.freeze([
@@ -60,6 +62,14 @@ const LAST_GOOD_SIDECARS = Object.freeze([
   'practice-challenges.json.last-good',
 ]);
 
+// 預檢、清除、回滾共用清單。模板開發設定留在原地，面板偏好也必須跟著回滾。
+const RESTORE_TARGETS = [
+  ...LAST_GOOD_SIDECARS, ...WHITELIST_DATA_FILES,
+  ...WHITELIST_DATA_DIRS.flatMap((name) => name === 'custom-templates'
+    ? ['custom-templates/installed.json', 'custom-templates/packages'] : [name]),
+  PENDING_CLIENT_PREFS_FILE_NAME,
+];
+
 function pathsFor(dataDir) {
   const root = path.resolve(dataDir);
   const pendingDir = path.join(root, PENDING_DIR_NAME);
@@ -68,6 +78,7 @@ function pathsFor(dataDir) {
     pendingDir,
     archiveFile: path.join(pendingDir, ARCHIVE_FILE_NAME),
     planFile: path.join(pendingDir, PLAN_FILE_NAME),
+    startedFile: path.join(pendingDir, 'apply-started.json'),
     pendingClientPrefsFile: path.join(root, PENDING_CLIENT_PREFS_FILE_NAME),
     lastRestoreResultFile: path.join(root, LAST_RESTORE_RESULT_FILE_NAME),
     committedRestoreFile: path.join(root, COMMITTED_RESTORE_FILE_NAME),
@@ -128,21 +139,34 @@ function pendingRestoreAuthority(paths, fsImpl) {
     typeof record.stagedAt === 'string' && Number.isFinite(Date.parse(record.stagedAt))
       && (!Object.hasOwn(record, 'restoreId')
         || (typeof record.restoreId === 'string' && RESTORE_ID_RE.test(record.restoreId))));
-  if (plan.state === 'missing') return { state: 'none' };
-  const archiveState = readRegularFileState(paths.archiveFile, fsImpl);
-  if (archiveState === 'missing') return { state: 'none' };
-  if (plan.state !== 'present' || archiveState !== 'present') return { state: 'blocked' };
   const evidence = readCompletionEvidence(paths, fsImpl);
   if (evidence.unavailable) return { state: 'blocked' };
+  const receipt = evidence.result.record;
+  // 新偏好必須有對應成功收據。失敗與關閉通知時只沿用前一次確認過的偏好。
+  const prefsIdentity = receipt?.ok ? receipt.restoreIdentity
+    : receipt?.prefsIdentity ?? evidence.marker.record?.prefsIdentity;
+  if (plan.state === 'missing') return { state: 'none', receipt, prefsIdentity };
+  const archiveState = readRegularFileState(paths.archiveFile, fsImpl);
+  if (archiveState === 'missing') return { state: 'none', receipt, prefsIdentity };
+  if (plan.state !== 'present' || archiveState !== 'present') return { state: 'blocked' };
   // Older versions have only plan metadata. Match the exact on-disk plan, never
   // the archive alone: a failed newer staging can leave different archive bytes.
   const identity = plan.record.restoreId || `legacy:${createHash('sha256').update(plan.raw).digest('hex')}`;
-  const receipt = evidence.result.record;
   const markerOwns = evidence.marker.record?.restoreIdentity === identity;
-  if (markerOwns || (receipt?.ok === true && receipt.restoreIdentity === identity)) {
-    return { state: 'committed', identity, markerOwns, receipt };
+  // 失敗結果也代表這次排程已結束。清理失敗時不可在下一次啟動重複覆寫。
+  if (markerOwns || receipt?.restoreIdentity === identity) {
+    return { state: 'committed', identity, markerOwns, receipt, prefsIdentity };
   }
-  return { state: 'pending', identity, plan: plan.record, receipt };
+  // 上次啟動開始覆寫後中斷。保留當時的完整備份，不再把部分還原的資料當成原始資料。
+  const started = readRestoreRecord(paths.startedFile, fsImpl, (record) =>
+    isRestoreIdentity(record.restoreIdentity) && typeof record.rollbackDir === 'string');
+  if (started.state === 'unavailable') return { state: 'blocked' };
+  if (started.record?.restoreIdentity === identity) {
+    const { appliedAt, rollbackDir } = started.record;
+    return { state: 'committed', identity, markerOwns: false, prefsIdentity,
+      receipt: { ok: false, appliedAt, rollbackDir, error: ROLLBACK_INCOMPLETE, rolledBack: false } };
+  }
+  return { state: 'pending', identity, plan: plan.record, receipt, prefsIdentity };
 }
 
 function formatStamp(date = new Date()) {
@@ -157,55 +181,57 @@ function isInsideDir(rootDir, targetPath) {
   return resolvedTarget.startsWith(resolvedRoot + path.sep);
 }
 
-/** 遞迴複製目錄或檔案（跳過 symlink）。 */
-function copyRecursive(src, dst, fsImpl = fs) {
-  let stat;
-  try { stat = fsImpl.lstatSync(src); } catch (_) { return; }
-  if (stat.isSymbolicLink()) return;
+// 只有白名單頂層目標原本不存在才可略過。列舉過的子項消失或讀不到，一律中止。
+function statIfPresent(file, fsImpl) {
+  try { return fsImpl.lstatSync(file); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+function copyRecursive(src, dst, fsImpl, stat = fsImpl.lstatSync(src)) {
+  if (stat.isSymbolicLink()) throw new Error('無法完整備份連結');
   if (stat.isDirectory()) {
     fsImpl.mkdirSync(dst, { recursive: true });
     for (const name of fsImpl.readdirSync(src)) {
       copyRecursive(path.join(src, name), path.join(dst, name), fsImpl);
     }
-  } else if (stat.isFile()) {
+  } else {
+    if (!stat.isFile()) throw new Error('無法備份特殊檔案');
     fsImpl.mkdirSync(path.dirname(dst), { recursive: true });
     fsImpl.copyFileSync(src, dst);
+    const copied = fsImpl.lstatSync(dst);
+    if (!copied.isFile() || copied.size !== stat.size) throw new Error('備份檔案不完整');
   }
 }
 
-/** 建立還原前自動回滾備份（只備份會被碰到的白名單資料，絕不複製機敏憑證）。 */
-function createPreRestoreRollback(dataDir, { fsImpl = fs, now = new Date() } = {}) {
-  const root = path.resolve(dataDir);
-  let rollbackDir = path.join(root, `${ROLLBACK_PREFIX}${formatStamp(now)}`);
-  let suffix = 1;
-  while (fsImpl.existsSync(rollbackDir)) {
-    rollbackDir = path.join(root, `${ROLLBACK_PREFIX}${formatStamp(now)}-${suffix++}`);
-  }
-  fsImpl.mkdirSync(rollbackDir, { recursive: true });
-
-  const filesToCopy = [...WHITELIST_DATA_FILES, ...LAST_GOOD_SIDECARS];
-  for (const name of filesToCopy) {
-    const src = path.join(root, name);
-    if (!fsImpl.existsSync(src)) continue;
-    copyRecursive(src, path.join(rollbackDir, name), fsImpl);
-  }
-
-  for (const dirName of WHITELIST_DATA_DIRS) {
-    const src = path.join(root, dirName);
-    if (!fsImpl.existsSync(src)) continue;
-    if (dirName === 'custom-templates') {
-      // 只備份 installed.json 與 packages/，不碰 dev-mode.json
-      const installedSrc = path.join(src, 'installed.json');
-      const packagesSrc = path.join(src, 'packages');
-      if (fsImpl.existsSync(installedSrc)) copyRecursive(installedSrc, path.join(rollbackDir, dirName, 'installed.json'), fsImpl);
-      if (fsImpl.existsSync(packagesSrc)) copyRecursive(packagesSrc, path.join(rollbackDir, dirName, 'packages'), fsImpl);
-    } else {
-      copyRecursive(src, path.join(rollbackDir, dirName), fsImpl);
+function createPreRestoreRollback(root, { fsImpl, now }) {
+  const prefix = ROLLBACK_PREFIX + formatStamp(now);
+  let rollbackDir;
+  // 原子取得新目錄，避免誤用同名的舊備份。
+  for (let suffix = 0; ; suffix++) {
+    rollbackDir = path.join(root, suffix ? prefix + '-' + suffix : prefix);
+    try { fsImpl.mkdirSync(rollbackDir); break; } catch (err) {
+      if (err?.code !== 'EEXIST') throw err;
     }
   }
-
-  pruneOldRollbackFolders(root, { fsImpl, keep: MAX_ROLLBACK_FOLDERS, preserve: rollbackDir });
-  return rollbackDir;
+  try {
+    const templates = statIfPresent(path.join(root, 'custom-templates'), fsImpl);
+    if (templates && (!templates.isDirectory() || templates.isSymbolicLink())) throw new Error(PREFLIGHT_INCOMPLETE);
+    const originals = new Set();
+    for (const name of RESTORE_TARGETS) {
+      const src = path.join(root, name);
+      const stat = statIfPresent(src, fsImpl);
+      if (!stat) continue;
+      copyRecursive(src, path.join(rollbackDir, name), fsImpl, stat);
+      originals.add(name);
+    }
+    return { rollbackDir, originals };
+  } catch (error) {
+    safeRemove(rollbackDir, { fsImpl });
+    throw error;
+  }
 }
 
 function pruneOldRollbackFolders(dataDir, { fsImpl = fs, keep = MAX_ROLLBACK_FOLDERS, preserve } = {}) {
@@ -232,31 +258,30 @@ function pruneOldRollbackFolders(dataDir, { fsImpl = fs, keep = MAX_ROLLBACK_FOL
   } catch (_) { /* best effort */ }
 }
 
-/** 失敗時從回滾備份還原白名單目標（機敏／非白名單檔案始終未動）。 */
-function rollbackFromBackup(dataDir, rollbackDir, { fsImpl = fs } = {}) {
-  const root = path.resolve(dataDir);
-  if (!rollbackDir || !fsImpl.existsSync(rollbackDir)) return;
+// safeRemove 是盡力清除，existsSync 遇到權限或磁碟錯誤也可能回 false。
+function removeVerified(target, fsImpl) {
+  if (!safeRemove(target, { fsImpl }) || readRegularFileState(target, fsImpl) !== 'missing') {
+    throw new Error('無法確認還原目標已清除，請檢查檔案占用與權限。');
+  }
+}
 
-  // 先清除可能寫了一半的白名單目標
-  for (const name of [...WHITELIST_DATA_FILES, ...LAST_GOOD_SIDECARS]) {
-    safeRemove(path.join(root, name), { fsImpl });
+function rollbackFromBackup(root, rollbackDir, originals, touched, fsImpl) {
+  try {
+    const saved = fsImpl.lstatSync(rollbackDir);
+    if (!saved.isDirectory() || saved.isSymbolicLink()) return false;
+  } catch (_) { return false; }
+  let complete = true;
+  // 不清除尚未處理的原檔。某一項無法回復時仍繼續救回其餘資料。
+  for (const name of touched) {
+    try {
+      const src = path.join(rollbackDir, name);
+      const dst = path.join(root, name);
+      const stat = originals.has(name) ? fsImpl.lstatSync(src) : null;
+      removeVerified(dst, fsImpl);
+      if (stat) copyRecursive(src, dst, fsImpl, stat);
+    } catch (_) { complete = false; }
   }
-  for (const dirName of WHITELIST_DATA_DIRS) {
-    if (dirName === 'custom-templates') {
-      safeRemove(path.join(root, dirName, 'installed.json'), { fsImpl });
-      safeRemove(path.join(root, dirName, 'packages'), { fsImpl });
-    } else {
-      safeRemove(path.join(root, dirName), { fsImpl });
-    }
-  }
-
-  // 把回滾備份內的每個項目拷貝回 dataDir
-  for (const name of fsImpl.readdirSync(rollbackDir)) {
-    const src = path.join(rollbackDir, name);
-    const dst = path.join(root, name);
-    if (!isInsideDir(root, dst)) continue;
-    copyRecursive(src, dst, fsImpl);
-  }
+  return complete;
 }
 
 /** 步驟 1（執行中）：驗證並排程還原檔，留待下次啟動前套用。 */
@@ -276,6 +301,7 @@ function stageRestore({ dataDir, buffer, currentAppVersion = '0.0.0', fsImpl = f
 
   const plan = {
     restoreId: randomUUID(),
+    archiveSha256: createHash('sha256').update(buffer).digest('hex'),
     stagedAt,
     formatVersion: preview.formatVersion,
     sourceAppVersion: preview.appVersion,
@@ -307,17 +333,22 @@ function getPendingRestoreStatus({ dataDir, fsImpl = fs } = {}) {
   const paths = pathsFor(dataDir);
   const authority = pendingRestoreAuthority(paths, fsImpl);
   const blocked = authority.state === 'blocked';
-  const result = blocked ? null : authority.receipt ?? readJsonIfExists(paths.lastRestoreResultFile, fsImpl);
-  const pendingClientPrefs = blocked ? null : readJsonIfExists(paths.pendingClientPrefsFile, fsImpl);
+  const result = authority.receipt;
+  const savedPrefs = blocked || result?.error === ROLLBACK_INCOMPLETE
+    ? null : readJsonIfExists(paths.pendingClientPrefsFile, fsImpl);
+  const { restoreIdentity: origin, ...prefs } = savedPrefs || {};
+  // 相容舊版無識別碼的偏好。新檔若沒有成功證據，關閉警示後也不可套用。
+  const pendingClientPrefs = isJsonRecord(savedPrefs) && (!Object.hasOwn(savedPrefs, 'restoreIdentity')
+    || (isRestoreIdentity(origin) && origin === authority.prefsIdentity)) ? prefs : null;
   // Internal scheduling and completion IDs are not part of the public status.
-  const { restoreId, ...plan } = authority.plan || {};
-  const { restoreIdentity, ...publicResult } = result || {};
+  const { restoreId, archiveSha256, ...plan } = authority.plan || {};
+  const { restoreIdentity, prefsIdentity, ...publicResult } = result || {};
   return {
     pending: authority.state === 'pending',
     plan: authority.state === 'pending' ? plan : null,
     blocked,
     lastResult: result ? publicResult : null,
-    pendingClientPrefs: pendingClientPrefs && typeof pendingClientPrefs === 'object' ? pendingClientPrefs : null,
+    pendingClientPrefs,
   };
 }
 
@@ -345,10 +376,16 @@ function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePen
     const authority = pendingRestoreAuthority(paths, fsImpl);
     if (authority.state === 'blocked') return failed;
     // Never remove the only durable proof while its plan can still be applied.
-    if (authority.state === 'committed' && !authority.markerOwns) {
+    const preservePrefsProof = preservePending && authority.prefsIdentity
+      && readRegularFileState(paths.pendingClientPrefsFile, fsImpl) !== 'missing';
+    if ((authority.state === 'committed' && !authority.markerOwns) || preservePrefsProof) {
+      const marker = {
+        restoreIdentity: authority.state === 'committed' ? authority.identity : authority.prefsIdentity,
+        prefsIdentity: authority.prefsIdentity,
+      };
       try {
         atomicWriteRaw(paths.committedRestoreFile,
-          `${JSON.stringify({ restoreIdentity: authority.identity })}\n`, { fsImpl });
+          `${JSON.stringify(marker)}\n`, { fsImpl });
       } catch (_) { return failed; }
     }
     safeRemove(paths.lastRestoreResultFile, { fsImpl });
@@ -379,34 +416,51 @@ function applyPendingRestoreIfNeeded({ dataDir, appVersion = '0.0.0', fsImpl = f
   }
 
   const appliedAt = (now instanceof Date ? now : new Date(now)).toISOString();
+  function finishFailure(failure) {
+    const record = { appliedAt, ok: false, rolledBack: false, ...failure };
+    try {
+      const receipt = { ...record, restoreIdentity: authority.identity, prefsIdentity: authority.prefsIdentity };
+      atomicWriteRaw(paths.lastRestoreResultFile, JSON.stringify(receipt) + '\n', { fsImpl });
+      safeRemove(paths.pendingDir, { fsImpl });
+    } catch (_) {
+      // 回滾不完整時，保留計畫和開始標記，否則下次可能只讀到上一次成功的收據。
+      if (record.error === ROLLBACK_INCOMPLETE) return { applied: true, ...record };
+      // 其餘情況先取消計畫。若取消也失敗，留下開始標記以防下次重播。
+      try {
+        removeVerified(paths.planFile, fsImpl);
+        safeRemove(paths.pendingDir, { fsImpl });
+      } catch (_) { /* keep the recovery evidence */ }
+    }
+    return { applied: true, ...record };
+  }
   let buffer;
   try {
     buffer = fsImpl.readFileSync(paths.archiveFile);
   } catch (err) {
-    const failure = { ok: false, appliedAt, error: `無法讀取暫存備份檔：${err.message}`, rolledBack: false };
-    try { atomicWriteRaw(paths.lastRestoreResultFile, `${JSON.stringify(failure, null, 2)}\n`, { fsImpl }); } catch (_) { /* ignore */ }
-    safeRemove(paths.pendingDir, { fsImpl });
-    return { applied: true, ...failure };
+    return finishFailure({ error: '無法讀取暫存備份檔：' + err.message });
+  }
+
+  // 重新排程時，替換 ZIP 與發布新計畫之間可能中斷。不可拿舊計畫套用另一份備份。
+  // 舊版本未記錄檔案摘要，仍沿用原本的 ZIP 驗證。
+  if (Object.hasOwn(authority.plan, 'archiveSha256')
+      && authority.plan.archiveSha256 !== createHash('sha256').update(buffer).digest('hex')) {
+    return finishFailure({ error: '暫存備份與排程內容不符，已中止還原。請重新匯入備份。' });
   }
 
   const inspection = inspectBackupBuffer(buffer, { currentAppVersion: appVersion });
-  if (!inspection.ok) {
-    const failure = { ok: false, appliedAt, code: inspection.code, error: inspection.error, rolledBack: false };
-    try { atomicWriteRaw(paths.lastRestoreResultFile, `${JSON.stringify(failure, null, 2)}\n`, { fsImpl }); } catch (_) { /* ignore */ }
-    safeRemove(paths.pendingDir, { fsImpl });
-    return { applied: true, ...failure };
-  }
+  if (!inspection.ok) return finishFailure({ code: inspection.code, error: inspection.error });
 
-  let rollbackDir = null;
+  let rollbackDir, originals;
   try {
-    rollbackDir = createPreRestoreRollback(paths.root, { fsImpl, now });
-  } catch (err) {
-    const failure = { ok: false, appliedAt, error: `無法建立還原前備份，已中止還原以保護現有資料：${err.message}`, rolledBack: false };
-    try { atomicWriteRaw(paths.lastRestoreResultFile, `${JSON.stringify(failure, null, 2)}\n`, { fsImpl }); } catch (_) { /* ignore */ }
-    safeRemove(paths.pendingDir, { fsImpl });
-    return { applied: true, ...failure };
+    ({ rollbackDir, originals } = createPreRestoreRollback(paths.root, { fsImpl, now }));
+    atomicWriteRaw(paths.startedFile, JSON.stringify({
+      restoreIdentity: authority.identity, appliedAt, rollbackDir: path.basename(rollbackDir),
+    }) + '\n', { fsImpl });
+  } catch (_) {
+    return finishFailure({ error: PREFLIGHT_INCOMPLETE });
   }
 
+  const touched = [];
   try {
     const zip = new AdmZip(buffer);
     const entries = zip.getEntries();
@@ -432,20 +486,15 @@ function applyPendingRestoreIfNeeded({ dataDir, appVersion = '0.0.0', fsImpl = f
       else otherDirEntries.push({ check, data });
     }
 
-    // 清理將被取代的白名單目標（保留所有未列入白名單的機敏與本機檔）
-    for (const sidecar of LAST_GOOD_SIDECARS) {
-      safeRemove(path.join(paths.root, sidecar), { fsImpl });
-    }
-    for (const file of WHITELIST_DATA_FILES) {
-      safeRemove(path.join(paths.root, file), { fsImpl });
-    }
-    for (const dirName of WHITELIST_DATA_DIRS) {
-      if (dirName === 'custom-templates') {
-        safeRemove(path.join(paths.root, dirName, 'installed.json'), { fsImpl });
-        safeRemove(path.join(paths.root, dirName, 'packages'), { fsImpl });
-      } else {
-        safeRemove(path.join(paths.root, dirName), { fsImpl });
+    for (const name of RESTORE_TARGETS) {
+      const target = path.join(paths.root, name);
+      const stat = statIfPresent(target, fsImpl);
+      if (Boolean(stat) !== originals.has(name) || stat?.isSymbolicLink()) {
+        throw new Error('還原目標已變更，已中止還原。');
       }
+      // 目錄可能刪到一半才出錯。先登記，以便失敗時回復已刪除的內容。
+      touched.push(name);
+      if (stat) removeVerified(target, fsImpl);
     }
 
     function writeRestoredEntry(rel, data) {
@@ -488,9 +537,7 @@ function applyPendingRestoreIfNeeded({ dataDir, appVersion = '0.0.0', fsImpl = f
     // 4. 寫入待套用瀏覽器偏好（僅白名單鍵）
     const safePrefs = sanitizeClientPrefs(inspection._manifest?.clientPrefs);
     if (Object.keys(safePrefs).length > 0) {
-      atomicWriteRaw(paths.pendingClientPrefsFile, `${JSON.stringify({ appliedAt, prefs: safePrefs }, null, 2)}\n`, { fsImpl });
-    } else {
-      safeRemove(paths.pendingClientPrefsFile, { fsImpl });
+      atomicWriteRaw(paths.pendingClientPrefsFile, `${JSON.stringify({ appliedAt, prefs: safePrefs, restoreIdentity: authority.identity }, null, 2)}\n`, { fsImpl });
     }
 
     const result = {
@@ -506,19 +553,17 @@ function applyPendingRestoreIfNeeded({ dataDir, appVersion = '0.0.0', fsImpl = f
     atomicWriteRaw(paths.lastRestoreResultFile,
       `${JSON.stringify({ ...result, restoreIdentity: authority.identity }, null, 2)}\n`, { fsImpl });
     safeRemove(paths.pendingDir, { fsImpl });
+    pruneOldRollbackFolders(paths.root, { fsImpl, preserve: rollbackDir });
     return { applied: true, ...result };
   } catch (err) {
-    try { rollbackFromBackup(paths.root, rollbackDir, { fsImpl }); } catch (_) { /* best effort */ }
-    const failure = {
-      ok: false,
-      appliedAt,
-      error: err?.message || String(err),
-      rolledBack: true,
-      rollbackDir: rollbackDir ? path.basename(rollbackDir) : null,
-    };
-    try { atomicWriteRaw(paths.lastRestoreResultFile, `${JSON.stringify(failure, null, 2)}\n`, { fsImpl }); } catch (_) { /* ignore */ }
-    safeRemove(paths.pendingDir, { fsImpl });
-    return { applied: true, ...failure };
+    const rolledBack = rollbackFromBackup(paths.root, rollbackDir, originals, touched, fsImpl);
+    // 已完整回復才輪替，保留這次備份與前一份。回復不完整時保留所有救援副本。
+    if (rolledBack) pruneOldRollbackFolders(paths.root, { fsImpl, preserve: rollbackDir });
+    return finishFailure({
+      error: rolledBack ? (err?.message || String(err)) : ROLLBACK_INCOMPLETE,
+      rolledBack,
+      rollbackDir: path.basename(rollbackDir),
+    });
   }
 }
 

@@ -25,6 +25,7 @@ class Node {
     };
     this.currentTime = 0;
     this.plays = this.pauses = 0;
+    this.paused = true;
   }
   setAttribute(key, value) { this.attrs[key] = value; }
   getAttribute(key) { return this.attrs[key]; }
@@ -47,22 +48,54 @@ class Node {
   closest() { return null; }
   querySelector() { return null; }
   querySelectorAll() { return this.children.filter((child) => child.dataset.template); }
-  play() { this.plays++; this.emit('playing'); }
-  pause() { this.pauses++; }
+  play() {
+    this.plays++;
+    if (!this.mediaTasks) { this.paused = false; this.emit('playing'); return; }
+    if (this.denyNext) {
+      this.denyNext = false;
+      return Promise.reject(new DOMException('Cannot play', 'NotAllowedError'));
+    }
+    this.paused = false;
+    return new Promise((resolve, reject) => this.pendingPlay.push({ resolve, reject }));
+  }
+  pause() {
+    this.pauses++;
+    this.paused = true;
+    const pending = this.pendingPlay?.splice(0);
+    if (pending?.length) this.mediaTasks.push(() => {
+      pending.forEach(({ reject }) => reject(new DOMException('Paused', 'AbortError')));
+    });
+  }
+  readyToPlay() {
+    const pending = this.pendingPlay.splice(0);
+    this.mediaTasks.push(() => {
+      this.emit('playing');
+      pending.forEach(({ resolve }) => resolve());
+    });
+  }
 }
 
-function fixture() {
+function fixture({ deferredPlay = false, denyFirst = false } = {}) {
   const root = new Node();
   root.root = true;
   const picker = new Node();
   root.append(picker);
   const frames = [];
   const targets = new Set();
+  const events = new Map();
   let mutation, intersect;
   const document = {
     getElementById: (id) => id === 'template-buttons' ? picker : null,
-    createElement: (tag) => new Node(tag),
-    addEventListener() {},
+    createElement(tag) {
+      const node = new Node(tag);
+      if (deferredPlay && tag === 'video') {
+        node.pendingPlay = [];
+        node.mediaTasks = [];
+        node.denyNext = denyFirst;
+      }
+      return node;
+    },
+    addEventListener: (event, fn) => events.set(event, fn),
   };
   const window = { addEventListener() {} };
   vm.runInNewContext(source, {
@@ -89,7 +122,11 @@ function fixture() {
     return card;
   };
   const video = (card) => card.children[0].children.find((node) => node.tag === 'video');
-  return { add, change, visible, picker, root, targets, video };
+  const hide = () => {
+    document.hidden = true;
+    events.get('visibilitychange')(); // No additional animation frame in the background.
+  };
+  return { add, change, visible, hide, picker, root, targets, video };
 }
 
 test('removing or replacing cards stops playback and releases every old observer target', () => {
@@ -133,6 +170,87 @@ test('moving a card outside the picker then restoring it observes once and reuse
   assert.equal(f.video(card), video);
   assert.equal(card.children.length, 2);
   assert.equal(card.handlers.pointerenter.length, 1);
+});
+
+test('an old pause rejection cannot leave the re-entered preview playing after hide', async () => {
+  const f = fixture({ deferredPlay: true });
+  const card = f.add();
+  card.emit('pointerenter');
+  f.visible(card);
+  const video = f.video(card);
+  assert.equal(video.plays, 1);
+
+  card.emit('pointerleave');
+  f.visible(card);
+  assert.equal(video.paused, true);
+  assert.equal(video.pauses, 1);
+  assert.equal(video.mediaTasks.length, 1, 'old pause has queued its play rejection');
+  card.emit('pointerenter');
+  f.visible(card);
+  assert.equal(video.plays, 2);
+  assert.equal(video.paused, false);
+
+  // The browser changes paused synchronously, then dispatches the media tasks in order:
+  // first the interrupted older request rejects, then the new request starts playing.
+  video.readyToPlay();
+  video.mediaTasks.shift()();
+  await Promise.resolve();
+  video.mediaTasks.shift()();
+  const visibleBeforeHide = card.classList.contains('tpl-card--playing');
+  f.hide();
+  assert.equal(video.paused, true, 'the new playback must stop without a background animation frame');
+  assert.equal(video.pauses, 2);
+  assert.equal(visibleBeforeHide, true);
+  assert.equal(card.classList.contains('tpl-card--playing'), false);
+});
+
+test('current rejection permits a later preview and hide pauses that playback normally', async () => {
+  const f = fixture({ deferredPlay: true, denyFirst: true });
+  const card = f.add();
+  card.emit('pointerenter');
+  f.visible(card);
+  const video = f.video(card);
+  await Promise.resolve();
+  assert.equal(video.paused, true);
+  assert.equal(card.classList.contains('tpl-card--playing'), false);
+
+  card.emit('pointerleave');
+  f.visible(card);
+  card.emit('pointerenter');
+  f.visible(card);
+  assert.equal(video.plays, 2);
+  video.readyToPlay();
+  video.mediaTasks.shift()();
+  assert.equal(card.classList.contains('tpl-card--playing'), true);
+  f.hide();
+  assert.equal(video.pauses, 1);
+  assert.equal(video.paused, true);
+});
+
+test('removing a preview with a pending play only retires that card', async () => {
+  const f = fixture({ deferredPlay: true });
+  const old = f.add();
+  old.emit('pointerenter');
+  f.visible(old);
+  const oldVideo = f.video(old);
+  old.remove();
+  f.change();
+  assert.equal(oldVideo.pauses, 1);
+  assert.equal(f.targets.has(old), false);
+
+  const current = f.add();
+  current.emit('pointerenter');
+  f.visible(current);
+  const currentVideo = f.video(current);
+  oldVideo.mediaTasks.shift()();
+  await Promise.resolve();
+  currentVideo.readyToPlay();
+  currentVideo.mediaTasks.shift()();
+  assert.equal(old.classList.contains('tpl-card--playing'), false);
+  assert.equal(current.classList.contains('tpl-card--playing'), true);
+  f.hide();
+  assert.equal(oldVideo.pauses, 1);
+  assert.equal(currentVideo.paused, true);
 });
 
 test('tabbed styles expose both preview switches and give native Space priority over playback', {

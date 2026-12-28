@@ -69,10 +69,18 @@ function sameDir(a, b, pathImpl = path) {
   return pathImpl.normalize(a).toLowerCase() === pathImpl.normalize(b).toLowerCase();
 }
 
-function readConfig(dataDir, { fsImpl = fs, pathImpl = path } = {}) {
+function readConfig(dataDir, { fsImpl = fs, pathImpl = path, failOnReadError = false } = {}) {
   const file = pathImpl.join(dataDir, CONFIG);
-  if (!fsImpl.existsSync(file)) return { exists: false, config: null };
-  const config = readJson(file, fsImpl);
+  if (!failOnReadError && !fsImpl.existsSync(file)) return { exists: false, config: null };
+  let raw;
+  try { raw = fsImpl.readFileSync(file, 'utf8'); }
+  catch (error) {
+    if (!failOnReadError) return { exists: true, config: null };
+    if (error?.code === 'ENOENT') return { exists: false, config: null };
+    throw error;
+  }
+  let config;
+  try { config = JSON.parse(raw); } catch (_) { /* Keep existing invalid-config recovery. */ }
   if (!config || typeof config.directory !== 'string' || !pathImpl.isAbsolute(config.directory)) return { exists: true, config: null };
   return { exists: true, config: { ...config, directory: pathImpl.normalize(config.directory) } };
 }
@@ -205,8 +213,8 @@ function recheckConfigured(dataDir, { fsImpl = fs, pathImpl = path, checkRoot = 
   return checkRoot(config.directory);
 }
 
-function switchTo(dataDir, next, { fsImpl = fs, pathImpl = path } = {}) {
-  const { config } = readConfig(dataDir, { fsImpl, pathImpl });
+function switchTo(dataDir, next, { fsImpl = fs, pathImpl = path, failOnReadError = false } = {}) {
+  const { config } = readConfig(dataDir, { fsImpl, pathImpl, failOnReadError });
   const previous = config?.directory || null;
   if (previous && sameDir(previous, next, pathImpl)) return config;
   let backup = config?.backup || null;
@@ -223,7 +231,9 @@ function switchTo(dataDir, next, { fsImpl = fs, pathImpl = path } = {}) {
 }
 
 function useDefaultLocation(dataDir, options = {}) {
-  return switchTo(dataDir, dataDir, options);
+  // "Use default" promises that the previous location can be used again.
+  // A transient read failure isn't proof that there is nothing to remember.
+  return switchTo(dataDir, dataDir, { ...options, failOnReadError: true });
 }
 
 // "另選位置" while the configured folder is unusable: either an existing

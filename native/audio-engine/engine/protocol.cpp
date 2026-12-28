@@ -234,10 +234,20 @@ void Protocol::respondOk(const Json* id, Json result) {
   emit_(j.dump());
 }
 
-void Protocol::respondError(const Json* id, const std::string& code, const std::string& message) {
+void Protocol::respondError(const Json* id, const std::string& code, const std::string& message,
+                            DeviceFailure reason) {
   Json err = Json::makeObject();
   err.set("code", code);
   err.set("message", message);
+  // Optional detail for v1 callers. The original code still drives recovery.
+  switch (reason) {
+    case DeviceFailure::scan: err.set("deviceReason", "device_scan"); break;
+    case DeviceFailure::inputOpen: err.set("deviceReason", "input_open"); break;
+    case DeviceFailure::outputOpen: err.set("deviceReason", "output_open"); break;
+    case DeviceFailure::bridgeBusy: err.set("deviceReason", "bridge_busy"); break;
+    case DeviceFailure::exclusiveUnavailable: err.set("deviceReason", "exclusive_unavailable"); break;
+    case DeviceFailure::unknown: break;
+  }
   Json j = Json::makeObject();
   j.set("v", kProtocolVersion);
   j.set("type", "response");
@@ -467,7 +477,7 @@ void Protocol::dispatch(const Json& msg, const Json* id, const std::string& cmd)
   } else if (cmd == "list_devices") {
     std::vector<DeviceInfo> devs;
     if (!session_.listDevices(devs, err)) {
-      respondError(id, "device_error", err);
+      respondError(id, "device_error", err, DeviceFailure::scan);
       return;
     }
     Json ins = Json::makeArray(), outs = Json::makeArray();
@@ -504,8 +514,9 @@ void Protocol::dispatch(const Json& msg, const Json* id, const std::string& cmd)
     markDirty();
     respondOk(id, statusJson());
   } else if (cmd == "start") {
-    if (!session_.start(err)) {
-      respondError(id, session_.state() == RunState::running ? "invalid_state" : "device_error", err);
+    DeviceFailure reason;
+    if (!session_.start(err, &reason)) {
+      respondError(id, session_.state() == RunState::running ? "invalid_state" : "device_error", err, reason);
       return;
     }
     setInputGainDb(inputGainDb_);

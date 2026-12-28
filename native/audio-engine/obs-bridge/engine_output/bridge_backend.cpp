@@ -74,18 +74,24 @@ bool BridgeBackend::listDevices(std::vector<DeviceInfo>& out, std::string& error
 }
 
 bool BridgeBackend::ensureWriter(std::string& error) {
-  if (!writer_.isOpen()) {
-    if (!writer_.open(cfg_.channel, cfg_.sampleRate, cfg_.channels, cfg_.blockFrames, error)) {
-      if (error == "writer_busy") error = "another engine is already sending to OBS on channel '" + cfg_.channel + "'";
-      return false;
+  auto openWriter = [&](std::uint32_t rate) {
+    if (writer_.open(cfg_.channel, rate, cfg_.channels, cfg_.blockFrames, error)) return true;
+    // writer_busy is the BridgeWriter transport status on Windows and POSIX.
+    if (error == "writer_busy") {
+      failureReason_ = DeviceFailure::bridgeBusy;
+      error = "another engine is already sending to OBS on channel '" + cfg_.channel + "'";
     }
+    return false;
+  };
+  if (!writer_.isOpen()) {
+    if (!openWriter(cfg_.sampleRate)) return false;
     if (armState_ != kArmUnknown) writer_.setArm(armState_, armToken_);
   }
   // 有活著的讀取者（OBS）要求其他取樣率：重開（新的 epoch，讀取者會重新同步）
   const std::uint32_t want = writer_.wantedRate(monotonicNs());
   if (want && want != writer_.sampleRate() && want >= 8000 && want <= 192000) {
     writer_.close(false);
-    if (!writer_.open(cfg_.channel, want, cfg_.channels, cfg_.blockFrames, error)) return false;
+    if (!openWriter(want)) return false;
     if (armState_ != kArmUnknown) writer_.setArm(armState_, armToken_);
   }
   rate_ = writer_.sampleRate();
@@ -104,6 +110,7 @@ bool BridgeBackend::selectExclusive(std::unique_ptr<ExclusiveRoute> route) {
 
 bool BridgeBackend::open(const StreamRequest& capture, const StreamRequest& playback, StreamCallbacks* cb,
                          StreamInfo& ci, StreamInfo& pi, std::string& error) {
+  failureReason_ = DeviceFailure::unknown;
   if (playback.deviceId != outputId()) {
     error = "output must be " + outputId() + " when the engine runs with --output obs-bridge";
     return false;
@@ -115,8 +122,15 @@ bool BridgeBackend::open(const StreamRequest& capture, const StreamRequest& play
   cb_ = cb;
 #ifdef _WIN32
   if (exclusive_) {
-    if (rate_!=SingAlong::kRate) { error="獨佔監聽需要 OBS 使用 48 kHz。";return false; }
-    if (!exclusive_->prepare(capture.deviceId,error)) return false;
+    if (rate_!=SingAlong::kRate) {
+      failureReason_ = DeviceFailure::exclusiveUnavailable;
+      error="獨佔監聽需要 OBS 使用 48 kHz。";
+      return false;
+    }
+    if (!exclusive_->prepare(capture.deviceId,error)) {
+      failureReason_ = DeviceFailure::exclusiveUnavailable;
+      return false;
+    }
     ci=StreamInfo{};
     ci.open=true;
     ci.deviceName=capture.deviceId;
@@ -128,6 +142,7 @@ bool BridgeBackend::open(const StreamRequest& capture, const StreamRequest& play
   } else
 #endif
   if (!inner_->open(capture, innerPb, proxy_.get(), ci, dummy, error)) {
+    failureReason_ = inner_->failureReason();
     cb_ = nullptr;
     return false;
   }
@@ -149,6 +164,7 @@ bool BridgeBackend::open(const StreamRequest& capture, const StreamRequest& play
 }
 
 bool BridgeBackend::start(std::string& error) {
+  failureReason_ = DeviceFailure::unknown;
   if (!opened_) {
     error = "not open";
     return false;
@@ -156,10 +172,13 @@ bool BridgeBackend::start(std::string& error) {
   stop();
 #ifdef _WIN32
   if (exclusive_) {
-    if (!exclusive_->start(error)) return false;
+    if (!exclusive_->start(error, failureReason_)) return false;
   } else
 #endif
-  if (!inner_->start(error)) return false;
+  if (!inner_->start(error)) {
+    failureReason_ = inner_->failureReason();
+    return false;
+  }
   writer_.addDiscontinuity();
   run_.store(true);
   thread_ = std::thread([this] { threadMain(); });
@@ -310,6 +329,8 @@ void BridgeBackend::fillStatus(Json& j) const {
   for (const auto& r : writer_.readers(monotonicNs())) {
     Json o = Json::makeObject();
     o.set("pid", r.pid);
+    // Per-reader identity, preserved exactly across the JS status channel.
+    o.set("sourceInstance", std::to_string(r.owner));
     o.set("state", r.state < 6 ? kStates[r.state] : "unknown");
     o.set("path", r.path < 4 ? kPaths[r.path] : "unknown");
     o.set("lastReason", r.reason < 9 ? kReasons[r.reason] : "unknown");

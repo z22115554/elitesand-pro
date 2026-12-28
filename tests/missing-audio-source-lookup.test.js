@@ -84,3 +84,153 @@ test('all five locales show stage-specific codes without falling back to downloa
     ]) assert.match(context.failureText(kind), new RegExp(code), locale);
   }
 });
+
+function reimportFixture(initialStatus, { youtube = true, locale = 'zh-TW', afterDownload = null } = {}) {
+  const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const store = read('server/services/library-store.js');
+  const server = read('server/routes/handlers/library.js');
+  const library = read('public/js/media-library.js');
+  const item = { id: 'song', title: 'Synthetic song', filename: 'song.mp3',
+    url: youtube ? 'https://www.youtube.com/watch?v=AbCdEfGh123' : null };
+  let status = initialStatus;
+  const probes = [], downloads = [], added = [], messages = [];
+  function stat(file) {
+    assert.equal(file, path.join('/fixture-audio', item.filename));
+    probes.push(status);
+    if (status && status !== 'directory') throw Object.assign(new Error('simulated failure at /private-fixture/song.mp3'), { code: status });
+    return { isFile: () => status !== 'directory', isDirectory: () => status === 'directory' };
+  }
+  const audioStart = store.indexOf('function audioExists(');
+  const audioEnd = store.indexOf('/**\n * 音檔遺失時能怎麼補回', audioStart);
+  assert.ok(audioStart >= 0 && audioEnd > audioStart);
+  const lookup = vm.runInNewContext(store.slice(audioStart, audioEnd) + `
+    ({ audioExists, reimportAudioStatus: typeof reimportAudioStatus === 'function' ? reimportAudioStatus : null });
+  `, {
+    path, DOWNLOADS_DIR: '/fixture-audio',
+    // Node existsSync flattens stat failures to false for this valid test path.
+    fs: { statSync: stat, existsSync(file) { try { stat(file); return true; } catch { return false; } } },
+  });
+  const routes = {};
+  const srvScope = { module: { exports: {} }, require(name) {
+    if (name === '../../services/library-store') return { ...lookup, getEntry: id => id === item.id ? item : null };
+    if (name === '../../utils/logger') return { createLogger: () => ({}) };
+    return {}; // All other services are unused by the explicit reimport handler.
+  } };
+  vm.runInNewContext(server, srvScope);
+  srvScope.module.exports({}, { on: (event, handler) => { routes[event] = handler; } }, { playState: { playlist: [] } });
+  const reply = (id = item.id) => {
+    let result;
+    routes['library:reimport'](id, ack => { result = ack; });
+    return result;
+  };
+  const btn = { disabled: false, textContent: 'Add' };
+  const row = { querySelector: () => btn };
+  const pending = new Map();
+  const jobs = [];
+  const panelScope = {
+    SocketClient: { sendWithCallback(event, id, ack) { routes[event](id, ack); } },
+    window: {
+      VKState: { async addLibraryTrack(track) { added.push(track); return { ok: true }; } },
+      MissingAudio: {
+        async recover(entry) {
+          downloads.push(entry.url);
+          if (afterDownload) { status = afterDownload; return { status: 'done' }; }
+          return { status: 'failed', category: 'fixture' };
+        },
+        failureText: () => 'fixture download stopped',
+      },
+    },
+    AppShared: { async queueYouTubeImport(url) { downloads.push(url); } },
+    CSS: { escape: value => value }, listEl: { querySelector: () => row },
+    restoreQueue: jobs, restoreQueueRunning: false, restorePendingIds: pending, refreshBgmMembership() {},
+    tx: key => I18n.catalogs[locale][key], tr: x => x, toast: (message, tone) => messages.push([message, tone]),
+  };
+  const start = library.indexOf('  function requestSocket(event, data)');
+  const end = library.indexOf('  async function reimport(item, row)', start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(library.slice(start, end), panelScope);
+  return { reply, btn, probes, added, downloads, messages, pending, setStatus: value => { status = value; },
+    async live() { jobs.push({ item, btn, originalLabel: 'Add' }); await panelScope.runRestoreQueue(); },
+    async bgm() { await panelScope.reimportForBgm(item, row); },
+  };
+}
+
+test('a Library reimport with unreadable storage does not claim the song is missing or start a download', async () => {
+  for (const code of ['EIO', 'EACCES', 'EBUSY']) {
+    const f = reimportFixture(code);
+    const reply = f.reply();
+    assert.equal(reply.error, 'audio_storage_unavailable');
+    assert.equal(reply.needsDownload, undefined);
+    assert.equal(reply.url, undefined);
+    assert.ok(!JSON.stringify(reply).includes('private-fixture'));
+    await f.live();
+    assert.deepEqual(f.downloads, []);
+    assert.deepEqual(f.added, []);
+    assert.equal(f.btn.disabled, false);
+    assert.equal(f.pending.size, 0);
+    const batch = fixture([reply]);
+    await assert.rejects(batch.run(), { code: 'AUDIO_SOURCE_LOOKUP_FAILED' });
+    assert.deepEqual(batch.downloads, []);
+  }
+});
+
+test('Library live and BGM actions stay retryable when the disk becomes readable, with the existing five-language guidance', async () => {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    const f = reimportFixture('EIO', { locale });
+    await f.bgm();
+    assert.deepEqual(f.downloads, []);
+    assert.equal(f.btn.disabled, false);
+    assert.deepEqual(f.messages[0], [I18n.catalogs[locale]['missingAudio.failure.sourceFailed'], 'error']);
+    assert.match(f.messages[0][0], /AUDIO_SOURCE_LOOKUP_FAILED/);
+    f.setStatus(null);
+    await f.live();
+    assert.equal(f.added[0].filename, 'song.mp3');
+    assert.equal(f.pending.size, 0);
+    assert.deepEqual(f.downloads, []);
+  }
+});
+
+test('only genuinely absent bytes keep the existing re-download and local-only responses', async () => {
+  for (const code of ['ENOENT', 'ENOTDIR']) {
+    const f = reimportFixture(code);
+    const reply = f.reply();
+    assert.equal(reply.needsDownload, true);
+    await f.live();
+    assert.deepEqual(f.downloads, [reply.url]);
+    assert.equal(f.pending.size, 0);
+    const local = reimportFixture(code, { youtube: false });
+    assert.equal(local.reply().error, 'no_audio_no_url');
+    assert.equal(local.reply('removed').error, 'not_found');
+    await local.live();
+    assert.deepEqual(local.downloads, []);
+  }
+});
+
+test('a read failure after a confirmed restore neither adds the row nor retries the download', async () => {
+  const f = reimportFixture('ENOENT', { afterDownload: 'EACCES' });
+  await f.live();
+  assert.equal(f.downloads.length, 1);
+  assert.deepEqual(f.added, []);
+  assert.equal(f.btn.disabled, false);
+  assert.equal(f.pending.size, 0);
+  assert.match(f.messages[0][0], /AUDIO_SOURCE_LOOKUP_FAILED/);
+  f.setStatus(null);
+  await f.live();
+  assert.equal(f.added.length, 1);
+  assert.equal(f.downloads.length, 1);
+});
+
+test('a later absence is checked afresh and a directory is not a new download trigger', async () => {
+  const f = reimportFixture(null);
+  assert.equal(f.reply().track.filename, 'song.mp3');
+  f.setStatus('ENOENT');
+  assert.equal(f.reply().needsDownload, true);
+  await f.live();
+  assert.equal(f.downloads.length, 1);
+  // Preserve existsSync's handling of a present path here; the media route
+  // keeps its separate playback checks. Do not convert a directory to a download.
+  f.setStatus('directory');
+  assert.equal(f.reply().needsDownload, undefined);
+  assert.deepEqual(f.probes, [null, 'ENOENT', 'ENOENT', 'directory']);
+  assert.equal(f.downloads.length, 1);
+});

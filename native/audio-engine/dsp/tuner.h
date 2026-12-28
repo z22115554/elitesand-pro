@@ -6,7 +6,7 @@
 //   - 結果與區塊大小無關：所有決定都綁在絕對樣本位置上。
 //   - 沒有目標音（沒旋律、間奏、暫停、氣音、唱得離旋律太遠）時修正量回到 0，
 //     這時輸出等於延遲後的輸入。
-//   - 開關時延遲會改變：先在背景暖機，再淡出 → 切換 → 淡入，不會爆音。
+//   - 開關時延遲會改變：先在背景暖機，再交叉淡化，保留短音。
 //
 // 執行緒：prepare、setMelody、collect 只能由控制執行緒呼叫；setMode、setHold、各讀數可由任何
 // 執行緒呼叫；process、reset 屬於音訊執行緒（或音訊停止時的控制執行緒）。
@@ -41,7 +41,6 @@ struct TuneSong {
 class Tuner {
 public:
     static constexpr double kLookSeconds = 0.035;
-    static constexpr double kFadeSeconds = 0.010;
     static constexpr double kWarmSeconds = 0.120;
     static constexpr double kMinHz = 95.0, kMaxHz = 750.0;
 
@@ -69,6 +68,7 @@ public:
     std::uint64_t lateGrains() const noexcept { return late_.load(std::memory_order_relaxed); }
 
     // ---- 音訊執行緒 ----
+    bool buffering() const noexcept { return running_ || mode() != TuneMode::Off; }
     void process(float* io, int n, const TuneSong& song) noexcept;
     void reset() noexcept;
 
@@ -126,7 +126,7 @@ private:
 
     // 開關
     bool running_ = false, tuned_ = false;
-    int warm_ = 0, fade_ = 0;
+    int warm_ = 0, mix_ = 0;
 
     std::atomic<int> mode_{0};
     std::atomic<bool> hold_{false};

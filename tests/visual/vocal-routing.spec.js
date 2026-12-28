@@ -10,6 +10,7 @@ test.beforeEach(async ({page})=>{
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,tag=>tag.includes('src="/js/vocal-')?tag:'');
   await page.route('**/panel',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.addInitScript(()=>{
+    localStorage.setItem('elitesand.vocal.setup.1','1'); // The first-time steps have their own spec.
     window.commands=[];
     window.electronVocal={async invoke(cmd){
       window.commands.push(cmd);
@@ -28,9 +29,15 @@ async function openMixer(page) {
   await expect(page.locator('#vx-refresh')).toBeEnabled();
 }
 
-test('both roles and A/B are visible in every mode and a linked draft stays private through reload',async ({page})=>{
+test('both roles are reachable in every mode, A/B in the full ones, and a linked draft stays private through reload',async ({page})=>{
   const control=id=>page.locator('#vx-'+id);
-  for (const mode of ['quick','pro','simple']) {
+  await control('mode-quick').click();
+  for (const field of ['talk','sing','pick-a','pick-b']) await expect(control(field)).toBeHidden();
+  await control('auto').check();
+  for (const field of ['talk','sing']) await expect(control(field).locator('option[value^="stock:"]')).toHaveCount(12);
+  for (const field of ['talk','sing']) await expect(control(field)).toBeVisible();
+  await control('auto').uncheck();
+  for (const mode of ['pro','simple']) {
     await control('mode-'+mode).click();
     for (const field of ['talk','sing','pick-a','pick-b']) {
       await expect(control(field)).toBeVisible();

@@ -54,16 +54,22 @@ async function applyCommunityOffsetSuggestion(ctx, io, track) {
 }
 
 /** 已唱歌單存的是唱當下的歌名副本：清單裡改了名字，同一首（同 id）已唱過的那幾筆也換成新名字。 */
-function syncNamesToSession(session, tracks) {
+function syncNamesToSession(session, tracks, changedFields = null) {
   if (!session || !Array.isArray(session.songs) || !session.songs.length) return false;
   const names = new Map();
   for (const track of tracks || []) {
-    if (track && track.id && track.title) names.set(String(track.id), { title: track.title, artist: track.artist || '' });
+    if (track && track.id && track.title) {
+      const next = {};
+      if (!changedFields || changedFields.includes('title')) next.title = track.title;
+      if (!changedFields || changedFields.includes('artist')) next.artist = track.artist || '';
+      names.set(String(track.id), next);
+    }
   }
   let changed = false;
   session.songs = session.songs.map((song) => {
     const next = song && names.get(String(song.id));
-    if (!next || (song.title === next.title && (song.artist || '') === next.artist)) return song;
+    if (!next || ((!Object.hasOwn(next, 'title') || song.title === next.title)
+      && (!Object.hasOwn(next, 'artist') || (song.artist || '') === next.artist))) return song;
     changed = true;
     return { ...song, ...next };
   });
@@ -132,13 +138,27 @@ function insertPlaylistRows(ctx, io, cleanTracks, { next = false, onPlaylistChan
  * 播放清單改名（或任何 title/artist 變動）同步回媒體庫，讓兩邊名稱一致。
  * updateMeta 只更新「已存在」的記錄，不會無中生有；只在名稱真的不同時才寫，避免無謂存檔。
  */
-function syncNamesToLibrary(tracks) {
+function syncNamesToLibrary(tracks, changedFields = null) {
   let changed = false;
   for (const track of tracks) {
     if (!track || !track.id) continue;
     const entry = libraryStore.peekEntry(track.id); // 只比對名稱，不必讀歌詞檔
     if (!entry) continue;
     const artist = track.artist || '';
+    if (changedFields) {
+      const patch = {};
+      if (changedFields.includes('title') && entry.title !== track.title) patch.title = track.title;
+      if (changedFields.includes('artist')) {
+        if ((entry.artist || '') !== artist) patch.artist = artist;
+        if (entry.needsArtistConfirmation !== track.needsArtistConfirmation) patch.needsArtistConfirmation = track.needsArtistConfirmation;
+        if (entry.artistConfidence !== track.artistConfidence) patch.artistConfidence = track.artistConfidence;
+      }
+      if (Object.keys(patch).length) {
+        libraryStore.updateMeta(track.id, patch);
+        changed = true;
+      }
+      continue;
+    }
     if (entry.title !== track.title || (entry.artist || '') !== artist || entry.performer !== track.performer) {
       libraryStore.updateMeta(track.id, { title: track.title, artist, performer: track.performer || '',
         needsArtistConfirmation: !artist, artistConfidence: artist ? 1 : (track.artistConfidence || 0) });
@@ -250,7 +270,13 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
   socket.on('playlist:rename-row', (payload, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
     const { entryId, title, artist } = payload || {};
-    if (typeof entryId !== 'string' || !entryId || entryId.length > 100 || typeof title !== 'string' || typeof artist !== 'string') {
+    const fields = payload?.changedFields;
+    const scoped = !!payload && Object.hasOwn(payload, 'changedFields');
+    if (typeof entryId !== 'string' || !entryId || entryId.length > 100
+      || (scoped && (!Array.isArray(fields) || !fields.length || fields.length > 2
+        || new Set(fields).size !== fields.length || Array.from(fields).some(key => key !== 'title' && key !== 'artist')))
+      || ((!scoped || fields.includes('title')) && typeof title !== 'string')
+      || ((!scoped || fields.includes('artist')) && typeof artist !== 'string')) {
       reply({ ok: false, code: 'PLAYLIST_RENAME_INVALID' });
       return;
     }
@@ -259,25 +285,34 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
       reply({ ok: false, code: 'PLAYLIST_ROW_MISSING' });
       return;
     }
-    const clean = sanitizeTrack({ id: track.id, title, artist });
+    // Resolve fields not edited from the authoritative row (never the open dialog's old snapshot).
+    const editTitle = !scoped || fields.includes('title');
+    const editArtist = !scoped || fields.includes('artist');
+    const clean = sanitizeTrack({
+      id: track.id,
+      title: editTitle ? title : track.title,
+      artist: editArtist ? (scoped ? artist.trim() : artist) : track.artist,
+    });
     if (!clean) {
       reply({ ok: false, code: 'PLAYLIST_RENAME_INVALID' });
       return;
     }
-    const names = {
-      title: clean.title,
-      artist: clean.artist,
-      needsArtistConfirmation: !clean.artist,
-      artistConfidence: clean.artist ? 1 : 0,
-    };
+    const names = {};
+    if (editTitle) names.title = clean.title;
+    if (editArtist) {
+      names.artist = clean.artist;
+      names.needsArtistConfirmation = !clean.artist;
+      names.artistConfidence = clean.artist ? 1 : 0;
+    }
     Object.assign(track, names);
     const current = playState.currentTrack;
     const matchesCurrent = current && (current.entryId
       ? current.entryId === entryId
       : current.id === track.id && playState.playlist.find(row => row?.id === track.id) === track);
     if (matchesCurrent) Object.assign(current, names);
-    if (syncNamesToLibrary([track])) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
-    syncNamesToSession(ctx.session, [track]);
+    const changedFields = scoped ? fields : null;
+    if (syncNamesToLibrary([track], changedFields)) emitToControlClients(io, 'library:list', libraryStore.getLibrarySummary());
+    syncNamesToSession(ctx.session, [track], changedFields);
     publishPlaylistChange(ctx, io, onPlaylistChanged);
     reply({ ok: true });
   });
@@ -423,6 +458,11 @@ function registerPlaylistHandlers(io, socket, ctx, { onPlaylistChanged = () => {
       const filename = playlistExportStore.save(name, buildExportData());
       if (typeof callback === 'function') callback({ ok: true, filename });
     } catch (e) {
+      if (e.code === 'PLAYLIST_EXPORT_NAME_UNVERIFIED') {
+        log.warn('playlist:export-save PLAYLIST_EXPORT_NAME_UNVERIFIED');
+        if (typeof callback === 'function') callback({ ok: false, code: e.code, error: e.message });
+        return;
+      }
       log.warn(`playlist:export-save 失敗: ${e.message}`);
       if (typeof callback === 'function') callback({ ok: false, error: e.message });
     }

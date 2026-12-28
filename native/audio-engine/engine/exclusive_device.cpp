@@ -122,7 +122,11 @@ struct Calibration {
 };
 
 bool stream(const std::string& inputId, const std::string& outputId,
-            ExclusiveCallbacks& cb, std::string& error) {
+            ExclusiveCallbacks& cb, std::string& error, DeviceFailure& reason) {
+  auto unavailable = [&](DeviceFailure cause, const char* message, HRESULT hr = S_OK) {
+    reason = cause;
+    return fail(error, message, hr);
+  };
 #if defined(ES_SINGALONG_PROBE) && ES_SINGALONG_PROBE
   const bool synthetic = cb.syntheticCheck();
   std::array<float, 1200> tone{};  // 11 cycles of 440 Hz
@@ -135,11 +139,12 @@ bool stream(const std::string& inputId, const std::string& outputId,
 #endif
   ComPtr<IMMDeviceEnumerator> enumerator;
   HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
-  if (FAILED(hr)) return fail(error, "無法列舉音訊裝置。", hr);
+  if (FAILED(hr)) return unavailable(DeviceFailure::scan, "無法列舉音訊裝置。", hr);
   ComPtr<IMMDevice> mic, sink;
-  if (!resolve(enumerator.Get(), inputId, eCapture, mic) ||
-      !resolve(enumerator.Get(), outputId, eRender, sink))
-    return fail(error, "找不到指定的麥克風或耳機，請重新整理裝置。");
+  if (!resolve(enumerator.Get(), inputId, eCapture, mic))
+    return unavailable(DeviceFailure::inputOpen, "找不到指定的麥克風或耳機，請重新整理裝置。");
+  if (!resolve(enumerator.Get(), outputId, eRender, sink))
+    return unavailable(DeviceFailure::outputOpen, "找不到指定的麥克風或耳機，請重新整理裝置。");
 
   ComPtr<IAudioEndpointVolume> volume;
   DWORD controls = 0;
@@ -151,16 +156,17 @@ bool stream(const std::string& inputId, const std::string& outputId,
   Event event; // Handle must outlive both clients.
   if (!event.handle) return fail(error, "無法建立收音事件。", HRESULT_FROM_WIN32(GetLastError()));
   ComPtr<IAudioClient> capture, render;
-  if (FAILED(hr = mic->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &capture)) ||
-      FAILED(hr = sink->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &render)))
-    return fail(error, "無法開啟指定的音訊裝置。", hr);
+  if (FAILED(hr = mic->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &capture)))
+    return unavailable(DeviceFailure::inputOpen, "無法開啟指定的音訊裝置。", hr);
+  if (FAILED(hr = sink->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &render)))
+    return unavailable(DeviceFailure::outputOpen, "無法開啟指定的音訊裝置。", hr);
 
   WAVEFORMATEXTENSIBLE pcm{};
   pcm.Format = {WAVE_FORMAT_EXTENSIBLE, 2, kRate, kRate * 4, 4, 16, 22};
   pcm.Samples.wValidBitsPerSample = 16;
   pcm.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
   pcm.dwChannelMask = KSAUDIO_SPEAKER_STEREO;
-  if (!micIdle(mic.Get())) return fail(error, "麥克風正在使用中，請先停止其他程式或 OBS 收音。");
+  if (!micIdle(mic.Get())) return unavailable(DeviceFailure::inputOpen, "麥克風正在使用中，請先停止其他程式或 OBS 收音。");
   if (cb.shouldStop()) return true;
   UINT32 packet = 0, capacity = 0;
   ComPtr<IAudioCaptureClient> input;
@@ -169,13 +175,13 @@ bool stream(const std::string& inputId, const std::string& outputId,
       FAILED(hr = capture->SetEventHandle(event.handle)) ||
       FAILED(hr = capture->GetBufferSize(&packet)) || packet != kFrames ||
       FAILED(hr = capture->GetService(IID_PPV_ARGS(&input))))
-    return fail(error, "麥克風無法以 48 kHz、3 ms 獨佔收音，請改用一般監聽。", hr);
+    return unavailable(DeviceFailure::inputOpen, "麥克風無法以 48 kHz、3 ms 獨佔收音，請改用一般監聽。", hr);
   if (cb.shouldStop()) return true;
   ComPtr<IAudioRenderClient> output;
   if (FAILED(hr = render->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, 100000, 33333, &pcm.Format, nullptr)) ||
       FAILED(hr = render->GetBufferSize(&capacity)) || capacity < kFrames + kLead ||
       FAILED(hr = render->GetService(IID_PPV_ARGS(&output))))
-    return fail(error, "無法獨佔耳機，請確認裝置支援 48 kHz 立體聲並允許獨佔。", hr);
+    return unavailable(DeviceFailure::outputOpen, "無法獨佔耳機，請確認裝置支援 48 kHz 立體聲並允許獨佔。", hr);
 #if defined(ES_SINGALONG_PROBE) && ES_SINGALONG_PROBE
   ComPtr<IAudioClock> clock;
   if (synthetic && (FAILED(hr = render->GetService(IID_PPV_ARGS(&clock))) ||
@@ -191,7 +197,7 @@ bool stream(const std::string& inputId, const std::string& outputId,
   Priority priority;
   Running running;
   if (cb.shouldStop()) return true;
-  if (FAILED(hr = capture->Start())) return fail(error, "麥克風啟動失敗。", hr);
+  if (FAILED(hr = capture->Start())) return unavailable(DeviceFailure::inputOpen, "麥克風啟動失敗。", hr);
   running.capture = capture.Get();
 
   while (!cb.shouldStop()) {
@@ -258,7 +264,7 @@ bool stream(const std::string& inputId, const std::string& outputId,
       submitted += count;
 #endif
       if (!running.render) {
-        if (FAILED(hr = render->Start())) return fail(error, "耳機啟動失敗。", hr);
+        if (FAILED(hr = render->Start())) return unavailable(DeviceFailure::outputOpen, "耳機啟動失敗。", hr);
         running.render = render.Get();
       }
       continue;
@@ -315,15 +321,17 @@ bool stream(const std::string& inputId, const std::string& outputId,
 }  // namespace
 
 bool runExclusiveDevice(const std::string& inputId, const std::string& outputId,
-                        ExclusiveCallbacks& cb, std::string& error) {
+                        ExclusiveCallbacks& cb, std::string& error, DeviceFailure& reason) {
   error.clear();
+  reason = DeviceFailure::exclusiveUnavailable;
   if (cb.shouldStop()) return true;
   const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(hr)) return fail(error, "無法初始化獨佔監聽。", hr);
   struct Cleanup { ~Cleanup() { CoUninitialize(); } } cleanup;
-  const bool ok = stream(inputId, outputId, cb, error);
+  const bool ok = stream(inputId, outputId, cb, error, reason);
   if (cb.shouldStop()) {
     error.clear();
+    reason = DeviceFailure::exclusiveUnavailable;
     return true;
   }
   return ok;
@@ -335,7 +343,8 @@ bool runExclusiveDevice(const std::string& inputId, const std::string& outputId,
 
 namespace es { namespace engine {
 
-bool runExclusiveDevice(const std::string&, const std::string&, ExclusiveCallbacks&, std::string& error) {
+bool runExclusiveDevice(const std::string&, const std::string&, ExclusiveCallbacks&, std::string& error, DeviceFailure& reason) {
+  reason = DeviceFailure::exclusiveUnavailable;
   error = "獨佔監聽目前僅支援 Windows。";
   return false;
 }

@@ -53,7 +53,7 @@ test('YouTube import response and reportable log share a code without logging co
   const src = fs.readFileSync(path.join(__dirname, '../server/routes/api.js'), 'utf8');
   const section = src.slice(src.indexOf("router.post('/youtube',"), src.indexOf("router.post('/youtube/cancel',"));
   const start = section.lastIndexOf('  } catch (err) {') + '  } catch (err) {'.length;
-  const end = section.lastIndexOf('\n  }');
+  const end = section.indexOf('\n  }', start);
   const logs = [], response = {};
   const ctx = { ...diagnostics, req: { body: {} }, start: Date.now(), err: noExe, log: { error: (...data) => logs.push(data) },
     usageTelemetry: { recordOutcome() {} }, res: { status: code => ({ json: payload => Object.assign(response, { code, payload }) }) } };

@@ -14,6 +14,82 @@ function fixture() {
 const get=(p,k)=>lib.chain(p).chain.find(f=>f.type===k);
 const a={id:'t1',entryId:'old',title:'A'}, b={id:'t2',title:'B'};
 
+function sharedClearFixture({ playing=true, temporary=false, exclusive=false }={}) {
+  const fs=require('node:fs'), vm=require('node:vm');
+  const src=fs.readFileSync(require.resolve('../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+  const nodes=new Map(), requests=[], notices=[];
+  const el=id=>{
+    if(!nodes.has(id))nodes.set(id,{firstChild:{},setAttribute(){},toggleAttribute(){}});
+    return nodes.get(id);
+  };
+  const desk={open:true,contains:()=>false}, status={state:'running',previewState:'playing',previewTake:true,monitor:{}};
+  const api=vm.runInNewContext(`
+    let held=true, audition=playing?'a':'', preview=playing, previewSeconds=3, take=1, slot='a';
+    let draft={a:{}},live={},current={},selected=-1, running=true,dry=false,busy=false,sampling=null,pendingScene=false;
+    let editableReplay=true,renderPending=false,queuedUpdate,updateTimer,session=1,released=true,listening=false,timer;
+    const tune={observe(){},setLive(){}},paintBacking=()=>{};let onAir=null;const window={VocalPreflight:{retainedSend:()=>false}};let armed=false,linked=false;const recovery={kind:null,observe:async()=>false,step:async()=>null};
+    const recoveryStatus=()=>({}), balance=()=>{},showLatency=()=>{},collectStability=()=>{},state=()=>{};
+    const scenes={trialTone:()=>({}),sameTone:()=>false,resetTrial(){}},lib={toneName:()=>''};
+    const playingTake=()=>held&&preview&&audition&&audition!=='record';
+    const editingTone=()=>({}),auditionLabels=()=>({a:'A',b:'B'}),sync=()=>syncTake(),render=sync;
+    const stop=async()=>{++take;await call('shutdown');};
+    const recordTake=()=>{}, vx=k=>k;
+    `+part('  function forgetDraft()','  const routeNames')+
+    part('  async function run(fn)','  function render()')+
+    part('  async function poll(epoch','  async function startShared(')+
+    part('  function syncTake()','  function soundArgs(')+
+    part('  async function clearTake()','  async function recordTake()')+
+    part("  el('take').onclick=()=>run(recordTake);","  for (const k of ['raw','live'")+`
+    sync();
+    ({click:()=>el('clear').onclick(),read:()=>[held,preview,audition,el('clear').hidden,el('take').firstChild.nodeValue],
+      poll:()=>poll(session,6),close:()=>{desk.open=false;++take;},replace:()=>{++take;held=preview=true;audition='b';sync();}})
+  `,{desk,el,playing,temporary,exclusive,document:{activeElement:null},setTimeout:()=>1,clearTimeout(){},
+    call:cmd=>{
+      if(cmd==='status')return Promise.resolve(status);
+      if(cmd==='bridge_status')return Promise.resolve({obsBridge:{readers:[]}});
+      return new Promise((resolve,reject)=>requests.push({cmd,resolve,reject}));
+    },notice:(msg,err=false)=>notices.push([msg,err])});
+  return {...api,requests,notices,status,desk};
+}
+
+test('shared manual clear waits for confirmation and keeps a refused held take controllable',async()=>{
+  for(const playing of [false,true]){
+    const f=sharedClearFixture({playing}), controls=Array.from(f.read());
+    for(const reason of ['busy','timeout']){
+      const task=f.click(),n=f.requests.length;await f.click();
+      assert.equal(f.requests.length,n);
+      assert.deepEqual(Array.from(f.read()),controls);
+      f.requests.at(-1).reject(Error(reason));await task;
+      assert.deepEqual(Array.from(f.read()),controls);assert.deepEqual(f.notices.at(-1),[reason,true]);
+    }
+    const retry=f.click();f.requests.at(-1).resolve();await retry;
+    assert.deepEqual(Array.from(f.read()),[false,false,'',true,'ui.take']);
+    assert.deepEqual(f.requests.map(r=>r.cmd),['clear_preview','clear_preview','clear_preview']);
+    assert.deepEqual(f.notices.at(-1),['mix.clearedTake',false]);
+  }
+});
+
+test('expired clear, confirmed poll and temporary/other output keep their own cleanup',async()=>{
+  for(const op of ['replace','close'])for(const fail of [true,false]){
+    const f=sharedClearFixture(), pending=f.click();f[op]();
+    const before=Array.from(f.read()),count=f.notices.length;
+    if(fail)f.requests[0].reject(Error('late'));else f.requests[0].resolve();await pending;
+    assert.deepEqual(Array.from(f.read()),before);assert.equal(f.notices.length,count);assert.equal(f.requests.length,1);
+  }
+  for(const playing of [false,true]){
+    const f=sharedClearFixture({playing});const pending=f.click();f.requests[0].reject(Error('timeout'));await pending;
+    Object.assign(f.status,{previewTake:false,previewState:'idle'});await f.poll();
+    assert.deepEqual(Array.from(f.read()),[false,false,'',true,'ui.take']);assert.equal(f.requests.length,1);
+  }
+  for(const opts of [{temporary:true},{exclusive:true}]){
+    const f=sharedClearFixture(opts), pending=f.click();
+    assert.equal(f.requests[0].cmd,opts.temporary?'shutdown':'clear_preview');
+    assert.equal(f.read()[0],false,'unchanged release path clears local state immediately');
+    f.requests[0].resolve();await pending;
+  }
+});
+
 test('temporary audition edits stay out of live and A/B state and have independent undo',()=>{
   const {m,db,storage}=fixture();
   m.setSlot('b',lib.create('rock'));
@@ -637,6 +713,94 @@ test('undo assignment and publication together, independent of the playback posi
   m.travel('redo');
   assert.equal(m.choices().talk.id,'natural');
 });
+test('failed local tone saves stay visible beside live switch and IPC notices until the settings are durable again', async () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const desktop = fs.readFileSync(require.resolve('../public/js/vocal-desk'), 'utf8');
+  const html = fs.readFileSync(require.resolve('../public/index.html'), 'utf8');
+  const between = (start,end) => desktop.slice(desktop.indexOf(start),desktop.indexOf(end,desktop.indexOf(start)+start.length));
+  const {m,db,storage} = fixture();
+  m.switchRole('talk');
+  const stored = db.get('elitesand.vocal.scenes.1');
+  const put = storage.setItem;
+  storage.setItem = () => { throw Object.assign(Error('synthetic'),{name:'QuotaExceededError'}); };
+
+  const nodes = new Map(), calls = [], timers = new Map();
+  let deviceFailure = false;
+  const el = key => {
+    if (!nodes.has(key)) nodes.set(key,{textContent:'',toggleAttribute() {}});
+    return nodes.get(key);
+  };
+  const context = {
+    scenes:m, lib, el, routeNames:{talk:'講話',sing:'唱歌'}, document:{activeElement:null},
+    desk:{open:true,contains:()=>false}, recovery:{}, syncTake(){}, historyKind:()=>'live', playingTake:()=>false,
+    picked:id=>lib.create(id), paintScene(){}, resetCalibration(){}, editInterrupted:()=>'interrupted',
+    vx:(key,fallback,vars)=>fallback.replace(/\{(\w+)\}/g,(_,k)=>vars[k]),
+    setTimeout:(fn,ms)=>{timers.set(fn,ms); return fn;}, clearTimeout:id=>timers.delete(id),
+    sendProfile:async p=>{calls.push(p.id); if (deviceFailure && p.id === 'radio') throw Error('IPC test');},
+  };
+  vm.runInNewContext([
+    "let live=scenes.snapshot().profile,current=live,appliedScope='talk',selected=-1, sceneFailed=false,pendingScene=false;",
+    "let busy=false, sampling=null, preview=false, draft=null, held=false, audition='', running=true,temporary=false;",
+    "function sync(){syncStudio()} function render(){sync()}",
+    between('  function assignRole(', "  for (const role of ['talk','sing']) el(role).onchange"),
+    between('  let sceneTimer;', '  scenes.subscribe('),
+    between('  function syncStudio()', "  document.getElementById('vocal-live')"),
+    between('  function notice(', '  const messages ='), between('  async function run(', '  function render()'),
+    "globalThis.assign=id=>run(()=>assignRole('talk',id));globalThis.redraw=sync;",
+  ].join('\n'),context);
+  const applyDebounced = async () => {
+    const [task,ms] = [...timers][0];
+    assert.equal(ms,55);
+    timers.delete(task);
+    await task();
+  };
+  await context.assign('rock');
+  const warning = el('scene-unsaved').textContent;
+  assert.match(warning,/空間/);
+  assert.match(el('notice').textContent,/已設定/);
+  await applyDebounced();
+  assert.match(el('notice').textContent,/已切換/);
+  assert.equal(el('scene-unsaved').textContent,warning);
+  assert.equal(db.get('elitesand.vocal.scenes.1'),stored);
+  assert.equal(scenes.create(storage).choices().talk.id,'speech');
+
+  deviceFailure = true;
+  await context.assign('radio');
+  await applyDebounced();
+  assert.match(el('notice').textContent,/IPC test/);
+  assert.equal(el('scene-unsaved').textContent,warning);
+  assert.deepEqual(calls,['rock','radio','rock']); // Existing rollback, not another save or hardware call.
+  context.redraw();
+  assert.match(el('notice').textContent,/IPC test/);
+  assert.equal(el('scene-unsaved').textContent,warning);
+  assert.match(html,/<div id="vx-scene-unsaved" role="status"><\/div>/);
+
+  storage.setItem = put;
+  m.mode('pro'); // Next successful save persists the entire current scene.
+  context.redraw();
+  assert.equal(el('scene-unsaved').textContent,'');
+  assert.equal(scenes.create(storage).choices().talk.id,'radio');
+});
+
+test('returning to the last saved settings clears the warning without rewriting storage', () => {
+  const {m,db,storage}=fixture();
+  m.update(lib.create('radio'));
+  const stored=[...db];
+  let attempts=0;
+  storage.setItem=()=>{attempts++; throw Error('write failed');};
+  m.update(lib.create('rock'));
+  assert.match(m.saveWarning(),/未儲存/);
+  assert.match(m.message(),/寫入權限/);
+  assert.match(m.saveWarning(),/未儲存/);
+  assert.equal(m.message(),'');
+  const failed=attempts;
+  m.travel('undo');
+  assert.deepEqual([...db],stored);
+  assert.equal(attempts,failed);
+  assert.equal(m.saveWarning(),'');
+  assert.equal(m.snapshot().profile.id,'radio');
+});
+
 test('undo and redo of song assignment affect the original song only, never force a mode',()=>{
   const {m}=fixture();
   m.syncWithPlayback(false,'pause',a);
@@ -663,4 +827,569 @@ test('undo and redo of song assignment affect the original song only, never forc
   m.travel('undo');
   assert.equal(m.snapshot().profile.id,'speech');
   assert.equal(m.snapshot().profile.gain,-10);
+});
+
+const mixerBrowser = { skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30000 };
+async function withMixer(check) {
+  const path = require('node:path');
+  const root = path.join(__dirname, '../public');
+  const html = require('node:fs').readFileSync(path.join(root, 'index.html'), 'utf8');
+  const browser = await require('playwright').chromium.launch({ executablePath: process.env.ELITESAND_TEST_BROWSER || undefined });
+  try {
+    const page = await browser.newPage();
+    const entry = html.match(/<div id="vocal-live"[^]*?<\/div>/)[0];
+    const desk = html.match(/<dialog id="vocal-desk"[^]*?<dialog id="vx-edit"[^]*?<\/dialog>/)[0];
+    await page.route('**/*', route => route.request().isNavigationRequest()
+      ? route.fulfill({ contentType: 'text/html', body: entry + desk }) : route.abort());
+    await page.goto('https://mixer.test/');
+    await page.addStyleTag({ path: path.join(root, 'css/vocal-desk.css') });
+    await page.evaluate(() => {
+      localStorage.setItem('elitesand.vocal.setup.1', '1'); // The first-time steps have their own spec.
+      window.electronVocal = { invoke: async cmd => ({ ok: true,
+        result: cmd === 'list_devices' ? { inputs: [], outputs: [] } : { channel: 1 } }) };
+    });
+    for (const [, file] of html.matchAll(/src="\/js\/(vocal-[\w-]+\.js)"/g)) {
+      await page.addScriptTag({ path: path.join(root, 'js', file) });
+    }
+    const names = () => page.evaluate(() => JSON.parse(localStorage.getItem('elitesand.vocal.profiles.1') || '[]').map(p => p.name));
+    const label = page.locator('#vx-label');
+    await page.click('#vocal-open');
+    await check(page, label, names);
+  } finally {
+    await browser.close();
+  }
+}
+
+test('Enter saves and updates a named mixer preset, while delete still defaults to cancel', mixerBrowser, () =>
+  withMixer(async (page, label, names) => {
+    await page.click('#vx-save');
+    await label.fill('First');
+    await label.press('Enter');
+    assert.deepEqual(await names(), ['First']);
+    await page.click('#vx-update');
+    await label.fill('Second');
+    await label.press('Enter');
+    assert.deepEqual(await names(), ['Second']);
+    await page.click('#vx-save');
+    await label.fill('');
+    await label.press('Enter');
+    assert.equal(await label.isVisible(), true);
+    await page.click('#vx-edit button[value="cancel"]');
+    assert.equal(await label.isVisible(), false);
+    await page.click('#vx-remove');
+    assert.equal(await page.evaluate(() => document.activeElement.value), 'cancel');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#vx-edit').isVisible(), false);
+    assert.deepEqual(await names(), ['Second']);
+  }));
+
+for (const action of ['save', 'update']) {
+  test(`mixer preset ${action} waits for a fresh Enter after IME composition`, mixerBrowser, () =>
+    withMixer(async (page, label, names) => {
+      if (action === 'update') {
+        await page.click('#vx-save');
+        await label.fill('Original');
+        await page.click('#vx-ok');
+        assert.deepEqual(await names(), ['Original']);
+      }
+      const profiles = () => page.evaluate(() => localStorage.getItem('elitesand.vocal.profiles.1'));
+      const before = await profiles();
+      await page.click('#vx-' + action);
+      await label.fill('');
+      const cdp = await page.context().newCDPSession(page);
+      await label.evaluate(input => {
+        input.addEventListener('keydown', e => {
+          input.dataset.composingEnter = String(e.key === 'Enter' && e.isTrusted && e.isComposing);
+        }, { once: true });
+        input.addEventListener('compositionend', () => { input.dataset.ended = 'yes'; }, { once: true });
+      });
+      await cdp.send('Input.imeSetComposition', { text: '候選', selectionStart: 2, selectionEnd: 2 });
+      await page.keyboard.press('Enter');
+      assert.equal(await label.getAttribute('data-composing-enter'), 'true');
+      assert.equal(await profiles(), before);
+      assert.equal(await label.isVisible(), true);
+      await cdp.send('Input.insertText', { text: '定稿' });
+      assert.equal(await label.getAttribute('data-ended'), 'yes');
+      assert.equal(await profiles(), before);
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await names(), ['定稿']);
+      assert.equal(await label.isVisible(), false);
+    }));
+}
+
+test('song-follow mixer waits for the high-quality transport to start, not a resume request',async()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/app-playback.js'),'utf8');
+  const part=k=>{const m=src.match(new RegExp('^  function '+k+'\\([^]*?^  }','m'));assert.ok(m,k);return m[0];};
+  for(const end of ['ready','missing','pause','auto-off','duplicate','decode','decode-fail']){
+    const {m}=fixture();m.enable(end!=='auto-off');const events=[],bgm=[],sends=[];
+    let nativePlays=0,work;
+    const nop=()=>{}, wait=()=>new Promise(resolve=>{work=resolve;});
+    const decoding=end.startsWith('decode');
+    const c={globalThis:{VocalScenes:m},AppShared:{},window:{AppBgm:{syncWithPlayback:on=>bgm.push(on)}},
+      state:{currentTrackIndex:0,playlist:[a]},dom:{btnPlay:{setAttribute:nop}},t:x=>x,
+      currentLoadedTrack:()=>a,loadedTrackEntryId:a.entryId,isPlaying:false,
+      rendererRecoveryPending:false,desktopRouting:true,dualAudioModeEnabled:true,outputFault:null,
+      audioPlayer:{pause:nop},christmasVolume:null,pausedWaveSeek:null,stLoadToken:1,loadedMasterFilename:'instrumental.wav',
+      stReady:!decoding,stLoadCurrent:wait,useSoundTouch:true,stActive:()=>c.stReady,
+      separationActive:false,vocalsSTEngine:null,stStandbySeekToken:null,currentPitchShift:0,currentPlaybackRate:1,
+      setAudioErrorSkipIntent:nop,cancelOutroPauseFinish:nop,scheduleOutroPauseFinish:nop,currentEntryUsesSingleOutput:()=>false,
+      SoundTouchEngine:{pause:nop,setPitch:nop,setTempo:nop,play:()=>{nativePlays++;events.push('transport-start');}},
+      ensureDualAudioReady:decoding?async()=>true:wait,currentSinksMatch:()=>true,markLocalTrackPlayed:nop,
+      SocketClient:{send:(k,v)=>sends.push([k,v])},routeFailure:null,dualSinkGeneration:0,dualSinkAppliedKey:'',
+      dualStreamAudioEl:null,renderOutputIssue:nop,stopDualAudioClickTest:nop};
+    m.syncWithPlayback(false,'pause',a);m.subscribe((s,changed)=>{if(changed)events.push(s.scope);});
+    vm.runInNewContext(['updatePlayButton','reportOutputFault','requestPlayback'].map(part).join('\n'),c);
+    c.requestPlayback(true);if(end==='duplicate')c.requestPlayback(true);
+    assert.deepEqual(bgm,[true],'the existing BGM intent remains immediate');
+    assert.equal(nativePlays,0);assert.equal(m.snapshot().role,end==='auto-off'?'global':'talk',end);
+    if(end==='pause')c.requestPlayback(false);
+    if(decoding)c.stReady=end==='decode';
+    work(decoding?'ok':end!=='missing');await new Promise(r=>setImmediate(r));
+    const ok=!['pause','missing','decode-fail'].includes(end);
+    assert.equal(nativePlays,ok?1:0,end);
+    assert.deepEqual(events,ok?(end==='auto-off'?['transport-start']:['transport-start','sing']):[],end);
+    if(ok && end!=='auto-off'){
+      assert.equal(m.snapshot().role,'sing');c.requestPlayback(false);assert.equal(m.snapshot().role,'talk');
+      assert.deepEqual(events,['transport-start','sing','talk']);
+    }
+  }
+});
+
+function replayStopFixture() {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/vocal-desk.js'), 'utf8');
+  const part = (from, until) => {
+    const a = source.indexOf(from), b = source.indexOf(until, a);
+    assert.ok(a >= 0 && b > a, from); return source.slice(a, b);
+  };
+  // Actual take/clear button handlers, busy lock, poll, label painter and stop
+  // transport. A deferred IPC has no engine, output, file or recorded sound.
+  const nodes = new Map(), requests = [], notices = [];
+  const el = key => {
+    if (!nodes.has(key)) nodes.set(key, { firstChild: {}, setAttribute() {}, toggleAttribute() {} });
+    return nodes.get(key);
+  };
+  const desk = { open: true, contains: () => false }, status = { state: 'running', previewTake: true, previewLoop: true };
+  const ctx = { el, desk, document: { activeElement: null }, status,
+    notice: (msg, error = false) => notices.push([msg, error]),
+    vx: k => k, lib: { toneName: () => 'fixture' },
+    scenes: { sameTone: () => false, trialTone: () => ({}), resetTrial() {} },
+    setTimeout() { return 1; }, clearTimeout() {},
+    call(cmd) {
+      if (cmd === 'status') return Promise.resolve(status);
+      return new Promise((resolve,reject) => requests.push({ cmd, resolve, reject }));
+    },
+  };
+  const sourceParts = [
+    part('  async function run(fn)', '  function render()'),
+    part('  async function poll(epoch', '  async function startShared('),
+    part('  function syncTake()', '  function soundArgs('),
+    part('  async function clearTake()', "  for (const k of ['raw','live'"),
+  ];
+  const f = vm.runInNewContext(`
+    let take=1, held=true, audition='a', preview=true, previewSeconds=3, editableReplay=true, slot='a';
+    let busy=false, dry=false, running=true, temporary=true, listening=false, released=true, session=1, timer, sampling=null;
+    let recovery={kind:null}, exclusive=null, draft={a:{}}, live={}, updateTimer, queuedUpdate, renderPending=false, pendingScene=false;
+    const editingTone=()=>({}), auditionLabels=()=>({a:'A',b:'B'}), playingTake=()=>held&&preview&&audition&&audition!=='record';
+    const recoveryStatus=()=>({}), sync=()=>syncTake(), render=sync, forgetDraft=()=>{held=false;audition='';draft=null;};
+    const stop=async()=>{}, state=()=>{};
+    `+sourceParts.join('\n')+`
+    syncTake();
+    ({ click:()=>el('take').onclick(), poll:()=>poll(1), clear:clearTake, sync:syncTake,
+      replace:(name)=>{take++;held=true;preview=true;audition=name;draft={};syncTake();},
+      read:()=>({preview,audition,take,held,label:el('take').firstChild.nodeValue}) })`, ctx);
+  return { ...f, requests, notices, desk, status };
+}
+
+test('failed manual Stop leaves the same audition stoppable without replaying or rerecording', async () => {
+  const f = replayStopFixture();
+  for (const reason of ['busy','timeout']) {
+    const task = f.click(); const n = f.requests.length; await f.click();
+    assert.equal(f.requests.length, n, 'busy lock coalesces duplicate clicks');
+    assert.equal(f.read().label, 'mix.stopPlay');
+    f.requests.at(-1).reject(Error(reason)); await task;
+    assert.equal(f.read().label, 'mix.stopPlay');
+    assert.equal(f.read().audition, 'a'); assert.equal(f.read().held, true);
+    assert.deepEqual(f.notices.at(-1), [reason, true]);
+  }
+  const retry = f.click(); f.requests.at(-1).resolve(); await retry;
+  assert.deepEqual(f.requests.map(p => p.cmd), ['stop_preview', 'stop_preview', 'stop_preview']);
+  assert.equal(f.read().label, 'mix.again'); assert.equal(f.read().held, true);
+});
+
+test('poll resolves a lost stop acknowledgement without another stop, and stale callbacks do not repaint', async () => {
+  const f = replayStopFixture(); const initial = f.click(); f.requests[0].reject(Error('timeout')); await initial;
+  f.status.previewState = 'idle'; await f.poll();
+  assert.equal(f.read().label, 'mix.again');
+  assert.deepEqual(f.requests.map(p => p.cmd), ['stop_preview']); assert.equal(f.read().held, true);
+  for (const next of ['clear','close','b','record']) for (const reject of [false,true]) {
+    const g = replayStopFixture(), pending = g.click();
+    if (next === 'clear') await g.clear();
+    else if (next === 'close') { g.desk.open = false; await g.clear(); }
+    else g.replace(next);
+    const before = g.read(), count = g.notices.length;
+    if (reject) g.requests[0].reject(Error('old stop')); else g.requests[0].resolve(); await pending;
+    assert.equal(g.read().audition, before.audition); assert.equal(g.read().held, before.held);
+    assert.equal(g.notices.length, count);
+  }
+  const rec = replayStopFixture(); rec.replace('record'); await rec.click();
+  assert.deepEqual(rec.requests, []); assert.equal(rec.read().held, false);
+  assert.deepEqual(rec.notices.at(-1), ['mix.cancelled',false]);
+});
+
+test('a closed mixer cannot start an old pending recording in a reopened panel', {timeout:5000}, async()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+  function fixture({retained=false,engine=true}={}){
+    const nodes=new Map(),calls=[],gates=new Map(),notices=[],stages=[],entry={};
+    const el=k=>{if(!nodes.has(k))nodes.set(k,{value:k==='mic'?'sim':''});return nodes.get(k)};
+    const desk={open:true,contains:()=>false,showModal(){this.open=true},close(){this.open=false;this.onclose()}};
+    const call=async(cmd,args)=>{
+      calls.push(cmd);
+      const gate=gates.get(cmd);if(gate){gates.delete(cmd);gate.entered();await gate.result}
+      if(cmd==='start_preview')assert.equal(args.retain,true);
+      return cmd==='status'?{previewTake:true,previewLoop:true}:{};
+    };
+    const ctx={tune:{refresh(){},observe(){},setLive(){}},desk,entry,el,call,engine,retained,stages,document:{activeElement:null},vx:k=>k,
+      notice:(s,error)=>notices.push([s,!!error]),showHotkeys(){},analysis:{reset(){}},resetCalibration(){},
+      sync(){},render(){},refresh(){},scenes:{trialTone:()=>({}),resetTrial:()=>stages.push('restore-old-trial')}};
+    const api=vm.runInNewContext(part('  let exclusive = null','  const confirm =')+`
+      let running=engine,armed=engine,busy=false,pendingScene=false,held=retained,draft=retained?{}:null,
+        audition='',slot='a',editableReplay=false;
+      const forgetDraft=()=>{held=false;audition='';draft=null},playingTake=()=>false;
+      const showPreview=s=>{preview=s==='recording';stages.push(s)};
+      const switchSlot=()=>{},startShared=async()=>{await call('simulated-setup');running=temporary=true};
+      const stop=async()=>{await call('release-temp');running=temporary=false};
+      `+part('  async function run(fn)','  function render()')+
+      part('  async function clearTake()','  async function replay(')+
+      part("  el('take').onclick=", "  el('clear').onclick=")+
+      part('  entry.onclick = () => {','  desk.onclose = () => {')+
+      part('  desk.onclose = () => {','\n  };')+
+      '\n  };({click:()=>el("take").onclick(),read:()=>({running,armed,held,audition,preview})})',ctx);
+    function hold(cmd){
+      let entered,ok,no;const seen=new Promise(r=>{entered=r}),result=new Promise((a,b)=>{ok=a;no=b});
+      gates.set(cmd,{entered,result});return {seen,ok,no};
+    }
+    return {api,calls,stages,notices,hold,close:()=>el('close').onclick(),open:()=>entry.onclick()};
+  }
+  for(const reopen of [false,true]){
+    const f=fixture(),gate=f.hold('status'),pending=f.api.click();await gate.seen;
+    f.close();if(reopen)f.open();gate.ok();await pending;
+    assert.deepEqual(f.calls,['status']);assert.equal(f.api.read().running,true);assert.equal(f.api.read().armed,true);
+    assert.equal(f.stages.includes('recording'),false);
+    if(!reopen)f.open();await f.api.click();
+    assert.deepEqual(f.calls,['status','status','start_preview']);assert.equal(f.api.read().audition,'record');
+  }
+  const old=fixture({retained:true}),clearing=old.hold('clear_preview'),rerecord=old.api.click();await clearing.seen;
+  old.close();old.open();clearing.ok();await rerecord;
+  assert.deepEqual(old.calls,['clear_preview']);assert.equal(old.stages.includes('restore-old-trial'),false);
+  for(const rejected of [false,true]){
+    const f=fixture(),sent=f.hold('start_preview'),pending=f.api.click();await sent.seen;f.close();f.open();
+    if(rejected)sent.no(Error('unconfirmed'));else sent.ok();await pending;
+    assert.deepEqual(f.calls,['status','start_preview','clear_preview']);assert.equal(f.api.read().running,true);
+    assert.equal(f.api.read().armed,true);assert.equal(f.stages.includes('recording'),false);
+  }
+  const f=fixture({engine:false}),setup=f.hold('simulated-setup'),pending=f.api.click();await setup.seen;
+  f.close();f.open();setup.ok();await pending;
+  assert.deepEqual(f.calls,['simulated-setup','shutdown','release-temp']);assert.equal(f.api.read().running,false);
+  const active=fixture(),err=active.hold('start_preview'),failure=active.api.click();await err.seen;
+  err.no(Error('engine failed'));await failure;
+  assert.deepEqual(active.calls,['status','start_preview']);assert.deepEqual(active.notices.at(-1),['engine failed',true]);
+});
+
+// Native coverage for the shared engine is complemented by the actual dialog
+// entry points below: a failed close must leave a looping take addressable.
+function mixerCloseFixture({held=true,preview=true,audition='raw',temporary=false,exclusive=false,running=true}={}) {
+  const vm=require('node:vm'),fs=require('node:fs');
+  const src=fs.readFileSync(require.resolve('../public/js/vocal-desk.js'),'utf8');
+  const part=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+  const nodes=new Map(),requests=[],notices=[],stages=[];
+  const el=id=>{if(!nodes.has(id))nodes.set(id,{firstChild:{},setAttribute(){},toggleAttribute(){}});return nodes.get(id);};
+  const status={state:'running',gate:{},previewState:preview?'playing':'idle',previewTake:held,previewLoop:true,monitor:{},exclusive:{active:!!exclusive}};
+  const desk={open:true,contains:()=>false,showModal(){this.open=true;},close(){this.open=false;this.onclose();}};
+  const entry={},call=cmd=>{
+    if(cmd==='meters')return Promise.resolve({});
+    if(cmd==='status')return Promise.resolve(status);
+    if(cmd==='bridge_status')return Promise.resolve({obsBridge:{readers:[]}});
+    return new Promise((resolve,reject)=>requests.push({cmd,resolve,reject}));
+  };
+  const api=vm.runInNewContext(`
+    let busy=false,pendingScene=false,sampling=null,dry=false,armed=true,listening=false,linked=true,take=1,session=1,timer;
+    let released=false,slot='trial',selected=-1,live={},current=live,draft=held?{}:null;
+    let editableReplay=true,renderPending=false,queuedUpdate,updateTimer;
+    const tune={refresh(){},observe(){},setLive(){}},paintBacking=()=>{},window={VocalPreflight:{retainedSend:()=>false}};let onAir=null;
+    const recovery={kind:null,observe:async()=>false,step:async()=>null,reset(){}}, recoveryStatus=()=>({});
+    const scenes={trialTone:()=>({}),resetTrial(){},sameTone:()=>false},lib={toneName:()=>''};
+    const playingTake=()=>held&&preview&&audition&&audition!=='record', editingTone=()=>({});
+    const state=()=>{},measure=()=>{},balance=()=>{},collectLevels=()=>{},collectStability=()=>{},showLatency=()=>{};
+    const showHotkeys=()=>{},refresh=()=>{},resetCalibration=()=>{},analysis={reset(){}},queueScene=()=>stages.push('scene');
+    const vx=(key)=>key, sync=()=>syncTake(),render=sync;
+    const stop=async()=>{++session;running=false;await call('shutdown');};
+    `+part('  function forgetDraft()','  const routeNames')+
+    part('  async function run(fn)','  function render()')+
+    part('  async function poll(epoch','  async function startShared(')+
+    part('  const auditionLabels=','  function soundArgs(')+
+    part('  async function clearTake()','  async function recordTake()')+
+    part('  entry.onclick = () => {','  // The steps are another view of the stream check')+`
+    sync();
+    ({click:()=>el('close').onclick(),read:()=>[desk.open,running,held,preview,audition,el('clear').hidden,el('take').firstChild.nodeValue],
+      reopen:()=>entry.onclick(),poll:()=>poll(session,6),setBusy:on=>{busy=on;sync()},scene:()=>{pendingScene=true},
+      supersede:()=>{++take;audition='b';sync()}})
+  `,{held,preview,audition,temporary,exclusive,running,desk,entry,el,call,stages,
+    notice:(msg,err=false)=>notices.push([msg,err]),document:{activeElement:null},setTimeout:()=>1,clearTimeout(){}});
+  function escape(){
+    let prevented=false;
+    desk.oncancel?.({preventDefault(){prevented=true;}});
+    if(!prevented)desk.close();
+    return prevented;
+  }
+  return {...api,escape,requests,notices,stages,status,desk};
+}
+
+test('close of a shared or exclusive looping take keeps manual stop and clear until confirmed',async()=>{
+  for(const exclusive of [false,true]){
+    const f=mixerCloseFixture({exclusive}),before=Array.from(f.read()), pending=f.click();
+    assert.equal(f.desk.open,true);assert.equal(f.requests[0].cmd,'clear_preview');
+    assert.equal(f.escape(),true);await f.click();assert.equal(f.requests.length,1);
+    f.requests[0].reject(Object.assign(Error('timeout'),{code:'timeout'}));await pending;
+    assert.deepEqual(Array.from(f.read()),before);
+    assert.deepEqual(f.notices.at(-1),['mix.closeUnconfirmed',true]);
+    await f.poll();assert.deepEqual(Array.from(f.read()),before);
+    f.scene();const retry=f.click();assert.equal(f.requests.length,2);
+    f.requests[1].resolve();await retry;
+    assert.deepEqual(Array.from(f.read()),[false,true,false,false,'',true,'ui.take']);
+    assert.deepEqual(f.requests.map(r=>r.cmd),['clear_preview','clear_preview']);
+    assert.equal(f.notices.at(-1)[0],'mix.clearedTake');
+    assert.ok(f.stages.includes('scene'),'ordinary playback/scene intent survives close');
+  }
+  const locale={window:{}};
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../public/js/i18n.js'),'utf8'),locale);
+  const i18n=locale.window.I18n, labels=i18n.LOCALES.map(k=>i18n.catalogs[k]['vocal.mix.closeUnconfirmed']);
+  assert.ok(labels.every(v=>typeof v==='string'&&v.trim()));assert.equal(new Set(labels).size,5);
+});
+
+test('an Escape clear whose acknowledgement was lost can be reconciled by the ordinary poll',async()=>{
+  const f=mixerCloseFixture(),before=Array.from(f.read());
+  assert.equal(f.escape(),true);f.requests[0].reject(Error('timeout'));await new Promise(setImmediate);
+  assert.deepEqual(Array.from(f.read()),before);assert.equal(f.requests.length,1);
+  Object.assign(f.status,{previewTake:false,previewState:'idle',previewLoop:false});await f.poll();
+  assert.deepEqual(Array.from(f.read()),[true,true,false,false,'',true,'ui.take']);
+  // The user, not an automatic retry, decides when to close.
+  await f.click();assert.equal(f.desk.open,false);assert.equal(f.requests.length,1);
+});
+
+test('close while a known take is busy does not hide it or queue more clears; a newer take wins a late reply',async()=>{
+  const f=mixerCloseFixture();f.setBusy(true);const before=Array.from(f.read());
+  await f.click();assert.equal(f.escape(),true);assert.deepEqual(Array.from(f.read()),before);
+  assert.equal(f.requests.length,0);assert.deepEqual(f.notices.at(-1),['mix.closeUnconfirmed',true]);
+  f.setBusy(false);const task=f.click();f.supersede();f.requests[0].resolve();await task;
+  assert.equal(f.desk.open,true);assert.equal(f.read()[4],'b');assert.equal(f.read()[2],true);
+  assert.equal(f.requests.length,1);
+});
+
+test('close of a known recording waits for clear; ordinary and temporary close retain existing behavior',async()=>{
+  for(const opts of [{held:false,audition:'record',preview:true},{held:true,audition:'',preview:false}]){
+    const f=mixerCloseFixture(opts),initial=Array.from(f.read()),task=f.click();
+    assert.equal(f.desk.open,true);f.requests[0].reject(Error('busy'));await task;
+    assert.deepEqual(Array.from(f.read()),initial);
+    const retry=f.click();f.requests[1].resolve();await retry;
+    assert.equal(f.desk.open,false);assert.equal(f.requests.length,2);assert.equal(f.read()[1],true);
+  }
+  const idle=mixerCloseFixture({held:false,audition:'',preview:false});
+  assert.equal(idle.escape(),false);assert.equal(idle.desk.open,false);assert.equal(idle.requests.length,0);
+  const temp=mixerCloseFixture({temporary:true});
+  assert.equal(temp.escape(),false);assert.equal(temp.desk.open,false);
+  assert.ok(temp.requests.length>=1);assert.ok(temp.requests.every(r=>r.cmd==='shutdown'));
+  while(temp.requests.length)temp.requests.shift().resolve();await new Promise(setImmediate);
+});
+
+test('per-song tone display describes the assigned tone, not the currently active speaking or global tone',()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const read=n=>fs.readFileSync(path.join(__dirname,'../public/js/'+n+'.js'),'utf8');
+  const locale={window:{}};vm.runInNewContext(read('i18n'),locale);
+  const i18n=locale.window.I18n,previous=globalThis.I18n;
+  globalThis.I18n=i18n;
+  try{
+    const {m,db}=fixture(),track={id:'synthetic-song',title:'Synthetic song'};
+    m.syncWithPlayback(false,'pause',track);m.bind(lib.create('dream'));
+    const source=read('vocal-desk'),part=(a,b)=>{
+      const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return source.slice(i,j);
+    };
+    const group=()=>({children:[],append(...v){this.children.push(...v);},prepend(v){this.children.unshift(v);}});
+    const els=new Map(),el=id=>{
+      if(!els.has(id))els.set(id,{children:[],value:'',textContent:'',
+        get selectedOptions(){return this.children.filter(o=>o.value===this.value);},
+        replaceChildren(f){this.children=(f?.children||[]).flatMap(o=>o.children||[o]);},
+        removeAttribute(k){delete this[k];}});
+      return els.get(id);
+    };
+    const ctx={el,Option:class{constructor(textContent,value){Object.assign(this,{textContent,value});}},
+      document:{createDocumentFragment:group,createElement:group},profiles:[],tones:presets.list.map(p=>lib.create(p.id)),
+      scenes:m,lib,live:m.snapshot().profile,draft:null,songKey:undefined,songSource:'',vx:i18n.vocal};
+    const paint=vm.runInNewContext(part('  function fillPick(','  function renderPicks()')
+      +part('  function picked(','  function assignRole(')
+      +part('  function paintSong(s)',"  el('song-pick').onchange")+'\npaintSong',ctx);
+    const labels={
+      'zh-TW':'單曲已指定「{name}」',en:'Assigned to this song: “{name}”',
+      ja:'この曲に設定済み：「{name}」',ko:"이 곡에 지정됨: ‘{name}’",'zh-CN':'单曲已指定“{name}”'
+    };
+    // Only the synthetic scene model changes. Its actual scope and assigned
+    // copy differ in both talking modes and when global is selected.
+    for(const [mode,playing,role,id] of [['auto',false,'talk','speech'],['talk',true,'talk','speech'],
+      ['global',true,'global','singing'],['auto',true,'sing','dream']]){
+      if(mode==='global')m.enable(false);else m.switchRole(mode);
+      m.syncWithPlayback(playing,'play',track);
+      const snapshot=m.snapshot(),saved=[...db];
+      assert.equal(snapshot.role,role);assert.equal(snapshot.profile.id,id);
+      assert.equal(m.songTone().id,'dream');
+      for(const [lang,template] of Object.entries(labels)){
+        i18n.setLocale(lang,{persist:false,updateQuery:false});
+        paint(m.snapshot());
+        const label=template.replace('{name}',i18n.t('vocal.studio.tone.dream'));
+        assert.equal(el('song-hint').textContent,label+(mode==='global'?' · '+i18n.t('vocal.scene.autoOff'):''),mode+' '+lang);
+        assert.equal(el('song-pick').value,'custom');
+        assert.equal(el('bind').disabled,true);
+        assert.equal(el('unbind').hidden,false);
+        assert.deepEqual(m.snapshot(),snapshot);
+        assert.deepEqual([...db],saved);
+      }
+    }
+    // A pending choice keeps the existing arrow and mode suffix. Rendering
+    // its hint is not a bind, does not change the selected role or write data.
+    i18n.setLocale('en',{persist:false,updateQuery:false});
+    ctx.songSource='stock:rock';
+    const saved=[...db];
+    paint(m.snapshot());
+    assert.equal(el('song-hint').textContent,'Assigned to this song: “Ethereal” → “Rock” · '+i18n.t('vocal.scene.immediate'));
+    assert.equal(el('song-pick').value,'stock:rock');assert.equal(el('bind').disabled,false);
+    assert.equal(m.songTone().id,'dream');assert.deepEqual([...db],saved);
+    ctx.draft={};paint(m.snapshot());
+    assert.equal(el('song-hint').textContent,i18n.t('vocal.scene.finishFirst'));
+    assert.equal(el('bind').disabled,true);assert.equal(el('song-pick').disabled,true);
+    ctx.draft=null;m.unbind();ctx.songSource='';paint(m.snapshot());
+    assert.ok(el('song-hint').textContent.startsWith(i18n.t('vocal.scene.songNext',{name:'Pop'})));
+    assert.equal(el('unbind').hidden,true);
+    m.syncWithPlayback(false,'end',null);paint(m.snapshot());
+    assert.equal(el('song-hint').hidden,true);assert.equal(el('song-hint').textContent,'');
+  }finally{globalThis.I18n=previous;}
+});
+
+
+test('song tone history identifies the original song in Undo and Redo across playback and language changes',()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const load=n=>fs.readFileSync(path.join(__dirname,'../public/js/'+n+'.js'),'utf8');
+  const locale={window:{}};vm.runInNewContext(load('i18n'),locale);
+  const i18n=locale.window.I18n, previous=globalThis.I18n;
+  globalThis.I18n=i18n;
+  try {
+    const original={id:'history-original',title:'Synthetic Original A'}, current={id:'history-current',title:'Synthetic Current B'};
+    const {m}=fixture();
+    m.syncWithPlayback(true,'play',current);m.bind(lib.create('radio'));
+    m.syncWithPlayback(true,'play',original);m.bind(lib.create('dream'));
+    const oldTone=m.songTone();
+    m.update(lib.withValue(m.snapshot().profile,'tone',2));
+    const newTone=m.songTone();
+    assert.notDeepEqual(newTone,oldTone);
+    m.syncWithPlayback(true,'play',current);
+    const otherTone=m.songTone();
+    // Use the live mixer's production history-title painting and Undo/Redo
+    // entry points with inert buttons; only the in-memory scene fixture changes.
+    const desk=load('vocal-desk');
+    const part=(a,b)=>{
+      const start=desk.indexOf(a),end=desk.indexOf(b,start+a.length);
+      assert.ok(start>=0&&end>start);
+      return desk.slice(start,end);
+    };
+    const buttons={undo:{},redo:{}},el=id=>buttons[id],historyKind=()=>'live';
+    const render=vm.runInNewContext('(()=>{'+part('    const h=scenes.history(historyKind());',"    el('range-gain').disabled")+'})',
+      {scenes:m,historyKind,el,locked:false});
+    const notices=[];let requests=0;
+    const travel=vm.runInNewContext(part('  function travel(dir)','  function editingTone(key)')+'\ntravel',
+      {scenes:m,historyKind,draft:null,selected:-1,live:m.snapshot().profile,
+        queueScene:()=>requests++,render,notice:s=>notices.push(s),vx:i18n.vocal});
+    const labels={
+      'zh-TW':'單曲「Synthetic Original A」音色',
+      en:'Tone for “Synthetic Original A”',
+      ja:'曲「Synthetic Original A」の音色',
+      ko:"곡 ‘Synthetic Original A’의 음색",
+      'zh-CN':'单曲“Synthetic Original A”音色'
+    };
+    const paint=k=>{
+      i18n.setLocale(k,{persist:false,updateQuery:false});
+      for(const dir of ['undo','redo']) buttons[dir].textContent=i18n.t('vocal.ui.'+dir);
+      render();
+    };
+    for(const [k,label] of Object.entries(labels)){
+      paint(k);
+      assert.equal(buttons.undo.title,buttons.undo.textContent+' · '+label,k);
+      assert.equal(buttons.undo.disabled,false);
+      assert.equal(buttons.redo.title,'');
+    }
+    paint('en');travel('undo');
+    assert.equal(notices.at(-1),'Undid '+labels.en+'.');
+    assert.deepEqual(m.songTone(),otherTone);
+    assert.equal(requests,0);
+    m.syncWithPlayback(true,'play',original);assert.deepEqual(m.songTone(),oldTone);
+    m.syncWithPlayback(true,'play',current);
+    for(const [k,label] of Object.entries(labels)){
+      paint(k);
+      assert.equal(buttons.redo.title,buttons.redo.textContent+' · '+label,k);
+      assert.equal(buttons.redo.disabled,false);
+    }
+    paint('en');travel('redo');
+    assert.equal(notices.at(-1),'Redid '+labels.en+'.');
+    assert.deepEqual(m.songTone(),otherTone);
+    assert.equal(requests,0);
+    m.syncWithPlayback(true,'play',original);assert.deepEqual(m.songTone(),newTone);
+  } finally { globalThis.I18n=previous; }
+});
+
+test('song tone history uses the captured edit song after an asynchronous choice, never an unrelated current title',async()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const load=n=>fs.readFileSync(path.join(__dirname,'../public/js/'+n+'.js'),'utf8');
+  const locale={window:{}};vm.runInNewContext(load('i18n'),locale);
+  const i18n=locale.window.I18n, previous=globalThis.I18n;
+  globalThis.I18n=i18n;
+  i18n.setLocale('en',{persist:false,updateQuery:false});
+  try {
+    const original={id:'history-original',title:'Synthetic Original A'}, current={id:'history-current',title:'Synthetic Current B'};
+    const {m}=fixture();
+    m.syncWithPlayback(true,'play',current);m.bind(lib.create('radio'));
+    const otherTone=m.songTone();
+    m.syncWithPlayback(true,'play',original);m.bind(lib.create('dream'));
+    const oldTone=m.songTone();
+    const desk=load('vocal-desk'),start=desk.indexOf('  async function choose('),end=desk.indexOf('  for (const p of window.VocalPresets.list)',start);
+    assert.ok(start>=0&&end>start);
+    let resolve,requests=0;
+    const pending=new Promise(ok=>{resolve=ok;});
+    // The only await is a fake, manually resolved promise. No engine/audio
+    // session is created, and the scene storage is the test's in-memory Map.
+    const choose=vm.runInNewContext(desk.slice(start,end)+'\nchoose',{
+      scenes:m,lib,live:m.snapshot().profile,current:m.snapshot().profile,
+      appliedScope:m.snapshot().scope,running:true,temporary:false,draft:null,selected:-1,sceneFailed:false,
+      sendProfile:()=>{requests++;return pending;},resetCalibration:()=>{},render:()=>{},notice:()=>{},
+      vx:i18n.vocal
+    });
+    const work=choose(lib.withValue(m.snapshot().profile,'tone',2));
+    assert.equal(requests,1);
+    m.syncWithPlayback(true,'play',current);
+    resolve();await work;
+    assert.equal(m.history().undo,'Tone for “Synthetic Original A”');
+    assert.deepEqual(m.songTone(),otherTone);
+    m.syncWithPlayback(true,'play',original);
+    const edited=m.songTone();assert.notDeepEqual(edited,oldTone);
+    m.syncWithPlayback(true,'play',current);
+    // An explicit old target without matching metadata must retain the
+    // existing generic label rather than claiming the unrelated song.
+    m.update(lib.withValue(edited,'tone',4),'song:'+original.id);
+    assert.equal(m.history().undo,'Song tone');
+    m.update(lib.withValue(edited,'tone',5),'song:'+original.id,current);
+    assert.equal(m.history().undo,'Song tone');
+    assert.deepEqual(m.songTone(),otherTone);
+    // Non-song labels are unchanged even when a track is loaded.
+    m.update(lib.create('dream'),'global',original);
+    assert.equal(m.history().undo,'Global tone');
+  } finally { globalThis.I18n=previous; }
 });

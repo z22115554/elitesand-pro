@@ -107,9 +107,9 @@ test('媒體庫來源是手動貼或上傳時，即使近期快取早已移除�
 test('啟動流程有接上重洗，播放清單副本也會同步', () => {
   const index = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
   assert.match(index, /lyrics-reclean'\)\.recleanLibrary\(/);
-  assert.match(index, /onUpdated: \(id, lines\) => socketApi\.replaceTrackParsedLyrics\(id, lines\)/);
+  assert.match(index, /onUpdated: \(id, lines, previous\) => socketApi\.replaceTrackParsedLyrics\(id, lines, previous\)/);
   const socket = fs.readFileSync(path.join(__dirname, '../server/routes/socket-handler.js'), 'utf8');
-  assert.match(socket, /replaceTrackParsedLyrics\(trackId, parsedLyrics\)/);
+  assert.match(socket, /replaceTrackParsedLyrics\(trackId, parsedLyrics, previous\)/);
   // 歌詞選擇器選定的那份也要交給重洗（还痛吗：只洗歌曲庫，第一次播放就被選定的舊歌詞蓋回去）
   assert.match(index, /list: \(\) => socketApi\.listManualLyrics\(\)/);
   assert.match(index, /replace: \(id, lines, expected\) => socketApi\.replaceManualParsedLyrics\(id, lines, expected\)/);
@@ -171,4 +171,155 @@ test('啟動流程的重洗有接上純音樂佔位清理', () => {
   const index = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8');
   assert.match(index, /isPlaceholder:\s*\(raw, type\) => LyricsEngine\.isNoLyricsPlaceholder/);
   assert.match(index, /onCleared:[^\n]*library:lyrics-updated[^\n]*hasLyrics: false/);
+});
+
+// Exercise the actual saved-list commands, startup callback, playback event and
+// Library service; only disk persistence, Socket.IO transport and media are isolated.
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
+const { LyricsEngine } = require('../server/services/lyrics-engine');
+const recleanSource = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const copy = x => JSON.parse(JSON.stringify(x));
+function sliceSource(src, from, to) {
+  const a = src.indexOf(from), b = src.indexOf(to, a + from.length);
+  assert.ok(a >= 0 && b > a, from);
+  return src.slice(a, b);
+}
+function load(p, deps = {}) {
+  const mod = { exports: {} };
+  vm.runInThisContext('(function(module,require,setTimeout,clearTimeout){' + recleanSource(p) + '\n})', { filename: p })(
+    mod,
+    n => { assert.ok(Object.hasOwn(deps,n), 'Unmodeled require '+p+' '+n); return deps[n]; },
+    () => ({}), () => {});
+  return mod.exports;
+}
+const logger = { createLogger: () => ({ info() {}, warn() {}, error() {}, debug() {} }) };
+const exits = { onExit() {} };
+const trackSchema = require('../server/utils/track-schema');
+const socketBody = sliceSource(recleanSource('server/routes/socket-handler.js'),'    replaceTrackParsedLyrics(', '    // 練唱音高分析用');
+const getApi = vm.runInThisContext('(function(ctx,isDeepStrictEqual,sanitizeParsedLyrics){ return {' + socketBody + '}; })');
+const serverSource = recleanSource('server/index.js');
+const getRecleanArgs = vm.runInThisContext('(function(socketApi){return {'
+   +sliceSource(serverSource,'      onUpdated: (id, lines','      isPlaceholder:')
+   +sliceSource(serverSource,'      manual: {\n        list: () => socketApi.listManualLyrics(),','      log,\n      markerFile: path.join(dataDir, \'lyrics-reclean.json\')')
+   +'};})');
+const oldRaw = '[00:00]composer: synthetic credit\n[00:02]first old phrase\n[00:06]second old phrase\n[00:12]third old phrase';
+const altRaw = '[00:04]new first phrase\n[00:09]new second phrase\n[00:15]new third phrase';
+const parseReal = (raw, type = 'lrc') => LyricsEngine.parseByType(raw, type);
+const oldLines = [{ time: 0, text: 'composer: synthetic credit' }, ...parseReal(oldRaw)];
+const newLines = parseReal(altRaw);
+const fresh = ()=>({id:'song_fixture',title:'Synthetic song',artist:'Synthetic',filename:'fixture.wav',source:'local',lyrics:oldRaw,lyricsSource:'lrclib',lyricsType:'lrc',parsedLyrics:copy(oldLines)});
+const alt = (extra={})=>({...fresh(),lyrics:altRaw,lyricsSource:'lrcred',parsedLyrics:copy(newLines),...extra});
+function fixture() {
+  const disk = new Map([['/fixture/audio/fixture.wav','dummy media file']]);
+  let libraryDisk = {[fresh().id]: fresh()};
+  const errno = () => Object.assign(new Error('fixture missing'),{code:'ENOENT'});
+  const loadStore = () => load('server/services/library-store.js',{
+    fs:{existsSync:p=>disk.has(p)||disk.has(p.replaceAll('\\','/')),statSync:p=>{if(!disk.has(p))throw errno();return {isFile:()=>true,size:5};},mkdirSync(){},readdirSync:()=>['fixture.wav'],unlinkSync:p=>disk.delete(p),
+      readFileSync(p){if(!disk.has(p)) throw errno(); return disk.get(p);}},
+    path,crypto,'../utils/logger':logger,'../utils/exit-hooks':exits,
+    './json-store':{createJsonStore:(schema)=>({load:()=>copy(libraryDisk),save:(records)=>{libraryDisk=copy(schema.serialize(records).entries);return true;}}),
+      atomicWrite:(p,value)=>disk.set(p,JSON.stringify(value))},
+    '../utils/track-schema':trackSchema,'../utils/japanese-song':load('server/utils/japanese-song.js'),
+    '../utils/app-paths':{dataDir:'/fixture/data',downloadsDir:'/fixture/audio'},
+  });
+  const libraryStore = loadStore();
+  const sent = [], handlers = new Map();
+  const io = {emit() {},to(room){return {emit:(event,payload)=>sent.push({room,event,payload:copy(payload)})};}};
+  const socket = {id:'fixture',clientType:'controller',on:(event,fn)=>handlers.set(event,fn),emit:(type,x)=>sent.push({event:type,payload:x})};
+  const ctx = {
+    playState:{playlist:[],currentTrack:null}, session:{songs:[]}, trackOffsets:new Map(), trackPitch:new Map(), trackSpeed:new Map(),
+    manualLyricsCache:new Map(),
+    getPublicPlaylist:()=>ctx.playState.playlist, getReadOnlyPlaylist:()=>[],
+    getEffectiveLyrics:id=>ctx.manualLyricsCache.get(id)||null, redactTrackForReadOnly:t=>t,
+    persistState() {}, emitSetlist(){}, recordSessionSong(){}, broadcastState(){},
+  };
+  libraryStore.setLyricsLockedProvider(id=>ctx.manualLyricsCache.has(id));
+  const deps = {
+    '../../utils/logger':logger,'../../utils/socket-broadcast':load('server/utils/socket-broadcast.js'),
+    '../../services/library-store':libraryStore,'../../utils/track-schema':trackSchema,
+  };
+  const exportFiles = new Map();
+  const playlist = load('server/routes/handlers/playlist.js',{...deps,'node:crypto':crypto,
+    '../../services/playlist-export-store':{save(name,state){exportFiles.set(name,copy(state));return name;},load:name=>copy(exportFiles.get(name))},
+    '../../services/lyric-offset-sync':{getSuggestedOffset:()=>assert.fail('outside query')},
+  });
+  const registerPlayback = load('server/routes/handlers/playback.js',{...deps,
+    '../../services/romanizer':{needsRomanization:()=>false,needsFurigana:()=>false,addRomanization:()=>assert.fail('foreign worker')},
+    '../../services/usage-telemetry':{recordIncident:()=>assert.fail('unexpected playback failure')},
+    '../../../public/js/lyric-template-defaults':{TEMPLATE_IDS:[]},
+    '../emergency-hide':{setEmergencyHide(){}},'../../../public/js/playback-sequence':load('public/js/playback-sequence.js'),
+  });
+  playlist(io, socket, ctx);
+  registerPlayback(io, socket, ctx);
+  const call = (event,...args)=>handlers.get(event)(...args);
+  const api = getApi(ctx,isDeepStrictEqual,trackSchema.sanitizeParsedLyrics);
+  return { ctx, restartLibrary: loadStore, libraryStore,
+    async reclean() {
+      return recleanLibrary({libraryStore,parse:parseReal,...getRecleanArgs(api)});
+    },
+    importSaved(...rows) {
+      call('playlist:import',{playlist:rows},out=>assert.equal(out.ok,true));
+      call('playlist:export-save','fixture',out=>assert.equal(out.ok,true));
+      ctx.playState.playlist=[];
+      call('playlist:import-saved','fixture',out=>assert.equal(out.ok,true));
+      assert.equal(ctx.playState.playlist.length,rows.length);
+    },
+    play(i=0) {
+      const t = ctx.playState.playlist[i];
+      call('play:track',{id:t.id,title:t.title,entryId:t.entryId});
+      return sent.find(r=>r.event==='play:track'&&r.room==='access:read-only')?.payload;
+    },
+  };
+}
+
+test('recleaning the Library cannot mix another imported lyric revision into playback and the saved lyrics shard', async () => {
+  const f = fixture();
+  f.importSaved(alt(), fresh());
+  assert.notEqual(f.ctx.playState.playlist[0].entryId, f.ctx.playState.playlist[1].entryId);
+  assert.equal(f.ctx.manualLyricsCache.size, 0);
+  assert.equal(f.libraryStore.getEntry(fresh().id).lyrics, oldRaw);
+  assert.deepEqual(await f.reclean(), [fresh().id]);
+  const [imported, matching] = f.ctx.playState.playlist;
+  assert.equal(imported.parsedLyrics[0].text, 'new first phrase');
+  assert.equal(matching.parsedLyrics[0].text, 'first old phrase');
+  assert.equal(matching.parsedLyrics.length, 3);
+  const out = f.play();
+  assert.equal(out.lyrics, altRaw);
+  assert.equal(out.lyricsSource, 'lrcred');
+  assert.equal(out.parsedLyrics[0].text, 'new first phrase');
+  assert.equal(f.libraryStore.saveNow(), true);
+  const loaded = f.restartLibrary().getEntry(fresh().id);
+  assert.equal(loaded.lyrics, altRaw);
+  assert.equal(loaded.parsedLyrics[0].text, 'new first phrase');
+});
+
+test('reclean preserves same-raw edits and same-ID other sources/formats while still cleaning the selected cache', async () => {
+  const f = fixture();
+  const edit = copy(oldLines);
+  edit[1].xieyin = 'newly confirmed reading';
+  edit[1].xieyinManual = true;
+  f.importSaved(fresh(), { ...fresh(), parsedLyrics: edit },
+    { ...fresh(), lyricsType: 'krc' }, { ...fresh(), lyricsSource: 'paxsenix' });
+  f.ctx.playState.currentTrack = alt();
+  await f.reclean();
+  const [matching, edited, differentType, differentSource] = f.ctx.playState.playlist;
+  assert.equal(matching.parsedLyrics.length, 3);
+  assert.equal(edited.parsedLyrics.length, 4);
+  assert.equal(edited.parsedLyrics[1].xieyin, 'newly confirmed reading');
+  assert.equal(differentType.parsedLyrics.length, 4);
+  assert.equal(differentSource.parsedLyrics.length, 4);
+  assert.equal(f.ctx.playState.currentTrack.parsedLyrics[0].text, 'new first phrase');
+
+  const chosen = fixture();
+  const chosenRaw = oldRaw.replace(/old phrase/g, 'selected verse');
+  const selected = { ...fresh(), lyrics: chosenRaw, lyricsSource: 'kugou', parsedLyrics: [oldLines[0], ...parseReal(chosenRaw)] };
+  chosen.importSaved({ ...selected, manualLyrics: {
+    lyrics: selected.lyrics, lyricsType: 'lrc', source: 'kugou', parsedLyrics: selected.parsedLyrics,
+  } }, alt());
+  await chosen.reclean();
+  assert.equal(chosen.ctx.manualLyricsCache.get('song_fixture').parsedLyrics[0].text, 'first selected verse');
+  assert.equal(chosen.ctx.playState.playlist[0].parsedLyrics[0].text, 'first selected verse');
+  assert.equal(chosen.ctx.playState.playlist[1].parsedLyrics[0].text, 'new first phrase');
 });

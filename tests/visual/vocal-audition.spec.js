@@ -12,6 +12,7 @@ test.beforeEach(async ({page})=>{
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,tag=>/src="\/js\/(i18n[.-]|vocal-|new-badges)/.test(tag)?tag:'');
   await page.route('**/panel',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.addInitScript(()=>{
+    localStorage.setItem('elitesand.vocal.setup.1','1'); // The first-time steps have their own spec.
     const f=window.fixture={actions:[],armed:false,monitor:false,failPlayback:false};
     const status=f.status={state:'stopped',generation:1,gate:{},devices:{input:'wasapi:mic'},
       previewState:'idle',previewSeconds:5,previewTake:false,previewLoop:false,previewUpdating:false};
@@ -27,7 +28,7 @@ test.beforeEach(async ({page})=>{
         case 'bridge_status': return ok({obsBridge:{armed:f.armed,writerOpen:true,sampleRate:48000,
           readers:[{pid:91,state:f.armed?'processed':'idle',path:f.armed?'processed':'raw',underruns:0,failovers:0}]}});
       }
-      f.actions.push({cmd,args});
+      if (cmd!=='check_obs_scene') f.actions.push({cmd,args}); // Reads which OBS scene is on air. Changes nothing.
       switch (cmd) {
         case 'start': status.state='running'; break;
         case 'start_monitor': f.monitor=true; break;

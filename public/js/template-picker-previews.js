@@ -117,7 +117,7 @@
     card.prepend(media);
     card.appendChild(body);
 
-    const state = { id, media, poster, video: null, visible: false, hover: false, focus: false, playing: false, since: 0 };
+    const state = { id, media, poster, video: null, playAttempt: null, visible: false, hover: false, focus: false, playing: false, since: 0 };
     enhanced.set(card, state);
     card.addEventListener('pointerenter', () => { state.hover = true; schedule(); });
     card.addEventListener('pointerleave', () => { state.hover = false; schedule(); });
@@ -179,11 +179,17 @@
     if (card.classList.contains('tpl-card--no-video')) return;
     state.playing = true;
     state.since = performance.now();
+    const attempt = {};
+    state.playAttempt = attempt;
     const p = state.video.play();
-    if (p && p.catch) p.catch(() => { state.playing = false; });
+    if (p && p.catch) p.catch(() => {
+      // pause() can reject a previous play request after this card starts again.
+      if (state.playAttempt === attempt) state.playing = false;
+    });
   }
 
   function stopVideo(card, state) {
+    state.playAttempt = null;
     state.playing = false;
     card.classList.remove('tpl-card--playing');
     if (state.video) {

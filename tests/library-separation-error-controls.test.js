@@ -162,6 +162,118 @@ test('切回直播收起媒體庫所有試聽、暫停兩軌，不改其他頁�
   assert.ok(panels.every(p => p.removed && p.tracks.every(a => a.paused)));
 });
 
+// Only the inert worklet acknowledgement, DOM and host transport are replaced.
+// Exercise the real Library preview/navigation, Stage bridge and playback subscription.
+function hiddenPreviewFixture() {
+  const library = read('media-library.js'), player = read('app-playback.js');
+  const panels = [], sent = [], commands = [];
+  let view = 'library', onView, onAck, onStage, intent = false;
+  const track = { id: 'b', entryId: 'b-1', title: 'Synthetic B', duration: 60,
+    parsedLyrics: [{ time: 1000, text: 'Fixture' }] };
+  let applied = { valid: true, playing: false, sourceTime: 0, generation: 1 };
+  const engine = { getPlaybackSnapshot: () => applied, getDuration: () => 60,
+    subscribePlayback(fn) { onAck = fn; return () => { onAck = null; }; } };
+  const document = { readyState: 'loading', hidden: false,
+    addEventListener(name, fn) { if (name === 'view:change') onView = fn; } };
+  const AppShared = { state: { currentOffsetMs: 0 }, isPlaying: () => intent,
+    requestPlayback(on, options) { assert.equal(options.localPlay, true); commands.push(on); intent = on; },
+    getPlaybackPositionMs: () => 0, getPlaybackRate: () => 1 };
+  const window = Object.assign(new EventTarget(), { AppShared,
+    VKState: { getCurrentTrack: () => track },
+    ElitesandShell: { liveStageSupported: true, liveStage: async () => ({ phase: 'waiting' }),
+      onLiveStageStatus(fn) { onStage = fn; return () => {}; }, sendStageClock(packet) { sent.push(packet); } } });
+  const listEl = {
+    closest: () => ({ classList: { contains: () => view === 'library' } }),
+    querySelectorAll(selector) {
+      const mounted = panels.filter(p => p.panel.isConnected);
+      return selector.endsWith(' audio') ? mounted.flatMap(p => [p.instEl, p.vocalsEl]) : mounted.map(p => p.panel);
+    },
+  };
+  const ctx = vm.createContext({ window, document, AppShared, listEl, SocketClient: { on() {} }, console,
+    VKState: window.VKState, AbortController, setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {},
+    PinAuth: { async fetchWithPin(url) {
+      assert.equal(url, '/beatmap/b');
+      return { ok: true, json: async () => ({ ok: true, bpm: 120, beats: [0, 1], energy: [1, 1], energyRate: 1 }) };
+    } },
+    SoundTouchEngine: engine, state: { playlist: [track], currentTrackIndex: 0 },
+    loadedTrackEntryId: track.entryId, practiceSourceEntryId: track.entryId, stReady: true, stCtx: null,
+    dualRoutingWired: false, dualAudioModeEnabled: false, dualHeadphoneDeviceId: '', dualStreamDeviceId: '',
+    separationCompLatencySec: 0 });
+  vm.runInContext(cut(player, '  const practicePlaybackSubscribers', '  function subscribePracticePlaybackBoundary(')
+    + '\nAppShared.subscribePracticePlayback = subscribePracticePlayback;', ctx);
+  vm.runInContext(cut(library, '  function pausePreviewPanels(', '  function virtualSpacer(')
+    + cut(library, "  document.addEventListener('view:change'", '  // 語系切換時重繪'), ctx);
+  // The hosted bridge uses the existing local transport, not a new command path.
+  vm.runInContext(read('app-live-stage.js'), ctx);
+  function add(active = true) {
+    const p = preview();
+    p.panel.querySelectorAll = selector => {
+      assert.equal(selector, 'audio');
+      return [p.instEl, p.vocalsEl];
+    };
+    p.panel.remove = () => { p.panel.isConnected = false; };
+    if (active) p.playBtn.clickEvent();
+    panels.push(p);
+    return p;
+  }
+  let request = 0;
+  return { add, commands, sent, track, ctx,
+    go(next) { view = next; onView({ detail: { view: next } }); },
+    async openStage() {
+      onStage({ phase: 'waiting' });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.ok(sent.some(p => p.type === 'track' && p.source.meta.id === track.id));
+    },
+    stagePlay() { onStage({ type: 'transport', request: ++request, action: 'play' });
+      assert.equal(sent.at(-1).ok, true);
+    },
+    applied(props, ownership = {}) {
+      Object.assign(ctx, ownership);
+      applied = { ...applied, ...props };
+      onAck?.(applied);
+    },
+  };
+}
+
+test('hosted Stage play stops only active previews already hidden at the actual SoundTouch start', async () => {
+  const f = hiddenPreviewFixture(), a = f.add(), c = f.add(), paused = f.add(false);
+  const pending = f.add(false);
+  let rejectPlay;
+  pending.vocalsEl.play = function () { this.paused = false; return new Promise((_, reject) => { rejectPlay = reject; }); };
+  pending.playBtn.clickEvent();
+  f.go('live-stage');
+  assert.ok([a, c, pending].every(p => p.panel.isConnected && !p.instEl.paused && !p.vocalsEl.paused),
+    'leaving the Library for another panel alone retains the existing behavior');
+  await f.openStage();
+  f.stagePlay();
+  assert.deepEqual(f.commands, [true]);
+  assert.ok([a, c, pending].every(p => !p.instEl.paused && !p.vocalsEl.paused), 'intent is not an applied start');
+  f.applied({ playing: true }, { practiceSourceEntryId: 'obsolete-entry' });
+  assert.ok([a, c, pending].every(p => p.panel.isConnected), 'an obsolete worklet acknowledgement is not authoritative');
+  f.applied({ valid: false, playing: false }, { practiceSourceEntryId: f.track.entryId, stReady: false });
+  assert.ok([a, c, pending].every(p => !p.instEl.paused && !p.vocalsEl.paused), 'waiting or failed decode does not stop an audition');
+  f.applied({ valid: true, playing: true, generation: 2 }, { stReady: true });
+  assert.ok([a, c, pending].every(p => !p.panel.isConnected && p.instEl.paused && p.vocalsEl.paused), 'both tracks of every hidden active audition stop');
+  rejectPlay(Error('late preview rejection'));
+  await Promise.resolve();
+  assert.deepEqual(pending.notices, [], 'retired preview does not show a spurious playback error');
+  assert.equal(paused.panel.isConnected, true, 'already-paused preview does not interfere');
+  assert.deepEqual(f.commands, [true], 'no extra transport command or pause of the live song');
+});
+
+test('visible auditions and already-playing updates retain their behavior until a fresh hidden start', () => {
+  const f = hiddenPreviewFixture(), a = f.add();
+  f.applied({ playing: true, generation: 2 });
+  assert.ok(a.panel.isConnected && !a.instEl.paused && !a.vocalsEl.paused);
+  f.go('general');
+  f.applied({ playing: true, sourceTime: 2, generation: 3 });
+  assert.ok(a.panel.isConnected && !a.instEl.paused && !a.vocalsEl.paused, 'ordinary continuing playback is not a new start');
+  f.applied({ playing: false, generation: 4 });
+  assert.ok(a.panel.isConnected && !a.instEl.paused && !a.vocalsEl.paused);
+  f.applied({ playing: true, generation: 5 });
+  assert.ok(!a.panel.isConnected && a.instEl.paused && a.vocalsEl.paused);
+});
+
 test('列表：伴奏失敗就收掉進度與取消鍵，不搶別處焦點', () => {
   const f = fixture('list');
   const previous = f.document.activeElement;

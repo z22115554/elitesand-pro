@@ -110,3 +110,182 @@ test('explicit panel URL pin wins without becoming the saved preference', () => 
   assert.equal(config.location.href, panel + '&lang=ja');
   assert.equal(storage.size, 0);
 });
+
+
+const closeFields = ['title', 'description', 'cancel', 'to-tray', 'quit'];
+const closeDefaults = Object.fromEntries(closeFields.map((field) => {
+  const markup = read('public/index.html').match(new RegExp('id="electron-close-' + field + '"[^>]*>([^<]+)<'));
+  assert.ok(markup, 'close panel text source must be in the installed markup: ' + field);
+  return [field, markup[1]];
+}));
+const chromeSource = read('public/js/electron-shell-chrome.js');
+const autoSource = read('public/js/i18n-auto.js');
+
+function closePanel(initial, { useI18n = true } = {}) {
+  const events = () => {
+    const handlers = {};
+    return {
+      addEventListener(type, handler) { (handlers[type] || (handlers[type] = [])).push(handler); },
+      fire(type, event = {}) { for (const handler of handlers[type] || []) handler(event); },
+    };
+  };
+  const commands = [];
+  const mutations = [];
+  const document = { ...events(), readyState: 'loading' };
+  let observe, onCloseRequested, installing = false;
+  class Element {
+    constructor(id, value = '') {
+      Object.assign(this, events(), { id, dataset: {}, attributes: new Map(), hidden: false, open: false });
+      this.classList = { add() {}, toggle() {} };
+      this.textNode = { nodeType: 3, parentElement: this, nodeValue: value };
+    }
+    get textContent() { return this.textNode.nodeValue; }
+    set textContent(value) {
+      this.textNode = { nodeType: 3, parentElement: this, nodeValue: String(value) };
+      mutations.push({ type: 'childList', addedNodes: [this.textNode] });
+    }
+    getAttribute(key) { return this.attributes.get(key) ?? null; }
+    setAttribute(key, value) { this.attributes.set(key, String(value)); }
+    hasAttribute(key) { return this.attributes.has(key); }
+    matches(selector) { return this === document.body && selector === '[data-i18n-auto]'; }
+    closest(selector) { return selector === '[data-i18n-auto]' ? document.body : null; }
+    querySelectorAll(selector) { return selector === '*' ? Object.values(elements) : []; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    focus() { document.activeElement = this; }
+  }
+  const elements = Object.fromEntries(closeFields.map((field) => {
+    const id = 'electron-close-' + field;
+    return [id, new Element(id, closeDefaults[field])];
+  }));
+  for (const id of ['electron-close-modal', 'electron-window-close', 'electron-window-minimize', 'electron-window-maximize']) {
+    elements[id] = new Element(id);
+  }
+  const modal = elements['electron-close-modal'];
+  modal.hidden = true;
+  const selector = new Element('language-selection');
+  const storage = new Map([[key, initial]]);
+  Object.assign(document, {
+    body: new Element('body'),
+    documentElement: new Element('html'),
+    getElementById: (id) => elements[id] ?? null,
+    querySelectorAll(query) {
+      if (query === '[data-i18n-auto]') return [this.body];
+      if (query === '[data-i18n-locale]') return [selector];
+      return [];
+    },
+    createTreeWalker() {
+      const nodes = Object.values(elements).map((el) => el.textNode).filter((node) => node.nodeValue);
+      let i = 0;
+      return { nextNode: () => nodes[i++] };
+    },
+  });
+  const window = {
+    ...events(),
+    location: { href: panel, search: '?electronShell=1' },
+    navigator: { language: initial },
+    localStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+    dispatchEvent(event) { this.fire(event.type, event); },
+    ElitesandShell: {
+      windowControl(action) { commands.push('window:' + action); if (action === 'close') onCloseRequested(installing); },
+      onCloseRequested(handler) { onCloseRequested = handler; },
+      decideClose(action) { commands.push('decide:' + action); },
+    },
+  };
+  const context = vm.createContext({
+    window, document, URL, URLSearchParams, Event, NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { constructor(handler) { observe = handler; } observe() {} },
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options?.detail; } },
+  });
+  vm.runInContext(chromeSource, context);
+  if (useI18n) {
+    vm.runInContext(autoSource, context);
+    vm.runInContext(i18nSource, context);
+  }
+  // The HTML loads chrome in <head>. DOMContentLoaded first reaches the
+  // document's i18n handler, then the window's chrome handler.
+  document.fire('DOMContentLoaded');
+  window.fire('DOMContentLoaded');
+  const flush = () => {
+    while (mutations.length) {
+      const records = mutations.splice(0);
+      observe?.(records);
+    }
+  };
+  function press(field) { elements['electron-close-' + field].fire('click'); flush(); }
+  return {
+    window, document, modal, commands, press,
+    text: () => Object.fromEntries(closeFields.map((field) => [field, elements['electron-close-' + field].textContent])),
+    translatedDefaults: () => Object.fromEntries(closeFields.map((field) => [field, window.I18n.translate(closeDefaults[field])])),
+    changeLocale(next) { selector.value = next; selector.fire('change'); flush(); },
+    closeRequest(status = false) { installing = status; elements['electron-window-close'].fire('click'); flush(); },
+    trayHidden: () => elements['electron-close-to-tray'].hidden,
+    escape() {
+      let prevented = false;
+      modal.fire('keydown', { key: 'Escape', preventDefault() { prevented = true; } });
+      assert.equal(prevented, true);
+      flush();
+    },
+  };
+}
+
+for (const [initial, chosen] of [
+  ['en', 'ja'], ['en', 'ko'], ['en', 'zh-CN'], ['en', 'zh-TW'],
+  ['ja', 'en'], ['ko', 'en'], ['zh-CN', 'en'], ['zh-TW', 'en'], ['en', 'en'],
+]) {
+  test('closing prompt uses the current locale: ' + initial + ' → ' + chosen, () => {
+    const h = closePanel(initial);
+    h.changeLocale(chosen);
+    assert.equal(h.window.I18n.current(), chosen);
+    const expected = h.translatedDefaults();
+    assert.deepEqual(h.text(), expected, 'closed dialog already follows the interface locale');
+    h.closeRequest();
+    assert.equal(h.modal.open, true);
+    assert.equal(h.modal.hidden, false);
+    assert.equal(h.document.activeElement.id, 'electron-close-cancel');
+    assert.equal(h.trayHidden(), false);
+    assert.deepEqual(h.text(), expected, 'opening must not restore the language from launch');
+    h.escape();
+    assert.equal(h.modal.open, false);
+    assert.equal(h.modal.hidden, true);
+    h.closeRequest();
+    assert.deepEqual(h.text(), expected, 'reopening uses the same deliberate locale');
+    h.press('cancel');
+    assert.deepEqual(h.commands, ['window:close', 'decide:cancel', 'window:close', 'decide:cancel']);
+  });
+}
+
+test('installer warnings retain their confirmed/unknown text and normal close again uses the active locale', () => {
+  const h = closePanel('en');
+  h.changeLocale('ja');
+  const t = h.window.I18n.t;
+  for (const [mode, warning] of [[true, 'aiInstall.quitWarning'], ['unknown', 'aiInstall.quitUnknown']]) {
+    h.closeRequest(mode);
+    assert.equal(h.trayHidden(), mode);
+    assert.equal(h.text().description, t(warning));
+    assert.equal(h.text().cancel, t('aiInstall.keepInstalling'));
+    assert.equal(h.text().quit, t('aiInstall.quitAnyway'));
+    assert.equal(h.document.activeElement.id, 'electron-close-cancel');
+    h.press('cancel');
+    assert.equal(h.modal.hidden, true);
+  }
+  h.closeRequest(false);
+  assert.equal(h.trayHidden(), false);
+  assert.deepEqual(h.text(), h.translatedDefaults());
+  h.press('to-tray');
+  h.closeRequest(false);
+  h.press('quit');
+  assert.deepEqual(h.commands, [
+    'window:close', 'decide:cancel', 'window:close', 'decide:cancel',
+    'window:close', 'decide:tray', 'window:close', 'decide:quit',
+  ]);
+  assert.equal(h.modal.hidden, true);
+});
+
+test('without the translation helper the normal dialog retains the installed fallback text', () => {
+  const h = closePanel('zh-TW', { useI18n: false });
+  h.closeRequest();
+  assert.deepEqual(h.text(), closeDefaults);
+  h.press('cancel');
+  assert.deepEqual(h.commands, ['window:close', 'decide:cancel']);
+});

@@ -22,7 +22,9 @@
     let track = null, playing = false, auto = false, manual = 'auto', mode = 'simple';
     let global = lib.create('singing'), talk = lib.create('speech'), sing = null;
     let slots = {a:tone(talk),b:tone(global)}, links = {talk:'',sing:''};
-    let songs = new Map(), listener, problem = '';
+    let songs = new Map(), listener, problem = '', writeIssue = null;
+    const noSpace = () => vx('scene.noSpace','儲存空間不足，音色變更只在這次有效。');
+    const saveFailed = () => vx('scene.saveFailed','混音設定未儲存到此裝置，變更只在本次有效。請檢查儲存空間與寫入權限。');
     function decode(text) {
       const o = JSON.parse(text);
       if (o?.version !== 1 || !modes.includes(o.mode) || typeof o.auto !== 'boolean' ||
@@ -68,7 +70,16 @@
         if (prior) storage?.setItem(key+'.good',prior);
         storage?.setItem(key,data);
         prior = data;
-      } catch { problem = ()=> vx('scene.noSpace','儲存空間不足，音色變更只在這次有效。'); }
+      } catch (error) {
+        return error?.name === 'QuotaExceededError' ? noSpace : saveFailed;
+      }
+    }
+    function saveChanges() {
+      // An exact match to the last durable settings is also a successful recovery.
+      const previous = writeIssue;
+      writeIssue = save() || null;
+      if (writeIssue) problem = writeIssue;
+      else if (previous && problem === previous) problem = '';
     }
     function role() { return !auto ? 'global' : manual !== 'auto' ? manual : playing ? 'sing' : 'talk'; }
     function scope() {
@@ -86,7 +97,7 @@
     function change(fn) {
       const before = scope();
       fn();
-      save();
+      saveChanges();
       listener?.(snapshot(), before !== scope());
     }
     function choices() {
@@ -125,7 +136,7 @@
         h.redo.length=0;
       }
       if (keys[0]!=='trial') {
-        save();
+        saveChanges();
         listener?.(snapshot(),previous!==scope());
       }
     }
@@ -182,13 +193,16 @@
         if (links.sing===id) sing=tone(slots[id]);
       });
     }
-    function update(profile, target = scope()) {
+    function update(profile, target = scope(), targetTrack = track) {
       const p = clean(profile);
+      // A history entry may be shown after playback has moved to another song.
+      // Only name the original song when its identity matches this edit.
+      const title=target.startsWith('song:') && targetTrack?.id===target.slice(5) ? targetTrack.title : '';
       const label=()=>({
         talk:vx('scene.talkPreset','講話音色'),
         sing:vx('scene.singPreset','唱歌音色'),
         global:vx('scene.globalPreset','全域音色')
-      }[target] || vx('scene.songPreset','單曲音色'));
+      }[target] || (title ? vx('scene.songPresetTitle','單曲「{title}」音色',{title}) : vx('scene.songPreset','單曲音色')));
       if (target.startsWith('song:') && !songs.has(target.slice(5))) return;
       edit([target],label,()=>{
         const changed=target==='sing' && !sameTone(sing || global,p);
@@ -232,6 +246,7 @@
         if (roles.includes(value)) change(()=>{auto=true;manual=value;});
       },
       subscribe(fn) { listener = fn; },
+      saveWarning: () => writeIssue ? writeIssue() : '',
       message() { const issue = problem; problem = ''; return issue ? issue() : ''; },
       mode(value) { if (modes.includes(value)) change(()=>{mode = value;}); },
       enable(value) { change(()=>{ auto = !!value; manual = 'auto'; }); },

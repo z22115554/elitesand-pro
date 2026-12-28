@@ -28,6 +28,7 @@ async function withSetlist(t) {
     const handlers = {};
     window.SocketClient = { init() {}, on(event, handler) { handlers[event] = handler; } };
     const track = (title) => ({ id: title, title, artist: 'Test', playing: true });
+    window.pushSnapshot = data => handlers['setlist:update'](data);
     window.pushSetlist = (past, playing) => handlers['setlist:update']({
       active: true, current: { ...track('Current'), playing }, songs: past.map(track), upcoming: [],
     });
@@ -130,4 +131,32 @@ test('極簡歌單：來源隱藏期間等待量測，顯示後只建立一份�
   await page.clock.runFor(650);
   assert.equal(await track.locator('.mb-seg').count(), 2);
   assert.equal(await track.evaluate((node) => node.classList.contains('is-moving')), true);
+});
+
+test('長歌單裁列保留現播、鄰近歌曲和標籤，不逐列觸發排版', { skip }, async (t) => {
+  const { page } = await withSetlist(t);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount').value;
+  const counts = {};
+  for (const [layout, selector] of [['terminal', '#term-list'], ['billboard', '#bb-list'], ['cards', '#cards-list']]) {
+    const before = await layouts();
+    const result = await page.evaluate(({ layout, selector }) => {
+      const tracks = Array.from({ length: 37 }, (_, i) => ({ id: String(i), title: 'Song ' + i, artist: 'Test' }));
+      window.pushSnapshot({ layout, active: true, songs: tracks.slice(0, 16), current: tracks[16], upcoming: tracks.slice(17) });
+      const box = document.querySelector(selector);
+      const titles = [...box.querySelectorAll('.t-line, .bb-name, .card-title')].map(el => el.textContent);
+      const labels = [...box.querySelectorAll('[data-group-label]')].map(el => el.dataset.group);
+      return { titles, labels, active: box.querySelector('.active').textContent, overflow: box.scrollHeight - box.clientHeight };
+    }, { layout, selector });
+    counts[layout] = await layouts() - before;
+    const n = result.titles.length;
+    assert.ok(n > 0 && n < 16);
+    const start = 16 - Math.floor(n / 2);
+    assert.deepEqual(result.titles, Array.from({ length: n }, (_, i) => 'Song ' + (start + i)));
+    assert.deepEqual(result.labels, [...(n > 1 ? ['done'] : []), ...(n > 2 ? ['wait'] : [])]);
+    assert.match(result.active, /Song 16/);
+    assert.equal(result.overflow, 0);
+  }
+  assert.ok(Object.values(counts).every(n => n < 15), JSON.stringify(counts));
 });

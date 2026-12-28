@@ -29,7 +29,7 @@ function candidateMetadata(item = {}) {
 /**
  * @returns {null | { ruleId, type, reason }} 命中的規則；沒命中回 null。
  */
-function findNeverPlayMatch(settings, item, now = Date.now()) {
+function findNeverPlayMatch(settings, item, now = Date.now(), { includeExpiry = false } = {}) {
   if (!settings || !item) return null;
   const videoId = String(item.videoId || '').trim();
   const meta = candidateMetadata(item);
@@ -41,7 +41,11 @@ function findNeverPlayMatch(settings, item, now = Date.now()) {
   }
   for (const metadata of probes) {
     const rule = TwitchRequestSettings.findBlacklistMatch(settings, { event: {}, videoId, metadata, phase: 'all', now });
-    if (rule && rule.type !== 'user') return { ruleId: rule.id, type: rule.type, reason: rule.reason || '' };
+    if (rule && rule.type !== 'user') {
+      const match = { ruleId: rule.id, type: rule.type, reason: rule.reason || '' };
+      if (includeExpiry && Number.isFinite(rule.expiresAt)) match.expiresAt = rule.expiresAt;
+      return match;
+    }
   }
   return null;
 }
