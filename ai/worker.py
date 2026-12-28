@@ -338,6 +338,34 @@ def _separate_mp3(sep, input_path, output_dir, timings):
         return names
 
 
+def _prefer_blocking_cuda_wait():
+    """讓單曲 worker 等 GPU 時休眠，保留既有 CUDA context 和使用者的排程選擇。"""
+    if sys.platform != "win32" or os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1"):
+        return False
+
+    try:
+        import ctypes
+        import torch
+
+        if torch.version.cuda != "12.4" or torch.cuda.is_initialized():
+            return False
+        # 在 PyTorch 建立 primary context 之前只指定等待方式，不建立或重設 context。
+        cu = ctypes.WinDLL("nvcuda.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        device = ctypes.c_int()
+        flags = ctypes.c_uint()
+        active = ctypes.c_int()
+        if cu.cuInit(0) or cu.cuDeviceGet(ctypes.byref(device), 0):
+            return False
+        if cu.cuDevicePrimaryCtxGetState(device, ctypes.byref(flags), ctypes.byref(active)):
+            return False
+        if active.value or flags.value:
+            return False
+        # CU_CTX_SCHED_BLOCKING_SYNC，僅此行程有效。設定被拒絕就沿用驅動預設。
+        return cu.cuDevicePrimaryCtxSetFlags_v2(device, 0x04) == 0
+    except (ImportError, OSError, AttributeError):
+        return False
+
+
 def _kim_cuda_context(sep, info):
     import importlib.util
 
@@ -455,6 +483,8 @@ def _run_real_job(job_id, params):
         if optimize:
             _prepare_separation_imports()
         use_kim_cuda = optimize and use_autocast and not params.get("forceCpu")
+        if use_kim_cuda:
+            _prefer_blocking_cuda_wait()
         lap("importS")
 
         # 2026-08-22：第一次真的分離某首歌時，Separator()/load_model() 會自己下載

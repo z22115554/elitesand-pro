@@ -20,6 +20,60 @@ ${script}`, path.join(__dirname, '..', 'ai', 'worker.py')], { input: '', encodin
   assert.equal(result.status, 0, result.stderr);
 }
 
+test('Kim 的 CUDA 等待只套用到新 worker 的預設 context，驅動不支援就略過', t => {
+  runWorkerCheck(t, `
+import ctypes, os
+from unittest.mock import Mock, patch
+torch = SimpleNamespace(version=SimpleNamespace(cuda="12.4"), cuda=SimpleNamespace(is_initialized=lambda: False))
+sys.modules["torch"] = torch
+os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+cu = Mock()
+cu.cuInit.return_value = 0
+def device(out, index):
+    assert index == 0
+    out._obj.value = 5
+    return 0
+def state(dev, flags, active):
+    assert dev.value == 5
+    flags._obj.value = requested
+    active._obj.value = in_use
+    return 0
+cu.cuDeviceGet.side_effect = device
+cu.cuDevicePrimaryCtxGetState.side_effect = state
+apply = cu.cuDevicePrimaryCtxSetFlags_v2
+apply.return_value = 0
+wait = worker._prefer_blocking_cuda_wait
+with patch.object(ctypes, "WinDLL", create=True, return_value=cu) as loader:
+    with patch.object(sys, "platform", "darwin"):
+        assert not wait()
+    with patch.object(sys, "platform", "win32"):
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES="-1"):
+            assert not wait()
+        with patch.object(torch.version, "cuda", None):
+            assert not wait()
+        with patch.object(torch.cuda, "is_initialized", lambda: True):
+            assert not wait()
+        loader.assert_not_called()
+        for requested, in_use in [(0, 1), (1, 0), (2, 0), (8, 0)]:
+            assert not wait()
+        requested = in_use = 0
+        for stage in ["cuInit", "cuDeviceGet", "cuDevicePrimaryCtxGetState"]:
+            with patch.object(cu, stage, return_value=1):
+                assert not wait()
+        apply.assert_not_called()
+        assert wait()
+        assert apply.call_count == 1
+        dev, value = apply.call_args.args
+        assert dev.value == 5 and value == 4
+        apply.return_value = 1
+        assert not wait()
+        apply.side_effect = AttributeError("legacy driver")
+        assert not wait()
+        loader.side_effect = OSError("driver missing")
+        assert not wait()
+`);
+});
+
 test('CUDA 僅映射指定的 Kim 權重，映射不支援可退回一般讀取，出錯也還原 torch.load', t => {
   runWorkerCheck(t, `
 import os, zipfile, tempfile
