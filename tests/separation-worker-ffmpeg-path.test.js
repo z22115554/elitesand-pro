@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { safeRemove } = require('../server/utils/safe-remove');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -59,7 +60,7 @@ test('new workers refresh FFmpeg after startup without interrupting the active j
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    safeRemove(root);
   });
   // App paths must be captured only after directing this isolated process to its throwaway profile.
   const { AISeparationSupervisor } = require('../server/services/ai-separation');

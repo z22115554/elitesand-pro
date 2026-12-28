@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { safeRemove } = require('../server/utils/safe-remove');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -18,7 +19,7 @@ function fixture(t) {
   const before = config.ffmpegPath;
   t.after(() => {
     config.ffmpegPath = before;
-    fs.rmSync(dir, { recursive: true, force: true });
+    safeRemove(dir);
   });
   fs.writeFileSync(executable, '', { mode: 0o755 });
   config.ffmpegPath = executable;

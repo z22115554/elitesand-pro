@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { safeRemove } = require('../server/utils/safe-remove');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -13,6 +14,9 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-ai-separation-'));
 for (const [name, dir] of Object.entries({ ELITESAND_DATA_DIR: 'data', ELITESAND_DOWNLOADS_DIR: 'downloads', ELITESAND_LOGS_DIR: 'logs' })) {
   process.env[name] = path.join(tmpRoot, dir);
 }
+
+process.env.ELITESAND_AI_DATA_DIR = process.env.ELITESAND_DATA_DIR;
+test.after(() => safeRemove(tmpRoot));
 
 const provider = require('../server/services/ai-runtime-provider');
 const trust = require('../server/services/python-package-trust');
@@ -148,7 +152,8 @@ test('Mac runtime 安裝：驗過雜湊→解壓→pip 用 Mac 鎖定清單→�
   const marker = JSON.parse(fs.readFileSync(provider.MARKER_FILE, 'utf8'));
   assert.equal(marker.pythonEmbedVersion, MAC_RUNTIME_ID);
   assert.ok(fs.existsSync(path.join(provider.PYTHON_DIR, 'bin', 'python3')));
-  fs.rmSync(provider.RUNTIME_DIR, { recursive: true, force: true });
+  assert.equal(path.dirname(provider.RUNTIME_DIR), process.env.ELITESAND_DATA_DIR);
+  assert.ok(safeRemove(provider.RUNTIME_DIR));
 });
 
 test('元件包：Windows 的大小與條件不變；Mac 只算 Python＋主模型＋FFmpeg，不裝 WebGPU', () => {

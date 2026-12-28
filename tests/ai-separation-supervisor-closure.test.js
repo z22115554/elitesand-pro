@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { safeRemove } = require('../server/utils/safe-remove');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
@@ -117,7 +118,7 @@ test('a Python supervisor exit fails only its active accompaniment and releases 
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    safeRemove(root);
   });
   supervisor.pythonExecutable = python;
   // No installed model, provider, external telemetry or actual GPU is necessary to exercise the true process transport.
