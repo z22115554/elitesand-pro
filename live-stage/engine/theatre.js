@@ -28,7 +28,6 @@ blackTex.minFilter=T.NearestFilter;blackTex.magFilter=T.NearestFilter;blackTex.g
 function texture(source){
  const o=new T.CanvasTexture(source);o.colorSpace=T.NoColorSpace;o.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return o
 }
-const HUD=texture(ctx.canvas);HUD.flipY=false;HUD.generateMipmaps=false;HUD.minFilter=T.LinearFilter;HUD.anisotropy=1;
 const env={pixel:[1/W,1/H],ratio,R:[1,0,0],U:[0,1,0],N:[0,0,1],eye:[0,0,0],
  coolTint:[0,0,0],hotTint:[0,0,0],zenith:[0,0,0],air:[0,0,0],haze:[0,0,0],rock:[0,0,0],sunlight:[0,0,0],
  skyMix:[0,0,0,0],skyBody:[0,0,0,0],groundMix:[0,0,0,0]};
@@ -92,7 +91,7 @@ const stageOutput=(()=>{
    // Remove dispose listeners while their original context is still current.
    // The shadow map is baked at construction and must be rendered again.
    releaseScenery();
-   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,enlargePass,sharpenPass,lowPicture,fullPicture,HUD,blackTex])item?.dispose();
+   for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,enlargePass,sharpenPass,lowPicture,fullPicture,blackTex])item?.dispose();
    player?.geometry.dispose();player?.material.dispose()
  }
  function onLost(e){
@@ -187,7 +186,7 @@ const stageOutput=(()=>{
    return true
  }
  bind(canvas);
- return {begin,holding,accept,failed,loading:on=>{fetching=on}}
+ return {begin,holding,accept,failed,get verifying(){return verify},loading:on=>{fetching=on}}
 })();
 function arrange(){
  world=track.world;
@@ -503,8 +502,8 @@ function illuminateSinger(material){
      }`);
  };
 }
-function render(t,a=camera(t),keyOnly=false){
- if(!frameLook?.talk)return renderStage(t,a,keyOnly);
+function render(t,a=camera(t),keyOnly=false,span=null){
+ if(!frameLook?.talk)return renderStage(t,a,keyOnly,span);
  // The venue runs on the chat clock, or holds still with fixed lights. The performer
  // texture and downstream captions still receive live input and song time every frame.
  const gains=scenery.userData.lampGains,saved=gains?.slice();
@@ -528,7 +527,7 @@ const lensPlanes=[0,0],flareShapeVec=[0,0,0];
 const noFlare={gain:0,col:[1,1,1],pos:[.5,.5]};
 const sweepFallbackCol=[1,.9,.72],sweepFallbackPos=[.5,.38];
 const bokehArgs={screenTex:image.texture,sceneDepth:image.depthTexture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0};
-const gradeArgs={screenTex:image.texture,flares:blur.texture,flaresWide:blackTex,hud:HUD,sceneDepth:image.depthTexture,
+const gradeArgs={screenTex:image.texture,flares:blur.texture,flaresWide:blackTex,sceneDepth:image.depthTexture,
  lampDisc:image.texture,planes:lensPlanes,aperture:0,focusDist:0,bokehBoost:0,lensTaps:16,grain:.006,studioWhite:0,mistGain:0,wideBloomGain:0,
  flareGain:0,flarePos:sweepFallbackPos,flareCol:sweepFallbackCol,flareShape:flareShapeVec,breakLevel:0};
 const enlargeArgs={screenTex:lowPicture.texture},sharpenArgs={screenTex:fullPicture.texture,sharpness:.45,grain:.006};
@@ -542,7 +541,19 @@ function fitQuality(){
  if(image.width!==w){image.samples=Math.min(full?4:2,renderer.capabilities.maxSamples);image.setSize(w,h);lowPicture.setSize(w,h)}
  return full
 }
-function renderStage(t,a,keyOnly){
+// Split shots and the studio stand only copy a strip of each camera. Keep
+// the original projection and full-sized targets. Allow room outside the
+// strip for both horizontal bloom gathers, bilinear taps, DOF and upscaling.
+function sceneStrip(span,aperture){
+ const bloomReach=3.23*(wide1Args.stepPx[0]+wide3Args.stepPx[0])*W;
+ const border=Math.max(bloomReach+48,5*aperture*H/720+16);
+ const scale=image.width/W;
+ const x=Math.max(0,Math.floor((span[0]-border)*scale));
+ const end=Math.min(image.width,Math.ceil((span[1]+border)*scale));
+ image.scissor.set(x,0,end-x,image.height);
+ image.scissorTest=true
+}
+function renderStage(t,a,keyOnly,span){
  const fullQuality=fitQuality();
  a=cameraInVenue(a,world.scene);
  const {yaw,elev,d,h,x,roll,y}=a;
@@ -580,13 +591,16 @@ function renderStage(t,a,keyOnly){
  lights.rim.color.set(gel||0xafd6ff);
  lights.key.color.set(frameLook?.light==='warm'?0xffbf83:frameLook?.light==='blue'?0xbddeff:0xffe1ae);
  if(frameLook?.light==='show')lights.rim.intensity+=.35+1.26*a.pulse;
- const singlePass=params.get('fps')==='60'&&LiveStages.has(world.scene);
+ const venue=LiveStages.has(world.scene),singlePass=params.get('fps')==='60'&&venue;
  // These venues close the whole view with their own cyclorama.
  const enclosed=world.scene==='tidal'||world.scene==='celestia';
- if(!singlePass||!enclosed){
+ // Live venues supply their own floor reflections. The procedural background
+ // used to sample an empty mirror, cleared at every camera change.
+ waterArgs.screenTex=venue?blackTex:mirror.texture;
+ if(!venue){
    renderer.setRenderTarget(mirror);renderer.setClearColor(0x000000,0);renderer.clear()
  }
- if(!LiveStages.has(world.scene)&&(env.groundMix[1]>.001||env.groundMix[2]>0)){
+ if(!venue&&(env.groundMix[1]>.001||env.groundMix[2]>0)){
     const bits=[lettering.round,lettering.tail,headline.mark,lettering.show].filter(Boolean),saved=bits.map(o=>o.visible);
     for(const o of bits)o.visible=false;
     environment.scale.y=-1;renderer.render(environment,lens);environment.scale.y=1;
@@ -596,18 +610,21 @@ function renderStage(t,a,keyOnly){
    const words=[lettering?.round,lettering?.tail,headline?.mark,lettering?.show].filter(Boolean);
    scenery.userData.mirrorPass(environment,lens,words)
  }
- renderer.setRenderTarget(image);
- // The indoor TIDAL truss has an open back. Keep the same dark cyclorama
- // as the venue preview instead of projecting an outdoor horizon above it.
  let backdrop;
- if(enclosed||world.scene==='noel'){ // noel closes the view with its own sky dome
-   renderer.setClearColor(0x030516,1);renderer.clear();renderer.setClearColor(0,0)
- }else{
-   renderer.clear();backdrop=water(image,waterArgs,singlePass)
+ try{
+   if(span)sceneStrip(span,a.aperture??3.7);
+   renderer.setRenderTarget(image);
+   // The indoor TIDAL truss has an open back. Keep the dark cyclorama.
+   if(enclosed||world.scene==='noel'){
+     renderer.setClearColor(0x030516,1);renderer.clear();renderer.setClearColor(0,0)
+   }else{
+     renderer.setClearColor(0,0);renderer.clear();backdrop=water(image,waterArgs,singlePass)
+   }
+   scenery.userData.studioWipe?.(lens,t,a);
+   renderer.render(environment,lens)
  }
- scenery.userData.studioWipe?.(lens,t,a);
- try{renderer.render(environment,lens)}
  finally{
+   if(span){image.scissorTest=false;image.scissor.set(0,0,image.width,image.height)}
    if(backdrop)backdrop.visible=false;
    cast.visible=savedCast
  }
@@ -653,10 +670,18 @@ function renderStage(t,a,keyOnly){
  gradeArgs.flareGain=sweepGain;gradeArgs.flarePos=sweepPos;gradeArgs.flareCol=sweepCol;
  gradeArgs.breakLevel=cue?.dark??0;
  gradeArgs.grain=fullQuality?.006:0;
- if(fullQuality)return grade(null,gradeArgs);
- grade(lowPicture,gradeArgs);
- enlargePass(fullPicture,enlargeArgs);
- sharpenPass(null,sharpenArgs);
+ if(!fullQuality){
+   grade(lowPicture,gradeArgs);
+   enlargePass(fullPicture,enlargeArgs)
+ }
+ const finish=fullQuality?grade:sharpenPass,args=fullQuality?gradeArgs:sharpenArgs;
+ if(!span)return finish(null,args);
+ // Only the final output has no further filter footprint. Give the 2D
+ // compositor one neighbouring pixel at each edge for a scaled last column.
+ const left=Math.max(0,span[0]-1),right=Math.min(W,span[1]+1);
+ renderer.setScissor(left,0,right-left,H);renderer.setScissorTest(true);
+ try{finish(null,args)}
+ finally{renderer.setScissorTest(false);renderer.setScissor(0,0,W,H)}
 }
 async function init(){
  const img=new Image();img.src=portrait;await img.decode();

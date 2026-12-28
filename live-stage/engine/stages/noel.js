@@ -1559,6 +1559,8 @@ LiveStages.add('noel',kit=>{
  })();
  glowGroup.add(flakes);
 
+ // These two vertex shaders add varyings but leave the geometry in place.
+ solid.userData.rigid=needles.userData.rigid=true;
  put(bake(yard));
  // Section energy comes straight from the cue, so scrubbing and a second camera agree.
  const energyOf=c=>{

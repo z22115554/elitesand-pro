@@ -284,3 +284,94 @@ test('rapid venue selections only build or report failure for the latest model r
   g.select('celestia');await g.settle('celestia');
   assert.deepEqual(g.builds,['celestia'], 'the current venue remains retryable');
 });
+
+test('single-camera flashes and dips keep the switch point, downstream levels and both preview feeds', () => {
+  const nop=()=>{}, frames=[], levels=[];
+  const paper=()=>({canvas:{}, save:nop, restore:nop, fillRect:nop, clearRect:nop,
+    beginPath:nop,closePath:nop,moveTo:nop,lineTo:nop,rect:nop,clip:nop,stroke:nop,
+    drawImage(source){this.canvas.id=source.id},
+    createRadialGradient:()=>({addColorStop:nop})});
+  const bus={mode:'auto',pg:0,pv:1,fade:0,level:0}, canvas={};
+  const env=vm.createContext({
+    window:{}, document:{addEventListener:nop}, $:()=>({getContext:paper}), paper, canvas,
+    W:1920,H:1080,rad:Math.PI/180,program60:true,view:'basic',bus,channels:[0,1],
+    layers:{preview:'raw',fx:[{}]},world:{scene:'tidal'},opts:{opacity:0},player:{material:{}},
+    plan:[{rig:{},end:5}],atShot:()=>0,dispatch:{},frameLook:null,camera:()=>({}),track:{phrases:[]},
+    programRig:id=>({id,h:2,x:0}),poseFor:r=>r,mixLevel:()=>bus.level,opacityOf:()=>0,planFrame:()=>({}),
+    FlyDesk:{state:{},adjust:p=>p,preview:p=>p,memoryFeed:nop,output:(_c,_t,_ps,_p,_look,f)=>levels.push(f)},
+    stageOutput:{accept:()=>true},prepareDSK:nop,updateWall:nop,updateScreens:nop,stageShow:nop,
+    render:(_t,p,_key,span)=>{canvas.id=p.id;frames.push([p.id,span&&Array.from(span)])},
+    wash:nop,paintLayers:nop,routeSubmix:nop,smooth:()=>0,clamp:x=>x,mix:(a,b,k)=>a+(b-a)*k
+  });
+  const api=vm.runInContext(read('mixer.js')+'\n;({redraw,pg,A,B,drawSplit1x3,drawStandWipe})',env);
+  env.previewDue=()=>true;
+  env.refreshMonitors=nop;
+  for(const [effect,f,id] of [['flash',.449,0],['flash',.45,1],['dip',.5,0],['dip',.501,1]]){
+    bus.transition=effect;bus.level=f;
+    for(const [view,mode] of [['basic','auto'],['pro','auto'],['basic','manual']]){
+      env.view=view;bus.mode=mode;frames.length=0;
+      api.redraw(1,1);
+      assert.equal(api.pg.canvas.id,id);
+      assert.equal(levels.at(-1),f);
+      assert.deepEqual(frames,view==='basic'&&mode==='auto'?[[id,null]]:[[0,null],[1,null]]);
+    }
+  }
+  bus.mode='auto';bus.transition='mix';bus.level=.5;frames.length=0;
+  api.redraw(1,1);
+  assert.deepEqual(frames,[[0,null],[1,null]], 'a dissolve still uses both current views');
+  bus.transition='wipe';
+  for(const [view,verifying] of [['basic',false],['basic',true],['pro',false]]){
+    env.view=view;env.stageOutput.verifying=verifying;frames.length=0;
+    api.redraw(1,1);
+    assert.deepEqual(frames,view==='basic'&&!verifying?
+      [[0,[741,1920]],[1,[0,1179]]]:[[0,null],[1,null]]);
+  }
+  frames.length=0;
+  api.drawSplit1x3(1,{splitRigs:[{id:2},{id:1},{id:0}]},api.A,{});
+  assert.deepEqual(frames,[[2,[640,1280]],[1,[640,1280]],[0,[640,1280]]]);
+  for(const right of [false,true]){
+    frames.length=0;
+    api.drawStandWipe(1,{id:0},{id:1},.25,right);
+    const left=[0,480],rest=[480,1920];
+    assert.deepEqual(frames,[[0,right?left:rest],[1,right?rest:left]]);
+  }
+});
+
+test('real stage batches retain every instance and only fixed geometry uses native bounds', () => {
+  const env=vm.createContext({window:{},HazeWall:{clock:{value:0}}});
+  vm.runInContext(read('engine/three.js'),env);
+  const T=env.THREE=env.window.THREE;
+  const stages=vm.runInContext(read('engine/stages/stage.js')+'\n;LiveStages',env);
+  const root=new T.Group(), objects=[];
+  stages.add('fixture',k=>{
+    const box=new T.BoxGeometry(),size=k.V(1,1,1);
+    for(const x of [30,31])k.place(box,k.V(x,0,-5),size,k.Q(),0xffffff,1);
+    const wind=k.shader('void main(){}',{},{defines:{WIND:1}});
+    k.place(box,k.V(30,0,-5),size,k.Q(),0xffffff,wind);
+    k.glow(k.V(30,0,-5),5,0xffffff);
+  });
+  const set=stages.build('fixture',root,{getRenderTarget:()=>null,setRenderTarget(){},clear(){},render(){}});
+  root.traverse(o=>{if(o.isInstancedMesh)objects.push(o)});
+  const fixed=objects.find(o=>o.userData.finish===1);
+  assert.equal(fixed.frustumCulled,true);
+  assert.equal(fixed.count,2);
+  assert.equal(objects.length,3);
+  assert.ok(objects.every(o=>o===fixed||!o.frustumCulled));
+  const lens=new T.PerspectiveCamera(45,16/9,.06,130);
+  const inView=x=>{
+    lens.position.x=x;lens.updateMatrixWorld();
+    return new T.Frustum().setFromProjectionMatrix(new T.Matrix4()
+      .multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)).intersectsObject(fixed);
+  };
+  assert.equal(inView(0),false);
+  assert.equal(inView(30),true);
+  assert.equal(inView(0),false);
+  assert.equal(fixed.count,2);
+  set.dispose();
+});
+
+test('the theatre and its post-processing scripts parse as browser scripts', () => {
+  for(const file of ['engine/theatre.js','engine/ocean.js','engine/stages/noel.js','engine/stages/celestia/celestia.js']){
+    new vm.Script(read(file),{filename:file});
+  }
+});

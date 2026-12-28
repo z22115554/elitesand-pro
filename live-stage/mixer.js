@@ -26,8 +26,8 @@ function blit(out,el,clear=true){
  if(clear)out.clearRect(0,0,width,height);
  out.drawImage(el,0,0,width,height)
 }
-function feedCamera(t,p,out,key=false){
- render(t,p,key);
+function feedCamera(t,p,out,key=false,span=null){
+ render(t,p,key,span);
  blit(out,canvas);if(!key)wash(out,p,t)
 }
 const wipeSkew=H*Math.tan(22*rad);
@@ -35,7 +35,7 @@ function wipePose(p,f,incoming){
  // Move the optical centre just far enough to clear the diagonal. This
  // keeps a close-up and a full shot from splicing into a single body.
  if(p.emptyStage)return p;
- const edge=mix(-wipeSkew-3,W+3,f)+(incoming?0:wipeSkew);
+ const edge=wipeEdge(f)+(incoming?0:wipeSkew);
  const sign=incoming?-1:1;
  const margin=Math.min(.34,.282/p.h+.017);
  const delta=margin+sign*(edge/W-(1+p.x)*.5);
@@ -43,7 +43,7 @@ function wipePose(p,f,incoming){
  return {...p,x:p.x+sign*2*shift}
 }
 function mixCameras(c,effect,f,postDip=false){
- c.save();blit(c,A.canvas);
+ c.save();blit(c,cutToNext(effect,f)?B.canvas:A.canvas);
  if(f>0){
    if(effect==='glyph'){
      blit(matte,B.canvas);
@@ -52,16 +52,11 @@ function mixCameras(c,effect,f,postDip=false){
      matte.restore();blit(c,matte.canvas,false)
    }
    if(effect==='mix'){c.globalAlpha=f;blit(c,B.canvas,false)}
-   if(effect==='flash'){
-     // Crisp concert optical flash: cut cleanly from A to B at peak (f=0.45); post-DSK veil handles full-frame bloom
-     if(f>=.45)blit(c,B.canvas)
-   }
-   if(effect==='dip'){
-     if(f>.5)blit(c,B.canvas);
-     if(!postDip){c.globalAlpha=1-Math.abs(2*f-1);c.fillStyle='#000';c.fillRect(0,0,W,H)}
+   if(effect==='dip'&&!postDip){
+     c.globalAlpha=1-Math.abs(2*f-1);c.fillStyle='#000';c.fillRect(0,0,W,H)
    }
    if(effect==='wipe'){
-     const skew=wipeSkew,x=mix(-skew-3,W+3,f);
+     const skew=wipeSkew,x=wipeEdge(f);
      c.save();
      c.beginPath();c.moveTo(0,0);c.lineTo(x+skew,0);c.lineTo(x,H);c.lineTo(0,H);c.closePath();
      c.clip();blit(c,B.canvas,false);c.restore();
@@ -76,6 +71,11 @@ function mixCameras(c,effect,f,postDip=false){
  }
  c.restore()
 }
+// The flash changes cameras at its peak, the dip just after its midpoint.
+function cutToNext(effect,f){
+ return effect==='flash'&&f>=.45||effect==='dip'&&f>.5
+}
+function wipeEdge(f){return mix(-wipeSkew-3,W+3,f)}
 function drawSplit1x3(t,shot,out,base){
  const colW=Math.floor(W/3),sx=Math.floor((W-colW)/2);
  const splitRigs=shot.splitRigs;
@@ -88,7 +88,7 @@ function drawSplit1x3(t,shot,out,base){
      const rig=splitRigs[col];
      const p=poseFor(rig,t,base);
      // Same live input and timestamp in all three cameras, including the wings.
-     render(t,p,false);
+     render(t,p,false,[sx,sx+colW]);
      const dx=col===2?colW*2:col*colW;
      const dw=col===2?W-colW*2:colW;
      out.drawImage(canvas,sx,0,colW,H,dx,0,dw,H);
@@ -128,9 +128,10 @@ function studioObjectWipe(t,base,program){
  return true
 }
 function drawStandWipe(t,program,alternative,x,right){
- feedCamera(t,{...program,studioWipeX:x},A);
- feedCamera(t,{...alternative,studioWipeX:x},B);
  const split=Math.round(W*clamp(x));
+ const leftPart=[0,split],rightPart=[split,W];
+ feedCamera(t,{...program,studioWipeX:x},A,false,right?leftPart:rightPart);
+ feedCamera(t,{...alternative,studioWipeX:x},B,false,right?rightPart:leftPart);
  A.save();A.beginPath();
  if(right)A.rect(split,0,W-split,H);
  else A.rect(0,0,split,H);
@@ -241,7 +242,6 @@ function redraw(t,now,still=null){
  const auxOnly=layers.auxPV==='me'||layers.auxPV==='still'&&hasStill;
  const standby=layers.preview==='raw'||layers.preview==='full'||layers.preview==='rehearse'||
    layers.preview==='still'&&!hasStill||layers.preview==='next'&&(bus.mode!=='auto'||!previewShot||dispatch.next);
- const needsB=program60?level>0||monitor&&(standby||thumbnailVisible()):pro||(!rescue&&bus.level>0);
  const composite=program60&&!still&&!bus.frozen?cleanFeed:mixScratch;
  const customKey=manual&&(layers.fx[0].src==='media'||layers.fx[0].pin);
  const keyed=rescue||customKey||!poses[source]||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
@@ -264,18 +264,32 @@ function redraw(t,now,still=null){
  // Keep the scene's camera and lighting intent but omit the departed song
  // from the foreground and any stage surfaces carrying the same lyrics.
  if(muteUnloaded)frameLook={...frameLook,active:false,spatial:false,glyph:false};
+ // A flash or a dip shows one whole camera at a time. In the basic automatic
+ // view no monitor or M/E bus needs the hidden side. Keep the original level
+ // for the light veil, lyrics and downstream keys, even at the cut itself.
+ const simpleTransition=program60&&level>0&&!pro&&!manual&&!still&&
+   !move&&!useSplit1x3&&!pvShot?.split1x3&&!frameLook.glyph&&!FlyDesk.state.pending;
+ const oneSide=simpleTransition&&(dip||bus.transition==='flash');
+ // Scene recovery probes A before compositing. It must see a full frame
+ // even if the last sliver of this wipe misses every probe location.
+ const edge=simpleTransition&&wipe&&!stageOutput.verifying?wipeEdge(level):null;
+ const stripA=edge!==null&&edge>0?[Math.min(W,Math.floor(edge)),W]:null;
+ const stripB=edge!==null&&edge+wipeSkew<W?[0,Math.max(0,Math.ceil(edge+wipeSkew))]:null;
+ const needsB=program60?(!oneSide&&level>0)||monitor&&(standby||thumbnailVisible()):pro||(!rescue&&bus.level>0);
  const holdLyrics=muteTalk||muteUnloaded||directed&&(activeShot?.specialMove==='beamOnly'||
    wipe&&track.phrases.some(p=>p.start>t&&p.start<=t+.16));
  if(program60&&!still&&!holdLyrics)prepareDSK(t,level>.5?next:pgm,frameLook);
  updateWall(t,poses);
  updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0));
  stageShow(t,poses,pgm,keyed);
- if(useSplit1x3){
+ if(oneSide){
+   feedCamera(t,cutToNext(bus.transition,level)?next:pgm,A)
+ }else if(useSplit1x3){
    drawSplit1x3(t,activeShot,A,base);
  }else if(move){
    if(!drawCameraPair(t,base,pgm,move.pair))feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A)
  }else if(world.scene!=='studio'||incoming||manual||rescue||level||keyed||!studioObjectWipe(t,base,pgm)){
-   feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A);
+   feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A,false,stripA);
  }
  if(!still&&!stageOutput.accept(A.canvas))return false;
  if(needsB&&(!program60||!auxOnly||!pro&&!manual)){
@@ -286,13 +300,13 @@ function redraw(t,now,still=null){
    }
    if(program60&&manual&&pgm===next&&!pending&&!wipe&&!move&&!useSplit1x3)blit(B,A.canvas);
    else if(pvShot?.split1x3)drawSplit1x3(t,pvShot,B,base);
-   else feedCamera(t,wipe?wipePose(next,level,true):next,B);
+   else feedCamera(t,wipe?wipePose(next,level,true):next,B,false,stripB);
    frameLook=original
  }
  // Keep a requested rescue shot on air over M/E without changing the selected bus.
  if(pro||manual)routeSubmix(t,poses,monitor,needsB,talk||(!still&&rescue&&layers.auxPG==='me'));
  if(needsB)FlyDesk.memoryFeed(t,poses);
- mixCameras(composite,frameLook.glyph?'glyph':bus.transition,level,dip);
+ mixCameras(composite,frameLook.glyph?'glyph':bus.transition,oneSide?0:level,dip);
  if(keyed>0&&keyAlpha>0){
    const p=poses[source];
    feedCamera(t,p,keyFill,true);

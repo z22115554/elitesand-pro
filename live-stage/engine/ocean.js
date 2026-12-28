@@ -214,7 +214,7 @@ void main(){
  }
  frag=vec4(sum/weights,1.);
 }`;
-const gradeF=`in vec2 uv;out vec4 frag;uniform sampler2D flares,flaresWide,hud,sceneDepth,lampDisc;
+const gradeF=`in vec2 uv;out vec4 frag;uniform sampler2D flares,flaresWide,sceneDepth,lampDisc;
 uniform vec2 planes,flarePos;
 uniform vec3 flareCol,flareShape;
 uniform float breakLevel;
@@ -340,7 +340,6 @@ void main(){
  col=pow(max(col,vec3(0.)),vec3(1.04,1.04,1.01));
  float luma=dot(col,vec3(.21,.72,.07));
  col=mix(vec3(luma),col,studioWhite<.5?1.045:1.015);
- vec4 layer=texture(hud,vec2(uv.x,1.-uv.y));col=mix(col,layer.rgb,layer.a);
  col+=(hash(uv/pixel+float(int(t*12.)))-.5)*grain;
  col+=ice()*.054*phase;
  // The programme bus owns fades. A finished or paused song still has a live singer.

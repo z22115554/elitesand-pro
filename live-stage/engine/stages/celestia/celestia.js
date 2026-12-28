@@ -223,7 +223,7 @@ LiveStages.add('celestia',k=>{
    const part=model[object][name],mesh=new T.InstancedMesh(part.geometry,material,poses.length);
    const colour=k.rgb(part.hex);
    poses.forEach((m,i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,colour)});
-   mesh.frustumCulled=false;mesh.userData.finish=-1;
+   mesh.userData.finish=-1;
    if(name.endsWith('*')){fineMeshes.push(mesh);mirrorHidden.push(mesh)}
    return mesh
  }

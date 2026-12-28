@@ -606,6 +606,8 @@ function build(name,root,renderer){
      cone.material.uniforms.strength.value=.20*drive*(c?.haze??1);
      faceMat.uniforms.pulse.value=drive;
      corona.material.uniforms.gain.value=score?.84*drive:.52*bankLevel+.32*drive;
+     cone.visible=cone.material.uniforms.strength.value!==0;
+     corona.visible=corona.material.uniforms.gain.value!==0;
      beamRec.power=.45*drive
    })
  }
@@ -718,6 +720,7 @@ function build(name,root,renderer){
       // Celestia is a bright gilded room, so its beams need less haze to read.
       const scatter=(ld?.hard&&pair?.47:front?.56:foam)*(name==='celestia'?.46:1);
       uniforms.strength.value=scatter*strengthNow*(c?.haze??1)*HazeWall.passes(origin,loc);
+      cone.visible=uniforms.strength.value!==0;
       beamRec.power=.45*strengthNow
    })
  }
@@ -801,7 +804,10 @@ function build(name,root,renderer){
  for(const {g,material,items,f} of batches.values()){
    const m=new T.InstancedMesh(g,material,items.length);m.userData.finish=typeof f==='number'?f:-1;
    items.forEach(([mx,col],i)=>{m.setMatrixAt(i,mx);m.setColorAt(i,col)});
-   m.frustumCulled=false;
+   // Only rigid scenery has reliable CPU bounds. Let Three test each whole
+   // batch per camera without rewriting instance buffers or touching sprites.
+   m.frustumCulled=material.userData.rigid===true||
+     (material.vertexShader===vertex&&!('WIND' in material.defines));
    if(f===flareMat||f===splash){m.renderOrder=f===flareMat?5:1}
    if(material.transparent||f===3||material.userData.skipBake)glowGroup.add(m);
    else studio.add(m)
