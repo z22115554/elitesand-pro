@@ -1071,15 +1071,15 @@
     updateJob(job, { stage: '正在檢查影片', messageKey: 'import.stage.inspectDetails' });
     throwIfImportCancelled(job);
     const allowLibraryHit = !job.restoreTrackId && !job.replaceTrackId && !job.isBatch && !job.twitchRequestId
-      && !job.requestedBy && !job.autoSeparate && !job.useAccount && !job.cookieBrowser;
+      && !job.requestedBy && !job.useAccount && !job.cookieBrowser;
     const response = await PinAuth.fetchWithPin('/api/youtube/inspect', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(youtubeRequestBody(job, allowLibraryHit ? { allowLibraryHit: true } : {})),
+      body: JSON.stringify(youtubeRequestBody(job, allowLibraryHit ? { allowLibraryHit: true, autoSeparate: job.autoSeparate } : {})),
     });
     const data = await response.json();
     if (response.ok && data.success && data.assessment) {
       if (allowLibraryHit && data.cachedTrack && !data.assessment.warning) {
-        job.localImport = { response, track: data.cachedTrack };
+        job.localImport = { response, track: data.cachedTrack, separationReady: data.separationReady === true };
       }
       return data.assessment;
     }
@@ -1629,6 +1629,8 @@
         } else {
           updateJob(job, { status: 'active', stage: '準備下載', messageKey: 'import.stage.checkPassed' });
           throwIfImportCancelled(job);
+          // 使用者已確認這次匯入，也勾了製作伴奏。用下載時間準備引擎，不等探測結果。
+          if (job.autoSeparate && !job.skipPlaylistInsert) void window.AiSeparation?.warmUpForImport?.();
           activeRequestIds.add(requestId);
           res = await PinAuth.fetchWithPin('/api/youtube', {
             method: 'POST',
@@ -1745,7 +1747,8 @@
             : 'import.placement.added';
           if (job.autoSeparate) {
             try {
-              await separateImportedTrack(job, data.track);
+              // 僅伺服器剛核對過的兩軌可略過製作。對時和練唱仍依照這次匯入的選擇執行。
+              if (!localImport?.separationReady) await separateImportedTrack(job, data.track);
               // 練唱音軌照歌詞時間切音符，勾了練唱就一定先對時
               if ((job.autoSync || job.practice) && window.AutoSync) {
                 updateJob(job, { postActionKey: 'import.autoSync.running', postActionVars: {} });

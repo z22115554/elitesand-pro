@@ -12,19 +12,28 @@
   // WebGPU——CUDA 能用時預熱只是白白讓隱藏視窗（含一整顆 WebGPU 推論 runtime）跟著
   // App 整場閒置待命；沒有 CUDA 才提早暖機，讓真正需要它的人不用乾等冷啟。
   let cudaAvailableCache = null;
+  let cudaProbe = null;
   async function isCudaAvailable() {
     if (cudaAvailableCache !== null) return cudaAvailableCache;
+    if (cudaProbe) return cudaProbe;
+    cudaProbe = probeCuda().finally(() => { cudaProbe = null; });
+    return cudaProbe;
+  }
+
+  async function probeCuda() {
     try {
       const response = await fetch('/api/ai-separation/cuda-status', {
         cache: 'no-store',
         headers: typeof AccessAuth !== 'undefined' ? AccessAuth.headers() : {},
+        signal: AbortSignal.timeout(16000),
       });
+      if (!response.ok) return false;
       const data = await response.json();
       cudaAvailableCache = data?.cudaAvailable === true;
     } catch (_) {
       // 探測不到就當作「不確定」，寧可預熱（維持舊行為）也不要讓真的沒有 CUDA
       // 的人因為這支端點打不到而永遠拿不到 WebGPU 暖機。
-      cudaAvailableCache = false;
+      return false; // 連線問題不寫入硬體快取，實際製作時可再查。
     }
     return cudaAvailableCache;
   }
@@ -96,6 +105,16 @@
     const status = await response.json();
     if (includeJobs) (status.jobs || []).forEach(ingest);
     return status;
+  }
+
+  // 只提前啟動既有的 Python 探測。此時不開安裝視窗、不載入模型、不啟動 WebGPU。
+  // 完成匯入後仍由 ensureReady 和伺服器派工流程檢查實際狀態。
+  async function warmUpForImport() {
+    if (cudaAvailableCache !== null || cudaProbe) return;
+    try {
+      const status = await getBundleStatus({ includeJobs: false });
+      if (status.available && !status.active) await isCudaAvailable();
+    } catch (_) { /* 預熱失敗不阻擋匯入 */ }
   }
 
   function enableWebgpuFallback() {
@@ -655,6 +674,7 @@
 
   window.AiSeparation = Object.freeze({
     ensureReady,
+    warmUpForImport,
     openProgress,
     installingText,
     subscribeInstall(listener) {

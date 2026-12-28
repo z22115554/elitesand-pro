@@ -465,12 +465,23 @@ router.post('/youtube/inspect', requirePin, async (req, res) => {
     const { allowLibraryHit, restoreTrackId, forceReplace, isBatch, twitchRequestId, requestedBy } = req.body;
     if (allowLibraryHit === true && !auth.useAccount && !auth.cookieBrowser &&
         !restoreTrackId && !forceReplace && !isBatch && !twitchRequestId && !requestedBy) {
-      const local = AudioProcessor.findLocalYouTubeTrack(url);
-      const cachedTrack = local && sanitizeTrack(local.track);
+      let local = AudioProcessor.findLocalYouTubeTrack(url);
+      let cachedTrack = local && sanitizeTrack(local.track);
+      let separationReady = false;
+      if (req.body.autoSeparate === true && cachedTrack?.separationStatus === 'done') {
+        const checked = cachedTrack;
+        const valid = await AudioProcessor.canReuseSeparation(checked);
+        // 讀標頭期間可能換檔、重新製作或修過歌詞，不把舊快照送回清單。
+        local = AudioProcessor.findLocalYouTubeTrack(url);
+        cachedTrack = local && sanitizeTrack(local.track);
+        separationReady = valid && cachedTrack?.separationStatus === 'done'
+          && cachedTrack.filename === checked.filename && cachedTrack.vocalsFile === checked.vocalsFile
+          && cachedTrack.instrumentalFile === checked.instrumentalFile;
+      }
       if (cachedTrack?.filename) {
         log.perf('youtube-cache', 0, { videoId: cachedTrack.id, hit: true });
         usageTelemetry.recordOutcome('import', true);
-        return res.json({ success: true, assessment: local.assessment, cachedTrack });
+        return res.json({ success: true, assessment: local.assessment, cachedTrack, ...(separationReady ? { separationReady } : {}) });
       }
     }
     const assessment = await AudioProcessor.inspectYouTube(url, { requestId: req.body.requestId, ...auth });

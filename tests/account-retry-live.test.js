@@ -359,6 +359,74 @@ test('明確允許時預檢可取同影片的本機音軌，其他情形仍照�
   assert.equal((await post()).assessment?.remote, true, '零長度檔案無法播放');
 });
 
+test('自動製作只沿用同一支影片的完整配對，缺檔、混版、替換中仍需重做', async (t) => {
+  const api = require('../server/routes/api');
+  const library = require('../server/services/library-store');
+  const audio = require('../server/services/webgpu-audio-admission');
+  const { downloadsDir } = require('../server/utils/app-paths');
+  const route = api.stack.find(item => item.route?.path === '/youtube/inspect').route;
+  const id = 'localStems1', url = 'https://www.youtube.com/watch?v=' + id;
+  const stem = 'pair-' + process.pid;
+  const filename = stem + '.mp3', vocalsFile = stem + '_(vocals)_vocals_mel_band_roformer.mp3';
+  const instrumentalFile = stem + '_(other)_vocals_mel_band_roformer.mp3';
+  const saved = { id, url, source: 'youtube', title: '模擬歌曲', duration: 180, filename,
+    vocalsFile, instrumentalFile, separationStatus: 'done' };
+  const wav = { vocalsFile: stem + '.webgpu-100.vocals.wav', instrumentalFile: stem + '.webgpu-100.instrumental.wav' };
+  const other = stem + '.webgpu-101.instrumental.wav';
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  for (const name of [filename, vocalsFile, instrumentalFile, other, ...Object.values(wav)]) {
+    const file = path.join(downloadsDir, name);
+    fs.writeFileSync(file, Buffer.alloc(64, 1), { flag: 'wx' });
+    t.after(() => fs.unlinkSync(file));
+  }
+  let current = saved, duration = 180, change;
+  t.mock.method(library, 'peekEntry', () => current);
+  t.mock.method(library, 'getEntry', () => ({ ...current }));
+  t.mock.method(AudioProcessor, 'inspectYouTube', async () => ({ remote: true }));
+  const reads = t.mock.method(audio, 'readAudioSeconds', async (file) => {
+    change?.();
+    return path.basename(file) === instrumentalFile ? duration : 180;
+  });
+  async function inspect(autoSeparate = true) {
+    const res = { json(data) { this.data = data; } };
+    await route.stack.at(-1).handle({ body: { url, allowLibraryHit: true, autoSeparate },
+      socket: { remoteAddress: '127.0.0.1' } }, res);
+    return res.data;
+  }
+  assert.equal((await inspect(false)).separationReady, undefined);
+  assert.equal(reads.mock.callCount(), 0);
+  assert.equal((await inspect()).separationReady, true);
+  for (const seconds of [undefined, 120, 180.5]) {
+    duration = seconds;
+    assert.equal((await inspect()).separationReady, undefined);
+  }
+  duration = 180;
+  current = { ...saved, ...wav };
+  assert.equal((await inspect()).separationReady, true);
+  for (const patch of [{ ...wav, instrumentalFile: other }, { vocalsFile: instrumentalFile },
+    { vocalsFile: 'missing.mp3' }, { separationStatus: 'failed' }, { separationStatus: 'processing' }]) {
+    current = { ...saved, ...patch };
+    const result = await inspect();
+    assert.equal(result.cachedTrack.id, id);
+    assert.equal(result.separationReady, undefined);
+  }
+  current = { ...saved, videoId: 'anotherSong' };
+  assert.equal((await inspect()).assessment.remote, true);
+  current = saved;
+  change = () => { current = { ...saved, separationStatus: 'processing' }; };
+  const changed = await inspect();
+  assert.equal(changed.separationReady, undefined);
+  assert.equal(changed.cachedTrack.separationStatus, 'processing');
+  current = saved;
+  change = null;
+  fs.utimesSync(path.join(downloadsDir, vocalsFile), 1, 1);
+  assert.equal((await inspect()).separationReady, undefined);
+  fs.truncateSync(path.join(downloadsDir, vocalsFile), 12);
+  assert.equal((await inspect()).separationReady, undefined);
+  fs.truncateSync(path.join(downloadsDir, vocalsFile));
+  assert.equal((await inspect()).separationReady, undefined);
+});
+
 test('三條 API 都要 PIN、本機、明確布林、單一來源；匿名失敗才回傳備援選項', async (t) => {
   const api = require('../server/routes/api');
   const pin = require('../server/middleware/require-pin');

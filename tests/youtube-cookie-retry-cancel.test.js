@@ -111,12 +111,51 @@ test('local import completes through the original queue without setup or a downl
   assert.equal(f.ctx.activeRequestIds.size,0);
 });
 
-test('local hits cannot revive cancelled requests or bypass restore, batch or processing',async()=>{
+test('only a confirmed download with auto-separation warms the engine, without delaying the download',async()=>{
+  for(const [opts,expected] of [[{autoSeparate:true,skipPlaylistInsert:false},1],
+    [{autoSeparate:true},0],[{skipPlaylistInsert:false},0]]) {
+    const f=fixture();
+    let warms=0;
+    f.ctx.window.AiSeparation={warmUpForImport(){warms++;return new Promise(()=>{});}};
+    const {result,initial}=await start(f,'inspect',opts);
+    assert.equal(warms,0);
+    initial.reply(true,passed);
+    await tick();
+    assert.equal(warms,expected);
+    assert.equal(f.args[1].route,'/api/youtube');
+    f.args[1].reply(false,{code:'IMPORT_CANCELLED'});
+    await result;
+  }
+});
+
+test('reusing verified stems still runs sync and practice, a status field alone cannot skip processing',async()=>{
+  for (const ready of [true,false,'true',undefined]) {
+    const f=fixture(), steps=[];
+    f.ctx.window.AiSeparation={warmUpForImport:()=>steps.push('warm')};
+    f.ctx.state={currentTrackIndex:0,playlist:[]};
+    f.ctx.SocketClient={sendWithCallback(name,rows,reply){
+      steps.push(name);
+      reply({ok:true,tracks:[{...rows[0],entryId:'added'}]});
+    }};
+    f.ctx.separateImportedTrack=async()=>steps.push('separate');
+    f.ctx.window.AutoSync={syncTrack:async()=>steps.push('sync')};
+    f.ctx.window.PracticePrep={prepare:async()=>steps.push('practice')};
+    const {result,initial}=await start(f,'inspect',{skipPlaylistInsert:false,autoSeparate:true,autoSync:true,practice:true});
+    assert.equal(initial.data.allowLibraryHit,true);
+    assert.equal(initial.data.autoSeparate,true);
+    initial.reply(true,{...passed,cachedTrack:{...success.track,separationStatus:'done'},separationReady:ready});
+    assert.equal((await result).id,'fixture');
+    assert.deepEqual(steps,['playlist:add',...(ready===true?[]:['separate']),'sync','practice']);
+    assert.equal(f.args.length,1);
+  }
+});
+
+test('local hits cannot revive cancelled requests or bypass restore, batch or viewer requests',async()=>{
   const f=fixture(), {result,initial}=await start(f,'inspect');
   await f.cancel();
   initial.reply(true,{...passed,cachedTrack:success.track});
   assert.equal((await result).code,'IMPORT_CANCELLED');
-  for(const opts of [{isBatch:true},{restoreTrackId:'r'},{replaceTrackId:'a'},{autoSeparate:true},{requestedBy:'viewer'}]){
+  for(const opts of [{isBatch:true},{restoreTrackId:'r'},{replaceTrackId:'a'},{isBatch:true,autoSeparate:true},{requestedBy:'viewer'}]){
     const flow=fixture(), job=await start(flow,'inspect',opts);
     assert.equal(job.initial.data.allowLibraryHit,undefined);
     job.initial.reply(true,{...passed,cachedTrack:success.track});

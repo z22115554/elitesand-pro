@@ -573,12 +573,16 @@ function takePrefetchedInfo(url, scope) {
   return cached.expiresAt > Date.now() ? cached.info : null;
 }
 
-function isUsableAudioFile(filename, outputDir) {
-  if (typeof filename !== 'string' || !filename || path.basename(filename) !== filename) return false;
+function usableAudioStat(filename, outputDir) {
+  if (typeof filename !== 'string' || !filename || path.basename(filename) !== filename) return null;
   try {
     const stat = fs.lstatSync(path.join(outputDir, filename));
-    return stat.isFile() && stat.size > 0;
-  } catch (_) { return false; }
+    return stat.isFile() && stat.size > 0 ? stat : null;
+  } catch (_) { return null; }
+}
+
+function isUsableAudioFile(filename, outputDir) {
+  return !!usableAudioStat(filename, outputDir);
 }
 
 class ImportCancelledError extends Error {
@@ -780,6 +784,35 @@ class AudioProcessor {
     const assessment = assessYouTubeImport({ ...entry, title: entry.originalName || entry.title, thumbnail: entry.cover });
     if (assessment.warning || assessYouTubeImport(entry).warning) return null;
     return { assessment, track: library.getEntry(id) };
+  }
+
+  // 只在同一影片再次自動匯入時沿用原先的兩軌。手動製作伴奏仍可強制重做。
+  static async canReuseSeparation(track) {
+    if (track.separationStatus !== 'done') return false;
+    const { filename, vocalsFile, instrumentalFile } = track;
+    const names = [filename, vocalsFile, instrumentalFile];
+    const stats = names.map(name => usableAudioStat(name, downloadsDir));
+    if (stats.some(stat => !stat) || stats.slice(1).some(stat => stat.mtimeMs < stats[0].mtimeMs)) return false;
+    // 兩個引擎都輸出等長同格式的雙軌。MP3 被截斷仍可能保有原始時長標頭。
+    if (stats[1].size !== stats[2].size) return false;
+    // 僅接受原檔對應的輸出配對。未識別的命名規則照常分離。
+    const base = path.parse(filename).name;
+    const kim = base.replace(/[<>:"/\\|?*]/g, '_').replace(/_+/g, '_').replace(/^[_. ]+|[_. ]+$/g, '');
+    const webgpu = base.replace(/[<>:"/\\|?*]/g, '_').slice(0, 200);
+    const kimPair = vocalsFile === `${kim}_(vocals)_vocals_mel_band_roformer.mp3`
+      && instrumentalFile === `${kim}_(other)_vocals_mel_band_roformer.mp3`;
+    const suffix = vocalsFile.slice(webgpu.length);
+    const webgpuPair = vocalsFile.startsWith(webgpu) && /^\.webgpu-\d+\.vocals\.wav$/.test(suffix)
+      && instrumentalFile === vocalsFile.replace(/\.vocals\.wav$/, '.instrumental.wav');
+    if (!kimPair && !webgpuPair) return false;
+    const { readAudioSeconds } = require('./webgpu-audio-admission');
+    const durations = await Promise.all(names.map(name => readAudioSeconds(path.join(downloadsDir, name))));
+    if (!durations.every(Number.isFinite) || Math.max(...durations) - Math.min(...durations) > 0.25) return false;
+    return names.every((name, i) => {
+      const latest = usableAudioStat(name, downloadsDir);
+      return latest && latest.ino === stats[i].ino && latest.ctimeMs === stats[i].ctimeMs
+        && latest.mtimeMs === stats[i].mtimeMs && latest.size === stats[i].size;
+    });
   }
 
   /**

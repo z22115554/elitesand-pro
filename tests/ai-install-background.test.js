@@ -36,6 +36,7 @@ function panel(server, storage = new Map()) {
     ErrorHandler: { showToast: (...args) => toasts.push(args) },
     SocketClient: { on: (event, handler) => sockets.set(event, handler) },
     fetch: async (url) => {
+      if (url === '/api/ai-separation/cuda-status') return server.probe();
       if (url.startsWith('/api/ai-separation/bundle-status')) {
         statusReads.push(url);
         const snapshot = { ...server.status };
@@ -66,6 +67,28 @@ function panel(server, storage = new Map()) {
     },
   };
 }
+
+test('匯入預熱僅在已安裝時探測一次，不開始安裝，不以失敗結果鎖死本次使用', async () => {
+  let probes = 0, installs = 0;
+  const server = { status: idle, post() { installs++; }, probe() {
+    probes++;
+    if (probes === 1) throw Error('temporary disconnection');
+    return response({ cudaAvailable: true });
+  }};
+  const p = panel(server);
+  await p.api.warmUpForImport();
+  server.status = { ...running, available: true };
+  await p.api.warmUpForImport();
+  assert.equal(probes, 0);
+  server.status = { ...idle, available: true, platform: 'win32' };
+  await p.api.warmUpForImport();
+  assert.equal(probes, 1);
+  await Promise.all([p.api.warmUpForImport(), p.api.warmUpForImport()]);
+  await p.api.warmUpForImport();
+  assert.equal(probes, 2);
+  assert.equal(installs, 0);
+  assert.equal(p.toasts.length, 0);
+});
 
 test('背景安裝讀精簡狀態，初次載入或主動查詢仍重建伴奏工作佇列', async () => {
   const job = { trackId: 'test-track', jobId: 'job-1', stage: 'queued', progress: 0, queuePosition: 1 };
