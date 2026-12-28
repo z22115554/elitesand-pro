@@ -26,7 +26,7 @@ const { getYtdlpCommand } = require('../utils/ytdlp-command');
 const ytdlpUpdater = require('./ytdlp-updater');
 const { PREFERRED_POT_PROVIDER } = require('./ytdlp-pot-provider-candidates');
 const ytdlpCaps = require('../utils/ytdlp-capabilities');
-const { publicResults, clearPublicResults } = require('./youtube-public-search');
+const { publicResults, publicSongs, clearPublicResults } = require('./youtube-public-search');
 const { prepareAudio, takeAudio } = require('./youtube-prepared-audio');
 
 const execFileAsync = promisify(execFile);
@@ -112,7 +112,7 @@ const YTDLP_SOURCE_FORMAT_PRINT = 'after_move:__ES_FORMAT__%(format_id)s|%(acode
 const YTDLP_ENV = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
 
 const YTDLP_COOKIE_BROWSERS = new Set(['edge', 'chrome', 'firefox', 'brave', 'chromium', 'opera', 'vivaldi']);
-const YTDLP_BASE_OPTS = { encoding: 'utf8', env: YTDLP_ENV, windowsHide: true };
+const YTDLP_BASE_OPTS = { encoding: 'utf8', env: YTDLP_ENV, windowsHide: true, isolateExtractorTemp: true };
 const activeImports = new Map();
 // Keep the most recent duplicate confirmation without leaving an unreferenced
 // file on disk or downloading it again when the user chooses Replace.
@@ -549,6 +549,67 @@ function getSearchInspection(videoId) {
   if (cached && cached.expiresAt > Date.now()) return cached.info;
   searchInspectionCache.delete(videoId);
   return null;
+}
+
+// A quick pick can arrive while yt-dlp is inspecting the first Music item.
+// Only share the inspected record, never a pending catalogue card. Keep the
+// wait outside runQueued so another job can use the second extractor slot.
+const activeMusicInspections = new Set();
+
+function trackMusicInspection(videoId, signal) {
+  const done = new AbortController();
+  const work = { videoId, done: done.signal, started: Date.now() };
+  function finish() {
+    if (!activeMusicInspections.delete(work)) return;
+    signal.removeEventListener('abort', finish);
+    done.abort();
+  }
+  activeMusicInspections.add(work);
+  signal.addEventListener('abort', finish, { once: true });
+  return finish;
+}
+
+async function inspectWithMusic(videoId, signal, inspect) {
+  const work = videoId && [...activeMusicInspections].find(item => item.videoId === videoId);
+  if (!work) return inspect(signal);
+  const backup = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, backup.signal]) : backup.signal;
+  let ready, resume, timer, publish;
+  const wait = new Promise(resolve => { resume = resolve; });
+  const available = () => {
+    ready = getSearchInspection(videoId);
+    if (ready) {
+      publish?.(ready);
+      backup.abort();
+    }
+    resume();
+  };
+  work.done.addEventListener('abort', available, { once: true });
+  signal?.addEventListener('abort', resume, { once: true });
+  try {
+    // Give a healthy lookup up to one second to finish. Never extend the
+    // grace period beyond four seconds from its start. Watch for a late
+    // winner even after the dedicated inspection starts.
+    const grace = Math.min(1000, 4000 - (Date.now() - work.started));
+    if (grace > 0) {
+      timer = setTimeout(resume, grace);
+      await wait;
+    }
+    throwIfCancelled(signal);
+    if (ready) return ready;
+    // On Windows the cancelled extractor may take seconds to close its
+    // pipes. Keep its queue slot until cleanup, but release the verified
+    // inspection to this caller immediately. The race observes both errors.
+    const shared = new Promise(resolve => { publish = resolve; });
+    return await Promise.race([shared, inspect(combined)]);
+  } catch (error) {
+    if (ready && !signal?.aborted && error?.code === 'IMPORT_CANCELLED') return ready;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    work.done.removeEventListener('abort', available);
+    signal?.removeEventListener('abort', resume);
+  }
 }
 
 function importCacheKey(id, scope) {
@@ -1581,7 +1642,12 @@ class AudioProcessor {
         let generalDone = false, generalError = null, musicError = null, musicDiscoveryDone = !includeMusic;
         let nextOffset = cached?.nextOffset ?? offset;
         const snapshot = () => ({
-          results: [...rows.values()].sort((a, b) => Number(b.source === 'youtube-music') - Number(a.source === 'youtube-music')).map(row => ({ ...row })), nextOffset,
+          // rows may already contain these IDs in general YouTube order.
+          // A promotion must keep Music's own order, including on cache hits.
+          results: [
+            ...Array.from(musicRows, id => rows.get(id)),
+            ...[...rows.values()].filter(row => !musicRows.has(row.videoId)),
+          ].map(row => ({ ...row })), nextOffset,
           musicPending: !musicDiscoveryDone && !timedOut,
           hasMore: nextOffset < YOUTUBE_SEARCH_FETCH_MAX && (!generalDone || !!generalError || generalFrontier >= fetchCount),
           timedOut,
@@ -1616,9 +1682,9 @@ class AudioProcessor {
           }
           if (previous && JSON.stringify(previous) === JSON.stringify(row)) return;
           rows.set(row.videoId, row);
-          options.onUpdate(snapshot());
+          return true;
         };
-        const acceptGeneral = (entry) => {
+        const addGeneral = (entry) => {
           if (closed || signal.aborted) return;
           generalEntriesSeen += 1;
           // The window is in source positions, not usable unique rows. An
@@ -1629,7 +1695,10 @@ class AudioProcessor {
           const rank = Number.isInteger(index) && index >= nextRank && index <= fetchCount ? index : nextRank;
           generalFrontier = rank;
           nextOffset = Math.max(nextOffset, generalFrontier);
-          accept(entry, rank);
+          return accept(entry, rank);
+        };
+        const acceptGeneral = entry => {
+          if (addGeneral(entry)) options.onUpdate(snapshot());
         };
         let onAbort;
         const aborted = new Promise(resolve => {
@@ -1641,31 +1710,52 @@ class AudioProcessor {
           try {
             const entries = await this._runYoutubeSearchStream(normalizedQuery, fetchCount, signal, acceptGeneral, params);
             // The streaming decoder returns the same entries it already emitted.
-            for (const entry of entries.slice(generalEntriesSeen)) acceptGeneral(entry);
+            // A public page is already in memory. Publish the first usable
+            // card immediately and combine the rest of that same page.
+            let first = true, changed = false;
+            for (const entry of entries.slice(generalEntriesSeen)) {
+              if (!addGeneral(entry)) continue;
+              if (first || !params.preferPublicPage) options.onUpdate(snapshot());
+              else changed = true;
+              first = false;
+            }
+            if (changed) options.onUpdate(snapshot());
           } catch (error) { generalError = error; }
           finally { generalDone = true; }
         })();
         const musicTask = includeMusic ? (async () => {
           try {
+            let published = false;
             const ids = await this._runYouTubeMusicSearchIds(normalizedQuery, pageSize, signal, (entries) => {
               if (closed || signal.aborted) return;
               musicDiscoveryDone = true;
-              for (const entry of entries.slice(0, pageSize)) accept(entry, 0, true);
-            });
+              // One catalogue response, one consistent set of Music titles.
+              for (const entry of entries.slice(0, pageSize)) {
+                if (!accept(entry, 0, true)) continue;
+                if (!params.preferPublicPage) options.onUpdate(snapshot());
+                published = true;
+              }
+              if (published && params.preferPublicPage) options.onUpdate(snapshot());
+            }, params.preferPublicPage);
             throwIfCancelled(signal);
             musicDiscoveryDone = true;
-            if (rows.size || !ids.length) options.onUpdate(snapshot());
+            if (!published && (rows.size || !ids.length)) options.onUpdate(snapshot());
             const selectedIds = ids.slice(0, pageSize);
             const selected = new Set(selectedIds);
+            const finishFirst = params.preferPublicPage && selectedIds.length
+              ? trackMusicInspection(selectedIds[0], signal) : null;
             const acceptEnriched = (entry) => {
               // The streaming reader returns its emitted rows again on close.
               // A replay must not refresh the lifetime of a prepared format.
               if (closed || signal.aborted || !selected.delete(entry?.id)) return;
               if (options.priority !== 'request-search') rememberSearchInspection(entry);
-              accept(entry);
+              finishFirst?.();
+              if (accept(entry)) options.onUpdate(snapshot());
             };
-            const entries = await this._enrichYouTubeIdsStream(selectedIds, signal, acceptEnriched);
-            for (const entry of entries) acceptEnriched(entry);
+            try {
+              const entries = await this._enrichYouTubeIdsStream(selectedIds, signal, acceptEnriched);
+              for (const entry of entries) acceptEnriched(entry);
+            } finally { finishFirst?.(); }
           } catch (error) { musicError = error; }
           finally {
             musicDiscoveryDone = true;
@@ -1775,8 +1865,16 @@ class AudioProcessor {
   // music.youtube.com/search 的「歌曲」區塊 → 依序的 videoId 陣列（只留真的單曲，且
   // 標題要對得上查詢——YT Music 對「歌手＋歌名」常回整個歌手熱門清單，不加濾會把
   // 「青花瓷／晴天」塞進「周杰倫 稻香」的前排）。
-  static async _runYouTubeMusicSearchIds(normalizedQuery, limit, signal, onEntries) {
+  static async _runYouTubeMusicSearchIds(normalizedQuery, limit, signal, onEntries, preferPublicPage = false) {
     throwIfCancelled(signal);
+    let entries = preferPublicPage ? await publicSongs(normalizedQuery, limit, signal) : [];
+    throwIfCancelled(signal);
+    if (!entries.length) entries = await this._extractMusicEntries(normalizedQuery, limit, signal);
+    throwIfCancelled(signal);
+    return this._selectMusicEntries(normalizedQuery, entries, onEntries);
+  }
+
+  static async _extractMusicEntries(normalizedQuery, limit, signal) {
     const url = `https://music.youtube.com/search?q=${encodeURIComponent(normalizedQuery)}#songs`;
     const args = [
       '--no-config', '--flat-playlist', '--dump-single-json',
@@ -1794,7 +1892,10 @@ class AudioProcessor {
     }
     let payload;
     try { payload = JSON.parse(String(stdout).trim()); } catch (_) { return []; }
-    const entries = Array.isArray(payload?.entries) ? payload.entries : [];
+    return Array.isArray(payload?.entries) ? payload.entries : [];
+  }
+
+  static _selectMusicEntries(normalizedQuery, entries, onEntries) {
     // 查詢 token：長度 >= 2 的片段（涵蓋中日單詞與英文），比對時忽略大小寫。
     const queryTokens = normalizedQuery.toLowerCase().split(/\s+/).filter((tok) => tok.length >= 2);
     const matched = [];
@@ -2126,14 +2227,14 @@ class AudioProcessor {
       const reuse = cached && cached.expiresAt > Date.now() && completeRequestInfo(cached.info);
       const searched = !scope && !request && getSearchInspection(videoId);
       throwIfCancelled(signal);
-      const info = (reuse && cached.info) || searched || await runLiveYouTube({ ...options, signal }, scope, async (session) => {
+      const inspect = (jobSignal) => runLiveYouTube({ ...options, signal: jobSignal }, scope, async (session) => {
         options.onStarted?.();
         // Music enrichment may have completed while both worker slots were busy.
         const ready = !scope && !request && getSearchInspection(videoId);
         if (ready) return ready;
         // Limit all attempts together. Viewer requests must not trigger an
         // updater or start an authenticated retry.
-        const inspectSignal = request ? AbortSignal.any([signal, AbortSignal.timeout(6000)].filter(Boolean)) : signal;
+        const inspectSignal = request ? AbortSignal.any([jobSignal, AbortSignal.timeout(6000)].filter(Boolean)) : jobSignal;
         const inspected = await this.getVideoInfo(url, inspectSignal, {
           prepareDownload: !scope && !request,
           cookieBrowser: options.cookieBrowser, allowNightly: !request && !options.cookieBrowser && !session.length,
@@ -2142,6 +2243,8 @@ class AudioProcessor {
         throwIfCancelled(inspectSignal);
         return inspected;
       });
+      const shareId = !scope && !request && !options.priority && !options.onStarted ? videoId : null;
+      const info = (reuse && cached.info) || searched || await inspectWithMusic(shareId, signal, inspect);
       throwIfCancelled(signal);
       if (!info) throw new Error('無法取得影片資訊');
       if (!reuse) rememberPrefetchedInfo(url, info, scope);
@@ -2188,7 +2291,7 @@ class AudioProcessor {
         '--progress', '--newline', '--progress-template', 'download:__ES_PROGRESS__%(progress._percent_str)s',
         ...(prepared ? ['--load-info-json', '-'] : ['--', url])];
       const started = Date.now();
-      const child = spawn(YTDLP_COMMAND, args, { env: YTDLP_ENV, windowsHide: true, stdio: [prepared ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+      const child = spawn(YTDLP_COMMAND, args, { env: YTDLP_ENV, windowsHide: true, isolateExtractorTemp: true, stdio: [prepared ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
       if (prepared) {
         // The child may close stdin early on cancellation or on an older CLI.
         // The existing exit handler owns cleanup and the normal URL retry.

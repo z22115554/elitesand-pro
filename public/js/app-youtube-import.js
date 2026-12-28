@@ -302,6 +302,16 @@
   const renderedSearchRows = new WeakMap();
   const searchRowFields = ['title', 'channel', 'duration', 'viewCount', 'metadataPending', 'thumbnail',
     'unavailable', 'liveStatus', 'isShort', 'isCompilation'];
+  function searchResultMeta(result) {
+    if (result.metadataPending && (!result.channel || !(result.duration > 0))) {
+      return t(youtubeSearchUi.complete ? 'youtubeSearch.metadataIncomplete' : 'youtubeSearch.metadataPending');
+    }
+    const parts = [result.channel || t('youtubeSearch.unknownChannel'),
+      result.duration > 0 ? formatDuration(result.duration) : t('youtubeSearch.unknownDuration')];
+    if (Number.isFinite(result.viewCount)) parts.push(t('youtubeSearch.views', { count: formatNumber(result.viewCount) }));
+    return parts.join(' · ');
+  }
+
   function renderYouTubeSearch(force = false, sourceChanged = false) {
     if (!dom.youtubeSearchStatus || !dom.youtubeSearchResults) return;
     dom.youtubeSearchStatus.textContent = youtubeSearchUi.key ? t(youtubeSearchUi.key, youtubeSearchUi.vars) : '';
@@ -358,10 +368,7 @@
       title.title = result.title;
       const meta = document.createElement('div');
       meta.className = 'youtube-search-meta';
-      const metaParts = [result.channel || t('youtubeSearch.unknownChannel')];
-      metaParts.push(result.duration > 0 ? formatDuration(result.duration) : t('youtubeSearch.unknownDuration'));
-      if (Number.isFinite(result.viewCount)) metaParts.push(t('youtubeSearch.views', { count: formatNumber(result.viewCount) }));
-      meta.textContent = result.metadataPending ? t(youtubeSearchUi.complete ? 'youtubeSearch.metadataIncomplete' : 'youtubeSearch.metadataPending') : metaParts.join(' · ');
+      meta.textContent = searchResultMeta(result);
       copy.append(title, meta);
       if (result.unavailable || result.isShort || result.isCompilation) {
         const badge = document.createElement('span');
@@ -407,9 +414,7 @@
   function updateSearchResultRow(row, result) {
     const title = row.querySelector('.youtube-search-title');
     title.textContent = result.title; title.title = result.title;
-    const meta = [result.channel || t('youtubeSearch.unknownChannel'), result.duration > 0 ? formatDuration(result.duration) : t('youtubeSearch.unknownDuration')];
-    if (Number.isFinite(result.viewCount)) meta.push(t('youtubeSearch.views', { count: formatNumber(result.viewCount) }));
-    row.querySelector('.youtube-search-meta').textContent = result.metadataPending ? t(youtubeSearchUi.complete ? 'youtubeSearch.metadataIncomplete' : 'youtubeSearch.metadataPending') : meta.join(' · ');
+    row.querySelector('.youtube-search-meta').textContent = searchResultMeta(result);
     const image = row.querySelector('img');
     if (image.getAttribute('src') !== result.thumbnail) {
       if (result.thumbnail) image.src = result.thumbnail;
@@ -996,6 +1001,7 @@
       url: job.url,
       requestId: job.requestId,
       isBatch: job.isBatch === true,
+      ...(job.autoSeparate && !job.skipPlaylistInsert ? { autoSeparate: true } : {}),
       // 音檔遺失補回：伺服器把下載結果掛回這一筆媒體庫紀錄（見 missing-audio-recovery.js）
       ...(job.restoreTrackId ? { restoreTrackId: job.restoreTrackId } : {}),
       ...extra,
@@ -2010,4 +2016,3 @@
     if (uploadingHint && !dom.dropZone.querySelector('#file-input')) uploadingHint.textContent = t('import.uploading');
   });
 })();
-

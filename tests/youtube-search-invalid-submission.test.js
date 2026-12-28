@@ -319,6 +319,11 @@ test('only a selectable Music title unlocks other versions, and a manual choice 
   assert.equal(await f.source(), 'youtube-music');
   assert.deepEqual(await f.visible(), ['music-only']);
   assert.equal(await f.available(), 1, 'do not wait for the per-video extractor');
+  const meta = f.tab.locator('[data-video-id="music-only"] .youtube-search-meta');
+  assert.equal(await meta.textContent(), f.localized['zh-TW']['youtubeSearch.metadataPending']);
+  await f.push(0, [{ ...music, channel: 'Artist A', duration: 206 }, general, generalTwo], { pending: false });
+  assert.equal(await meta.textContent(), 'Artist A · 206');
+  assert.equal(await f.available(), 1, 'a full duration does not require moving the button');
   await f.select('youtube');
   assert.equal(await f.source(), 'youtube');
   assert.equal(await f.available(), 2);

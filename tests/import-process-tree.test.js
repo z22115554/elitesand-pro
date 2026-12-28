@@ -158,3 +158,122 @@ test('shutdown rejects any late fallback which tries to spawn another subprocess
   await assert.rejects(promisify(manager.execFile)('late-metadata.exe', [], {}), { code: 'IMPORT_CANCELLED' });
   assert.equal(spawned, 0);
 });
+
+test('each Windows extractor owns only its unpacked runtime, even with simultaneous cancellations', async t => {
+  const root = workspace(t);
+  const target = path.join(root, '中文暫存');
+  fs.mkdirSync(target);
+  t.mock.method(os, 'tmpdir', () => target);
+  const initial = { Temp: 'ignored-case', tmp: 'ignored-case', PYTHONUTF8: '1', PATH: 'keep' };
+  const launches = [], kills = [];
+  const manager = createOwnedProcessManager({
+    platform: 'win32',
+    spawnImpl(_cmd, _args, opts) {
+      const child = Object.assign(new EventEmitter(), { pid: 94611 + launches.length });
+      launches.push({ child, opts });
+      return child;
+    },
+    execFileImpl(_cmd, _args, _opts, cb) { kills.push(cb); },
+  });
+  const settings = { env: initial, isolateExtractorTemp: true };
+  const a = manager.spawn('extractor.exe', [], settings);
+  const b = manager.spawn('extractor.exe', [], settings);
+  const roots = launches.map(({ opts }) => {
+    const env = opts.env;
+    assert.equal(env.TEMP, env.TMP);
+    assert.equal(path.dirname(env.TMP), fs.realpathSync.native(target));
+    assert.equal(opts.isolateExtractorTemp, undefined);
+    assert.equal(env.PYTHONUTF8, '1'); assert.equal(env.PATH, 'keep');
+    assert.equal(env.Temp, undefined); assert.equal(env.tmp, undefined);
+    fs.mkdirSync(path.join(env.TMP, '_MEI987654'));
+    fs.writeFileSync(path.join(env.TMP, '_MEI987654', 'fixture.bin'), 'fixture');
+    return env.TMP;
+  });
+  assert.notEqual(...roots);
+  assert.equal(initial.Temp, 'ignored-case');
+  assert.equal(initial.TEMP, undefined);
+  const sibling = path.join(target, '_MEI987654');
+  fs.mkdirSync(sibling);
+  void manager.terminate(a);
+  a.emit('close', 1);
+  assert(fs.existsSync(roots[0]));
+  kills[0](null);
+  await manager.waitForTermination(a);
+  assert(!fs.existsSync(roots[0]));
+  assert(fs.existsSync(roots[1]));
+  b.emit('close', 0);
+  await manager.waitForTermination(b);
+  assert(!fs.existsSync(roots[1]));
+  assert(fs.existsSync(sibling));
+  assert.equal(manager.activeCount(), 0);
+});
+
+test('private temp cleanup ignores a replaced root, other files, and non-extractor children', async t => {
+  const root = workspace(t);
+  t.mock.method(os, 'tmpdir', () => root);
+  const captured = [];
+  const spawnImpl = (_file, _args, opts) => {
+    captured.push(opts);
+    return new EventEmitter();
+  };
+  const manager = createOwnedProcessManager({ platform: 'win32', spawnImpl });
+  const settings = { isolateExtractorTemp: true };
+  const a = manager.spawn('extractor.exe', [], settings);
+  const first = captured[0].env.TMP;
+  fs.renameSync(first, first + '-old');
+  fs.mkdirSync(path.join(first, '_MEI123456'), { recursive: true });
+  a.emit('close');
+  await manager.waitForTermination(a);
+  assert(fs.existsSync(path.join(first, '_MEI123456')));
+  const b = manager.spawn('extractor.exe', [], settings);
+  const other = path.join(captured[1].env.TMP, 'keep.txt');
+  fs.writeFileSync(other, 'untouched');
+  b.emit('close');
+  await manager.waitForTermination(b);
+  assert.equal(fs.readFileSync(other, 'utf8'), 'untouched');
+  manager.spawn('ffmpeg', [], {}).emit('close');
+  const unix = createOwnedProcessManager({ platform: 'darwin', spawnImpl });
+  unix.spawn('extractor', [], settings).emit('close');
+  assert.equal(captured[2].env, undefined);
+  assert.equal(captured[3].env, undefined);
+});
+
+test('buffered extractor metadata also releases its private temp on error', async t => {
+  const root = workspace(t);
+  t.mock.method(os, 'tmpdir', () => root);
+  const manager = createOwnedProcessManager({
+    platform: 'win32',
+    spawnImpl(_cmd, _args, opts) {
+      fs.mkdirSync(path.join(opts.env.TMP, '_MEI9999'));
+      const child = Object.assign(new EventEmitter(), {stdout: new PassThrough(), stderr: new PassThrough()});
+      setImmediate(() => { child.emit('error', Object.assign(new Error('missing'), {code:'ENOENT'}));child.emit('close', 1); });
+      return child;
+    },
+  });
+  await assert.rejects(promisify(manager.execFile)('missing.exe', [], { isolateExtractorTemp:true }), { code:'ENOENT' });
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('a successful Windows tree exit releases its temp root even if pipes finish after shutdown', async t => {
+  const root = workspace(t);
+  t.mock.method(os, 'tmpdir', () => root);
+  const child = Object.assign(new EventEmitter(), { pid: 70568 });
+  let location, timeout;
+  const manager = createOwnedProcessManager({
+    platform:'win32',
+    spawnImpl(_file, _args, opts) {
+      location = opts.env.TMP;
+      fs.mkdirSync(path.join(location,'_MEI12345'));
+      return child;
+    },
+    execFileImpl(_file, _args, options, next) { timeout = options.timeout; next(null); },
+  });
+  manager.spawn('extractor.exe', [], { isolateExtractorTemp:true });
+  const [status] = await manager.shutdown();
+  assert.equal(timeout, 5000);
+  assert.equal(status.ok, true);
+  assert.equal(fs.existsSync(location), false);
+  child.emit('close', 1);
+  await manager.waitForTermination(child);
+  assert.equal(manager.activeCount(), 0);
+});

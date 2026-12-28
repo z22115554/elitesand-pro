@@ -234,3 +234,295 @@ test('an in-flight Music row can be inspected while its search continues, withou
   } finally { release(); }
   assert.ok(!JSON.stringify(await results).includes('googlevideo'));
 });
+
+function musicRow(id, title, type = 'MUSIC_VIDEO_TYPE_ATV', duration = '3:26') {
+  const watch = { videoId: id, watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: type } } };
+  const column = runs => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs } } });
+  return { musicResponsiveListItemRenderer: {
+    playlistItemData: { videoId: id },
+    flexColumns: [column([{ text: title, navigationEndpoint: { watchEndpoint: watch } }]),
+      column(['A', ' & ', 'B', ' • ', 'Album', ' • ', duration].map(text => ({ text })))],
+    overlay: { musicItemThumbnailOverlayRenderer: { content: {
+      musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint: { ...watch } } },
+    } } },
+  } };
+}
+function musicPage(items, title = 'Songs') {
+  const shelf = { musicShelfRenderer: { title: { runs: [{ text: title }] }, contents: items } };
+  const tab = { tabRenderer: { content: { sectionListRenderer: { contents: [shelf] } } } };
+  return Response.json({ contents: { tabbedSearchResultsRenderer: { tabs: [tab] } } });
+}
+
+test('desktop Music uses only song metadata, preserves IDs/order and matching, and still enriches choices', async t => {
+  const x = 'music000001', y = 'music000002', query = 'Artist Title';
+  const service = t.mock.method(global, 'fetch', async () => musicPage([
+    musicRow(x, 'Title'), musicRow(x, 'Title'), musicRow(y, 'Title (MV)', 'MUSIC_VIDEO_TYPE_OMV', '3:29'),
+    musicRow('music000003', 'Different song'),
+  ]));
+  const extract = t.mock.method(Audio, '_extractMusicEntries', async () => []);
+  t.mock.method(Audio, '_runYoutubeSearchStream', async () => []);
+  const enrich = t.mock.method(Audio, '_enrichYouTubeIdsStream', async (ids, signal, emit) => {
+    emit({ id: x, title: 'Full metadata', duration: 206, channel: 'Artist' });
+    return [];
+  });
+  const seen = [];
+  const result = await Audio.searchYouTube(query, { preferPublicPage: true, onUpdate: f => seen.push(f) });
+  assert.equal(service.mock.callCount(), 1);
+  const [url, opts] = service.mock.calls[0].arguments;
+  assert.equal(url, 'https://music.youtube.com/youtubei/v1/search?alt=json');
+  assert.equal(opts.credentials, 'omit');
+  assert.equal(opts.redirect, 'error');
+  assert.deepEqual(opts.headers, { 'Content-Type': 'application/json' });
+  const payload = JSON.parse(opts.body);
+  assert.equal(payload.query, query);
+  assert.equal(payload.context.client.clientName, 'WEB_REMIX');
+  assert.deepEqual(Object.keys(payload).sort(), ['context', 'params', 'query']);
+  assert.equal(extract.mock.callCount(), 0);
+  assert.deepEqual(enrich.mock.calls[0].arguments[0], [x, y]);
+  const first = seen.find(v => v.results.length).results[0];
+  assert.equal(first.channel, 'A & B');
+  assert.equal(first.duration, 206);
+  assert.equal(first.metadataPending, true);
+  assert.equal(first.source, 'youtube-music');
+  assert.equal(first.url, 'https://www.youtube.com/watch?v=' + x);
+  assert(!JSON.stringify(first).includes('watchEndpoint'));
+  assert.deepEqual(result.results.map(v => v.videoId), [x, y]);
+  assert.equal(result.results[0].metadataPending, false);
+  assert.equal(result.results[1].duration, 209);
+  assert.equal(calls.length, 0);
+  await Audio.searchYouTube(query, { preferPublicPage: true, onUpdate() {}, priority: 'request-search', signal: new AbortController().signal });
+  assert.equal(service.mock.callCount(), 1, 'viewer searches stay on the original route');
+  assert.equal(extract.mock.callCount(), 1);
+});
+
+test('unknown, mismatched, truncated or malformed Music responses fall back once, without leaking a partial card', async t => {
+  const item = () => musicRow('music000001', 'Song');
+  const wrong = item();
+  wrong.musicResponsiveListItemRenderer.playlistItemData.videoId = 'other000001';
+  const cases = [
+    () => musicPage([item()], 'Videos'),
+    () => musicPage([item(), wrong]),
+    () => musicPage([musicRow('music000001', 'Song', 'MUSIC_VIDEO_TYPE_UGC')]),
+    () => musicPage([musicRow('https://bad', 'Song')]),
+    () => musicPage([musicRow('music000001', 'Song', undefined, '1:79')]),
+    () => musicPage([{ musicResponsiveListItemRenderer: {} }]),
+    () => new Response('{', { headers: { 'Content-Type': 'application/json' } }),
+    () => new Response('x'.repeat(3 * 1024 * 1024 + 1), { headers: { 'Content-Type': 'application/json' } }),
+    () => new Response('<html>'),
+    () => { throw new DOMException('Timeout', 'TimeoutError'); },
+  ];
+  let i;
+  t.mock.method(global, 'fetch', async () => cases[i]());
+  const fallback = t.mock.method(Audio, '_extractMusicEntries', async () => [{ id, title: 'Song' }]);
+  for (i = 0; i < cases.length; ++i) {
+    const seen = [];
+    const selected = await Audio._runYouTubeMusicSearchIds('Song', 2, new AbortController().signal, rows => seen.push(rows), true);
+    assert.deepEqual(selected, [id]);
+    assert.equal(fallback.mock.callCount(), i + 1);
+    assert.deepEqual(seen, [[{ id, title: 'Song' }]]);
+  }
+});
+
+test('Music never repeats denied, rate-limited or cancelled requests with the extractor', async t => {
+  const controller = new AbortController();
+  let status;
+  t.mock.method(global, 'fetch', async (url, opts) => {
+    if (status) return new Response('', { status });
+    controller.abort();
+    opts.signal.throwIfAborted();
+  });
+  const fallback = t.mock.method(Audio, '_extractMusicEntries', async () => []);
+  const task = () => Audio._runYouTubeMusicSearchIds('Song', 2, controller.signal, undefined, true);
+  for (status of [401, 403, 429]) {
+    await assert.rejects(task(), { code: status === 429 ? 'YOUTUBE_RATE_LIMITED' : 'YOUTUBE_SEARCH_FAILED' });
+  }
+  status = 0;
+  await assert.rejects(task(), { code: 'IMPORT_CANCELLED' });
+  assert.equal(fallback.mock.callCount(), 0);
+});
+
+async function pendingMusic(t) {
+  const release = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  t.mock.method(Audio, '_runYoutubeSearchStream', async () => []);
+  t.mock.method(Audio, '_runYouTubeMusicSearchIds', async () => [id, 'second00001']);
+  t.mock.method(Audio, '_enrichYouTubeIdsStream', async (ids, signal, emit) => {
+    started.resolve({ signal, emit });
+    await release.promise;
+    return [];
+  });
+  const search = Audio.searchYouTube('pending metadata', { preferPublicPage: true, onUpdate() {} });
+  t.after(async () => { release.resolve(); await search; });
+  return { ...await started.promise, release: release.resolve };
+}
+
+test('an early pick shares the first validated Music inspection without consuming the other extractor slot', async t => {
+  const { emit } = await pendingMusic(t);
+  const attempt = Audio.inspectYouTube(watch);
+  const other = await Audio._runQueuedForTest(() => 'free');
+  assert.equal(other, 'free');
+  assert.equal(calls.length, 0);
+  emit(fixture);
+  const risk = await attempt;
+  assert.deepEqual(risk.warningTypes, ['non-music']);
+  assert.equal(calls.length, 0);
+  assert(!JSON.stringify(risk).includes('googlevideo'));
+});
+
+test('missing, incomplete and different Music details never stand in for a complete inspection', async t => {
+  for (const [label, entry] of [
+    ['no result', null], ['missing channel', { ...fixture, channel_id: '' }],
+    ['private video', { ...fixture, availability: 'private' }], ['live stream', { ...fixture, is_live: true }],
+    ['later video', { ...fixture, id: 'second00001' }],
+  ]) {
+    await t.test(label, async t => {
+      const { emit, release } = await pendingMusic(t);
+      const inspect = t.mock.method(Audio, 'getVideoInfo', async () => ({ ...fixture, categories: ['Music'] }));
+      const attempt = Audio.inspectYouTube(watch);
+      if (entry) emit(entry);
+      release();
+      await attempt;
+      assert.equal(inspect.mock.callCount(), 1);
+      assert.equal(inspect.mock.calls[0].arguments[0], watch);
+    });
+  }
+});
+
+test('cancelling a pick does not stop the active search or another subscriber', async t => {
+  const { emit, signal } = await pendingMusic(t);
+  const a = Audio.inspectYouTube(watch, { requestId: 'cancel-only-this-pick' });
+  const b = Audio.inspectYouTube(watch, { requestId: 'keep-other-pick' });
+  assert.equal(Audio.cancelImport('cancel-only-this-pick').ok, true);
+  await assert.rejects(a, { code: 'IMPORT_CANCELLED' });
+  assert(!signal.aborted);
+  emit(fixture);
+  await b;
+  assert.equal(calls.length, 0);
+});
+
+test('after the grace period a late valid result stops only the redundant inspection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { emit, signal } = await pendingMusic(t);
+  const backup = Promise.withResolvers();
+  t.mock.method(Audio, 'getVideoInfo', (url, signal) => new Promise((_resolve, reject) => {
+    backup.resolve(signal);
+    signal.addEventListener('abort', () => reject(Object.assign(new Error(), { code: 'IMPORT_CANCELLED' })));
+  }));
+  const pick = Audio.inspectYouTube(watch);
+  t.mock.timers.tick(1000);
+  const dedicated = await backup.promise;
+  assert(!dedicated.aborted);
+  emit(fixture);
+  const info = await pick;
+  assert.deepEqual(info.warningTypes, ['non-music']);
+  assert(dedicated.aborted);
+  assert(!signal.aborted);
+});
+
+test('a stalled enrichment cannot indefinitely delay the normal inspection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await pendingMusic(t);
+  const inspect = t.mock.method(Audio, 'getVideoInfo', async () => fixture);
+  const pick = Audio.inspectYouTube(watch);
+  t.mock.timers.tick(1000);
+  await pick;
+  assert.equal(inspect.mock.callCount(), 1);
+});
+
+test('never delay a different selection, browser-specific lookup or viewer request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { emit } = await pendingMusic(t);
+  const inspect = t.mock.method(Audio, 'getVideoInfo', async url => ({ ...fixture, id: Audio.extractVideoId(url) }));
+  const a = Audio.inspectYouTube(watch, { cookieBrowser: 'edge', requestId: 'browser' });
+  const b = Audio.inspectYouTube('https://www.youtube.com/watch?v=second00001');
+  const c = Audio.inspectYouTube(watch, { priority: 'request-info', accountRetry: false });
+  await Promise.all([a, b, c]);
+  assert.equal(inspect.mock.callCount(), 3);
+  emit(fixture);
+});
+
+test('general duplicates cannot reorder Music in any update or a completed cache hit', async t => {
+  const ids = ['album000001', 'album000002', 'video000003'];
+  const y = { id: 'other000001', title: 'Title outside Music' };
+  const cards = ids.map((id, i) => musicRow(id, 'Title ' + i));
+  t.mock.method(global, 'fetch', async () => musicPage(cards));
+  const find = t.mock.method(Audio, '_runYoutubeSearchStream', async () => [
+    { id: ids[2], title: 'Duplicate A', duration: 123 },
+    y,
+    { id: ids[1], title: 'Duplicate B', duration: 234 },
+  ]);
+  t.mock.method(Audio, '_enrichYouTubeIdsStream', async (_ids, _signal, emit) => {
+    emit({ id: ids[2], title: 'Full third', duration: 222 });
+    return [];
+  });
+  const updates = [];
+  const options = { preferPublicPage: true, onUpdate: snapshot => updates.push(snapshot) };
+  const result = await Audio.searchYouTube('Title', options);
+  const cached = await Audio.searchYouTube('Title', options);
+  assert.equal(find.mock.callCount(), 1);
+  const music = updates.filter(s => s.results.some(r => r.source === 'youtube-music'));
+  assert.ok(music.length > 0);
+  for (const s of [...music, result, cached]) {
+    assert.deepEqual(s.results.map(r => r.videoId), [...ids, y.id]);
+    assert.equal(s.nextOffset, 3);
+  }
+  assert.equal(music[0].results[1].duration, 234);
+  assert.equal(music[0].results[2].duration, 123);
+  assert.equal(result.results[2].duration, 222);
+  assert.equal(updates.length, 5, 'two page updates, Music titles, detail and completion');
+});
+
+
+test('only an unambiguous artist and title match can promote a Music audio track above a cover or MV', async t => {
+  function song(id, name, artist, type) {
+    const row = musicRow(id, name, type);
+    const details = row.musicResponsiveListItemRenderer.flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs;
+    details.splice(0, 3, { text: artist });
+    return row;
+  }
+  const rows = [
+    song('cover000001', 'BIRDS OF A FEATHER (Live)', 'Other'),
+    song('movie000001', 'BIRDS OF A FEATHER', 'Billie Eilish', 'MUSIC_VIDEO_TYPE_OMV'),
+    song('album000001', 'BIRDS OF A FEATHER', 'Billie Eilish'),
+  ];
+  t.mock.method(global, 'fetch', async () => musicPage(rows));
+  const { publicSongs } = require('../server/services/youtube-public-search');
+  const lookup = async query => (await publicSongs(query, 10)).map(row => row.id);
+  const album = ['album000001', 'cover000001', 'movie000001'];
+  const original = ['cover000001', 'movie000001', 'album000001'];
+  assert.deepEqual(await lookup('Billie Eilish  Birds of a Feather'), album);
+  assert.deepEqual(await lookup('ＢＩＲＤＳ of a feather / BILLIE EILISH'), album);
+  for (const q of ['Birds of a Feather', 'Billie', 'Billie Eilish Birds of a Feather Live', 'Other BIRDS OF A FEATHER (LIVE)']) {
+    assert.deepEqual(await lookup(q), original);
+  }
+  rows.push(song('album000002', 'BIRDS OF A FEATHER', 'Billie Eilish'));
+  assert.deepEqual(await lookup('Billie Eilish Birds of a Feather'), [...original, 'album000002']);
+});
+
+test('a verified Music pick can finish while Windows still drains the redundant extractor', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { emit } = await pendingMusic(t);
+  const started = Promise.withResolvers();
+  const drained = Promise.withResolvers();
+  t.mock.method(Audio, 'getVideoInfo', (_url, signal) => {
+    started.resolve(signal);
+    return drained.promise;
+  });
+  const pick = Audio.inspectYouTube(watch);
+  t.mock.timers.tick(1000);
+  const signal = await started.promise;
+  try {
+    emit(fixture);
+    const first = await Promise.race([pick, new Promise(resolve => setImmediate(() => resolve(null)))]);
+    assert.deepEqual(first?.warningTypes, ['non-music']);
+    assert.ok(signal.aborted);
+    let running = false;
+    const next = Audio._runQueuedForTest(() => { running = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(running, false, 'both real extractor slots are still occupied');
+    drained.reject(Object.assign(new Error(), { code: 'IMPORT_CANCELLED' }));
+    await next;
+  } finally {
+    drained.resolve(fixture);
+  }
+});

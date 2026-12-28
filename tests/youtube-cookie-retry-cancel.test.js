@@ -123,6 +123,7 @@ test('only a confirmed download with auto-separation warms the engine, without d
     await tick();
     assert.equal(warms,expected);
     assert.equal(f.args[1].route,'/api/youtube');
+    assert.equal(f.args[1].data.autoSeparate,expected ? true : undefined);
     f.args[1].reply(false,{code:'IMPORT_CANCELLED'});
     await result;
   }
