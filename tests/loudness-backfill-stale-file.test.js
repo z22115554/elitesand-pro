@@ -45,6 +45,35 @@ function fixture({ currentFilename = 'old.m4a', libraryFilename = 'old.m4a' } = 
   return { track, library, playState, saved, events, service, restore, finish: () => finish(-24) };
 }
 
+test('同檔只排一次量測，逐列回填，不跨輪重用，也不覆寫途中換檔或已取得的數值', async () => {
+  const { createLoudnessBackfill } = load('server/services/loudness-backfill.js', {});
+  const playlist = ['a', 'b', 'a', 'a', 'c', 'a', 'b'].map((id, i) =>
+    ({ id, filename: id + '.mp3', entryId: String(i) }));
+  const calls = [], saved = [], events = [];
+  const service = createLoudnessBackfill({
+    playState: { playlist }, audioExists: () => true,
+    measure: async file => {
+      calls.push(file);
+      if (file === 'b.mp3') throw new Error('fixture');
+      return file === 'a.mp3' ? -19 : -25;
+    },
+    updateLibraryMeta: id => saved.push(id),
+    persistState: () => events.push('save'), broadcastState: () => events.push('sync'),
+  });
+  const job = service.runOnce();
+  playlist[3].filename = 'new.mp3';
+  playlist[5].loudnessLufs = -11;
+  const result = await job;
+  assert.deepEqual([result.measured, result.skipped], [3, 4]);
+  assert.deepEqual(playlist.map(row => row.loudnessLufs), [-19, undefined, -19, undefined, -25, -11, undefined]);
+  assert.deepEqual(calls, ['a.mp3', 'b.mp3', 'c.mp3']);
+  assert.deepEqual(saved, ['a', 'c']);
+  assert.deepEqual(events, ['save', 'sync']);
+  delete playlist[0].loudnessLufs;
+  await service.runOnce();
+  assert.deepEqual(calls.slice(3), ['a.mp3', 'b.mp3', 'new.mp3']);
+});
+
 test('歌曲列在量測期間被重排複製時，量測跟著同一列；不碰換檔、重加或已有數值的列', async () => {
   for (const [changes, expected] of [
     [{ title: '改名' }, -24],

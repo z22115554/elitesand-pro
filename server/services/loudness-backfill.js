@@ -47,34 +47,43 @@ function createLoudnessBackfill({
     let skipped = 0;
     try {
       const originalPlaylist = playState.playlist;
+      // 只在這一輪合併相同檔案，原曲和伴奏仍各量一次。不要跨輪快取可能同名覆寫的檔案。
+      const byFile = new Map();
       for (const track of pendingTracks()) {
-        const filename = track.filename;
+        if (!byFile.has(track.filename)) byFile.set(track.filename, []);
+        byFile.get(track.filename).push(track);
+      }
+      for (const [filename, tracks] of byFile) {
+        const pending = track => track.filename === filename && typeof track.loudnessLufs !== 'number';
+        if (!tracks.some(pending)) { skipped += tracks.length; continue; }
         let lufs = null;
         try { lufs = await measure(filename); } catch (_) { lufs = null; }
-        if (typeof lufs !== 'number' || !Number.isFinite(lufs)) { skipped++; continue; }
-        // 補回音檔可能在量測期間就地換掉這一列；舊檔值不屬於新檔。
-        if (track.filename !== filename) { skipped++; continue; }
-        track.loudnessLufs = lufs;
-        // 拖曳排序會複製列；量測落在舊參照時，只補同一列、同一檔案且還沒量到的現值。
-        if (track.entryId && playState.playlist !== originalPlaylist) {
-          const row = playState.playlist?.find(item => item?.entryId === track.entryId);
-          if (row && row.id === track.id && row.filename === filename && typeof row.loudnessLufs !== 'number') {
-            row.loudnessLufs = lufs;
+        if (!Number.isFinite(lufs)) { skipped += tracks.length; continue; }
+        const updatedIds = new Set();
+        for (const track of tracks) {
+          // 等候期間可能補回了另一份檔案或已經有較新的量測。
+          if (!pending(track)) { skipped++; continue; }
+          track.loudnessLufs = lufs;
+          // 拖曳排序會複製列，只補同一列、同一檔案且還沒量到的現值。
+          if (track.entryId && playState.playlist !== originalPlaylist) {
+            const row = playState.playlist?.find(item => item?.entryId === track.entryId);
+            if (row && row.id === track.id && pending(row)) row.loudnessLufs = lufs;
+          }
+          measured++;
+          if (updatedIds.has(track.id)) continue;
+          updatedIds.add(track.id);
+          const current = playState.currentTrack;
+          if (current && current.id === track.id && (!current.filename || current.filename === filename)) {
+            current.loudnessLufs = lufs;
+          }
+          const libraryFilename = readLibraryFilename(track.id);
+          if (!libraryFilename || libraryFilename === filename) {
+            updateLibraryMeta(track.id, { loudnessLufs: lufs });
           }
         }
-        const current = playState.currentTrack;
-        // 同曲快照仍一起補；若同一 ID 已指向明確不同的檔案就保留新值。
-        if (current && current.id === track.id && (!current.filename || current.filename === filename)) {
-          current.loudnessLufs = lufs;
-        }
-        const libraryFilename = readLibraryFilename(track.id);
-        if (!libraryFilename || libraryFilename === filename) {
-          updateLibraryMeta(track.id, { loudnessLufs: lufs });
-        }
-        measured++;
       }
       if (measured > 0) {
-        logger.info(`響度回填完成: ${measured} 首（略過 ${skipped} 首）`);
+        logger.info(`響度回填完成: ${measured} 列（略過 ${skipped} 列）`);
         if (typeof persistState === 'function') persistState();
         if (typeof broadcastState === 'function') broadcastState();
       }
