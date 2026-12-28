@@ -344,6 +344,11 @@ router.post('/youtube', requirePin, async (req, res) => {
 
     if (auth.useAccount) usageTelemetry.recordFeature('youtube_account_backup');
     log.info(`處理 YouTube 連結: ${url}`);
+    if (req.body.autoSeparate === true && !restoreTrackId && process.platform === 'win32'
+        && require('../middleware/require-control-access').hasControlAccess(req)) {
+      // 下載不必等預載。這裡不送檔名或網址，建立伴奏仍由原本的分離佇列負責。
+      void require('../services/ai-separation').prepareForImport().catch(() => {});
+    }
     let result = await AudioProcessor.processYouTube(url, {
       priority: 'interactive',
       requestId: req.body.requestId,

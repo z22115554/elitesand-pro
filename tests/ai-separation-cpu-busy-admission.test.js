@@ -15,7 +15,7 @@ async function flushWire() {
   for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
 }
 
-function fixture({ cudaAvailable = false, busyRetryable = true } = {}) {
+function fixture({ cudaAvailable = false, busyRetryable = true, platform = 'linux' } = {}) {
   const tracks = new Map(['a', 'b', 'c'].map(id => [id, { id, filename: id + '.wav', duration: 90 }]));
   const packets = [], delivered = [], started = [], progress = [], telemetry = [], timers = new Map();
   let pythonWorker = null;
@@ -32,6 +32,9 @@ function fixture({ cudaAvailable = false, busyRetryable = true } = {}) {
         packets.push(message);
         Promise.resolve().then(() => {
           switch (message.method) {
+            case 'prepare':
+              reply({ id: message.id, result: { prepared: !message.params.release } });
+              break;
             case 'probe':
               reply({ id: message.id, result: { cudaAvailable } });
               break;
@@ -91,7 +94,7 @@ function fixture({ cudaAvailable = false, busyRetryable = true } = {}) {
       module, name => {
         assert.ok(Object.hasOwn(dep, name), name);
         return dep[name];
-      }, { env: {}, platform: 'linux' }, setTimeout, clearTimeout);
+      }, { env: {}, platform }, setTimeout, clearTimeout);
     return module.exports;
   }
   const { supervisor } = load(supervisorSource);
@@ -235,4 +238,37 @@ test('nonretryable BUSY, real worker errors, and CUDA retry cadence are unchange
   await cuda.tick(5000);
   assert.deepEqual(cuda.started.map(p => p.params.forceCpu), [false, false]);
   await cuda.finish();
+});
+
+test('only a pending Windows GPU job can request one import near completion and release it on dequeue', async () => {
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    for (const cudaAvailable of [true, false]) {
+      const f = fixture({ platform, cudaAvailable });
+      await f.start('a');
+      const { id } = f.started[0];
+      const notify = (progress, stage = 'inference') => f.deliverAgain({ id, event: 'progress', stage, progress });
+      const hints = () => f.packets.filter(q => q.method === 'prepare').map(q => q.params);
+      notify(0);
+      notify(0.5);
+      await f.start('b');
+      await f.start('c');
+      notify(0.8, 'load');
+      notify(0.1);
+      assert.deepEqual(hints(), []);
+      notify(0.9);
+      notify(1);
+      await flushWire();
+      const expected = platform === 'win32' && cudaAvailable ? [{ afterJob: id, release: false }] : [];
+      assert.deepEqual(hints(), expected);
+      assert.equal(f.jobs.cancelJobForTrack('b').state, 'queued');
+      assert.deepEqual(hints(), expected);
+      assert.equal(f.jobs.cancelJobForTrack('c').state, 'queued');
+      await flushWire();
+      if (expected.length) expected.push({ afterJob: id, release: true });
+      assert.deepEqual(hints(), expected);
+      await f.finish();
+      assert.equal(f.started.length, 1);
+      assert.equal(f.jobs.getActiveJobs().length, 0);
+    }
+  }
 });

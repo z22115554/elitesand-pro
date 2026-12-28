@@ -62,6 +62,45 @@ class KimCudaTests(unittest.TestCase):
         self.assertTrue(kernel.checked)
         self.assertIsNotNone(kernel.kernel)
 
+    @unittest.skipUnless(os.name == "nt", "uses the Windows NVRTC provided by PyTorch")
+    def test_native_points_match_every_value_in_both_layouts(self):
+        from contextlib import ExitStack
+        scale = 384**0.5
+        rng = torch.Generator(device="cuda").manual_seed(195)
+        with ExitStack() as stack, torch.no_grad(), torch.autocast("cuda"):
+            # The production model already owns CUDA tensors by this point.
+            # Establish the same current context before loading a driver module.
+            gain = torch.linspace(-1., 1., 384, device="cuda")
+            vectors = self.gpu._load_vectors(torch, stack)
+            self.assertIsNotNone(vectors)
+            bits = torch.arange(65536, dtype=torch.int32, device="cuda").short().view(torch.float16)
+            finite = torch.where(bits.isfinite(), bits, 0.)
+            for batch, length in ((60, 1101), (1101, 60)):
+                count = batch * length * 3 * 512
+                qkv = finite.repeat((count + 65535) // 65536)[:count].view(batch, length, 3, 8, 64)
+                angles = torch.linspace(-100., 100., length * 64, device="cuda").view(length, 64)
+                for part in (0, 1):
+                    q = qkv[:, :, part].transpose(1, 2)
+                    actual = vectors.rotate(q, angles.cos(), angles.sin())
+                    # Purely elementwise, so compare every row without a full-size
+                    # reference allocation competing with OBS.
+                    for i in range(0, batch, 32):
+                        expected = apply_rotary_emb(angles, q[i:i + 32]).contiguous()
+                        self.assert_identical(actual[i:i + 32], expected)
+                with self.assertRaises(ValueError):
+                    vectors.rotate(q[:1], angles.cos(), angles.sin())
+                del q, qkv, actual
+                x = torch.randn((batch, length, 384), generator=rng, device="cuda")
+                x[0, 0].zero_()
+                x[0, 1] *= 1e-16
+                d = x.norm(2, dim=-1, keepdim=True).clamp_min(1e-12)
+                ref = torch.nn.functional.normalize(x, dim=-1) * scale * gain
+                self.assert_identical(vectors.normalize(x, d, gain, scale, False), ref)
+                self.assert_identical(vectors.normalize(x, d, gain, scale, True), ref.half())
+                with self.assertRaises(ValueError):
+                    vectors.normalize(x, d[:1], gain, scale, False)
+                del x, d, ref
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -181,7 +181,7 @@ class AISeparationSupervisor {
     const proc = this.proc;
     const requestId = id || `${method}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const request = { id: requestId, method, params };
-    if (method === 'separate') {
+    if (method === 'separate' || method === 'prepare' || (method === 'probe' && (params.forJob || params.forImport))) {
       // This is internal spawn metadata, not a separation option supplied by callers.
       const env = supervisorEnv();
       const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
@@ -204,8 +204,14 @@ class AISeparationSupervisor {
     return this._send('hello', {});
   }
 
-  probe() {
-    return this._send('probe', {});
+  async prepare(afterJob, release = false) {
+    return this._send('prepare', afterJob ? { afterJob, release } : {});
+  }
+
+  probe({ forJob = false, forImport = false } = {}) {
+    // A status check alone must not leave an idle worker.
+    const hint = forJob ? { forJob: true } : (forImport ? { forImport: true } : {});
+    return this._send('probe', process.platform === 'win32' ? hint : {});
   }
 
   // separate() 不設逾時——真正跑分離時間長，靠 'progress' 事件證明活著；
@@ -294,9 +300,9 @@ const supervisor = new AISeparationSupervisor(aiRuntimeProvider.PYTHON_EXE);
 // 真正 dispatch 一個 job 時仍然呼叫 supervisor.probe() 拿新鮮結果，不用這個快取
 // ——那邊要的是「這一刻」的真相，這裡要的只是「大概要不要預熱」的粗略提示。
 let cudaAvailabilityProbe = null;
-function getCachedCudaAvailable() {
+function getCachedCudaAvailable({ forImport = false } = {}) {
   if (!cudaAvailabilityProbe) {
-    cudaAvailabilityProbe = supervisor.probe().then(
+    cudaAvailabilityProbe = supervisor.probe({ forImport }).then(
       // Mac 的 MPS 也算「Python GPU 可用」：可用時面板就不會去預熱 WebGPU 備援
       (probe) => probe?.cudaAvailable === true || probe?.mpsAvailable === true,
       () => false,
@@ -305,4 +311,18 @@ function getCachedCudaAvailable() {
   return cudaAvailabilityProbe;
 }
 
-module.exports = { AISeparationSupervisor, supervisor, resolveAiScriptDir, getCachedCudaAvailable };
+// 已確認的自動製作伴奏才提前載入套件。沒有引擎或記憶體餘裕時維持原本流程。
+async function prepareForImport() {
+  if (process.platform !== 'win32') return false;
+  const bundle = require('./ai-separation-bundle');
+  const status = bundle.getStatus();
+  if (!status.available || status.active || require('./ai-separation-jobs').getActiveJobs().length
+      || !(await getCachedCudaAvailable({ forImport: true }))) return false;
+  const current = bundle.getStatus();
+  if (!supervisor.isRunning() || !current.available || current.active
+      || require('./ai-separation-jobs').getActiveJobs().length) return false;
+  const result = await supervisor.prepare();
+  return result?.prepared === true;
+}
+
+module.exports = { AISeparationSupervisor, supervisor, resolveAiScriptDir, getCachedCudaAvailable, prepareForImport };

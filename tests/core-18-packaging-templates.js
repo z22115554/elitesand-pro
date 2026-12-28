@@ -672,6 +672,9 @@ test('server 端 require 的 public/js 檔案，必須全部在打包白名單�
     ok(/\$DirsToCopy = @\("server", "public", "ai"\)/.test(portable), 'portable staging 要複製 ai/（2026-08-30 打包版就是漏了它）：');
     ok(/Copy-Item.*AiSidecarSource.*tools.ai/.test(installer), 'installer 要把 sidecar 複製到 resources/tools/ai：');
     ok(/tools.ai.supervisor\.py/.test(installer), 'installer 產物檢查要把 supervisor.py 列為必要檔案：');
+    for (const script of ['kim_cpu.py', 'kim_cuda.py', 'kim_pointwise.py', 'kim_stream.py']) {
+      ok(installer.includes('tools\\ai\\' + script) && verify.includes("'" + script + "'"), '分離最佳化模組必須隨附並通過打包檢查 ' + script);
+    }
     ok(builderFiles.includes('!ai/**'), 'ai/ 不可進 app.asar，避免出現 python 讀不到的假路徑：');
     ok(/resources\/tools\/ai\/\$\{script\}/.test(verify) || /tools', 'ai', script/.test(verify), '打包驗證要確認 sidecar 真的在 resources/tools/ai：');
     ok(/file\.endsWith\('\.py'\)/.test(verify), '打包驗證要擋住 .py 又被塞回 app.asar：');

@@ -98,9 +98,9 @@ async function verify(unpackedRoot) {
   // The AI separation sidecar is launched by python.exe, which cannot read anything
   // inside app.asar. It ships as a real file under resources/tools/ (integrity-hashed
   // like yt-dlp), and must not also linger inside the archive as a decoy copy.
-  for (const script of ['supervisor.py', 'worker.py', 'haqumei_sidecar.py']) {
+  for (const script of ['supervisor.py', 'worker.py', 'kim_cpu.py', 'kim_cuda.py', 'kim_pointwise.py', 'kim_stream.py', 'haqumei_sidecar.py']) {
     if (!fs.existsSync(path.join(resources, 'tools', 'ai', script))) {
-      throw new Error(`resources/tools/ai/${script} is missing; packaged AI separation cannot start.`);
+      throw new Error(`resources/tools/ai/${script} is missing from the Windows package.`);
     }
   }
   for (const relative of [

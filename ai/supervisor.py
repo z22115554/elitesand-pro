@@ -8,10 +8,9 @@ OOM in one job can never take the supervisor down with it — the supervisor
 detects the dead worker, reports a retryable error, and stays ready for the
 next job.
 
-A1 skeleton: only one job runs at a time (mirrors the single-worker download
-queue rule — CLAUDE.md 鐵則 #12 — concurrent yt-dlp/ffmpeg OOMs this machine,
-concurrent AI inference would be worse). worker.py's job body is a fake
-sleep loop until A3 wires in real Kim inference.
+One inference job at a time. A Windows preloader is single-use and can be
+claimed only with the same environment. It never loads a checkpoint before
+a real job. Availability probes can reuse that worker on Windows NVIDIA.
 """
 import json
 import os
@@ -22,6 +21,8 @@ import time
 
 WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker.py")
 CANCEL_GRACE_SECONDS = 2.0
+PREPARE_TTL = 30.0
+_prepared = None
 
 _stdout_lock = threading.Lock()
 _active_job = None  # dict: id, proc, reader_thread, cancel_initiated (bool)
@@ -58,6 +59,8 @@ def _stderr_reader_thread_fn(proc):
     # PIPE 並在這裡主動讀掉，才不會回頭把整個 process 卡住。
     try:
         for line in proc.stderr:
+            if not line.strip():
+                continue
             sys.stderr.write("[worker] " + line)
             sys.stderr.flush()
     except Exception:  # noqa: BLE001 - 這條 thread 掛了也不該拖累主流程
@@ -109,6 +112,20 @@ def handle_hello(request):
 
 
 def handle_probe(request):
+    if _use_worker_probe():
+        started = time.monotonic()
+        try:
+            result = _probe_in_worker(request)
+        except (ValueError, OSError, RuntimeError, AttributeError) as exc:
+            # Keep the original probe for a missing or older worker. Do not
+            # start a second heavy import near the Node request deadline.
+            if time.monotonic() - started >= 6:
+                _emit({"id": request.get("id"), "result": {
+                    "implemented": True, "cudaAvailable": False, "error": str(exc)}})
+                return
+        else:
+            _emit({"id": request.get("id"), "result": result})
+            return
     # 只回答主 Python 引擎能不能使用 CUDA；產品層不把這個能力做成使用者選項，
     # 但協調器需要它來維持 Python GPU → WebGPU → CPU 的固定順序。探測失敗時
     # 保守回 false，讓工作走 WebGPU/CPU，不因驅動資訊查詢本身卡死。
@@ -130,6 +147,239 @@ def handle_probe(request):
         _emit({"id": request.get("id"), "result": {"implemented": True, "cudaAvailable": False, "error": str(exc)}})
 
 
+def _worker_env(request):
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    # FFmpeg may have been installed after this supervisor started.
+    if "workerPath" in request:
+        path = request.pop("workerPath")
+        if isinstance(path, str):
+            env["PATH"] = path
+        elif path is None:
+            env.pop("PATH", None)
+    return env
+
+
+def _spawn_worker(env, prepare=False, probe=False):
+    args = [sys.executable, WORKER_PATH]
+    if prepare:
+        args.append("--prepare-import")
+    elif probe:
+        args.append("--probe")
+    proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", env=env)
+    try:
+        threading.Thread(target=_stderr_reader_thread_fn, args=(proc,), daemon=True).start()
+    except RuntimeError:
+        _discard_worker(proc)
+        raise
+    return proc
+
+
+def _discard_worker(proc):
+    # Only for a job that hasn't started. Never discard the active worker here.
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        return
+    for pipe in (proc.stdin, proc.stdout):
+        try:
+            pipe.close()
+        except OSError:
+            pass
+
+
+def _can_prepare(free_gib=3):
+    if sys.platform != "win32" or os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1"):
+        return False
+    try:
+        import ctypes
+        mem = (ctypes.c_uint64 * 8)()
+        mem[0] = ctypes.sizeof(mem)
+        if ctypes.WinDLL("kernel32.dll", winmode=0x800).GlobalMemoryStatusEx(ctypes.byref(mem)):
+            return min(mem[2], mem[4]) >= free_gib * 1024 ** 3
+    except (OSError, AttributeError, TypeError):
+        pass
+    return False
+
+
+def _cpu_times():
+    # GetSystemTimes includes idle in kernel. A failed reading skips the hint.
+    if sys.platform != "win32" or (os.cpu_count() or 0) < 6:
+        return None
+    try:
+        import ctypes
+        idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
+        dll = ctypes.WinDLL("kernel32.dll", winmode=0x800)
+        if dll.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return idle.value, kernel.value + user.value
+    except (OSError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def _can_overlap(job, after_job):
+    if (not job or job["id"] != after_job or job["cancel_initiated"]
+            or not job.get("cpu") or not _can_prepare(5)):
+        return False
+    now = _cpu_times()
+    idle, total = job["cpu"]
+    return bool(now and now[1] > total and now[0] - idle >= (now[1] - total) * 0.35)
+
+
+def _expire(prepared):
+    global _prepared
+    while not prepared["claimed"].wait(1):
+        if (prepared["proc"].poll() is None and time.monotonic() < prepared["until"]
+                and (prepared.get("probed") or _can_prepare())):
+            continue
+        with _active_lock:
+            if _prepared is not prepared:
+                return
+            _prepared = None
+        _discard_worker(prepared["proc"])
+        return
+
+
+def _use_worker_probe():
+    # Only hand off probes on Windows NVIDIA systems. Keep the original
+    # engine choice for CPU, MPS and non-Windows installations.
+    return (sys.platform == "win32" and os.environ.get("CUDA_VISIBLE_DEVICES") not in ("", "-1")
+            and os.path.isfile(os.path.join(os.environ.get("SystemRoot", ""), "System32", "nvcuda.dll")))
+
+
+def _park(proc, env, ttl, probed=False, after_job=None):
+    global _prepared
+    _prepared = {"proc": proc, "path": env.get("PATH"), "claimed": threading.Event(),
+                 "until": time.monotonic() + ttl, "probed": probed, "after_job": after_job}
+    try:
+        threading.Thread(target=_expire, args=(_prepared,), daemon=True).start()
+    except RuntimeError:
+        _prepared = None
+        _discard_worker(proc)
+
+
+def _probe_in_worker(request):
+    # A probe imports PyTorch. During dispatch do that in the worker that
+    # will actually run the job. A confirmed import can reuse its first
+    # availability check, too. Ordinary panel probes always exit.
+    env = _worker_env(request)
+    params = request.get("params") or {}
+    immediate = params.get("forJob") is True
+    with _active_lock:
+        immediate = immediate and _active_job is None
+        preload = (not immediate and params.get("forImport") is True
+                   and _active_job is None and _prepared is None and _can_prepare())
+        proc = _claim_worker(request, env) if immediate else None
+    if proc is None:
+        proc = _spawn_worker(env, probe=True)
+    keep = False
+
+    def expire_probe():
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    timer = threading.Timer(12, expire_probe)
+    timer.daemon = True
+    try:
+        timer.start()
+        proc.stdin.write('{"method":"probe","forImport":true}\n' if preload else '{"method":"probe"}\n')
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError("No response from CUDA probe")
+        reply = json.loads(line)
+        result = reply.get("probe")
+        preload = preload and reply.get("importReady") is True
+        if not isinstance(result, dict) or type(result.get("cudaAvailable")) is not bool:
+            raise ValueError("Invalid CUDA probe response")
+        timer.cancel()
+        timer.join()
+        # The job request follows in the next IPC message. Reusing this
+        # worker also avoids a second import on memory-constrained systems.
+        if (immediate or preload) and result["cudaAvailable"] and proc.poll() is None:
+            with _active_lock:
+                if _active_job is None and _prepared is None and (immediate or _can_prepare()):
+                    _park(proc, env, 3 if immediate else PREPARE_TTL, probed=immediate)
+                    if preload:
+                        result["prepared"] = _prepared is not None
+                    keep = True
+        return result
+    finally:
+        timer.cancel()
+        if not keep:
+            _discard_worker(proc)
+
+
+def handle_prepare(request):
+    # Explicit automatic accompaniment only. No model, downloads or CUDA context.
+    global _prepared
+    params = request.get("params") or {}
+    after_job = params.get("afterJob")
+    discard = None
+    with _active_lock:
+        if params.get("release"):
+            if after_job and _prepared and _prepared.get("after_job") == after_job:
+                discard, _prepared = _prepared, None
+                discard["claimed"].set()
+        elif _prepared is None:
+            allowed = (_can_overlap(_active_job, after_job) if after_job
+                       else _active_job is None and _can_prepare())
+            if allowed:
+                env = _worker_env(request)
+                proc = _spawn_worker(env, prepare=True)
+                _park(proc, env, 12 if after_job else PREPARE_TTL, after_job=after_job)
+        ok = _prepared is not None
+    if discard:
+        _discard_worker(discard["proc"])
+    _emit({"id": request.get("id"), "result": {"prepared": ok}})
+
+
+def _claim_worker(request, env):
+    global _prepared
+    if _prepared is None:
+        return None
+    item, _prepared = _prepared, None
+    item["claimed"].set()
+    proc = item["proc"]
+    params = request.get("params") or {}
+    if (not params.get("forceCpu") and not params.get("fake") and params.get("useAutocast", True)
+            and params.get("model", "vocals_mel_band_roformer.ckpt") == "vocals_mel_band_roformer.ckpt"
+            and item["path"] == env.get("PATH") and time.monotonic() < item["until"]
+            and (item.get("probed") or _can_prepare()) and proc.poll() is None):
+        return proc
+    _discard_worker(proc)
+    return None
+
+
+def _start_worker(request):
+    env = _worker_env(request)
+    data = json.dumps(request, ensure_ascii=False) + "\n"
+    proc = _claim_worker(request, env)
+    if proc is not None:
+        try:
+            proc.stdin.write(data)
+            proc.stdin.flush()
+            return proc
+        except (OSError, ValueError):
+            _discard_worker(proc)
+    proc = _spawn_worker(env)
+    try:
+        proc.stdin.write(data)
+        proc.stdin.flush()
+        return proc
+    except (OSError, ValueError):
+        _discard_worker(proc)
+        raise
+
+
 def handle_separate(request):
     job_id = request.get("id")
     global _active_job
@@ -140,34 +390,15 @@ def handle_separate(request):
                 "error": {"code": "BUSY", "retryable": True, "message": "another job is already running"},
             })
             return
-        worker_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-        # The app may have installed its tools after this supervisor started.
-        # Consume metadata here so the worker still receives the same job protocol.
-        if "workerPath" in request:
-            worker_path = request.pop("workerPath")
-            if isinstance(worker_path, str):
-                worker_env["PATH"] = worker_path
-            elif worker_path is None:
-                worker_env.pop("PATH", None)
-        proc = subprocess.Popen(
-            [sys.executable, WORKER_PATH],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            env=worker_env,
-        )
+        proc = _start_worker(request)
         job = {"id": job_id, "proc": proc, "cancel_initiated": False}
+        params = request.get("params") or {}
+        if not params.get("forceCpu") and not params.get("fake"):
+            job["cpu"] = _cpu_times()
         _active_job = job
-
-    proc.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
-    proc.stdin.flush()
 
     reader = threading.Thread(target=_reader_thread_fn, args=(job_id, proc), daemon=True)
     reader.start()
-    stderr_reader = threading.Thread(target=_stderr_reader_thread_fn, args=(proc,), daemon=True)
-    stderr_reader.start()
 
 
 def handle_cancel(request):
@@ -198,14 +429,20 @@ def handle_cancel(request):
 HANDLERS = {
     "hello": handle_hello,
     "probe": handle_probe,
+    "prepare": handle_prepare,
     "separate": handle_separate,
     "cancel": handle_cancel,
 }
 
 
 def _shutdown():
+    global _prepared
     with _active_lock:
         job = _active_job
+        item, _prepared = _prepared, None
+    if item:
+        item["claimed"].set()
+        _discard_worker(item["proc"])
     if job is not None and job["proc"].poll() is None:
         job["proc"].terminate()
 

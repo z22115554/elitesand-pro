@@ -297,7 +297,7 @@ async function dispatch(trackId, params, publicJobId = null, sourceDuration = 0)
   let engineUp = true;
   let engineError = null;
   try {
-    const probe = await supervisor.probe();
+    const probe = await supervisor.probe({ forJob: true });
     // Mac：MPS 可用就跟 Windows 的 CUDA 一樣走 Python GPU 那條
     cudaAvailable = probe?.cudaAvailable === true || probe?.mpsAvailable === true;
     // python 端探測不到 CUDA 時回的是 {cudaAvailable:false, error}，不是丟例外。那個
@@ -413,6 +413,10 @@ function cancelJobForTrack(trackId) {
   const idx = queue.findIndex((q) => String(q.trackId) === key);
   if (idx !== -1) {
     const [removed] = queue.splice(idx, 1);
+    if (!queue.length && activeJob?.nextPrepareId) {
+      supervisor.prepare(activeJob.nextPrepareId, true).catch(() => {});
+      activeJob.nextPrepareId = null;
+    }
     applyResult(removed.trackId, { separationStatus: 'none' });
     deps?.io.emit('separation:progress', {
       trackId: removed.trackId, jobId: removed.publicJobId, stage: 'cancelled', progress: 0,
@@ -422,6 +426,20 @@ function cancelJobForTrack(trackId) {
   }
 
   return { ok: false, state: 'not-found' };
+}
+
+// 只提前匯入下一首的 Python 套件。實際探測、模型和 FFmpeg 仍由單工佇列啟動。
+function prepareNext(job, attempt, message) {
+  if (process.platform !== 'win32' || attempt.mode !== 'python-gpu' || job.cancelled
+      || job.currentAttemptId !== message.id || message.stage !== 'inference') return;
+  const progress = message.progress;
+  if (progress === 0) attempt.inferenceStart = Date.now();
+  if (!queue.length || job.nextPrepareId || !attempt.inferenceStart || !(progress >= 0.25 && progress <= 1)
+      || typeof supervisor.prepare !== 'function') return;
+  const remaining = (Date.now() - attempt.inferenceStart) * (1 - progress) / progress;
+  if (remaining < 0 || remaining > 5500) return;
+  job.nextPrepareId = message.id;
+  supervisor.prepare(message.id).catch(() => {});
 }
 
 function wireDependencies({ io, playState, persistState, broadcastState, updateLibraryMeta = () => {} }) {
@@ -435,6 +453,7 @@ function wireDependencies({ io, playState, persistState, broadcastState, updateL
     if (activeJob && activeJob.publicJobId === attempt.publicJobId) {
       activeJob.stage = message.stage;
       activeJob.progress = message.progress;
+      prepareNext(activeJob, attempt, message);
     }
     io.emit('separation:progress', {
       trackId: attempt.trackId,

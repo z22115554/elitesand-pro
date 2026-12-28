@@ -13,23 +13,17 @@ progress hook, but every chunk goes through tqdm.update()).
 
 A4: forceCpu param hides the GPU from torch before it's ever imported —
 CUDA_VISIBLE_DEVICES only takes effect if set before torch initialises a
-CUDA context, so this MUST happen at the very top of the process (a fresh
+CUDA context, so this MUST happen before the first third-party import (a fresh
 worker per job makes that trivial; ai-separation.js is what decides to
 retry a GPU_OOM job with forceCpu=true, spawning a brand new worker).
 """
 import json
 import os
 import sys
+import threading
+import time
 from contextlib import nullcontext
 
-# 一定要在 import torch（透過 audio_separator）之前就讀到 request 並視情況設好
-# CUDA_VISIBLE_DEVICES——這個環境變數只有在 torch 第一次建立 CUDA context 之前
-# 設定才有效，main() 裡才讀 request 的話已經太遲了。main() 直接沿用這個已經
-# parse 好的 _INITIAL_REQUEST，不會重複讀 stdin。
-_INITIAL_REQUEST_LINE = sys.stdin.readline()
-_INITIAL_REQUEST = json.loads(_INITIAL_REQUEST_LINE) if _INITIAL_REQUEST_LINE.strip() else None
-if _INITIAL_REQUEST and _INITIAL_REQUEST.get("params", {}).get("forceCpu"):
-    os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 _IS_MAC = sys.platform == "darwin"
 
 
@@ -39,13 +33,12 @@ def _disable_mps_for_cpu_run():
     import torch
     torch.backends.mps.is_available = lambda: False  # type: ignore[assignment]
 
-import threading
-import time
 
 # 這個 process 讀到工作內容的時刻，用來算「從開工到結束」各階段花多久（只寫進本機日誌）。
 _T_PROCESS_START = time.perf_counter()
 
 _cancel_requested = threading.Event()
+_imports_ready = False
 
 
 def _time_calls(obj, method_name, timings, key):
@@ -148,6 +141,8 @@ def _install_progress_and_cancel_hook(job_id, stage_ref):
     import tqdm as tqdm_module
 
     original_update = tqdm_module.tqdm.update
+    display = getattr(tqdm_module.tqdm, 'display', None)
+    quiet = callable(display) and not getattr(sys.stderr, 'isatty', lambda: False)()
 
     def patched_update(self, n=1):
         result = original_update(self, n)
@@ -164,8 +159,21 @@ def _install_progress_and_cancel_hook(job_id, stage_ref):
             })
         return result
 
+    def quiet_progress(self, msg=None, pos=None):
+        # NDJSON already carries progress. Do not log every terminal redraw as
+        # a warning, but keep any explicit messages and stderr diagnostics.
+        if msg is not None or stage_ref[0] != 'inference':
+            return display(self, msg, pos)
+
+    def restore():
+        tqdm_module.tqdm.update = original_update
+        if quiet:
+            tqdm_module.tqdm.display = display
+
     tqdm_module.tqdm.update = patched_update
-    return lambda: setattr(tqdm_module.tqdm, "update", original_update)
+    if quiet:
+        tqdm_module.tqdm.display = quiet_progress
+    return restore
 
 
 def _known_windows_runtime():
@@ -217,6 +225,9 @@ def _defer_librosa_kernels(factory):
 
 def _prepare_separation_imports():
     # 每首歌各用一個行程，僅在分離前的單執行緒載入期間延後未用到的分析核心。
+    global _imports_ready
+    if _imports_ready:
+        return
     import numba
     vectorize, guvectorize = numba.vectorize, numba.guvectorize
     try:
@@ -238,6 +249,7 @@ def _prepare_separation_imports():
             pass
         finally:
             sys.modules.pop("torch._dynamo", None)
+    _imports_ready = True
 
 
 def _source_info(input_path):
@@ -315,8 +327,34 @@ def _encode_stems(outputs, temp_dir, output_dir):
     return names
 
 
-def _separate_mp3(sep, input_path, output_dir, timings):
+def _kim_audio(info):
+    import importlib.util
+    if info is None or info.channels != 2 or not 33 <= info.duration < 3600:
+        return None
+    try:
+        path = os.path.join(os.path.dirname(__file__), "kim_stream.py")
+        spec = importlib.util.spec_from_file_location("kim_stream", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (ImportError, AttributeError, OSError, ValueError):
+        return None
+
+
+def _stream_encoder(module, model, tmp):
+    from contextlib import ExitStack
+    stack = ExitStack()
+    try:
+        attempt = stack.enter_context(module.prepare(model, tmp, _cancel_requested))
+        return stack, attempt
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        stack.close()
+        return nullcontext(), None
+
+
+def _separate_mp3(sep, input_path, output_dir, timings, *, stream=None):
     import tempfile
+    import wave
 
     model = sep.model_instance
     original_format, original_dir = model.output_format, model.output_dir
@@ -325,15 +363,34 @@ def _separate_mp3(sep, input_path, output_dir, timings):
     except OSError:
         return sep.separate(input_path)
     with scratch as tmp:
-        model.output_format, model.output_dir = "wav", tmp
-        try:
-            outputs = sep.separate(input_path)
-        finally:
-            model.output_format, model.output_dir = original_format, original_dir
-        if not outputs or _cancel_requested.is_set():
-            return outputs
-        start = time.perf_counter()
-        names = _encode_stems(outputs, tmp, output_dir)
+        context, attempt = _stream_encoder(stream, model, tmp) if stream else (nullcontext(), None)
+        staged = None
+        with context:
+            model.output_format, model.output_dir = "wav", tmp
+            try:
+                outputs = sep.separate(input_path)
+            finally:
+                model.output_format, model.output_dir = original_format, original_dir
+            if not outputs or _cancel_requested.is_set():
+                return outputs
+            start = time.perf_counter()
+            if attempt is not None:
+                try:
+                    staged = attempt.verify(outputs, tmp)
+                except (OSError, ValueError, RuntimeError, ImportError, EOFError, wave.Error):
+                    pass
+        # The speculative writer has stopped. Any mismatch, unsupported
+        # stream or failed encoder falls back to the two original WAVs.
+        if _cancel_requested.is_set():
+            raise _CancelledDuringInference()
+        if attempt is not None:
+            timings["verifiedOverlap"] = bool(staged)
+        if staged:
+            names = [os.path.splitext(os.path.basename(src))[0] + ".mp3" for src in outputs]
+            for src, name in zip(staged, names):
+                os.replace(src, os.path.join(output_dir, name))
+        else:
+            names = _encode_stems(outputs, tmp, output_dir)
         timings["writeS"] = round(timings.get("writeS", 0.0) + time.perf_counter() - start, 2)
         return names
 
@@ -366,24 +423,55 @@ def _prefer_blocking_cuda_wait():
         return False
 
 
-def _kim_cuda_context(sep, info):
+def _prepare_kim_cuda(sep):
     import importlib.util
 
-    # 短片段省下的運算時間不足以抵銷每個行程的 CUDA 核心編譯成本。
-    if (info is None or info.duration < 30
-            or getattr(getattr(sep, "torch_device", None), "type", None) != "cuda"):
-        return nullcontext()
+    if getattr(getattr(sep, "torch_device", None), "type", None) != "cuda":
+        return None
     # 嵌入版 Python 的搜尋路徑不包含腳本目錄。舊安裝若缺此選用元件，沿用套件原版。
     try:
         path = os.path.join(os.path.dirname(__file__), "kim_cuda.py")
         spec = importlib.util.spec_from_file_location("kim_cuda", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        # 這個短命 worker 只處理一首。避免在 Windows 每首留下一份 Jiterator 暫存。
-        os.environ.setdefault("USE_PYTORCH_KERNEL_CACHE", "0")
-        return module.optimized(sep.model_instance)
-    except (ImportError, OSError, AttributeError):
+        # 權重搬上顯卡後才查，會把自己造成的負載誤認為背景繪圖。
+        return module, module.background_load()
+    except (ImportError, OSError, AttributeError, RuntimeError, ValueError, TypeError):
+        return None
+
+
+def _kim_cuda_context(sep, info, prepared=None):
+    # 短片段仍有完整的推論視窗，需要相同的顯存保護和取消檢查。
+    if (not prepared or info is None or info.duration <= 0
+            or getattr(getattr(sep, "torch_device", None), "type", None) != "cuda"):
         return nullcontext()
+    module, background = prepared
+    os.environ.setdefault("USE_PYTORCH_KERNEL_CACHE", "0")
+
+    def check_cancelled():
+        if _cancel_requested.is_set():
+            raise _CancelledDuringInference()
+
+    return module.optimized(sep.model_instance, background, check_cancelled)
+
+
+def _kim_cpu_context(sep):
+    import importlib.util
+    if getattr(getattr(sep, "torch_device", None), "type", None) != "cpu":
+        return nullcontext()
+    try:
+        path = os.path.join(os.path.dirname(__file__), "kim_cpu.py")
+        spec = importlib.util.spec_from_file_location("kim_cpu", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (ImportError, OSError, AttributeError, RuntimeError, ValueError, TypeError):
+        return nullcontext()
+
+    def check_cancelled():
+        if _cancel_requested.is_set():
+            raise _CancelledDuringInference()
+
+    return module.optimized(sep.model_instance, check_cancelled)
 
 
 def _load_separation_model(sep, model_filename, model_dir):
@@ -422,6 +510,27 @@ def _load_separation_model(sep, model_filename, model_dir):
         torch.load = original_load
 
 
+def _is_gpu_oom(message):
+    return any(marker in message for marker in (
+        "CUDA out of memory", "CUDA error: out of memory", "MPS backend out of memory"))
+
+
+def _load_model_for_job(sep, model_filename, model_dir):
+    try:
+        return _load_separation_model(sep, model_filename, model_dir)
+    except SystemExit as exc:
+        # MDXC can call sys.exit(1) while handling a CUDA allocation error.
+        # Only the underlying error merits skipping the normal GPU retries.
+        cause = exc.__cause__ or exc.__context__
+        for _ in range(6):
+            if cause is None:
+                break
+            if _is_gpu_oom(str(cause)):
+                raise RuntimeError(str(cause)) from exc
+            cause = cause.__cause__ or cause.__context__
+        raise
+
+
 def _run_real_job(job_id, params):
     input_path = params.get("inputPath")
     output_dir = params.get("outputDir")
@@ -456,7 +565,7 @@ def _run_real_job(job_id, params):
 
         def emit(self, record):
             message = record.getMessage()
-            if "CUDA out of memory" in message or "MPS backend out of memory" in message:
+            if _is_gpu_oom(message):
                 self.saw_oom = True
 
     oom_sniffer = _OomSniffer()
@@ -476,7 +585,7 @@ def _run_real_job(job_id, params):
         # watcher thread 故意延後到這裡（import + load_model 都跑完）才啟動，
         # 見 main() 裡那段註解——heavy import 當下有背景 thread 在 blocking 讀
         # stdin 會直接卡死。這代表 import/load 這幾秒鐘理論上「取消」還沒有效，
-        # 可接受：這段本來就短（正常 3-5 秒），沒有人需要在這裡按取消。
+        # 這段若已按取消，supervisor 的逾時保護會終止這一個 worker。
         from audio_separator.separator import Separator
         optimize = (model_filename == "vocals_mel_band_roformer.ckpt" and model_file_dir
                     and _known_windows_runtime())
@@ -512,8 +621,13 @@ def _run_real_job(job_id, params):
             output_format=params.get("outputFormat", "mp3"),
             use_autocast=bool(use_autocast),
         )
+        prepared = _prepare_kim_cuda(sep) if use_kim_cuda else None
+        info = _source_info(input_path) if optimize else None
+        audio = _kim_audio(info) if prepared else None
+        pending = audio.decode_early(input_path, info) if audio else None
         lap("initS")
-        _load_separation_model(sep, model_filename, model_file_dir)
+        with prepared[0].direct_load() if prepared else nullcontext():
+            _load_model_for_job(sep, model_filename, model_file_dir)
         lap("loadModelS")
         model_instance = getattr(sep, "model_instance", None)
         if model_instance is not None:
@@ -531,17 +645,33 @@ def _run_real_job(job_id, params):
         stage_ref[0] = "inference"
         _emit({"id": job_id, "event": "progress", "stage": "inference", "progress": 0.0})
         mark = time.perf_counter()
-        info = _source_info(input_path) if optimize else None
-        with _kim_cuda_context(sep, info) if use_kim_cuda else nullcontext():
+        take_decode = audio.take_decode(pending) if audio else nullcontext()
+        cpu = _kim_cpu_context(sep) if optimize and use_autocast and prepared is None else nullcontext()
+        with _kim_cuda_context(sep, info, prepared), take_decode, cpu as cpu_status:
             if _can_pair_mp3(model_instance, info):
-                outputs = _separate_mp3(sep, input_path, output_dir, timings)
+                outputs = _separate_mp3(sep, input_path, output_dir, timings, stream=audio)
             else:
                 outputs = sep.separate(input_path)
+            staging = getattr(getattr(model_instance, "model_run", None), "_kim_staging", None)
+            if cpu_status and cpu_status.get("threads") and not cpu_status.get("failed"):
+                timings["cpuLinearThreads"] = cpu_status["threads"]
+            if staging:
+                timings["stagedWeightsMiB"] = round(staging[0] / 1024**2, 1)
+                timings["stagingBufferMiB"] = round(staging[1] / 1024**2, 1)
         # 分離套件可能攔下進度回呼的取消例外，回傳空陣列。取消不能誤報為可重試的失敗。
         if _cancel_requested.is_set():
             raise _CancelledDuringInference()
         lap("separateS")
         timings["totalS"] = round(time.perf_counter() - _T_PROCESS_START, 2)
+        # Single-use worker. Include even short-lived PyTorch peaks missed by
+        # periodic sampling. This excludes the driver and other GPU users.
+        if prepared:
+            try:
+                import torch
+                timings["cudaAllocatedMiB"] = round(torch.cuda.max_memory_allocated() / 1024**2, 1)
+                timings["cudaReservedMiB"] = round(torch.cuda.max_memory_reserved() / 1024**2, 1)
+            except (AttributeError, RuntimeError, TypeError):
+                pass
         if not outputs:
             if oom_sniffer.saw_oom:
                 _emit({"id": job_id, "error": {"code": "GPU_OOM", "retryable": True, "message": "CUDA out of memory (caught via audio_separator's own log output, not a raised exception)"}})
@@ -560,15 +690,69 @@ def _run_real_job(job_id, params):
         _emit({"id": job_id, "error": {"code": "CANCELLED", "retryable": False}})
     except Exception as exc:  # noqa: BLE001 — 使用者永遠不該看到 PyTorch stack trace，這裡就是那道最後防線
         message = str(exc)
-        code = "GPU_OOM" if ("CUDA out of memory" in message or "MPS backend out of memory" in message) else "INTERNAL"
+        code = "GPU_OOM" if _is_gpu_oom(message) else "INTERNAL"
         _emit({"id": job_id, "error": {"code": code, "retryable": True, "message": message}})
     finally:
         restore_tqdm()
         logging.getLogger().removeHandler(oom_sniffer)
 
 
+def _probe_cuda():
+    try:
+        import torch
+        _prefer_blocking_cuda_wait()
+        available = bool(torch.cuda.is_available())
+        return {"implemented": True, "cudaAvailable": available, "mpsAvailable": False,
+                "deviceName": torch.cuda.get_device_name(0) if available else None}
+    except Exception as exc:
+        return {"implemented": True, "cudaAvailable": False, "error": str(exc)}
+
+
+def _preload_imports():
+    try:
+        import audio_separator.separator
+        if _known_windows_runtime():
+            _prepare_separation_imports()
+            from audio_separator.separator.uvr_lib_v5.roformer import mel_band_roformer
+            from audio_separator.separator.architectures import mdxc_separator
+    except Exception:
+        # Let the ordinary job report any missing dependency.
+        pass
+
+
+def _read_first_request():
+    # Import-only and probe workers are launched only by the supervisor.
+    # It rejects CPU retries, fake jobs and a changed PATH before handoff.
+    prepared_worker = sys.platform == "win32" and sys.argv[1:] == ["--prepare-import"]
+    if prepared_worker:
+        _preload_imports()
+
+    line = sys.stdin.readline()
+    request = json.loads(line) if line.strip() else None
+    if sys.platform == "win32" and (prepared_worker or sys.argv[1:] == ["--probe"]):
+        while request and request.get("method") == "probe":
+            # A confirmed import can continue loading CPU packages after
+            # answering. No tensor or model is allocated until dispatch.
+            preload = request.get("forImport") is True and not prepared_worker
+            result = _probe_cuda()
+            _emit({"probe": result, "importReady": preload})
+            if preload and result["cudaAvailable"]:
+                _preload_imports()
+                prepared_worker = True
+            line = sys.stdin.readline()
+            request = json.loads(line) if line.strip() else None
+    if request and request.get("params", {}).get("forceCpu"):
+        # For regular workers this must run before any third-party import.
+        if prepared_worker or sys.argv[1:] == ["--probe"]:
+            raise RuntimeError("CPU fallback requires a fresh worker")
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+    return request
+
+
 def main():
-    request = _INITIAL_REQUEST  # 已經在模組頂端讀過了（forceCpu 要在 import torch 前決定）
+    global _T_PROCESS_START
+    request = _read_first_request()
+    _T_PROCESS_START = time.perf_counter()
     if request is None:
         sys.exit(1)
     job_id = request.get("id")
