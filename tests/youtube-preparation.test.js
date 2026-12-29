@@ -473,13 +473,14 @@ test('general duplicates cannot reorder Music in any update or a completed cache
 });
 
 
+function song(id, name, artist, type) {
+  const row = musicRow(id, name, type);
+  const details = row.musicResponsiveListItemRenderer.flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs;
+  details.splice(0, 3, { text: artist });
+  return row;
+}
+
 test('only an unambiguous artist and title match can promote a Music audio track above a cover or MV', async t => {
-  function song(id, name, artist, type) {
-    const row = musicRow(id, name, type);
-    const details = row.musicResponsiveListItemRenderer.flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs;
-    details.splice(0, 3, { text: artist });
-    return row;
-  }
   const rows = [
     song('cover000001', 'BIRDS OF A FEATHER (Live)', 'Other'),
     song('movie000001', 'BIRDS OF A FEATHER', 'Billie Eilish', 'MUSIC_VIDEO_TYPE_OMV'),
@@ -525,4 +526,62 @@ test('a verified Music pick can finish while Windows still drains the redundant 
   } finally {
     drained.resolve(fixture);
   }
+});
+
+test('the full Music shelf can supply the exact track beyond page size without another fetch', async t => {
+  const { publicSongs } = require('../server/services/youtube-public-search');
+  const rows = [song('track000001', 'Star', 'Other'), song('track000002', 'Star (Live)', 'Singer'),
+    song('album000001', 'Star', 'Singer')];
+  const request = t.mock.method(global, 'fetch', async () => musicPage(rows));
+  const find = async () => (await publicSongs('Singer Star', 2)).map(r => r.id);
+  assert.deepEqual(await find(), ['album000001', 'track000001']);
+  rows.push(song('album000002', 'Star', 'Singer'));
+  assert.deepEqual(await find(), ['track000001', 'track000002'], 'multiple exact tracks are ambiguous');
+  rows[2] = {};
+  assert.deepEqual(await find(), ['track000001', 'track000002'], 'invalid tail cannot invalidate good visible rows');
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test('Music may check the opposite word order once for two unrelated artist hits and a cover', async t => {
+  const { publicSongs } = require('../server/services/youtube-public-search');
+  const page = [song('track000001', 'Other one', 'Nova Sky'), song('track000002', 'Nova', 'Nova Sky'),
+    song('cover000001', 'Orbit', 'Other')];
+  const exact = song('album000001', 'Orbit', 'Nova Sky');
+  const expected = ['track000001', 'track000002', 'cover000001'];
+  let calls, followup;
+  const frame = async (second, query = 'Nova Sky Orbit', onFirst) => {
+    calls = [];
+    followup = second;
+    const signal = onFirst?.signal;
+    return (await publicSongs(query, 3, signal)).map(r => r.id);
+  };
+  let cancel;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://music.youtube.com/youtubei/v1/search?alt=json');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    calls.push(JSON.parse(options.body).query);
+    if (calls.length === 1) { cancel?.abort(); return musicPage(page); }
+    if (followup instanceof Error) throw followup;
+    return Array.isArray(followup) ? musicPage(followup) : followup;
+  });
+  assert.deepEqual(await frame([exact]), ['album000001', ...expected.slice(0, 2)]);
+  assert.deepEqual(calls, ['Nova Sky Orbit', 'orbit nova sky']);
+  assert.deepEqual(await frame([exact], 'Orbit Nova Sky'), ['album000001', ...expected.slice(0, 2)]);
+  assert.deepEqual(calls, ['Orbit Nova Sky', 'nova sky orbit']);
+  for (const alt of [page, [exact, song('album000002', 'Orbit', 'Nova Sky')],
+    [song('album000001', 'Orbit', 'Nova Sky', 'MUSIC_VIDEO_TYPE_OMV')],
+    [song('album000001', 'Orbit (Live)', 'Nova Sky')], [song('album000001', 'Orbit', 'Nova')],
+    [song('album000001', 'Nova Sky', 'Orbit')], [song('cover000001', 'Orbit', 'Nova Sky')],
+    new Response('', { status: 429 }), new Response('', { status: 403 }), new Error('timed out'), [{}]]) {
+    assert.deepEqual(await frame(alt), expected, 'preserve the first valid response');
+    assert.equal(calls.length, 2);
+  }
+  for (const q of ['Orbit', 'Nova Sky', 'Nova Sky Orbit Remix', 'Orbit by Nova Sky', 'Someone Orbit']) {
+    assert.deepEqual(await frame([exact], q), expected);
+    assert.equal(calls.length, 1);
+  }
+  cancel = new AbortController();
+  await frame([exact], 'Nova Sky Orbit', cancel);
+  assert.equal(calls.length, 1);
 });

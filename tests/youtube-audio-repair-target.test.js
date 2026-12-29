@@ -97,7 +97,7 @@ function makeFixture({ waitBeforeStart = false, joined = false } = {}) {
       if (name === '../utils/import-error') return { makeRestoreTargetChangedError };
       throw new Error('Unexpected module: ' + name);
     },
-    path, extractVideoId,
+    path, extractVideoId, downloadsDir: '/synthetic',
     log: { info() {}, warn() {}, perf() {} },
     isYouTubeUrl: (value) => !!extractVideoId(value),
     parseYouTubeUrl: (url) => ({ url }),
@@ -116,10 +116,18 @@ function makeFixture({ waitBeforeStart = false, joined = false } = {}) {
     throwIfCancelled(signal) { if (signal?.aborted) throw Object.assign(new Error('cancelled'), { code: 'IMPORT_CANCELLED' }); },
     takePrefetchedInfo: () => null, DURATION_TOLERANCE: 5,
     LyricsEngine: { search: async () => null, resolveOriginalArtist: async () => null },
-    fs: { unlinkSync() { calls.delete++; throw new Error('Cannot remove an uncertain file'); } },
+    fs: {
+      lstatSync(file) {
+        if (file !== path.join('/synthetic', 'existing.mp3')) throw new Error('Missing fixture audio');
+        return { isFile: () => true, size: 42 };
+      },
+      unlinkSync() { calls.delete++; throw new Error('Cannot remove an uncertain file'); },
+    },
     Audio: null,
   };
-  vm.runInNewContext('Audio = class {\n' + take(audioCode, '  static async processYouTube(', '  /**\n   * 播放模式：抓一首歌到播放暫存') +
+  // Exercise the real cache check, with only its filesystem access replaced.
+  vm.runInNewContext(take(audioCode, 'function usableAudioStat(', 'class ImportCancelledError') +
+    'Audio = class {\n' + take(audioCode, '  static async processYouTube(', '  /**\n   * 播放模式：抓一首歌到播放暫存') +
     take(audioCode, '  static async _processYouTube(', '  // 翻唱偵測') + '\n};', importing);
   Object.assign(importing.Audio, {
     downloadWithMetadata() {
@@ -252,11 +260,19 @@ test('unchanged lifetime, normal metadata edits, and failed clear still allow th
   assert.equal(f.libraryStore.countOwners(), 0);
 });
 
-test('real shared and cache result paths only re-link a still-owned entry', async () => {
+test('real shared and cache result paths only re-link a still-owned entry', { timeout: 5000 }, async () => {
   for (const [joined, stale] of [['merge', true], ['merge', false], ['cache', true], ['cache', false]]) {
     const f = makeFixture({ joined });
     const pending = f.submit();
-    await (joined === 'cache' ? f.routeResultHeld.promise : f.Admission.promise);
+    // A failed cache check can return an error or try a download before the
+    // fixture releases the route. Report either outcome instead of deadlocking.
+    const ready = joined === 'cache' ? f.routeResultHeld.promise : f.Admission.promise;
+    const stage = await Promise.race([
+      ready.then(() => 'ready'),
+      pending.then(({ status }) => 'early HTTP ' + status),
+      f.downloadHasBegun.promise.then(() => 'unexpected download'),
+    ]);
+    assert.equal(stage, 'ready');
     if (stale) {
       f.libraryStore.clear();
       f.libraryStore.rememberImport({ ...original, filename: 'existing.mp3' });

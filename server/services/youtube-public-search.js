@@ -102,42 +102,43 @@ async function publicResults(query, count, offset, signal) {
 // catalogue lookup, not a player request. Never obtain links, cookies or keys.
 const SONGS_FILTER = 'EgWKAQIIAWoKEAoQAxAEEAkQBQ==';
 
+const musicKey = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
 function songCards(data, count, query) {
   const tabs = data?.contents?.tabbedSearchResultsRenderer?.tabs;
   const sections = tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents;
   const shelf = sections?.length === 1 && sections[0]?.musicShelfRenderer;
-  if (label(shelf?.title) !== 'Songs' || !Array.isArray(shelf.contents)) return [];
+  if (label(shelf?.title) !== 'Songs' || !Array.isArray(shelf.contents)) return null;
   const cards = [];
   // Only move an exact full artist + title match from Music's audio tracks.
   // Keep qualifiers like Live, cover and remix. A partial or ambiguous query
   // should retain Music's ranking. Never remove an alternative recording.
-  const key = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
-  const wanted = key(query);
+  const wanted = musicKey(query);
   const exact = [];
   for (const row of shelf.contents.slice(0, count)) {
     const item = row?.musicResponsiveListItemRenderer;
     const column = index => item?.flexColumns?.[index]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs;
     const titles = column(0), details = column(1);
-    if (!Array.isArray(titles) || titles.length !== 1 || !Array.isArray(details)) return [];
+    if (!Array.isArray(titles) || titles.length !== 1 || !Array.isArray(details)) return null;
     const watch = titles[0]?.navigationEndpoint?.watchEndpoint;
     const play = item.overlay?.musicItemThumbnailOverlayRenderer?.content
       ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint;
     const kind = ep => ep?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
     const id = watch?.videoId, type = kind(watch);
-    // Songs can include an official MV. Keep Music's own ordering and expose
+    // Songs can include an official MV. Keep the alternatives and expose
     // duration and artist while full metadata is pending. Reject mixed shelves.
     if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id) || id !== play?.videoId
       || id !== item.playlistItemData?.videoId || type !== kind(play)
-      || (type !== 'MUSIC_VIDEO_TYPE_ATV' && type !== 'MUSIC_VIDEO_TYPE_OMV')) return [];
+      || (type !== 'MUSIC_VIDEO_TYPE_ATV' && type !== 'MUSIC_VIDEO_TYPE_OMV')) return null;
     const title = titles[0].text?.trim();
     const end = details.findIndex(x => x?.text?.trim() === '•');
     const channel = end > 0 && details.slice(0, end).map(x => x.text).join('').trim();
     const time = details.at(-1)?.text?.trim();
-    if (!title || !channel || !/^\d{1,4}(:[0-5]\d){1,2}$/.test(time)) return [];
+    if (!title || !channel || !/^\d{1,4}(:[0-5]\d){1,2}$/.test(time)) return null;
     const duration = time.split(':').reduce((n, v) => n * 60 + Number(v), 0);
-    if (!duration) return [];
+    if (!duration) return null;
     if (type === 'MUSIC_VIDEO_TYPE_ATV') {
-      const artist = key(channel), name = key(title);
+      const artist = musicKey(channel), name = musicKey(title);
       if (artist && name && (wanted === artist + ' ' + name || wanted === name + ' ' + artist)) {
         exact.push(cards.length);
       }
@@ -145,28 +146,67 @@ function songCards(data, count, query) {
     cards.push({ id, title, channel, duration });
   }
   if (exact.length === 1 && exact[0] > 0) cards.unshift(...cards.splice(exact[0], 1));
-  return cards;
+  return { cards, exact: exact.length };
+}
+
+// Occasionally Songs returns the artist's hits plus other performers of the
+// requested title. Only try the other word order when both clues are present.
+function alternateOrder(query, cards) {
+  if (cards.length < 3) return null;
+  const artist = musicKey(cards[0].channel);
+  if (artist.length < 2 || musicKey(cards[1].channel) !== artist) return null;
+  const wanted = musicKey(query);
+  const first = wanted.startsWith(artist + ' ');
+  if (!first && !wanted.endsWith(' ' + artist)) return null;
+  const title = first ? wanted.slice(artist.length + 1) : wanted.slice(0, -artist.length - 1);
+  if (title.length < 2 || !cards.some(c => musicKey(c.title) === title && musicKey(c.channel) !== artist)) return null;
+  const other = first ? title + ' ' + artist : artist + ' ' + title;
+  return other !== wanted ? { query: other, title, artist } : null;
+}
+
+async function fetchSongs(query, count, signal) {
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const response = await fetch('https://music.youtube.com/youtubei/v1/search?alt=json', {
+    method: 'POST', redirect: 'error', credentials: 'omit',
+    signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query, params: SONGS_FILTER,
+      context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.' + stamp + '.01.00', hl: 'en' } },
+    }),
+  });
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel();
+    throw Object.assign(new Error('YouTube Music 搜尋服務暫時無法使用'), { code: 'YOUTUBE_SEARCH_FAILED' });
+  }
+  const body = await readText(response, 'application/json');
+  if (!body) return null;
+  const data = JSON.parse(body);
+  // A full shelf often contains more than the requested UI page. Check for
+  // a unique exact audio match there without a second network round-trip.
+  return songCards(data, Math.max(20, count), query) || songCards(data, count, query);
 }
 
 async function publicSongs(query, count, signal) {
   const deadline = AbortSignal.timeout(PAGE_TIMEOUT_MS);
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
-    const response = await fetch('https://music.youtube.com/youtubei/v1/search?alt=json', {
-      method: 'POST', redirect: 'error', credentials: 'omit',
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query, params: SONGS_FILTER,
-        context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.' + stamp + '.01.00', hl: 'en' } },
-      }),
-    });
-    if (response.status === 401 || response.status === 403) {
-      await response.body?.cancel();
-      throw Object.assign(new Error('YouTube Music 搜尋服務暫時無法使用'), { code: 'YOUTUBE_SEARCH_FAILED' });
+    const page = await fetchSongs(query, count, combined);
+    if (!page) return [];
+    const cards = page.cards.slice(0, count);
+    const alt = !page.exact && alternateOrder(query, page.cards);
+    if (alt && !combined.aborted) {
+      // One optional lookup within the original overall deadline. Never
+      // replace a valid page on timeout, or accept a different recording.
+      const budget = AbortSignal.any([combined, AbortSignal.timeout(500)]);
+      const second = await fetchSongs(alt.query, count, budget).catch(() => null);
+      const hit = second?.exact === 1 && second.cards[0];
+      if (hit && !budget.aborted && musicKey(hit.title) === alt.title && musicKey(hit.channel) === alt.artist
+          && !page.cards.some(c => c.id === hit.id)) {
+        return [hit, ...cards].slice(0, count);
+      }
     }
-    const body = await readText(response, 'application/json');
-    return body ? songCards(JSON.parse(body), count, query) : [];
+    return cards;
   } catch (error) {
     if (error?.code === 'YOUTUBE_RATE_LIMITED' || error?.code === 'YOUTUBE_SEARCH_FAILED') throw error;
     return []; // unfamiliar response / timeout → use the existing extractor
