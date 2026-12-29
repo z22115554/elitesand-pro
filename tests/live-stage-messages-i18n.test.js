@@ -66,3 +66,21 @@ test('日文與簡中每一句都換過字，連續句子在英文有空格', ()
   }
   assert.equal(en.t('沒有需要變更的按鍵。略過 3 個未收錄的操作。'), 'No changes needed. Skipped 3 unknown actions.');
 });
+
+test('Live Stage 新手教學引用的 VTS、追蹤與 OBS 按鈕符合導播台五語文字', () => {
+  const { catalogs, LOCALES } = require('../public/js/i18n');
+  const labels = {
+    'stage.input.2': ['連接 VTS'],
+    'stage.position.tip': ['啟用追蹤'],
+    'stage.obs.3': ['直播設定', '直播連線', '開始輸出舞台', '連接 OBS'],
+  };
+  for (const lang of LOCALES) {
+    const stage = localeFor(lang);
+    for (const [key, actions] of Object.entries(labels)) {
+      for (const action of actions) {
+        const label = stage.t(action);
+        assert.ok(catalogs[lang][key].includes(label), `${lang} ${key} 應顯示「${label}」`);
+      }
+    }
+  }
+});

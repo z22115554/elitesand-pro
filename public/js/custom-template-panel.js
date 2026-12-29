@@ -209,7 +209,11 @@
   }
   function renderCards() {
     const hint = document.getElementById('ct-drop-hint');
-    if (hint) hint.textContent = indexReadUnavailable ? errorText('INDEX_READ_UNAVAILABLE') : tr('dropHint');
+    const button = document.getElementById('ct-import-btn');
+    const message = indexReadUnavailable ? errorText('INDEX_READ_UNAVAILABLE') : tr('dropHint');
+    if (hint) hint.textContent = message;
+    // The compact panel hides the hint and shows the same message on hover.
+    if (button) button.title = message;
     const picker = document.getElementById('template-buttons');
     if (!picker) return;
     const visible = list.filter((t) => !t.shadowedByDev);
@@ -673,8 +677,6 @@
   window.addEventListener('i18n:change', () => {
     const btn = document.getElementById('ct-import-btn');
     if (btn) btn.textContent = tr('importBtn');
-    const hint = document.getElementById('ct-drop-hint');
-    if (hint) hint.textContent = tr('dropHint');
     const summary = document.getElementById('ct-manage-summary');
     if (summary) summary.textContent = tr('manage');
     const box = document.getElementById('custom-template-options');

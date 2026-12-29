@@ -184,7 +184,7 @@ test('initial management and import show the actionable unavailable message in a
   f.clearFault();
   const http = routes(f.store), hints = new Set();
   for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
-    const hint = { textContent: '' }, box = { children: [], set textContent(_) { this.children = []; },
+    const button = { title: '' }, hint = { textContent: '' }, box = { children: [], set textContent(_) { this.children = []; },
       appendChild(el) { this.children.push(el); } }, picker = { querySelectorAll: () => [] }, errors = [], calls = [];
     const dict = excerpt(source, "  const L = ['zh-TW'", '  function nameOf(');
     const state = excerpt(source, '  let list = Array.isArray(', '  function byId(');
@@ -194,7 +194,7 @@ test('initial management and import show the actionable unavailable message in a
     const importing = excerpt(source, '  let busy = false;', '  let modal = null;');
     const ctx = vm.createContext({
       window: { I18n: { current: () => locale } }, document: { getElementById: id => ({
-        'ct-drop-hint': hint, 'ct-manage-list': box, 'template-buttons': picker })[id] || null },
+        'ct-import-btn': button, 'ct-drop-hint': hint, 'ct-manage-list': box, 'template-buttons': picker })[id] || null },
       h: (tag, attrs) => ({ tag, ...attrs }), renderDev() {}, syncRegistrations() {},
       toast() {}, toastError: msg => errors.push(msg), toastWarn: assert.fail, confirmInstall: assert.fail,
       FormData: class { append() {} },
@@ -203,9 +203,15 @@ test('initial management and import show the actionable unavailable message in a
         return { ok: result.status === 200, json: async () => result.body }; },
     });
     vm.runInContext(dict + state + cards + manage + refresh + importing, ctx);
+    vm.runInContext('renderCards()', ctx);
+    const dropHint = vm.runInContext("tr('dropHint')", ctx);
+    assert.equal(button.title, dropHint);
+    assert.equal(hint.textContent, dropHint);
     await vm.runInContext('refreshList()', ctx);
     const message = vm.runInContext("errorText('INDEX_READ_UNAVAILABLE')", ctx);
     assert.equal(hint.textContent, message);
+    assert.equal(button.title, message);
+    assert.notEqual(button.title, dropHint);
     assert.notEqual(message, 'INDEX_READ_UNAVAILABLE');
     assert.equal(box.children.length, 1);
     assert.equal(box.children[0].text, message);
