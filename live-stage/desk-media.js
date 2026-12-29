@@ -97,12 +97,30 @@
      ready(s,r)
    }catch{failed(s,r,image?'無法解碼這張圖片':'無法播放，請檢查影片編碼')}
  }
- async function restart(i){
-   const s=slots.get(i),v=get(i);
-   if(s?.current?.kind!=='clip')return;
-   try{v.currentTime=0;await v.play();sync(s);wake()}
-   catch{if(get(i)===v){s.error='無法重播這段影片';sync(s)}}
+ async function playClip(i,rewind=false){
+   const s=slots.get(i),r=s?.current;
+   if(r?.kind!=='clip')return;
+   const v=r.node,attempt={};
+   // Pause, restart and replacement may invalidate a pending play() on this clip.
+   r.playAttempt=attempt;
+   const current=()=>s.current===r&&r.playAttempt===attempt;
+   try{
+     if(!rewind&&!v.paused){v.pause();sync(s);wake();return}
+     if(rewind)v.currentTime=0;
+     const playing=v.play();
+     // paused changes before playback's promise settles; the same button can cancel.
+     sync(s);wake();
+     await playing;
+     if(!current())return;
+     // Don't clear a more specific error from a failed replacement source.
+     if(s.error==='無法播放'||s.error==='無法重播這段影片')s.error=''
+   }catch{
+     if(!current())return;
+     s.error=rewind?'無法重播這段影片':'無法播放'
+   }
+   sync(s);wake()
  }
+ function restart(i){return playClip(i,true)}
  async function devices(s){
    const {list}=s.ui;
    const request=(s.deviceListRequest||0)+1;
@@ -293,13 +311,7 @@
    bar.append(stop);
    const note=el('span','dm-note');note.setAttribute('role','status');
    const video=el('div','dm-video');
-   const play=btn('暫停','播放或暫停，影片一律靜音',async()=>{
-     const v=get(i);
-     if(!v)return;
-     try{if(v.paused)await v.play();else v.pause()}
-     catch{s.error='無法播放'}
-     sync(s);wake()
-   });
+   const play=btn('暫停','播放或暫停，影片一律靜音',()=>playClip(i));
    video.append(play,btn('重播','從頭重播',()=>restart(i)),el('small','','靜音循環'));
    root.append(bar);
    if(i!==4)root.append(cameraRow);
