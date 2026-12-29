@@ -329,7 +329,7 @@ function stageRestore({ dataDir, buffer, currentAppVersion = '0.0.0', fsImpl = f
 }
 
 /** 查詢待套用排程、上次還原結果與待套用瀏覽器偏好。 */
-function getPendingRestoreStatus({ dataDir, fsImpl = fs } = {}) {
+function getPendingRestoreStatus({ dataDir, fsImpl = fs, includePrefsReceipt = false } = {}) {
   const paths = pathsFor(dataDir);
   const authority = pendingRestoreAuthority(paths, fsImpl);
   const blocked = authority.state === 'blocked';
@@ -349,6 +349,10 @@ function getPendingRestoreStatus({ dataDir, fsImpl = fs } = {}) {
     blocked,
     lastResult: result ? publicResult : null,
     pendingClientPrefs,
+    // Return an opaque receipt only to the local panel. Older files have no identity;
+    // they can be acknowledged from their exact contents. Newly applied ZIPs always have one.
+    ...(includePrefsReceipt && pendingClientPrefs ? { pendingClientPrefsReceipt: createHash('sha256')
+      .update(origin || JSON.stringify(savedPrefs)).digest('hex') } : {}),
   };
 }
 
@@ -369,8 +373,15 @@ function cancelPendingRestore({ dataDir, fsImpl = fs } = {}) {
 }
 
 /** 面板套用完待套用瀏覽器偏好後清除旗標（可一併收起上次還原通知）。 */
-function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePending = false, fsImpl = fs } = {}) {
+function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePending = false, fsImpl = fs, receipt } = {}) {
   const paths = pathsFor(dataDir);
+  if (receipt !== undefined && !dismissLastResult) {
+    const exists = readRegularFileState(paths.pendingClientPrefsFile, fsImpl);
+    if (exists === 'missing') return { ok: true }; // Already acknowledged, e.g. by a second panel.
+    const current = getPendingRestoreStatus({ dataDir, fsImpl, includePrefsReceipt: true }).pendingClientPrefsReceipt;
+    if (exists !== 'present' || !current) return { ok: false, code: 'BACKUP_ACK_UNCONFIRMED' };
+    if (receipt !== current) return { ok: false, code: 'BACKUP_ACK_STALE' };
+  }
   if (dismissLastResult) {
     const failed = { ok: false, code: 'BACKUP_RESTORE_DISMISS_FAILED' };
     const authority = pendingRestoreAuthority(paths, fsImpl);
@@ -392,7 +403,12 @@ function ackPendingClientPrefs({ dataDir, dismissLastResult = false, preservePen
     if (readRegularFileState(paths.lastRestoreResultFile, fsImpl) !== 'missing') return failed;
   }
   // Acknowledging the notice is not proof that browser preferences were written.
-  if (!dismissLastResult || !preservePending) safeRemove(paths.pendingClientPrefsFile, { fsImpl });
+  if (!dismissLastResult || !preservePending) {
+    safeRemove(paths.pendingClientPrefsFile, { fsImpl });
+    if (receipt !== undefined && readRegularFileState(paths.pendingClientPrefsFile, fsImpl) !== 'missing') {
+      return { ok: false, code: 'BACKUP_ACK_UNCONFIRMED' };
+    }
+  }
   return { ok: true };
 }
 

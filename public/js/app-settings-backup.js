@@ -129,7 +129,7 @@
     return prefs;
   }
 
-  async function applyPendingClientPrefsIfAny(pending) {
+  async function applyPendingClientPrefsIfAny(pending, receipt) {
     if (!pending || !pending.prefs || typeof pending.prefs !== 'object') return false;
     let appliedCount = 0;
     let templateWriteFailed = false;
@@ -161,7 +161,7 @@
         await fetchApi('/api/backup/ack-client-prefs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
+          body: JSON.stringify({ receipt }),
         });
       } catch (_) { /* 下次載入再試 */ }
     }
@@ -366,7 +366,7 @@
         syncRestoreRestartButton();
       }
       if (isLoopbackClient && data.pendingClientPrefs) {
-        await applyPendingClientPrefsIfAny(data.pendingClientPrefs);
+        await applyPendingClientPrefsIfAny(data.pendingClientPrefs, data.pendingClientPrefsReceipt);
       }
       if (request === statusRequest) renderLastResult(data.lastRestoreResult);
     } catch (_) {

@@ -168,3 +168,92 @@ test('a late backup-summary failure cannot replace a newer successful summary', 
   await turn();
   assert.match(panel.node('backup-current-summary').textContent, /歌曲 3 首/);
 });
+
+test('a delayed local panel cannot acknowledge the next restore, even for identical ZIP contents and time', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elite-prefs-owner-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const src = path.join(dir, 'src'), dataDir = path.join(dir, 'target');
+  fs.mkdirSync(src); fs.mkdirSync(dataDir);
+  const now = new Date('2026-12-28T12:00:00Z');
+  const backup = createBackupBuffer({ dataDir: src, appVersion: '1.3.4', clientPrefs: { 'vk-volume': '0.36' } });
+  const apply = () => {
+    assert.equal(stageRestore({ dataDir, buffer: backup.buffer, currentAppVersion: '1.3.4', now }).ok, true);
+    assert.equal(applyPendingRestoreIfNeeded({ dataDir, appVersion: '1.3.4', now }).ok, true);
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createBackupRouter({ dataDir, appVersion: '1.3.4', requirePin: (_q, _s, next) => next() }));
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const status = async () => (await fetch(url + '/api/backup/status?summary=0')).json();
+  const post = body => fetch(url + '/api/backup/ack-client-prefs', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  apply();
+  const first = await status();
+  // Run the production panel startup. Hold the POST as if a panel were suspended after applying A.
+  let capture;
+  const pendingPost = new Promise(resolve => { capture = resolve; });
+  const initialStorage = new Map();
+  vm.runInNewContext(source, {
+    window: {}, document: { readyState: 'complete', getElementById: () => null },
+    localStorage: { getItem: k => initialStorage.get(k), setItem: (k,v) => initialStorage.set(k,v) },
+    fetch: (route, opts) => {
+      if (route.endsWith('ack-client-prefs')) {
+        capture(JSON.parse(opts.body));
+        return Promise.resolve({ ok: true });
+      }
+      return fetch(url + route, opts);
+    },
+  });
+  const fromPanelA = await pendingPost;
+  assert.equal(initialStorage.get('vk-volume'), '0.36');
+
+  apply();
+  const second = await status();
+  assert.equal(second.pendingClientPrefs.appliedAt, first.pendingClientPrefs.appliedAt);
+  assert.deepEqual(second.pendingClientPrefs.prefs, first.pendingClientPrefs.prefs);
+  assert.equal((await post(fromPanelA)).status, 409, 'an old POST must not clear a newer batch');
+  assert.ok((await status()).pendingClientPrefs);
+  assert.match(second.pendingClientPrefsReceipt, /^[a-f0-9]{64}$/);
+  assert.notEqual(second.pendingClientPrefsReceipt, first.pendingClientPrefsReceipt);
+  assert.equal(fromPanelA.receipt, first.pendingClientPrefsReceipt);
+  assert.equal((await post({})).status, 409, 'older unscoped clients may not delete the pending handoff');
+  assert.equal((await post({ dismissLastResult: true })).status, 200);
+  const afterDismiss = await status();
+  assert.equal(afterDismiss.lastRestoreResult, null);
+  assert.equal(afterDismiss.pendingClientPrefsReceipt, second.pendingClientPrefsReceipt);
+
+  // Fresh process can observe the same batch; no in-memory client/session identity is required.
+  const child = require('node:child_process').spawnSync(process.execPath, ['-e',
+    "const r=require(process.argv[1]).getPendingRestoreStatus({dataDir:process.argv[2],includePrefsReceipt:true});process.stdout.write(r.pendingClientPrefsReceipt);",
+    require.resolve('../server/services/backup-restore-apply'), dataDir], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, second.pendingClientPrefsReceipt);
+  assert.equal((await post({ receipt: child.stdout })).status, 200);
+  assert.equal((await status()).pendingClientPrefs, null);
+  assert.equal((await post({ receipt: child.stdout })).status, 200, 'duplicate ACK after removal is a no-op');
+});
+
+test('existing pending file from before restore identities can be acknowledged on reload without losing it to a blind ACK', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elite-prefs-legacy-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const file = path.join(dataDir, 'pending-client-prefs.json');
+  const payload = { appliedAt: 'old', prefs: { 'vk-volume': '0.75' } };
+  fs.writeFileSync(file, JSON.stringify(payload));
+  const { ackPendingClientPrefs, getPendingRestoreStatus } = require('../server/services/backup-restore-apply');
+  const read = () => getPendingRestoreStatus({ dataDir, includePrefsReceipt: true });
+  assert.deepEqual(read().pendingClientPrefs, payload);
+  assert.equal(ackPendingClientPrefs({ dataDir, receipt: null }).ok, false);
+  const receipt = read().pendingClientPrefsReceipt;
+  assert.ok(receipt);
+  const busy = Object.create(fs);
+  busy.unlinkSync = (p) => { if (p === file) throw Object.assign(new Error('fixture in use'), { code: 'EBUSY' }); return fs.unlinkSync(p); };
+  busy.rmSync = (p, ...args) => { if (p === file) throw Object.assign(new Error('fixture in use'), { code: 'EBUSY' }); return fs.rmSync(p, ...args); };
+  assert.equal(ackPendingClientPrefs({ dataDir, receipt, fsImpl: busy }).ok, false);
+  assert.deepEqual(read().pendingClientPrefs, payload);
+  assert.equal(ackPendingClientPrefs({ dataDir, receipt }).ok, true);
+  assert.equal(read().pendingClientPrefs, null);
+});

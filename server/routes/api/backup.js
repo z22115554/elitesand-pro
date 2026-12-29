@@ -103,8 +103,8 @@ function createBackupRouter(options = {}) {
     try {
       // Automatic refresh still reads restore state and client prefs, without scanning the song library.
       const summary = req.query?.summary === '0' ? null : inspectCurrentData({ dataDir });
-      const restore = getPendingRestoreStatus({ dataDir });
       const isLoopback = isLoopbackAddress(getClientAddress(req));
+      const restore = getPendingRestoreStatus({ dataDir, includePrefsReceipt: isLoopback });
       res.json({
         ok: true,
         summary,
@@ -112,6 +112,7 @@ function createBackupRouter(options = {}) {
         ...(restore.blocked ? { pendingRestoreBlocked: true } : {}),
         lastRestoreResult: restore.lastResult,
         pendingClientPrefs: isLoopback ? restore.pendingClientPrefs : null,
+        ...(restore.pendingClientPrefsReceipt ? { pendingClientPrefsReceipt: restore.pendingClientPrefsReceipt } : {}),
         isLoopback,
       });
     } catch (err) {
@@ -253,9 +254,10 @@ function createBackupRouter(options = {}) {
     res.set('Cache-Control', 'no-store');
     try {
       const dismissLastResult = req.body?.dismissLastResult === true;
-      const preservePending = dismissLastResult && req.body?.preservePending === true;
-      const result = ackPendingClientPrefs({ dataDir, dismissLastResult, preservePending });
-      if (!result.ok) return res.status(503).json(result);
+      // Closing a notice, including from an older panel, is never proof of preference delivery.
+      const result = ackPendingClientPrefs({ dataDir, dismissLastResult, preservePending: dismissLastResult,
+        receipt: typeof req.body?.receipt === 'string' ? req.body.receipt : null });
+      if (!result.ok) return res.status(result.code === 'BACKUP_ACK_STALE' ? 409 : 503).json(result);
       res.json(result);
     } catch (err) {
       log.warn(`清除待套用前端偏好失敗：${err.message}`);
