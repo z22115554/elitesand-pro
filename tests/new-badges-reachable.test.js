@@ -228,3 +228,47 @@ test('點 NEW 圓點只清提示，不開始自動對時或切換設定', { skip
     await browser.close();
   }
 });
+
+test('更新導覽保留所有說明，進度按可前往的不同入口計算，播放模式不切換舞台', { skip: SKIP, timeout: 120000 }, async () => {
+  const browser = await launchBrowser(require('playwright').chromium);
+  try {
+    const page = await browser.newPage();
+    await page.setContent(
+      '<div id="stage-intro" hidden><div class="stage-feature"><button></button></div></div>' +
+      '<button class="nav-item" data-nav="live-stage" data-new-feature="live-stage"></button>' +
+      '<button data-new-feature="vocal-desk"></button>'
+    );
+    await page.evaluate(() => {
+      const items = ['live-stage', 'live-stage', 'vocal-desk', 'vocal-desk', null, 'missing']
+        .map((feature, i) => ({ feature, title: 'Note ' + i, desc: 'Description ' + i }));
+      window.WhatsNewData = {
+        RELEASES: [{ version: '1.0.0', items }], compareVersions: () => 0,
+        releasesToShow: () => [], text: value => value,
+      };
+      window.fetch = async () => ({ ok: true, json: async () => ({ appVersion: '1.0.0' }) });
+      window.I18n = { t: (key, values) => key === 'whatsNew.resume' ? values.done + '/' + values.total : key };
+    });
+    await page.addScriptTag({ path: path.join(path.dirname(SCRIPT), 'whats-new.js') });
+    await page.evaluate(() => window.WhatsNew.open());
+    const modal = page.locator('#whats-new-modal');
+    const titles = () => modal.locator('.whats-new-item strong').allTextContents();
+    const expected = Array.from({ length: 6 }, (_, i) => 'Note ' + i);
+    assert.deepEqual(await titles(), expected);
+    assert.equal(await modal.locator('.whats-new-go').count(), 1);
+    await modal.locator('.stage-feature button').click();
+    const resume = page.locator('.whats-new-chip-back');
+    assert.equal(await resume.textContent(), '1/2');
+    await resume.click();
+    await modal.locator('.whats-new-go').click();
+    assert.equal(await resume.textContent(), '2/2');
+    await page.evaluate(() => document.body.classList.add('is-player-mode'));
+    await resume.click();
+    assert.deepEqual(await titles(), expected);
+    assert.equal(await modal.locator('.stage-feature button').count(), 0);
+    assert.equal(await modal.locator('.whats-new-go').count(), 1);
+    await modal.locator('.whats-new-go').click();
+    assert.equal(await resume.textContent(), '1/1');
+  } finally {
+    await browser.close();
+  }
+});

@@ -66,7 +66,8 @@
     }, 250);
   }
 
-  const totalItems = () => current.releases.reduce((n, r) => n + r.items.length, 0);
+  // 進度只算這次能前往的不同入口。同一功能可有多則說明，純文字項目沒有入口。
+  const destinations = new Set();
 
   // 看完了：記已讀（只有自動跳出的那次才需要），收掉視窗與回去按鈕
   function finish() {
@@ -86,7 +87,8 @@
     const back = document.createElement('button');
     back.type = 'button';
     back.className = 'btn btn-sm whats-new-chip-back';
-    back.textContent = t('whatsNew.resume', { done: visited.size, total: totalItems() });
+    const done = [...destinations].filter(id => visited.has(id)).length;
+    back.textContent = t('whatsNew.resume', { done, total: destinations.size });
     back.addEventListener('click', () => { removeChip(); open(); });
     const dismiss = document.createElement('button');
     dismiss.type = 'button';
@@ -118,6 +120,7 @@
       note.textContent = t('stage.switchFirst');
       button.replaceWith(note);
     } else {
+      destinations.add('live-stage');
       button.dataset.i18n = 'stage.visit';
       button.textContent = t('stage.visit');
       button.addEventListener('click', () => visit('live-stage'));
@@ -151,6 +154,7 @@
     head.append(title, closeBtn);
     const body = document.createElement('div');
     body.className = 'modal-body whats-new-body';
+    destinations.clear();
     const featured = stageSpotlight(body);
     for (const release of current.releases) {
       const section = document.createElement('section');
@@ -161,7 +165,6 @@
       const list = document.createElement('ul');
       list.className = 'whats-new-list';
       for (const item of release.items) {
-        if (featured && item.feature === 'live-stage') continue;
         const li = document.createElement('li');
         li.className = 'whats-new-item';
         if (visited.has(item.feature)) li.classList.add('is-visited');
@@ -172,7 +175,10 @@
         desc.textContent = data.text(item.desc, locale());
         text.append(name, desc);
         li.appendChild(text);
-        if (featureTarget(item.feature)) {
+        // 導覽卡只取代舞台入口，版本說明仍要逐項列出。播放模式不可從清單切換模式。
+        const hasSpotlight = featured && item.feature === 'live-stage';
+        if (!hasSpotlight && !destinations.has(item.feature) && featureTarget(item.feature)) {
+          destinations.add(item.feature);
           const go = document.createElement('button');
           go.type = 'button';
           go.className = 'btn btn-sm btn-ghost whats-new-go';
