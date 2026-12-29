@@ -246,6 +246,22 @@
       "showOnce": true,
       "url": "https://github.com/z22115554/elitesand-pro/releases/tag/v1.4.0",
       "buttonText": "查看 1.4.0 更新內容",
+      "enabled": false,
+      "actions": {}
+    },
+    {
+      "id": "release-v1.4.1",
+      "level": "notice",
+      "title": "聲嶼 1.4.1｜Live Stage，一個人也能開一場演唱會",
+      "message": "把 VTube Studio 角色帶上 15 座舞台。按下播放，鏡頭、燈光和歌詞就會跟著音樂變化。這版能一鍵切換 OBS 場景與舞台，也改善畫面延遲和雙顯示卡收不到角色的問題。AI 人聲分離實測平均少等 44.8%（RTX 3060，20 首），實際速度依設備和負載而異。使用人聲混音請先關閉 OBS，再到「開播檢查」更新外掛。若程式提示需要完整安裝，請使用官方安裝檔。",
+      "minVersion": "1.0.0",
+      "maxVersion": "1.4.0",
+      "publishedAt": "2026-12-29T14:38:31.000Z",
+      "expiresAt": "2027-12-31T23:59:59+08:00",
+      "dismissible": true,
+      "showOnce": true,
+      "url": "https://github.com/z22115554/elitesand-pro/releases/tag/v1.4.1",
+      "buttonText": "查看 1.4.1 更新內容",
       "enabled": true,
       "actions": {}
     }
