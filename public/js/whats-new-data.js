@@ -19,6 +19,17 @@
       date: '2026-12-29',
       items: [
         {
+          feature: 'live-stage',
+          title: ["Live Stage 一鍵切換場景", "Switch scenes in Live Stage with one click", "Live Stage でワンクリックのシーン切り替え", "Live Stage에서 클릭 한 번으로 장면 전환", "Live Stage 一键切换场景"],
+          desc: [
+            "連上 OBS，就能在自己的場景和舞台間一鍵切換。這版改善了顯示卡忙碌時的畫面延遲，也修正了雙顯示卡電腦有時收不到 VTube Studio 角色畫面的問題。",
+            "Connect OBS to switch between your own scene and the stage in one click. We reduced lag when the GPU is busy and fixed an issue that could hide your VTube Studio avatar on dual-GPU computers.",
+            "OBS に接続すると、自分のシーンとステージをワンクリックで切り替えられます。GPU の負荷が高いときの映像の遅れを軽減し、GPU が 2 つある環境で VTube Studio のアバターが映らないことがある問題を修正しました。",
+            "OBS에 연결하면 클릭 한 번으로 내 장면과 무대를 오갈 수 있습니다. GPU 부하가 높을 때 화면 지연을 줄이고, GPU가 두 개인 PC에서 VTube Studio 캐릭터가 가끔 보이지 않던 문제를 수정했습니다.",
+            "连接 OBS 后，就能在自己的场景和舞台间一键切换。本版改善了显卡繁忙时的画面延迟，也修复了双显卡电脑有时无法显示 VTube Studio 角色的问题。",
+          ],
+        },
+        {
           feature: 'vocal-tune',
           title: ["即時修音", "Live pitch correction", "リアルタイム音程補正", "실시간 음정 보정", "实时修音"],
           desc: [
@@ -59,39 +70,6 @@
             "YouTube Music の楽曲をほかの動画より先に表示するので、歌詞のタイミングに合うスタジオ音源を選びやすくなりました。伴奏作成には従来の分離モデルを使い、GPU メモリの空きに応じて処理量を調整して配信中の負荷を抑えます。",
             "다른 영상보다 YouTube Music 곡을 먼저 보여 줘서 가사 타이밍에 맞는 스튜디오 음원을 고르기 쉬워졌어요. 반주를 만들 때는 기존 분리 모델을 그대로 쓰고, 남은 GPU 메모리에 맞춰 작업량을 조절해 방송 중 부담을 줄여요.",
             "搜索会先显示 YouTube Music 歌曲，再补上其他视频，方便挑选与歌词同步的录音室版本。制作伴奏沿用原来的分离模型，会根据可用显存调整工作量，减轻直播时的负担。",
-          ],
-        },
-        {
-          feature: 'live-stage',
-          title: ["Live Stage：在自己的場景和舞台間切換", "Live Stage: switch between your scene and the stage", "Live Stage：自分のシーンとステージを切り替え", "Live Stage: 내 장면과 무대 전환", "Live Stage：在自己的场景和舞台间切换"],
-          desc: [
-            "連接 OBS 後，節目上方多一顆按鈕，可以來回切換自己的場景與舞台，附浪潮、布幕、星星、斜切等動畫轉場。聊天模式的鏡頭和燈光會慢慢變化，也多了臉部特寫，人物大小與高低都能微調。",
-            "Once OBS is connected, a button above the program view switches between your own scene and the stage, with animated transitions such as Tide, curtains, stars and a diagonal wipe. In chat mode the camera and lights now drift slowly. There is a new face close-up, and you can fine-tune the avatar’s size and height.",
-            "OBS に接続すると、番組画面の上に自分のシーンとステージを切り替えるボタンが表示されます。波、幕、星、斜めカットなどのアニメーション付きです。雑談モードではカメラと照明がゆっくり変化し、顔アップも選べます。アバターの大きさと高さも微調整できます。",
-            "OBS에 연결하면 프로그램 화면 위 버튼으로 내 장면과 무대를 오갈 수 있습니다. 파도, 커튼, 별, 사선 등 애니메이션 전환이 함께 제공됩니다. 채팅 모드에서는 카메라와 조명이 천천히 변하고, 얼굴 클로즈업이 추가되었으며 캐릭터 크기와 높이도 미세 조정할 수 있습니다.",
-            "连接 OBS 后，节目上方多一颗按钮，可以来回切换自己的场景与舞台，附浪潮、布幕、星星、斜切等动画转场。聊天模式的镜头和灯光会慢慢变化，也多了脸部特写，人物大小与高低都能微调。",
-          ],
-        },
-        {
-          feature: 'live-stage',
-          title: ["Live Stage 更順", "Smoother Live Stage", "Live Stage がより滑らかに", "더 매끄러운 Live Stage", "Live Stage 更流畅"],
-          desc: [
-            "所有舞台都能選「高效能」，也可以改成 30 FPS，燈光、特效和歌詞都保留。顯示卡忙的時候，畫面不會再越來越慢。副歌的燈改成分組輪流轉動，最後一次副歌才全部一起動。",
-            "Every stage now offers Performance quality and a 30 FPS option, with lights, effects and lyrics intact. The picture no longer falls further behind when your graphics card is busy. In choruses the lights now move in groups, and all move together only in the final chorus.",
-            "すべてのステージで画質「軽量」と 30 FPS を選べます。照明、エフェクト、歌詞はそのままです。GPU の負荷が高いときに映像がどんどん遅れることもなくなりました。サビの照明はグループごとに動き、最後のサビだけ全体が一斉に動きます。",
-            "모든 무대에서 ‘고성능’ 화질과 30 FPS를 선택할 수 있으며 조명, 효과, 가사는 그대로 유지됩니다. 그래픽 카드가 바쁠 때 화면이 점점 늦어지지 않습니다. 후렴에서는 조명이 그룹별로 번갈아 움직이고, 마지막 후렴에서만 모두 함께 움직입니다.",
-            "所有舞台都能选「高性能」，也可以改成 30 FPS，灯光、特效和歌词都保留。显卡忙的时候，画面不会再越来越慢。副歌的灯改成分组轮流转动，最后一次副歌才全部一起动。",
-          ],
-        },
-        {
-          feature: 'live-stage',
-          title: ["Live Stage 自動跟隨 VTS 顯示卡", "Live Stage follows the VTS graphics card", "VTS と同じ GPU を自動選択", "Live Stage에서 VTS와 같은 GPU 자동 선택", "Live Stage 自动跟随 VTS 显卡"],
-          desc: [
-            "使用雙顯示卡時，先開啟 VTube Studio 和 Spout2，再開啟導播台。「自動」會選用 VTS 所在的顯示卡。收不到角色畫面時，可到直播設定查看原因。切鏡、分割畫面和靜態背景也減少了重複繪製。",
-            "On a dual-GPU computer, start VTube Studio and enable Spout2 before opening the switcher. Auto selects the GPU sending the VTS feed. Check Live settings if the avatar is missing. Camera cuts, split screens and still backgrounds also need fewer redraws.",
-            "GPU が 2 つある場合は、先に VTube Studio で Spout2 を有効にしてからスイッチャーを開いてください。「自動」では VTS と同じ GPU を選びます。映像が届かない場合は「配信設定」を確認してください。カメラ切替、分割画面、静止背景の再描画も減らしました。",
-            "GPU가 두 개라면 VTube Studio에서 Spout2를 먼저 켜고 스위처를 여세요. ‘자동’에서는 VTS와 같은 GPU를 선택해요. 캐릭터가 보이지 않으면 방송 설정에서 원인을 확인하세요. 카메라 전환, 분할 화면, 정지 배경의 중복 렌더링도 줄였어요.",
-            "使用双显卡时，请先开启 VTube Studio 和 Spout2，再打开导播台。“自动”会选择 VTS 所在的显卡。收不到角色画面时，可到直播设置查看原因。切换镜头、分屏和静态背景也减少了重复绘制。",
           ],
         },
         {

@@ -110,7 +110,9 @@
 
   function stageSpotlight(body) {
     const source = document.querySelector('#stage-intro .stage-feature');
-    if (!source || !current.releases.some(release => release.items.some(item => item.feature === 'live-stage'))) return false;
+    // 所有 1.4.x 更新都置頂一次。跨版升到 1.5.0 後，不因舊版的舞台項目再顯示。
+    if (!source || data.compareVersions(current.version, '1.4.0') < 0
+      || data.compareVersions(current.version, '1.5.0') >= 0) return false;
     const panel = source.cloneNode(true);
     const button = panel.querySelector('button');
     modal.classList.add('has-stage-intro');
@@ -176,8 +178,8 @@
         text.append(name, desc);
         li.appendChild(text);
         // 導覽卡只取代舞台入口，版本說明仍要逐項列出。播放模式不可從清單切換模式。
-        const hasSpotlight = featured && item.feature === 'live-stage';
-        if (!hasSpotlight && !destinations.has(item.feature) && featureTarget(item.feature)) {
+        const skipStageLink = item.feature === 'live-stage' && (featured || document.body.classList.contains('is-player-mode'));
+        if (!skipStageLink && !destinations.has(item.feature) && featureTarget(item.feature)) {
           destinations.add(item.feature);
           const go = document.createElement('button');
           go.type = 'button';

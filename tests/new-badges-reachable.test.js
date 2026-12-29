@@ -238,14 +238,15 @@ test('更新導覽保留所有說明，進度按可前往的不同入口計算�
       '<button class="nav-item" data-nav="live-stage" data-new-feature="live-stage"></button>' +
       '<button data-new-feature="vocal-desk"></button>'
     );
+    await page.addScriptTag({ path: path.join(path.dirname(SCRIPT), 'whats-new-data.js') });
     await page.evaluate(() => {
       const items = ['live-stage', 'live-stage', 'vocal-desk', 'vocal-desk', null, 'missing']
         .map((feature, i) => ({ feature, title: 'Note ' + i, desc: 'Description ' + i }));
       window.WhatsNewData = {
-        RELEASES: [{ version: '1.0.0', items }], compareVersions: () => 0,
-        releasesToShow: () => [], text: value => value,
+        ...window.WhatsNewData,
+        RELEASES: [{ version: '1.4.1', items }], releasesToShow: () => [],
       };
-      window.fetch = async () => ({ ok: true, json: async () => ({ appVersion: '1.0.0' }) });
+      window.fetch = async () => ({ ok: true, json: async () => ({ appVersion: '1.4.1' }) });
       window.I18n = { t: (key, values) => key === 'whatsNew.resume' ? values.done + '/' + values.total : key };
     });
     await page.addScriptTag({ path: path.join(path.dirname(SCRIPT), 'whats-new.js') });
@@ -268,6 +269,32 @@ test('更新導覽保留所有說明，進度按可前往的不同入口計算�
     assert.equal(await modal.locator('.whats-new-go').count(), 1);
     await modal.locator('.whats-new-go').click();
     assert.equal(await resume.textContent(), '1/1');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Live Stage 導覽只依面板版本置頂，1.4.x 無舞台條目也顯示，升到 1.5.0 不沿用舊版置頂', { skip: SKIP, timeout: 30000 }, async () => {
+  const browser = await launchBrowser(require('playwright').chromium);
+  try {
+    for (const [version, expected] of [['1.3.4', 0], ['1.4.0', 1], ['1.4.12', 1], ['1.5.0', 0], ['1.10.0', 0]]) {
+      const page = await browser.newPage();
+      await page.setContent('<div id="stage-intro" hidden><div class="stage-feature"><button></button></div></div>');
+      await page.addScriptTag({ path: path.join(path.dirname(SCRIPT), 'whats-new-data.js') });
+      await page.evaluate(appVersion => {
+        // 1.4.12 沒有舞台新項目，1.5.0 以後手動重看舊版說明仍不該置頂。
+        if (appVersion === '1.4.12') {
+          window.WhatsNewData.RELEASES.unshift({ version: appVersion, items: [{ title: 'Note', desc: 'Text' }] });
+        }
+        window.fetch = async () => ({ ok: true, json: async () => ({ appVersion, lastSeenVersion: appVersion }) });
+      }, version);
+      await page.addScriptTag({ path: path.join(path.dirname(SCRIPT), 'whats-new.js') });
+      await page.evaluate(() => window.WhatsNew.open());
+      const modal = page.locator('#whats-new-modal');
+      assert.ok(await modal.locator('.whats-new-item').count(), version);
+      assert.equal(await modal.locator('.stage-feature').count(), expected, version);
+      await page.close();
+    }
   } finally {
     await browser.close();
   }
