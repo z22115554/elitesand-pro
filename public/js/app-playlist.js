@@ -336,6 +336,84 @@
     toggleTrackSelection(checkbox.dataset.selectionKey);
   });
 
+  function markUnplayed(track, confirm) {
+    const payload = { entryId: track.entryId, trackId: track.id, confirm };
+    const title = track.title || '';
+    SocketClient.sendWithCallback('playlist:mark-unplayed', payload, async (result) => {
+      if (result?.ok) return AppShared.showToast(t('playlist.unplayed.done', { title }), 'success');
+      if (!confirm && result?.code === 'CONFIRM') {
+        const { current, count } = result.confirm;
+        const multiple = count > 1 ? t('playlist.unplayed.multiple', { count }) : '';
+        const confirmed = await window.PanelConfirm?.request({
+          title: t('playlist.unplayed.confirm', { title }),
+          summary: current ? t('playlist.unplayed.stop') : multiple,
+          impact: current ? multiple : '',
+          confirmLabel: t('playlist.markUnplayed'),
+          tone: 'danger',
+        });
+        if (confirmed) markUnplayed(track, result.confirm);
+        return;
+      }
+      AppShared.showToast(t('playlist.unplayed.failed'), 'warning');
+    }, { reportTransportError: false, notifyIfDisconnectedAfterSend: true });
+  }
+
+  if (dom.playlistRowMenu) {
+    const rowMenu = dom.playlistRowMenu;
+    const markUnplayedButton = rowMenu.querySelector('button');
+    let target = null;
+    function closeMenu() {
+      if (!target) return;
+      rowMenu.hidden = true;
+      target = null;
+    }
+    function targetTrack() {
+      if (!target || selectionMode || window.PlayerMode?.isActive()) return null;
+      const { row, entryId, trackId } = target;
+      if (!row.isConnected || row.hidden || row.dataset.playEntryId !== entryId) return null;
+      if (!entryId || !state.playedEntryIds?.has(entryId)) return null;
+      return state.playlist[indexOfRenderedPlayTarget(entryId, trackId)];
+    }
+    dom.playlist.addEventListener('contextmenu', (event) => {
+      closeMenu();
+      const row = event.target.closest('.playlist-item');
+      if (!row) return;
+      target = { row, entryId: row.dataset.playEntryId, trackId: row.dataset.trackKey, focus: document.activeElement };
+      if (!targetTrack()) return closeMenu();
+      event.preventDefault();
+      rowMenu.hidden = false;
+      const rect = row.getBoundingClientRect();
+      const keyboard = !event.clientX && !event.clientY;
+      const x = keyboard ? rect.left : event.clientX;
+      const y = keyboard ? rect.bottom : event.clientY;
+      rowMenu.style.left = Math.max(4, Math.min(x, innerWidth - rowMenu.offsetWidth - 4)) + 'px';
+      rowMenu.style.top = Math.max(4, Math.min(y, innerHeight - rowMenu.offsetHeight - 4)) + 'px';
+      markUnplayedButton.focus({ preventScroll: true });
+    });
+    markUnplayedButton.addEventListener('click', () => {
+      const track = targetTrack();
+      closeMenu();
+      if (track) markUnplayed(track);
+    });
+    rowMenu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        const focus = target?.focus;
+        closeMenu();
+        focus?.focus({ preventScroll: true });
+      }
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (target && !rowMenu.contains(event.target)) closeMenu();
+    }, true);
+    document.addEventListener('playlist:rendered', () => { if (target && !targetTrack()) closeMenu(); });
+    rowMenu.addEventListener('focusout', closeMenu);
+    dom.playlist.addEventListener('scroll', closeMenu);
+    window.addEventListener('resize', closeMenu);
+    window.addEventListener('blur', closeMenu);
+  }
+
   // ── 拖曳排序（HTML5 Drag & Drop）──
   // 只有從左側把手（.pi-handle）按下去才允許拖曳，避免與「點整列載入歌曲」互相干擾。
   // 機制本身跟收藏歌單（media-library.js）共用 SharedUtils.attachRowDragReorder，

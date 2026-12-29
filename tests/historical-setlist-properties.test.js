@@ -591,11 +591,17 @@ test('the OBS title and history distinguish repeated songs using playlist row id
     playState.isPlaying = false;
     const setlist = state.setlistPayload();
     client.receive('setlist:update', setlist);
-    assert.equal(client.element('#cl-t').textContent, current.title);
+    assert.equal(client.element('#cl-now').hidden, true);
+    assert.equal(client.element('#cl-up-count').textContent, '01');
+    assert.deepEqual(Array.from(setlist.upcoming, row => row.title), [current.title]);
     assert.equal(client.element('#cl-done-count').textContent, String(unrelated.length + 1).padStart(2, '0'));
 
-    // An old sender can lack playlist row identities. Preserve its song-ID fallback.
+    // Legacy payloads lack the start flag. With row identities, don't borrow the earlier title.
     const oldPayload = structuredClone(setlist);
+    delete oldPayload.currentTrackStarted;
+    client.receive('setlist:update', oldPayload);
+    assert.equal(client.element('#cl-t').textContent, current.title);
+    // An old sender can also lack playlist row identities. Preserve its song-ID fallback.
     delete oldPayload.current.entryId;
     delete oldPayload.songs.at(-1).playlistEntryId;
     client.receive('setlist:update', oldPayload);
@@ -942,6 +948,7 @@ test('real library language tagging preserves Japanese setlist titles through tr
     library.recordPlay({ ...row, parsedLyrics: text.map((line, i) => ({ time: 1000 * i, text: line })) });
     const previous = { ...row, entryId: 'history-' + trial, playlistEntryId: row.entryId };
     state.playState.currentTrack = { ...row, entryId: row.entryId + '-current' };
+    state.playState.currentTrackStarted = true;
     state.playState.playlist = [row, state.playState.currentTrack];
     state.session.songs = [previous];
     const wire = state.setlistPayload();

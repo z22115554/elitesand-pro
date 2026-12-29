@@ -101,6 +101,50 @@ test('playlist row and playback accessible names follow the song, action and lan
   }
 });
 
+test('the unsung menu follows only a played occurrence and closes on stale rows', async ({ page }) => {
+  await page.route('**/api/whats-new', route => route.fulfill({ json: { show: false } }));
+  await openPanel(page);
+  await page.evaluate(() => {
+    AppShared.state.playlist = ['a', 'b'].map(entryId => ({
+      id: 'repeat', entryId, title: 'Encore', artist: 'Fixture', filename: 'fixture.wav', duration: 60,
+    }));
+    AppShared.state.playedEntryIds = new Set(['a']);
+    AppShared.state.playedEntryIdsSynced = true;
+    AppShared.renderPlaylist();
+    window.rowActions = [];
+    const send = SocketClient.sendWithCallback;
+    SocketClient.sendWithCallback = (event, data, ack, options) => {
+      if (event !== 'playlist:mark-unplayed') return send(event, data, ack, options);
+      window.rowActions.push([data.entryId, data.trackId]);
+      ack({ ok: true });
+    };
+  });
+  const menu = page.locator('#playlist-row-menu');
+  const clickRow = entryId => page.locator('#playlist [data-play-entry-id="' + entryId + '"]').click({ button: 'right' });
+  await clickRow('b');
+  await expect(menu).toBeHidden();
+  for (const language of locales) {
+    await locale(page, language);
+    await clickRow('a');
+    const label = await translation(page, 'playlist.markUnplayed');
+    expect(label).not.toBe('playlist.markUnplayed');
+    await expect(menu.getByRole('menuitem', { name: label })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  }
+  await clickRow('a');
+  await page.evaluate(() => {
+    AppShared.state.playlist.reverse();
+    AppShared.renderPlaylist();
+  });
+  await expect(menu).toBeHidden();
+  await clickRow('a');
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeHidden();
+  expect(await page.evaluate(() => window.rowActions)).toEqual([['a', 'repeat']]);
+  expect(await page.evaluate(() => AppShared.state.currentTrackIndex)).toBe(-1);
+});
+
 test('tour copy and emergency shortcut guidance stay present across locales', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openPanel(page);

@@ -1103,6 +1103,18 @@ details.card.card-collapse > .card-collapse-body { padding: 14px 17px 15px; }
 .playlist-empty { text-align: center; color: var(--text-faint); font-size: 13px; padding: 32px 16px; }
 .playlist-item { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: var(--r-md); cursor: pointer; transition: background 0.12s; border-left: 3px solid transparent; }
 .playlist-item:hover { background: var(--bg-hover); }
+.playlist-row-menu {
+  position: fixed; z-index: 1100; padding: 3px;
+  background: var(--bg-raised); border: 1px solid var(--border-strong);
+  border-radius: var(--r-md); box-shadow: var(--shadow-lg);
+}
+.playlist-row-menu button {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.playlist-row-menu button:is(:hover, :focus-visible) { background: var(--bg-hover); color: var(--accent); }
+.playlist-row-menu svg { color: var(--accent); }
 /* 正在播放：背景色塊 + 左側強調條 + 標題變粗變色，三者疊加確保不管深淺色都夠明顯 */
 .playlist-item.active { background: var(--accent-soft); border-left-color: var(--accent); }
 .playlist-item.played { opacity: 0.45; } /* 已唱過：淡灰 */

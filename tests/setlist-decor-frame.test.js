@@ -210,6 +210,18 @@ test('setlist layout changes take the destination key display setting on the sam
   assert.equal(f.renders(), 4);
 });
 
+test('full setlist shows preloads only in upcoming, then keeps a started song current while paused', () => {
+  const f = setlistKeyFixture();
+  const current = { id: 'a', entryId: 'second', title: 'Encore', playing: false };
+  const songs = [{ id: 'a', playlistEntryId: 'first', title: 'Encore' }];
+  for (const layout of ['classic', 'simple']) {
+    f.show(layout, { current, songs, currentTrackStarted: false, upcoming: [current] });
+    assert.deepEqual(f.view(), { layout, single: false, title: undefined, past: ['Encore'], upcoming: ['Encore'] });
+    f.show(layout, { current, songs, currentTrackStarted: true, upcoming: [] });
+    assert.deepEqual(f.view(), { layout, single: false, title: 'Encore', past: ['Encore'], upcoming: [] });
+  }
+});
+
 test('single-song layout clears a missing key and keeps unstaged songs out of its current slot', () => {
   const f = setlistKeyFixture();
   f.show('now-playing');

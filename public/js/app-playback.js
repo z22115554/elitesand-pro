@@ -1851,10 +1851,14 @@
     if (payload && Array.isArray(payload.playedEntryIds)) {
       state.playedEntryIds = new Set(payload.playedEntryIds.filter((entryId) => typeof entryId === 'string' && entryId));
     }
-    if (payload && typeof payload.lastPlayedEntryId === 'string') {
+    if (payload && (typeof payload.lastPlayedEntryId === 'string' || payload.lastPlayedEntryId === null)) {
       state.lastPlayedEntryId = payload.lastPlayedEntryId;
     }
     stopPlayback();
+    if (payload?.reason === 'marked-unplayed') {
+      window.AppBgm?.syncWithPlayback(false, 'end');
+      globalThis.VocalScenes?.syncWithPlayback(false, 'end');
+    }
     state.currentTrackIndex = -1;
     window.dispatchEvent(new CustomEvent('track:unloaded'));
     AppShared.renderPlaylist();

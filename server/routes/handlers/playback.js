@@ -20,6 +20,24 @@ const PlaybackSequence = require('../../../public/js/playback-sequence');
 
 const log = createLogger('Socket');
 
+// 自然唱完和撤銷誤播共用卸載流程。已唱進度由呼叫端先處理，最後再一併同步、保存。
+function stopLiveTrack(io, ctx, reason) {
+  const { playState } = ctx;
+  ctx.onChristmasPlaybackChange?.();
+  playState.currentTrack = null;
+  playState.currentTrackStarted = false;
+  playState.isPlaying = false;
+  playState.currentTime = 0;
+  log.info(reason === 'marked-unplayed' ? '標記為未唱，清空目前歌曲' : '播放清單播畢，清空目前歌曲');
+  ctx.overlayShow?.onTrackChanged();
+  ctx.overlayShow?.setSongState?.(false, 'end');
+  io.emit('play:stop', {
+    reason,
+    lastPlayedEntryId: playState.lastPlayedEntryId || null,
+    playedEntryIds: playState.playedEntryIds instanceof Set ? [...playState.playedEntryIds] : [],
+  });
+}
+
 /**
  * @param {import('socket.io').Server} io
  * @param {import('socket.io').Socket} socket
@@ -306,19 +324,7 @@ function registerPlaybackHandlers(io, socket, ctx) {
     if (ending.endedEntryId && ending.endedEntryId === current?.entryId && typeof markTrackPlayed === 'function') {
       markTrackPlayed(current);
     }
-    ctx.onChristmasPlaybackChange?.();
-    playState.currentTrack = null;
-    playState.currentTrackStarted = false;
-    playState.isPlaying = false;
-    playState.currentTime = 0;
-    log.info('播放清單播畢，清空目前歌曲');
-    ctx.overlayShow?.onTrackChanged();
-    ctx.overlayShow?.setSongState?.(false, 'end');
-    io.emit('play:stop', {
-      reason,
-      lastPlayedEntryId: playState.lastPlayedEntryId || null,
-      playedEntryIds: playState.playedEntryIds instanceof Set ? [...playState.playedEntryIds] : [],
-    });
+    stopLiveTrack(io, ctx, reason);
     emitSetlist();
     broadcastState();
     persistState();
@@ -587,3 +593,4 @@ function registerPlaybackHandlers(io, socket, ctx) {
 }
 
 module.exports = registerPlaybackHandlers;
+module.exports.stopLiveTrack = stopLiveTrack;

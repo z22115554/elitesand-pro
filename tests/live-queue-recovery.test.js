@@ -19,6 +19,7 @@ after(() => {
 
 const registerPlaylist = require('../server/routes/handlers/playlist');
 const registerSetlist = require('../server/routes/handlers/setlist');
+const { blocksLiveEventInPlayerMode } = require('../server/routes/handlers/player-mode');
 const playlistExports = require('../server/services/playlist-export-store');
 const { manualAdvance } = require('../public/js/playback-sequence');
 
@@ -92,6 +93,93 @@ test('older exports with a usable track and deliberately empty exports still loa
 
   assert.equal(live.send('playlist:import', { playlist: [] }).ok, true);
   assert.equal(live.state.playState.playlist.length, 0);
+});
+
+test('marking a live row unsung is blocked during player mode, including on the desktop', () => {
+  for (const role of ['controller', 'remote']) {
+    assert.equal(blocksLiveEventInPlayerMode('playlist:mark-unplayed', [{}], role), true);
+  }
+});
+
+test('marking a row unsung preserves the other occurrence, live playback and saved order', () => {
+  const live = fixture();
+  const { playState, session } = live.state;
+  const [a, b, c] = live.rows;
+  live.play(a);
+  live.play(b);
+  playState.currentTime = 37;
+  const target = { entryId: a.entryId, trackId: a.id };
+  for (const invalid of [null, { ...target, entryId: 'gone' }, { ...target, trackId: c.id }]) {
+    assert.equal(live.send('playlist:mark-unplayed', invalid).ok, false);
+  }
+  assert.equal(session.songs.length, 2);
+  assert.equal(live.send('playlist:mark-unplayed', target).ok, true);
+  assert.deepEqual(Array.from(session.songs, s => s.playlistEntryId), [b.entryId]);
+  assert.deepEqual(Array.from(live.state.setlistPayload().upcoming, s => s.title), [a.title, c.title]);
+  assert.equal(playState.currentTrack, b);
+  assert.equal(playState.currentTime, 37);
+  assert.equal(playState.isPlaying, true);
+  assert.equal(playState.lastPlayedEntryId, b.entryId);
+  assert.deepEqual(live.directEvents, []);
+  const saved = live.persistedSnapshot();
+  assert.deepEqual([...saved.playback.playedEntryIds], [b.entryId]);
+  assert.deepEqual(Array.from(saved.playlist, row => row.entryId), [a.entryId, b.entryId, c.entryId]);
+  assert.equal(live.send('playlist:mark-unplayed', target).ok, false);
+});
+
+test('current song requires confirmation, then unloads without marking the song played again', () => {
+  for (const playing of [false, true]) {
+    const live = fixture();
+    const { playState, session } = live.state;
+    const [a] = live.rows;
+    live.play(a);
+    playState.isPlaying = playing;
+    const overlay = [];
+    live.state.overlayShow = {
+      onTrackChanged() { overlay.push('unloaded'); },
+      setSongState(playing, reason) { overlay.push([playing, reason]); },
+    };
+    const target = { entryId: a.entryId, trackId: a.id };
+    const ask = live.send('playlist:mark-unplayed', target);
+    assert.equal(ask.code, 'CONFIRM');
+    assert.equal(ask.confirm.current, true);
+    assert.equal(playState.currentTrack, a);
+    assert.equal(session.songs.length, 1);
+    assert.deepEqual(overlay, []);
+    assert.equal(live.send('playlist:mark-unplayed', { ...target, confirm: ask.confirm }).ok, true);
+    assert.equal(playState.currentTrack, null);
+    assert.equal(playState.isPlaying, false);
+    assert.equal(playState.currentTrackStarted, false);
+    assert.equal(playState.lastPlayedEntryId, null);
+    assert.equal(session.songs.length, 0);
+    assert.equal(live.state.setlistPayload().upcoming.length, 3);
+    assert.deepEqual(overlay, ['unloaded', [false, 'end']]);
+    assert.deepEqual(live.directEvents, [{ event: 'play:stop', payload: {
+      reason: 'marked-unplayed', lastPlayedEntryId: null, playedEntryIds: [],
+    } }]);
+    assert.deepEqual([...live.persistedSnapshot().playback.playedEntryIds], []);
+  }
+});
+
+test('confirming several performances of a row cannot erase a later performance or stop another track', () => {
+  const live = fixture();
+  const { playState, session } = live.state;
+  const [a, b] = live.rows;
+  const target = { entryId: a.entryId, trackId: a.id };
+  live.play(a);
+  const first = live.send('playlist:mark-unplayed', target);
+  live.play(b);
+  live.play(a);
+  live.play(b);
+  assert.equal(live.send('playlist:mark-unplayed', { ...target, confirm: first.confirm }).ok, false);
+  const ask = live.send('playlist:mark-unplayed', target);
+  assert.equal(ask.confirm.current, false);
+  assert.equal(ask.confirm.count, 2);
+  assert.equal(session.songs.length, 4);
+  assert.equal(live.send('playlist:mark-unplayed', { ...target, confirm: ask.confirm }).ok, true);
+  assert.deepEqual(Array.from(session.songs, s => s.playlistEntryId), [b.entryId, b.entryId]);
+  assert.equal(playState.currentTrack, b);
+  assert.deepEqual(live.directEvents, []);
 });
 
 test('removing the false last-played entry lets the next button select it again', () => {

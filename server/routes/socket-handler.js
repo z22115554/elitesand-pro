@@ -100,6 +100,7 @@ const CORE_USAGE_EVENTS = new Set([
   'lyrics:manual', 'lyric-settings:update', 'offset:adjust', 'offset:set', 'offset:reset',
   'style:change', 'style:override', 'pitch:change', 'speed:change',
   'session:start', 'session:stop', 'session:reset', 'session:remove-song',
+  'playlist:mark-unplayed',
   'setlist:theme', 'setlist:layout', 'setlist:style',
   'library:reimport', 'library:storage:migrate',
 ]);

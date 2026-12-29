@@ -78,7 +78,7 @@ function savedConstellation(playlist, i) {
   // renderer receives that authoritative layout on setlist:get, not a forced ID.
   const saved = { setlistLayout: 'constellation' };
   const { setlistLayout } = saved;
-  const playState = { playlist, currentTrack: playlist[i], currentTrackStarted: false,
+  const playState = { playlist, currentTrack: playlist[i], currentTrackStarted: true,
     playedEntryIds: new Set(), isPlaying: false, setlistLayout, setlistIdleLayout: 'same',
     setlistTemplateStyles: { constellation: {} },
   };
@@ -102,7 +102,19 @@ function update(reader, authority) {
   reader.frame();
 }
 
-test('a returned standby song in pre-existing saved Constellation survives the earlier exit deadline', () => {
+test('a preloaded song in saved Constellation stays in the queue without the active highlight', () => {
+  const r = fixture(clientSource);
+  const a = savedConstellation(readyRows(), 1);
+  a.playState.currentTrackStarted = false;
+  connect(r, a);
+  assert.ok(r.find('Queue 2').classList.contains('wait'));
+  assert.equal(r.nodes().filter(([, classes]) => classes.includes('active')).length, 0);
+  a.playState.currentTrackStarted = true;
+  update(r, a);
+  assert.ok(r.find('Queue 2').classList.contains('active'));
+});
+
+test('a returned paused song in pre-existing saved Constellation survives the earlier exit deadline', () => {
   const r = fixture(clientSource);
   const a = savedConstellation(readyRows(), 5);
   connect(r, a);

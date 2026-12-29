@@ -5304,6 +5304,15 @@
     </div>
   </div>
 
+  <div id="playlist-row-menu" class="playlist-row-menu" role="menu" aria-labelledby="playlist-unplayed-label" hidden>
+    <button type="button" role="menuitem" data-new-feature="playlist-mark-unplayed">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/>
+      </svg>
+      <span id="playlist-unplayed-label" data-i18n="playlist.markUnplayed">標記為未唱</span>
+    </button>
+  </div>
+
   <!-- ═══ Modal：匯入播放清單（#playlist-import-modal，只跳 App 內選擇清單，不跳系統「開啟檔案」）═══ -->
   <div id="playlist-import-modal" class="modal" hidden>
     <div class="modal-card modal-card--medium" role="dialog" aria-modal="true" aria-labelledby="playlist-import-title">

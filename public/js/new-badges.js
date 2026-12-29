@@ -19,6 +19,7 @@
   'use strict';
 
   const FEATURES = {
+    'playlist-mark-unplayed': '2026-12-29',
     'vocal-tune': '2026-12-26', // 人聲混音的即時修音（關閉／輕修／重修）
     'live-stage': '2026-12-22',
     'template-dewdrop': '2026-12-24', // 歌詞模板「露珠匯流」

@@ -16,6 +16,7 @@ const log = createLogger('PlayerMode');
 // play:toggle 的「暫停」例外：停下來永遠安全。
 const LIVE_EVENTS_BLOCKED_IN_PLAYER_MODE = new Set([
   'play:track', 'play:toggle', 'play:prev', 'play:next', 'play:seek', 'play:stop',
+  'playlist:mark-unplayed',
   'lyrics:sync', 'pitch:change', 'speed:change',
 ]);
 

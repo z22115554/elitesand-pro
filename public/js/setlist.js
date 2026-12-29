@@ -213,6 +213,8 @@
   // socket 資料 → 統一模型
   function normalize(data) {
     data = data || {};
+    // 預載只佔「接下來」。已開唱後暫停仍保留目前曲目，舊版未帶此旗標也沿用原判斷。
+    if (data.current && data.currentTrackStarted === false) data = { ...data, current: null };
     const songs = Array.isArray(data.songs) ? data.songs : [];
     const upcoming = Array.isArray(data.upcoming) ? data.upcoming : [];
     // 清單中同一首歌可以排多次。已唱紀錄有自己的 entryId，playlistEntryId 才是當初播放的列。

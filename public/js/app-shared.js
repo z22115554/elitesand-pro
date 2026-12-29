@@ -30,6 +30,7 @@ window.AppShared = (function () {
     youtubeSearchMore: document.getElementById('youtube-search-more'),
     youtubeAutoSeparate: document.getElementById('youtube-auto-separate'),
     playlist: document.getElementById('playlist'),
+    playlistRowMenu: document.getElementById('playlist-row-menu'),
     playlistCount: document.getElementById('playlist-count'),
     playlistFilter: document.getElementById('playlist-filter'),
     playlistFilterMode: document.getElementById('playlist-filter-mode'),

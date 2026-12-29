@@ -7,6 +7,7 @@
 
 const { createLogger } = require('../../utils/logger');
 const { isLoopbackAddress } = require('../../utils/pin-setup-policy');
+const { stopLiveTrack } = require('./playback');
 const { SETLIST_LAYOUTS, SETLIST_IDLE_LAYOUTS } = require('../../state/app-state');
 // 歌單外觀（setlistStyle）預設值 + 驗證邊界的單一事實來源，client 端也讀同一份定義
 // （public/js/setlist-style-schema.js，UMD 包裝可同時被 Node require 與瀏覽器 <script> 使用）
@@ -183,6 +184,48 @@ function registerSetlistHandlers(io, socket, ctx) {
     }
   });
 
+  function clearPlayedRow(rowEntryId) {
+    const changed = playState.playedEntryIds.delete(rowEntryId);
+    if (playState.lastPlayedEntryId !== rowEntryId) return changed;
+    // 單曲唱完會依這個游標選「下一首」。退回最近仍算已唱的列，避免跳過剛還原的歌曲。
+    playState.lastPlayedEntryId = session.songs.findLast(
+      (song) => playState.playedEntryIds.has(song?.playlistEntryId),
+    )?.playlistEntryId ?? null;
+    return true;
+  }
+
+  // 右鍵針對清單的一列。同一首歌排了兩次，另一列的紀錄和播放狀態都不動。
+  socket.on('playlist:mark-unplayed', (payload, ack) => {
+    if (typeof ack !== 'function') return;
+    const { entryId, trackId, confirm } = payload || {};
+    if (typeof entryId !== 'string' || !entryId || typeof trackId !== 'string' || !trackId) {
+      return ack({ ok: false, code: 'INVALID_TARGET' });
+    }
+    const rows = playState.playlist.filter(row => row?.entryId === entryId);
+    if (rows.length !== 1 || rows[0].id !== trackId || !playState.playedEntryIds.has(entryId)) {
+      return ack({ ok: false, code: 'ROW_CHANGED' });
+    }
+    const current = playState.currentTrack?.entryId === entryId;
+    const records = session.songs.filter(song => song?.playlistEntryId === entryId);
+    const count = records.length;
+    const lastRecord = records.at(-1)?.entryId || null;
+    // 確認期間可能切歌、重唱或逐筆移除；舊的確認不能套用到新紀錄。
+    if (confirm != null) {
+      if (confirm.current !== current || confirm.count !== count || confirm.lastRecord !== lastRecord) {
+        return ack({ ok: false, code: 'ROW_CHANGED' });
+      }
+    } else if (current || count > 1) {
+      return ack({ ok: false, code: 'CONFIRM', confirm: { current, count, lastRecord } });
+    }
+    session.songs = session.songs.filter(song => song?.playlistEntryId !== entryId);
+    clearPlayedRow(entryId);
+    if (current) stopLiveTrack(io, ctx, 'marked-unplayed');
+    emitSetlist();
+    broadcastState();
+    persistState();
+    ack({ ok: true });
+  });
+
   // 已唱歌單單獨刪一筆——不用整場清空。常見情境：點錯歌被誤記進已唱、切歌太快連點兩次。
   // 用 entryId 定位（不能用 id：同一首歌可能在這場唱兩次，id 會重複，刪錯會刪到另一筆）。
   socket.on('session:remove-song', ({ entryId } = {}) => {
@@ -195,17 +238,7 @@ function registerSetlistHandlers(io, socket, ctx) {
     // 同一列在這場被唱過不只一次（還有別筆紀錄指向它）時，保留已唱。
     const rowEntryId = typeof removed.playlistEntryId === 'string' ? removed.playlistEntryId : '';
     const stillRecorded = rowEntryId && session.songs.some((s) => s && s.playlistEntryId === rowEntryId);
-    let progressChanged = false;
-    if (rowEntryId && !stillRecorded) {
-      progressChanged = playState.playedEntryIds.delete(rowEntryId);
-      if (playState.lastPlayedEntryId === rowEntryId) {
-        // 單曲唱完會依這個游標選「下一首」。游標回到最近仍算已唱的列，避免跳過剛還原的歌曲。
-        playState.lastPlayedEntryId = session.songs.findLast(
-          (song) => playState.playedEntryIds.has(song?.playlistEntryId),
-        )?.playlistEntryId ?? null;
-        progressChanged = true;
-      }
-    }
+    const progressChanged = rowEntryId && !stillRecorded && clearPlayedRow(rowEntryId);
     log.info(`已唱歌單移除單筆：${removed.title || removed.id}`);
     emitSetlist();
     if (progressChanged) broadcastState();
