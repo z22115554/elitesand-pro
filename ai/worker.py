@@ -22,7 +22,7 @@ import os
 import sys
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 _IS_MAC = sys.platform == "darwin"
 
@@ -352,6 +352,40 @@ def _stream_encoder(module, model, tmp):
         return nullcontext(), None
 
 
+@contextmanager
+def _pcm_wav_writer(scratch):
+    """Use pydub's PCM writer only for the separator's private 16-bit WAVs."""
+    try:
+        from audio_separator.separator import common_separator
+        from pydub import AudioSegment
+    except ImportError:
+        yield
+        return
+    if getattr(common_separator, "AudioSegment", None) is not AudioSegment:
+        yield
+        return
+
+    directory = os.path.normcase(os.path.abspath(scratch))
+
+    class PcmWavSegment(AudioSegment):
+        def export(self, out_f=None, *args, **kwargs):
+            # The samples are already little-endian s16. Requesting the same
+            # format as an FFmpeg parameter disables pydub's direct WAV path.
+            if (not args and kwargs == {"format": "wav", "parameters": ["-sample_fmt", "s16"]}
+                    and self.sample_width == 2 and self.channels == 2 and self.frame_rate == 44100
+                    and isinstance(out_f, str) and out_f.lower().endswith(".wav")
+                    and os.path.normcase(os.path.dirname(os.path.abspath(out_f))) == directory):
+                return super().export(out_f, format="wav")
+            return super().export(out_f, *args, **kwargs)
+
+    # One job per worker. Leave pydub itself and the MP3 exporter unchanged.
+    common_separator.AudioSegment = PcmWavSegment
+    try:
+        yield
+    finally:
+        common_separator.AudioSegment = AudioSegment
+
+
 def _separate_mp3(sep, input_path, output_dir, timings, *, stream=None):
     import tempfile
     import wave
@@ -368,7 +402,8 @@ def _separate_mp3(sep, input_path, output_dir, timings, *, stream=None):
         with context:
             model.output_format, model.output_dir = "wav", tmp
             try:
-                outputs = sep.separate(input_path)
+                with _pcm_wav_writer(tmp):
+                    outputs = sep.separate(input_path)
             finally:
                 model.output_format, model.output_dir = original_format, original_dir
             if not outputs or _cancel_requested.is_set():
@@ -531,6 +566,21 @@ def _load_model_for_job(sep, model_filename, model_dir):
         raise
 
 
+def _select_stems(output_paths):
+    # The separator appends its role to the input stem. A parent directory
+    # or the original title can already contain any of the same markers.
+    vocal = instrumental = None
+    for path in output_paths:
+        name = os.path.basename(path).lower()
+        voice = name.rfind("(vocals)")
+        backing = max(name.rfind("(other)"), name.rfind("(instrumental)"))
+        if voice > backing and vocal is None:
+            vocal = path
+        elif backing > voice and instrumental is None:
+            instrumental = path
+    return vocal, instrumental
+
+
 def _run_real_job(job_id, params):
     input_path = params.get("inputPath")
     output_dir = params.get("outputDir")
@@ -680,8 +730,7 @@ def _run_real_job(job_id, params):
             return
 
         output_paths = [os.path.join(output_dir, name) for name in outputs]
-        vocal = next((p for p in output_paths if "(vocals)" in p), None)
-        instrumental = next((p for p in output_paths if "(other)" in p or "(instrumental)" in p), None)
+        vocal, instrumental = _select_stems(output_paths)
         device = getattr(getattr(sep, "torch_device", None), "type", None)
         _emit({"id": job_id, "result": {"vocal": vocal, "instrumental": instrumental, "files": output_paths,
                                         "device": device if device in ("cuda", "mps", "cpu") else None,

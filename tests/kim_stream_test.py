@@ -26,12 +26,115 @@ supervisor = load("supervisor")
 
 
 class AudioTests(unittest.TestCase):
+    def test_stem_roles_ignore_markers_in_directories_and_titles(self):
+        select = load("worker")._select_stems
+        for folder in ("downloads", "mix (vocals)", "mix (other)"):
+            for title in ("demo", "歌 (vocals)", "demo (instrumental)", "my_(other)_mix (vocals)"):
+                prefix = str(Path(folder) / title)
+                vocal = prefix + "_(vocals)_vocals_mel_band_roformer.mp3"
+                for stem in ("other", "instrumental"):
+                    backing = prefix + "_(" + stem + ")_vocals_mel_band_roformer.mp3"
+                    self.assertEqual(select([backing, vocal]), (vocal, backing))
+                    self.assertEqual(select([vocal, backing]), (vocal, backing))
+
+    def test_stem_roles_allow_missing_output_without_reusing_the_other(self):
+        select = load("worker")._select_stems
+        vocal = str(Path("(other)") / "song (instrumental)_(Vocals).wav")
+        backing = str(Path("(vocals)") / "song (vocals)_(Other).wav")
+        self.assertEqual(select([vocal]), (vocal, None))
+        self.assertEqual(select([backing]), (None, backing))
+        self.assertEqual(select([str(Path("(other)") / "unknown.wav")]), (None, None))
+        self.assertEqual(select([]), (None, None))
+
+    def test_preserve_each_float32_normalization_before_pcm_conversion(self):
+        class F32(float):
+            def __new__(cls, value):
+                return super().__new__(cls, ctypes.c_float(value).value)
+
+        def pcm(gains):
+            value = F32(2529 / 7000)
+            for gain in gains:
+                value = F32(value * F32(gain))
+            return int(F32(value * 32767))
+
+        # The first pass on this peak rounds above 0.9. Combining the
+        # factors or omitting the second one both change a PCM sample.
+        peak = F32(.902)
+        single = stream._gain_steps(peak, .9, False)
+        double = stream._gain_steps(peak, .9, True)
+        self.assertEqual(len(double), 2)
+        self.assertEqual(single, double[:1])
+        self.assertEqual(pcm(single), 11812)
+        self.assertEqual(pcm(double), 11811)
+        self.assertEqual(pcm((double[0] * double[1],)), 11812)
+        for value in (0., .8, .9):
+            self.assertEqual(stream._gain_steps(F32(value), .9, True), ())
+        self.assertEqual(stream._gain_steps(F32(1.), .9, True), (.9,))
+
+    def test_double_normalization_only_on_the_validated_writer(self):
+        class MDXCSeparator:
+            sample_rate = 44100
+            pitch_shift = 0
+            is_primary_stem_main_target = is_roformer = True
+            output_single_stem = False
+            amplification_threshold, normalization_threshold = 0, .9
+            demix = overlap_add = _roformer_chunk_starts = Mock()
+
+        for release, overlap in (("0.30.2", 8), ("0.44.5", 8), ("0.47.2", 1)):
+            model = MDXCSeparator()
+            model.overlap = overlap
+            with patch.object(stream, "version", return_value=release):
+                with stream.prepare(model, "", threading.Event()) as attempt:
+                    self.assertEqual(attempt.repeat_normalize, release == "0.30.2")
+
+    def test_direct_export_is_only_for_the_private_stereo_pcm_wave(self):
+        worker = load("worker")
+
+        class Segment:
+            sample_width, channels, frame_rate = 2, 2, 44100
+
+            def export(self, dst, *args, **kwargs):
+                return dst, args, kwargs
+
+        module = SimpleNamespace(AudioSegment=Segment)
+        expected = {"format": "wav", "parameters": ["-sample_fmt", "s16"]}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {
+                 "audio_separator.separator": SimpleNamespace(common_separator=module),
+                 "pydub": SimpleNamespace(AudioSegment=Segment)}):
+            dst = str(Path(tmp) / ".export-42.wav")
+            with self.assertRaisesRegex(RuntimeError, "restore"):
+                with worker._pcm_wav_writer(tmp):
+                    seg = module.AudioSegment()
+                    self.assertEqual(seg.export(dst, **expected), (dst, (), {"format": "wav"}))
+                    for filename, opts in [
+                            (str(Path(tmp).parent / "other.wav"), expected),
+                            (dst + ".mp3", expected),
+                            (dst, {**expected, "codec": "pcm_s16le"}),
+                            (dst, {**expected, "parameters": ["-sample_fmt", "s32"]}),
+                            (dst, {"format": "mp3", "bitrate": "320k"})]:
+                        self.assertEqual(seg.export(filename, **opts), (filename, (), opts))
+                    for field, value in (("sample_width", 4), ("channels", 1), ("frame_rate", 48000)):
+                        with patch.object(seg, field, value):
+                            self.assertEqual(seg.export(dst, **expected), (dst, (), expected))
+                    raise RuntimeError("restore")
+            self.assertIs(module.AudioSegment, Segment)
+
     def test_schedule_visits_every_window_and_keeps_intersections_ordered(self):
         for n in range(3, 77):
             order = stream._schedule([(i % 3, 0, i % 5, 0) for i in range(n)])
             self.assertEqual(list(range(n)), sorted(order))
             self.assertEqual(0, order[0])
             self.assertEqual([n - 2, n - 1], order[-2:])
+
+    def test_independent_windows_keep_a_prefix_then_prioritize_likely_peaks(self):
+        for n in (9, 12, 20, 31, 54):
+            lead = (n + 7) // 8
+            levels = [(int(i == n - 3), 0, 0, 0) for i in range(n)]
+            order = stream._schedule(levels)
+            self.assertEqual(list(range(lead)), order[:lead])
+            self.assertEqual(n - 3, order[lead])
+            self.assertEqual([n - 2, n - 1], order[-2:])
+        self.assertEqual(list(range(8)), stream._schedule([(0, 0, 0, 0)] * 8))
 
     def test_speculation_needs_both_physical_and_commit_headroom(self):
         fake = Mock()
@@ -146,6 +249,46 @@ class AudioTests(unittest.TestCase):
                 self.assertIsNone(a.verify([p, q], temp))
             p.write_bytes(p.read_bytes()[:-4])
             self.assertIsNone(stream._pcm_hash(p, 77))
+
+    def test_wav_read_overlaps_drain_but_comparison_waits_for_the_writer(self):
+        a = stream._Attempt(SimpleNamespace(normalization_threshold=.9), "", threading.Event())
+        a.active, a.frames, a.position, a.remaining = True, 100, 100, 0
+        a.encoder = enc = Mock(paths=["a", "b"], frames=0)
+        order = []
+        hashes = [hashlib.sha256(b"first"), hashlib.sha256(b"second")]
+
+        def read(path, frames):
+            order.append(path.name)
+            self.assertEqual(frames, 100)
+            return hashes[len(order) - 1].digest()
+
+        def join():
+            order.append("close")
+            enc.frames, enc.hashes = 100, hashes
+            return True
+
+        enc.close.side_effect = join
+        info = SimpleNamespace(format="MP3", channels=2, samplerate=44100, frames=100)
+        with patch.dict(sys.modules, {"soundfile": SimpleNamespace(info=lambda _: info)}), \
+             patch.object(stream, "_pcm_hash", side_effect=read):
+            self.assertEqual(a.verify(["one.wav", "two.wav"], ""), enc.paths)
+        self.assertEqual(order, ["one.wav", "two.wav", "close"])
+        self.assertIsNone(a.encoder)
+
+    def test_bad_or_cancelled_wav_never_waits_for_a_full_encode(self):
+        for cancel in (True, False):
+            a = stream._Attempt(SimpleNamespace(normalization_threshold=.9), "", threading.Event())
+            a.active, a.frames, a.position, a.remaining = True, 100, 100, 0
+            a.encoder = enc = Mock()
+            if cancel:
+                a.cancel.set()
+            with patch.dict(sys.modules, {"soundfile": Mock()}), \
+                 patch.object(stream, "_pcm_hash", return_value=None) as read:
+                self.assertIsNone(a.verify(["one.wav", "two.wav"], ""))
+                self.assertEqual(read.call_count, 0 if cancel else 1)
+            enc.close.assert_not_called()
+            a.abort()
+            enc.close.assert_called_once_with(abort=True)
 
     def test_reset_methods_when_cancelled_and_reject_unknown_version(self):
         class MDXCSeparator:
@@ -271,6 +414,19 @@ class LiveTests(unittest.TestCase):
             layer.register_forward_hook.return_value.remove.assert_called_once()
             model.register_forward_pre_hook.return_value.remove.assert_called_once()
 
+    def test_temporary_loss_of_encoder_stats_does_not_drop_the_fences(self):
+        net, layer, torch = Mock(), Mock(), Mock()
+        net._kim_staging = None
+        net.named_modules.return_value = [("layers.0.to_qkv", layer)]
+        samples = Mock(side_effect=[None, True, None, OSError(), True, False, None])
+        with ExitStack() as stack, patch.object(gpu, "_monitor", return_value=(3, samples)), \
+             patch.object(gpu, "_compact_linear", return_value=False):
+            gpu._live(torch, net, stack, 3, None)
+            for expected in (0, 1, 2, 3, 4, 4, 4):
+                net.register_forward_pre_hook.call_args.args[0](net, ())
+                layer.register_forward_hook.call_args.args[0](layer, (), None)
+                self.assertEqual(torch.cuda.Event.return_value.synchronize.call_count, expected)
+
     def test_cancel_before_first_tensor(self):
         net, torch = Mock(), Mock()
         net.named_modules.return_value = []
@@ -360,6 +516,105 @@ class StagingTests(unittest.TestCase):
             net = SimpleNamespace(mask_estimators=[mask])
             self.assertIs(gpu._stage_mask(torch, net, params, stack), params)
             torch.empty.assert_not_called()
+
+    def test_live_gaps_require_consecutive_independent_samples_to_relax(self):
+        load = Mock(side_effect=[80, 95, 88, 76, 89, 96, 98, 80, 74, 87, None])
+        pacing = gpu._LivePacing(load)
+        self.assertTrue(pacing.pause_needed(0))
+        self.assertTrue(pacing.pause_needed(.99))
+        load.assert_not_called()
+        self.assertTrue(pacing.pause_needed(1))
+        self.assertTrue(pacing.pause_needed(1.25))
+        self.assertEqual(load.call_count, 1)
+        for n in (2, 3, 4):
+            self.assertTrue(pacing.pause_needed(n))
+        self.assertFalse(pacing.pause_needed(5))
+        self.assertFalse(pacing.pause_needed(6))
+        self.assertTrue(pacing.pause_needed(7))
+        self.assertTrue(pacing.pause_needed(8))
+        self.assertTrue(pacing.pause_needed(9))
+        self.assertFalse(pacing.pause_needed(10))
+        self.assertTrue(pacing.pause_needed(11))
+        self.assertTrue(gpu._LivePacing(None).pause_needed(20))
+
+    def test_live_fences_remain_while_relaxed_and_after_encoder_restart(self):
+        active = Mock(side_effect=[True, True, True, True, False, True])
+        net, layer, torch = Mock(), Mock(), Mock()
+        net._kim_staging = None
+        load = Mock(return_value=81)
+        net.named_modules.return_value = [("layers.0.net.1", layer)]
+        ticks = iter((0, .01, .012, 1, 1.01, 1.012, 2, 2.01, 2.012, 3, 3.01, 3.012, 5, 5.01, 5.012))
+        with ExitStack() as stack, patch.object(gpu, "_monitor", return_value=(20, active, None, load)), \
+             patch.object(gpu, "_compact_linear", return_value=False), \
+             patch("time.perf_counter", side_effect=ticks), patch("time.sleep") as wait:
+            gpu._live(torch, net, stack, 20, None)
+            for _ in range(6):
+                net.register_forward_pre_hook.call_args.args[0](net, ())
+                layer.register_forward_hook.call_args.args[0](layer, (), None)
+            self.assertEqual(load.call_count, 3)
+            self.assertEqual(wait.call_count, 4)
+            self.assertEqual(torch.cuda.Event.return_value.synchronize.call_count, 5)
+
+    def test_already_busy_and_staged_boards_keep_the_full_gap(self):
+        for initial, staged in ((75, None), (55, (384, 17)), (None, None)):
+            net, layer, torch = Mock(), Mock(), Mock()
+            load = Mock(return_value=60)
+            net._kim_staging = staged
+            net.named_modules.return_value = [("layers.0.net.1", layer)]
+            with ExitStack() as stack, patch.object(gpu, "_monitor", return_value=(initial, lambda: True, None, load)), \
+                 patch.object(gpu, "_compact_linear", return_value=False), \
+                 patch("time.perf_counter", side_effect=range(18)), patch("time.sleep") as wait:
+                gpu._live(torch, net, stack, initial, None)
+                for _ in range(6):
+                    net.register_forward_pre_hook.call_args.args[0](net, ())
+                    layer.register_forward_hook.call_args.args[0](layer, (), None)
+                self.assertEqual(load.call_count, 5)
+                self.assertEqual(wait.call_count, 6)
+
+    def test_one_spike_cannot_trigger_long_waits_or_skip_fences(self):
+        load = Mock(side_effect=[80, 82, 85, 100, 100, 99, 95, 99, 99, 100, 97, 94])
+        p = gpu._LivePacing(load)
+        self.assertTrue(p.pause_needed(0))
+        for n in range(1, 4):
+            p.pause_needed(n)
+        self.assertTrue(p.relaxed)
+        for n in range(4, 10):
+            self.assertTrue(p.pause_needed(n))
+            self.assertEqual(p.gap(.030), .002)
+        for n in (10, 11):
+            self.assertTrue(p.pause_needed(n))
+            self.assertEqual(p.gap(.090), 0.015)
+        self.assertTrue(p.pause_needed(12))
+        self.assertEqual(p.gap(.090), .002)
+
+    def test_saturated_boards_back_off_even_when_relaxation_is_disabled(self):
+        load = Mock(side_effect=[100, 99, 98, None, 65, 60, 70, 0, 101])
+        p = gpu._LivePacing(load, can_relax=False)
+        for n in range(4):
+            self.assertTrue(p.pause_needed(n))
+        self.assertTrue(p.saturated)
+        self.assertLess(p.gap(.004), .002)
+        self.assertEqual(p.gap(10), 0.015)
+        for n in range(4, 11):
+            self.assertTrue(p.pause_needed(n))
+            self.assertFalse(p.saturated)
+            self.assertEqual(p.gap(10), .002)
+
+    def test_encoder_change_resets_even_if_the_board_was_busy_at_startup(self):
+        net, layer, torch = Mock(), Mock(), Mock()
+        net._kim_staging = None
+        net.named_modules.return_value = [("layers.0.net.1", layer)]
+        load = Mock(return_value=76)
+        encoding = Mock(side_effect=[False, False, False, False, True, False, OSError()])
+        with ExitStack() as stack, patch.object(gpu, "_monitor", return_value=(55, encoding, None, load)), \
+             patch.object(gpu, "_compact_linear", return_value=False), \
+             patch("time.perf_counter", side_effect=range(21)), patch("time.sleep") as wait:
+            gpu._live(torch, net, stack, 55, None)
+            for _ in range(7):
+                net.register_forward_pre_hook.call_args.args[0](net, ())
+                layer.register_forward_hook.call_args.args[0](layer, (), None)
+            self.assertEqual(load.call_count, 3)
+            self.assertEqual(wait.call_count, 6)
 
     def test_live_delays_are_bounded_and_do_not_count_the_previous_sleep(self):
         net, layer, torch = Mock(), Mock(), Mock()
@@ -504,6 +759,51 @@ class PrepareTests(unittest.TestCase):
                 self.assertEqual(probe.call_count, 2)
                 self.assertEqual(emit.call_count, 2)
                 self.assertEqual(preload.call_count, int(cuda))
+
+    def test_cancel_waits_for_the_right_slot_without_holding_the_reader_lock(self):
+        old = {"id": "old", "proc": Mock(), "cancel_initiated": False}
+        supervisor._active_job = old
+        proc = Mock()
+        proc.stdout.readline.return_value = '{"probe":{"cudaAvailable":true}}\n'
+        proc.poll.return_value = None
+        query = {"params": {"forJob": True}, "workerPath": "test"}
+        with patch.object(supervisor, "_emit"), patch.object(threading, "Thread"), \
+             patch.object(threading, "Timer") as timer:
+            supervisor.handle_cancel({"params": {"jobId": "old"}})
+            released = old["released"]
+            self.assertFalse(released.is_set())
+            self.assertIsNone(supervisor._clear_active_job("other"))
+            self.assertFalse(released.is_set())
+
+            def finish(_timeout):
+                self.assertFalse(supervisor._active_lock.locked())
+                self.assertIs(supervisor._clear_active_job("old"), old)
+                return released.is_set()
+
+            with patch.object(released, "wait", side_effect=finish) as wait, \
+                 patch.object(supervisor, "_spawn_worker", return_value=proc) as spawn:
+                self.assertTrue(supervisor._probe_in_worker(query)["cudaAvailable"])
+                wait.assert_called_once_with(supervisor.CANCEL_GRACE_SECONDS + .25)
+                self.assertTrue(released.is_set())
+                self.assertLessEqual(timer.call_args.args[0], 12)
+                self.assertIs(supervisor._claim_worker({"params": {}}, {"PATH": "test"}), proc)
+                spawn.assert_called_once()
+
+    def test_cancel_wait_is_bounded_and_status_probe_cannot_claim_the_next_job(self):
+        released = Mock()
+        released.wait.return_value = False
+        old = {"id": "old", "released": released, "cancel_initiated": True}
+        supervisor._active_job = old
+        with patch.object(supervisor, "_spawn_worker") as spawn, \
+             patch.object(supervisor, "_discard_worker") as discard, patch.object(threading, "Timer"):
+            spawn.return_value.stdout.readline.return_value = '{"probe":{"cudaAvailable":true}}\n'
+            supervisor._probe_in_worker({"params": {}})
+            released.wait.assert_not_called()
+            supervisor._probe_in_worker({"params": {"forJob": True}})
+            released.wait.assert_called_once_with(supervisor.CANCEL_GRACE_SECONDS + .25)
+            self.assertIs(supervisor._active_job, old)
+            self.assertIsNone(supervisor._prepared)
+            self.assertEqual(discard.call_count, 2)
 
     def test_panel_probe_is_disposable_and_dispatch_reuses_the_worker(self):
         proc = Mock()

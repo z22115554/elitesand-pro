@@ -32,15 +32,20 @@ def _schedule(levels):
              for row in levels]
     # Ensure leading audio reaches the encoder first. Keep the last full
     # window before the overlapping pair early, even with a quiet outro.
+    front = (n + 7) // 8
     k = max(3, round(n * .4))
     later = set()
     for j in range(k - 2, 0, -1):
-        earliest = max((n + 7) // 8, int((j + .35) * .90 * n / k))
+        earliest = max(front, int((j + .35) * .90 * n / k))
         at = min((i for i in range(earliest, n - 3) if i not in later),
                  key=lambda i: (risks[i], -i), default=None)
         if at is not None:
             later.add(at)
-    return [i for i in range(n - 2) if i not in later] + sorted(later) + [n - 2, n - 1]
+    early = [i for i in range(n - 2) if i not in later]
+    # Keep the contiguous prefix. Among the other early windows, look for
+    # gain changes before the encoder starts, limiting discarded work.
+    early[front:] = sorted(early[front:], key=lambda i: -risks[i])
+    return early + sorted(later) + [n - 2, n - 1]
 
 
 def _envelope(mix):
@@ -80,6 +85,23 @@ def _matches_mp3_length(frames, reported):
     # endpoint only. The two complete PCM hashes and counts are still exact.
     tail = frames % 1152
     return 0 < tail < 47 and reported == frames - tail + 47
+
+
+def _gain_steps(peak, threshold, repeat):
+    """Predict the original PCM gain(s) without changing the separator's WAVs."""
+    if not peak > threshold:
+        return ()
+    gain = threshold / peak
+    if repeat:
+        # 0.30.2 normalizes the stems again in its pydub writer. A peak
+        # from the float32 array can round just above the threshold on
+        # the first pass. Preserve the dtype, including NumPy's scalar
+        # promotion rules. Combining the two factors changes PCM samples.
+        cast = type(peak)
+        rounded = cast(peak * cast(gain))
+        if rounded > threshold:
+            return gain, threshold / rounded
+    return (gain,)
 
 
 class _Encoder:
@@ -125,8 +147,7 @@ class _Encoder:
                     primary, mix = data
                     pair = np.empty((primary.shape[1], 4), dtype='<i2')
                     for index, audio in enumerate((mix - primary, primary)):
-                        gain = self.gains[index]
-                        if gain != 1:
+                        for gain in self.gains[index]:
                             audio = audio * gain
                         pcm = np.ascontiguousarray((audio.T * 32767).astype('<i2'))
                         self.hashes[index].update(pcm)
@@ -182,7 +203,8 @@ class _Encoder:
 
 
 class _Attempt:
-    def __init__(self, model, scratch, cancel):
+    def __init__(self, model, scratch, cancel, *, repeat_normalize=False):
+        self.repeat_normalize = repeat_normalize
         self.scratch = scratch
         self.cancel = cancel
         self.threshold = model.normalization_threshold
@@ -256,7 +278,7 @@ class _Attempt:
         self.blocks[start] = primary, raw
         for i, y in enumerate((raw - primary, primary)):
             self.peaks[i] = max(self.peaks[i], np.abs(y).max())
-        gains = tuple(self.threshold / v if v > self.threshold else 1 for v in self.peaks)
+        gains = tuple(_gain_steps(v, self.threshold, self.repeat_normalize) for v in self.peaks)
         self.started.append(time.monotonic())
         if self.encoder and self.encoder.gains != gains:
             self.abort()
@@ -264,6 +286,10 @@ class _Attempt:
             self.position = 0
             if self.retries > 2:
                 self.active = False
+                return
+            if self.repeat_normalize and self.retries == 2 and self.remaining > 1:
+                # Consecutive overlapping windows can see a rising peak.
+                # Wait for one more before spending the last allowed restart.
                 return
         if not self.encoder:
             samples = min(4, len(self.started) - 1)
@@ -289,15 +315,26 @@ class _Attempt:
         encoder = self.encoder
         if not self.active or not encoder or self.remaining or self.position != self.frames:
             return None
+        if len(outputs) != 2 or len({os.path.normcase(Path(name).name) for name in outputs}) != 2:
+            return None
+        # The separator has already closed both WAVs. Read them while
+        # FFmpeg drains, but inspect the writer's hashes only after join.
+        expected = []
+        for name in outputs:
+            path = Path(tmp) / Path(name).name
+            if path.suffix != '.wav' or self.cancel.is_set():
+                return None
+            digest = _pcm_hash(path, self.frames)
+            if digest is None:
+                return None
+            expected.append(digest)
         finished = encoder.close()
         self.encoder = None
-        if (not finished or encoder.frames != self.frames or len(outputs) != 2
-                or len({os.path.normcase(Path(name).name) for name in outputs}) != 2):
+        if not finished or encoder.frames != self.frames:
             return None
         reported = None
-        for i, name in enumerate(outputs):
-            path = Path(tmp) / Path(name).name
-            if path.suffix != '.wav' or _pcm_hash(path, self.frames) != encoder.hashes[i].digest():
+        for i, digest in enumerate(expected):
+            if digest != encoder.hashes[i].digest():
                 return None
             info = soundfile.info(str(encoder.paths[i]))
             if ((info.format, info.channels, info.samplerate) != ('MP3', 2, _RATE)
@@ -418,7 +455,7 @@ def prepare(model, scratch, cancel):
     if not supported:
         yield None
         return
-    attempt = _Attempt(model, scratch, cancel)
+    attempt = _Attempt(model, scratch, cancel, repeat_normalize=release == '0.30.2')
     original_add = model.overlap_add
     original_starts = None if legacy else model._roformer_chunk_starts
     original_demix = model.demix

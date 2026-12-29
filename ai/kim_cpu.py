@@ -176,7 +176,8 @@ def optimized(model, check_cancelled):
             if (type(net).__name__ == "MelBandRoformer" and not net.training
                     and not getattr(model, "is_torch_compiled", False)
                     and torch.__version__ == "2.6.0+cu124" and torch.backends.cpu.get_cpu_capability() == "AVX2"
-                    and version('audio-separator') == '0.47.2' and torch.get_default_device().type == 'cpu'):
+                    and version('audio-separator') in ('0.30.2', '0.47.2')
+                    and torch.get_default_device().type == 'cpu'):
                 linears = [layer for key, layer in net.named_modules()
                            if key.startswith(('layers.', 'mask_estimators.0.to_freqs.'))
                            and type(layer) is torch.nn.Linear and 'forward' not in vars(layer)

@@ -45,6 +45,8 @@ def _clear_active_job(job_id):
         if _active_job is not None and _active_job["id"] == job_id:
             job = _active_job
             _active_job = None
+            if job.get("released") is not None:
+                job["released"].set()
             return job
     return None
 
@@ -270,6 +272,16 @@ def _probe_in_worker(request):
     env = _worker_env(request)
     params = request.get("params") or {}
     immediate = params.get("forJob") is True
+    deadline = time.monotonic() + 12
+    if immediate:
+        # Cancel is acknowledged before the reader releases the slot. Avoid
+        # probing twice or returning BUSY for the very next queued song.
+        with _active_lock:
+            released = _active_job.get("released") if _active_job else None
+        if released is not None:
+            # The reader needs _active_lock. Wait outside it, counting
+            # the handoff against the existing probe deadline.
+            released.wait(CANCEL_GRACE_SECONDS + .25)
     with _active_lock:
         immediate = immediate and _active_job is None
         preload = (not immediate and params.get("forImport") is True
@@ -286,7 +298,7 @@ def _probe_in_worker(request):
             except OSError:
                 pass
 
-    timer = threading.Timer(12, expire_probe)
+    timer = threading.Timer(max(0, deadline - time.monotonic()), expire_probe)
     timer.daemon = True
     try:
         timer.start()
@@ -409,6 +421,7 @@ def handle_cancel(request):
             _emit({"id": request.get("id"), "result": {"cancelled": False, "reason": "no active job"}})
             return
         job["cancel_initiated"] = True
+        job.setdefault("released", threading.Event())
         proc = job["proc"]
 
     try:

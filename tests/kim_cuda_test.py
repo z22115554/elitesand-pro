@@ -28,6 +28,44 @@ class KimCudaTests(unittest.TestCase):
         self.assertEqual(actual.stride(), expected.stride())
         self.assertTrue(torch.equal(actual.view(torch.uint8), expected.view(torch.uint8)))
 
+    def test_shape_only_linear_load_and_materialized_fallback(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import sys
+
+        if torch.__version__.split("+")[0] != "2.6.0":
+            self.skipTest("direct checkpoint assignment is version gated")
+        nn = torch.nn
+
+        class Net(nn.Module):
+            def __init__(self, count):
+                super().__init__()
+                self.layers = nn.ModuleList(mel.nn.Linear(1, 1) for _ in range(count))
+
+        # Keep the real torch loader. Only stand in for the much larger model.
+        mel = SimpleNamespace(nn=nn, MelBandRoformer=Net)
+        root = SimpleNamespace(mel_band_roformer=mel)
+        weights = Net(342).state_dict()
+        reset = nn.Linear.reset_parameters
+        with patch.dict(sys.modules, {"audio_separator.separator.uvr_lib_v5.roformer": root}):
+            with self.gpu.direct_load(), patch.object(nn.Linear, "reset_parameters",
+                                                       autospec=True, side_effect=reset) as init:
+                net = Net(342)
+                self.assertTrue(all(p.is_meta for p in net.parameters()))
+                net.load_state_dict(weights)
+                init.assert_not_called()
+                self.assertIs(type(net.layers[0]), net._kim_linear_type)
+                for name, param in net.named_parameters():
+                    self.assertFalse(param.is_meta)
+                    self.assertEqual(param.data_ptr(), weights[name].data_ptr())
+                other = Net(1)
+                other.load_state_dict({"layers.0.bias": torch.ones(1)}, strict=False)
+                init.assert_called_once_with(other.layers[0])
+                self.assertTrue(torch.isfinite(other.layers[0].weight).all())
+                self.assertEqual(other.layers[0].bias.item(), 1)
+            self.assertIs(mel.nn, nn)
+            self.assertNotIn("load_state_dict", vars(Net))
+
     def test_rotary_input_bits_and_strides(self):
         kernel = self.gpu._CheckedKernel(torch, _create_jit_fn(self.gpu._ROTATE))
         rotate = self.gpu._rotation(torch, apply_rotary_emb, kernel)

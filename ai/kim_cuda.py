@@ -151,6 +151,13 @@ def direct_load():
         yield
         return
 
+    class ShapeLinear(nn.Linear):
+        def reset_parameters(self):
+            # There are no values to initialize on meta. The fallback below
+            # still calls the real initializer after materializing on CPU.
+            if not self.weight.is_meta:
+                super().reset_parameters()
+
     class LinearShapes:
         def __getattr__(self, attr):
             return getattr(nn, attr)
@@ -158,11 +165,12 @@ def direct_load():
         @staticmethod
         def Linear(*args, **kwargs):
             kwargs.setdefault("device", "meta")
-            return nn.Linear(*args, **kwargs)
+            return ShapeLinear(*args, **kwargs)
 
     guard = ExitStack()
 
     def assign(net, state_dict, strict=True, **kwargs):
+        net._kim_linear_type = ShapeLinear
         expected = net.state_dict()
         # Rebinding is safe for this one-use inference model with no optimizer.
         if (strict and "assign" not in kwargs and len(expected) == 684 and expected.keys() == state_dict.keys()
@@ -173,7 +181,7 @@ def direct_load():
             kwargs["assign"] = True
         else:
             for layer in net.modules():
-                if type(layer) is nn.Linear and layer.weight.is_meta:
+                if type(layer) is ShapeLinear and layer.weight.is_meta:
                     layer.to_empty(device="cpu")
                     layer.reset_parameters()
         result = nn.Module.load_state_dict(net, state_dict, strict=strict, **kwargs)
@@ -225,9 +233,16 @@ def _monitor(torch, stack):
                 return sessions.value > 0
             if encode_util and not encode_util(device, ctypes.byref(sessions), ctypes.byref(latency)):
                 return sessions.value > 0
-            return False
+            return None
 
-        load = util[0] if not dll.nvmlDeviceGetUtilizationRates(device, ctypes.byref(util)) else None
+        def utilization():
+            try:
+                if not dll.nvmlDeviceGetUtilizationRates(device, ctypes.byref(util)):
+                    return util[0]
+            except (OSError, AttributeError, TypeError, ctypes.ArgumentError):
+                pass
+            return None
+
         def free_memory():
             mem = (ctypes.c_uint64 * 3)()  # nvmlMemory_t (total, free, used)
             try:
@@ -237,7 +252,7 @@ def _monitor(torch, stack):
                 pass
             return None
 
-        return load, encoding, free_memory
+        return utilization(), encoding, free_memory, utilization
     except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
         return None
 
@@ -404,7 +419,8 @@ def _compact_linear(torch, net, stack=None):
     if (torch.is_grad_enabled() or not torch.is_autocast_enabled("cuda")
             or torch.get_autocast_dtype("cuda") != torch.float16 or net.training):
         return False
-    params = [p for layer in net.modules() if type(layer) is torch.nn.Linear
+    linear = getattr(net, "_kim_linear_type", torch.nn.Linear)
+    params = [p for layer in net.modules() if type(layer) in (linear, torch.nn.Linear)
               for p in layer.parameters(recurse=False)]
     if (sum(p.numel() for p in params) != 228181048
             or not all(p.is_contiguous() and p.dtype == torch.float32 for p in params)):
@@ -473,29 +489,93 @@ def _prepare_workspace(torch, inputs):
         return
 
 
+class _LivePacing:
+    """Adjust the gaps only while protected. Keep every CUDA fence in place."""
+
+    def __init__(self, utilization, can_relax=True):
+        self.utilization = utilization
+        self.can_relax = can_relax
+        self.reset()
+
+    def reset(self):
+        self.relaxed = self.saturated = False
+        self.spare = self.hot = 0
+        self.next_sample = None
+
+    def pause_needed(self, now):
+        if self.utilization is None:
+            return True
+        if self.next_sample is None:
+            # The first sample can still reflect startup or model upload.
+            self.next_sample = now + 1.0
+        if now >= self.next_sample:
+            self.next_sample = now + 0.6
+            load = self.utilization()
+            if load is None or not 0 < load <= 100:
+                self.reset()
+            elif load >= 98:
+                # Restore the regular gaps first. Sustained saturation
+                # even with those gaps calls for more time per frame.
+                self.hot = 0 if self.relaxed else self.hot + 1
+                self.relaxed = False
+                self.spare = 0
+                if self.hot >= 3:
+                    self.saturated = True
+            else:
+                self.hot = 0
+                if load <= 94:
+                    self.saturated = False
+                if self.can_relax and not self.relaxed:
+                    self.spare = self.spare + 1 if load <= 89 else 0
+                    self.relaxed = self.spare >= 3
+        return not self.relaxed
+
+    def gap(self, elapsed):
+        if self.saturated:
+            return min(0.015, (elapsed - 0.003) * 1.75)
+        return min(0.002, (elapsed - 0.003) * 0.38)
+
+
 def _live(torch, net, stack, load, check_cancelled):
     """Cap pending CUDA work under load. Same ops and shapes, no system-wide changes."""
     import time
 
     monitor = _monitor(torch, stack)
     encoding = monitor[1] if monitor else None
-    # Take utilization before uploading weights. Poll only the independent
-    # hardware encoder afterwards so our own kernels cannot trigger throttling.
+    # Only pre-upload load or an independent encoder can start pacing.
+    # Inference utilization can adjust existing gaps, never enable pacing.
     busy = load is not None and load >= 45
     active = busy
+    was_encoding = False
+    # Never relax the gaps on already busy boards or with unknown sensors.
+    usage = monitor[3] if monitor and len(monitor) > 3 else None
+    pacing = _LivePacing(usage, load is not None and load < 75)
     previous = 0.0
     event = None
     first = True
 
     def control(_layer, _inputs):
-        nonlocal event, first, active, previous
+        nonlocal event, first, active, previous, was_encoding
         if check_cancelled:
             check_cancelled()
         if first:
             first = False
             if _compact_linear(torch, net, stack):
                 _prepare_workspace(torch, _inputs)
-        active = busy or bool(encoding and encoding())
+            if getattr(net, "_kim_staging", None):
+                pacing.can_relax = False
+        try:
+            status = encoding() if encoding else False
+        except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+            status = None
+            pacing.reset()
+        # A transient NVML failure is not a stopped encoder. Keep the
+        # previous state until a successful reading confirms a change.
+        current = was_encoding if status is None else bool(status)
+        if current != was_encoding:
+            pacing.reset()
+        was_encoding = current
+        active = busy or current
         if active and event is None:
             event = torch.cuda.Event(blocking=True)
         if active:
@@ -511,9 +591,10 @@ def _live(torch, net, stack, load, check_cancelled):
             # Leave short submissions alone. If the GPU took longer,
             # reserve a small gap for the next foreground frame. Exclude
             # our own delay from the next measurement.
-            elapsed = time.perf_counter() - previous
-            if elapsed > 0.003:
-                time.sleep(min(0.002, (elapsed - 0.003) * 0.38))
+            now = time.perf_counter()
+            elapsed = now - previous
+            if elapsed > 0.003 and pacing.pause_needed(now):
+                time.sleep(pacing.gap(elapsed))
             previous = time.perf_counter()
 
     stack.callback(net.register_forward_pre_hook(control).remove)

@@ -25,6 +25,25 @@ class ExactCpuTests(unittest.TestCase):
         cls.kernel = staticmethod(cpu._build())
         cls.gen = torch.Generator().manual_seed(28236)
 
+    def test_only_known_runtimes_inspect_the_uncompiled_kim_model(self):
+        # A supported wheel alone must not enable an unrelated architecture.
+        model = Mock()
+        net = type('MelBandRoformer', (), {'training': False})()
+        model.model_run = net
+        model.is_torch_compiled = False
+        for release in ('0.30.2', '0.47.2', '0.44.5', '0.30.3', '1.0.0'):
+            with self.subTest(release=release), patch.object(cpu, 'version', return_value=release), \
+                    patch.object(cpu, '_build') as build:
+                net.named_modules = Mock(return_value=[])
+                with cpu.optimized(model, Mock()) as result:
+                    self.assertEqual(result, {})
+                self.assertEqual(net.named_modules.called, release in ('0.30.2', '0.47.2'))
+                build.assert_not_called()
+        model.is_torch_compiled = True
+        net.named_modules = Mock(return_value=[])
+        with patch.object(cpu, 'version', return_value='0.30.2'), cpu.optimized(model, Mock()):
+            net.named_modules.assert_not_called()
+
     def test_backend_must_pass_every_check(self):
         self.assertTrue(cpu._matches_backend(torch, self.kernel))
 
