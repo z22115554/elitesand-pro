@@ -493,6 +493,11 @@
     let cancelTimer;
     let failedAttempt = false;
     let cancellation = null;
+    let cancelUnconfirmed = false;
+    let cancelSignalAccepted = false;
+    let cancelIntentRevision = 0;
+    let cancelRetryInFlight = false;
+    const cancelDiagnostics = new Set();
 
     const close = (ready) => {
       clearTimeout(cancelTimer);
@@ -511,7 +516,22 @@
     const render = (status) => {
       currentStatus = status;
       const cancelled = status.stage === 'cancelled' && !status.active;
-      if (status.cancelling || (cancelled && cancellation !== 'retry-confirmed')) cancellation = 'awaiting-retry';
+      // An accepted abort/cancelling flag does not prove that cleanup finished.
+      // Some completed installation snapshots still carry the old cancelling flag.
+      const cancelling = !!(status.active && status.cancelling);
+      if (cancelling) {
+        if (cancellation !== 'awaiting-retry' || cancelRetryInFlight) {
+          cancelIntentRevision++;
+          cancelRetryInFlight = false;
+          cancelUnconfirmed = true;
+        }
+        cancellation = 'awaiting-retry';
+        cancelSignalAccepted = true;
+      }
+      if (cancelled && cancellation !== 'retry-confirmed') {
+        cancellation = 'awaiting-retry';
+        cancelUnconfirmed = false;
+      }
       const waitingForRetry = cancellation === 'awaiting-retry';
       // A shared ready snapshot cannot resume the action that this modal paused on cancellation.
       if (status.available && !status.active && !installRequest && !cancelPending && !waitingForRetry
@@ -530,16 +550,29 @@
       failedAttempt ||= !!(error || incomplete || waitingForRetry);
       progress.hidden = !(busy || failedAttempt);
       if (background) background.hidden = !busy;
-      cancel.disabled = busy && (!canCancel || cancelPending || status.cancelling);
-      cancel.textContent = status.cancelling || cancelPending ? t('aiInstall.cancelling')
+      cancel.disabled = busy && (!canCancel || cancelPending || cancelling);
+      cancel.textContent = cancelling || cancelPending ? t('aiInstall.cancelling')
         : canCancel ? t(cancelArmed ? 'aiInstall.cancelConfirm' : 'aiInstall.cancelInstall')
           : t('common.cancel');
       confirm.disabled = busy || cancelPending;
       confirm.textContent = t(busy ? 'aiInstall.downloading' : failedAttempt ? 'aiInstall.retry'
         : audioRepairOnly ? 'guide.ffmpegDownload' : 'aiInstall.confirm');
       const percent = installPercent(status);
-      stageEl.textContent = busy ? installStageText(status.active ? status : {})
+      const stageText = busy ? installStageText(status.active ? status : {})
         : error || (incomplete ? t('aiInstall.incomplete') : waitingForRetry ? t('aiInstall.cancelled') : installStageText(status));
+      stageEl.textContent = stageText;
+      if (cancelUnconfirmed && !cancelRetryInFlight && !cancelling) {
+        const completed = !cancelPending && !status.active && status.available && ['done', 'ffmpeg-repaired'].includes(status.stage);
+        const key = cancelPending ? 'aiInstall.cancelling'
+          : completed ? 'aiInstall.cancelCompleted' : cancelSignalAccepted ? 'aiInstall.cancelAwaiting' : 'aiInstall.cancelUnconfirmed';
+        stageEl.textContent = (busy || error ? stageText + ' — ' : '') + t(key);
+        const code = cancelPending ? null : completed ? 'AI_INSTALL_CANCEL_COMPLETED_INSTEAD'
+          : cancelSignalAccepted ? null : 'AI_INSTALL_CANCEL_UNCONFIRMED';
+        if (code && !cancelDiagnostics.has(code)) {
+          cancelDiagnostics.add(code);
+          console.warn('[AIInstall] ' + code);
+        }
+      }
       percentEl.textContent = `${percent}%`;
       fill.style.setProperty('--work-progress', `${percent}%`);
       renderLive();
@@ -556,14 +589,24 @@
       }
       clearTimeout(cancelTimer);
       cancelArmed = false;
+      // A confirmed click suspends this modal's original action, independently of
+      // whether the cancellation reaches the shared installation.
+      cancelIntentRevision++;
+      cancelRetryInFlight = false;
+      cancellation = 'awaiting-retry';
+      cancelUnconfirmed = true;
+      cancelSignalAccepted = false;
+      cancelDiagnostics.clear();
       cancelPending = true;
       render(currentStatus);
       try {
-        const response = await PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel', { method: 'POST' });
+        const response = await PinAuth.fetchWithPin('/api/ai-separation/bundle/cancel', {
+          method: 'POST', signal: AbortSignal.timeout(10000),
+        });
         const result = await response.json().catch(() => ({}));
-        if (response.ok && result.ok && installModal === view) cancellation = 'awaiting-retry';
-        await refreshInstallStatus();
-      } catch (_) { /* 下一次輪詢仍可重新取消 */ }
+        if (response.ok && result.ok === true) cancelSignalAccepted = true;
+      } catch (_) { /* The next status snapshot may still confirm cancellation. */ }
+      try { await refreshInstallStatus(); } catch (_) { /* Leave the modal retryable if status cannot be read. */ }
       finally {
         cancelPending = false;
         if (installModal === view) render(currentStatus);
@@ -577,11 +620,20 @@
       if (currentStatus?.active || installRequest || cancelPending) return;
       failedAttempt = false;
       const retryingCancelled = cancellation === 'awaiting-retry';
+      const intentRevision = cancelIntentRevision;
+      cancelRetryInFlight = retryingCancelled;
       void startInstall((result) => {
-        if (installModal !== view) return;
+        if (installModal !== view || intentRevision !== cancelIntentRevision) return;
         if (result.cancelled) cancellation = 'awaiting-retry';
         // An explicitly retried, already-ready bundle can legitimately leave the last status as cancelled.
-        else if (result.ok && retryingCancelled) cancellation = 'retry-confirmed';
+        else if (result.ok && retryingCancelled) {
+          cancellation = 'retry-confirmed';
+          cancelUnconfirmed = false;
+        }
+      }).finally(() => {
+        if (installModal !== view || intentRevision !== cancelIntentRevision) return;
+        cancelRetryInFlight = false;
+        render(currentStatus);
       });
       render(currentStatus);
       background?.focus();

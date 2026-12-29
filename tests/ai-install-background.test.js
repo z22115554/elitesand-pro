@@ -20,6 +20,7 @@ function panel(server, storage = new Map()) {
   const sockets = new Map();
   const statusReads = [];
   const toasts = [];
+  const warnings = [];
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
       hidden: true, disabled: false, textContent: '', focus() {}, after() {}, setAttribute() {}, removeAttribute() {},
@@ -30,6 +31,7 @@ function panel(server, storage = new Map()) {
   }
   const window = { I18n: { t: (key, vars) => vars?.percent == null ? key : `${key} ${vars.percent}%` }, addEventListener() {}, dispatchEvent() {} };
   vm.runInNewContext(source, {
+    console: { warn: (...args) => warnings.push(args) },
     window, document: { getElementById: element, createElement: () => element('storage') },
     sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     localStorage: { getItem: () => null, removeItem() {} },
@@ -47,13 +49,13 @@ function panel(server, storage = new Map()) {
       if (url === '/api/ai-separation/audio-tools' && server.audioTools) return response(server.audioTools);
       throw new Error(url);
     },
-    PinAuth: { fetchWithPin: (url) => server.post(url) },
+    PinAuth: { fetchWithPin: (url, options) => server.post(url, options) },
     AbortSignal, CustomEvent: class {},
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
   });
   return {
-    api: window.AiSeparation, toasts, sockets, statusReads,
+    api: window.AiSeparation, toasts, warnings, sockets, statusReads,
     notice: element('ai-install-notice'), noticeButton: element('ai-install-notice-button'),
     warning: element('ai-install-notice-warning'),
     modal: element('ai-separation-install-modal'), background: element('ai-separation-install-background'),
@@ -697,4 +699,229 @@ test('面板關閉確認顯示安裝警語，並把兩個選擇送回 Electron',
   incomingRequest(false);
   assert.match(warning.textContent, /^確認關閉會停止本機服務/);
   assert.equal(element('electron-close-to-tray').hidden, false);
+});
+
+test('explicit cancel with an unconfirmed POST cannot resume the waiting action when the download finishes', async () => {
+  for (const failure of ['network', 'timeout', 'rejected']) {
+    let resolveDownload, finishCancel, rejectCancel;
+    const calls = [];
+    const server = {
+      status: idle,
+      post(url, options) {
+        calls.push(url);
+        if (url.endsWith('/cancel')) {
+          if (failure === 'timeout') assert.equal(typeof options?.signal?.aborted, 'boolean');
+          return new Promise((resolve, reject) => { finishCancel = resolve; rejectCancel = reject; });
+        }
+        if (server.status.available) return Promise.resolve(response({ ok: true, alreadyAvailable: true }));
+        server.status = running;
+        return new Promise(resolve => { resolveDownload = resolve; });
+      },
+    };
+    const ui = panel(server);
+    await settle();
+    let result;
+    const waitingFeature = ui.api.ensureReady().then(value => { result = value; });
+    await settle();
+    ui.confirm.onclick();
+    await ui.poll();
+    await ui.cancel.onclick(); // arm
+    const stopping = ui.cancel.onclick(); // user explicitly confirms
+    assert.equal(ui.cancel.disabled, true);
+    server.status = { ...idle, available: true, stage: 'done', updatedAt: 2 };
+    resolveDownload(response({ ok: true }));
+    await settle();
+    await ui.poll();
+    assert.notEqual(ui.stage.textContent, 'aiInstall.cancelled', 'awaiting a cancellation reply is not confirmation');
+    if (failure === 'network') rejectCancel(new Error('offline fixture'));
+    else if (failure === 'timeout') rejectCancel(new DOMException('test deadline', 'TimeoutError'));
+    else finishCancel(response({ ok: false }, false));
+    await stopping; await settle();
+    assert.equal(result, undefined, failure + ': do not automatically start the feature the user asked to stop');
+    assert.equal(ui.modal.hidden, false);
+    assert.equal(ui.confirm.disabled, false);
+    assert.equal(ui.confirm.textContent, 'aiInstall.retry');
+    assert.match(ui.stage.textContent, /aiInstall\.cancelCompleted/);
+    assert.equal(ui.warnings.filter(args => String(args[0]).includes('AI_INSTALL_CANCEL_COMPLETED_INSTEAD')).length, 1);
+    await ui.poll();
+    assert.equal(result, undefined, 'a late or repeated ready snapshot cannot resume this waiter');
+    ui.confirm.onclick(); // only a deliberate retry resumes the original feature
+    await waitingFeature;
+    assert.equal(result, true);
+    assert.equal(ui.modal.hidden, true);
+    assert.deepEqual(calls, ['/api/ai-separation/bundle/download', '/api/ai-separation/bundle/cancel', '/api/ai-separation/bundle/download']);
+  }
+});
+
+test('an unconfirmed cancellation while install remains active permits another explicit cancellation, then uses known terminal status', async () => {
+  let cancelCalls = 0;
+  const server = {
+    status: running,
+    post(url) {
+      assert.match(url, /bundle\/cancel$/);
+      if (++cancelCalls === 1) return Promise.reject(new Error('offline fixture'));
+      this.status = { ...idle, stage: 'cancelled', updatedAt: 3 };
+      return Promise.resolve(response({ ok: true }));
+    },
+  };
+  const ui = panel(server);
+  await settle();
+  const original = ui.api.openProgress();
+  await settle();
+  await ui.cancel.onclick();
+  await ui.cancel.onclick();
+  assert.ok(!ui.cancel.disabled);
+  assert.match(ui.stage.textContent, /aiInstall\.cancelUnconfirmed/);
+  assert.equal(ui.warnings.length, 1);
+  await ui.cancel.onclick();
+  await ui.cancel.onclick();
+  assert.equal(ui.stage.textContent, 'aiInstall.cancelled');
+  assert.equal(ui.confirm.disabled, false);
+  await ui.cancel.onclick();
+  assert.equal(await original, false);
+  assert.equal(cancelCalls, 2);
+});
+
+test('status confirms a cancellation even if its response was lost; no false unconfirmed notice', async () => {
+  const server = {
+    status: running,
+    post() {
+      this.status = { ...idle, stage: 'cancelled', updatedAt: 3 };
+      return Promise.reject(new Error('lost response fixture'));
+    },
+  };
+  const ui = panel(server);
+  await settle();
+  const original = ui.api.openProgress();
+  await settle();
+  await ui.cancel.onclick();
+  await ui.cancel.onclick();
+  assert.equal(ui.stage.textContent, 'aiInstall.cancelled');
+  assert.equal(ui.warnings.length, 0);
+  await ui.cancel.onclick();
+  assert.equal(await original, false);
+});
+
+test('AI install unconfirmed cancellation message is present in all five locale catalogs', () => {
+  const i18n = require('../public/js/i18n');
+  for (const key of ['aiInstall.cancelUnconfirmed', 'aiInstall.cancelAwaiting', 'aiInstall.cancelCompleted']) {
+    const messages = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map(locale => {
+      const message = i18n.catalogs[locale][key];
+      assert.equal(typeof message, 'string', locale);
+      assert.ok(message.length > 20 && !message.includes(key), locale);
+      return message;
+    });
+    assert.equal(new Set(messages).size, 5);
+  }
+});
+
+test('accepted cancel or observed cancelling is not cleanup completion when the shared install actually completes', async () => {
+  for (const reply of ['accepted', 'lost']) {
+    let finish, resolveCancel, rejectCancel;
+    const server = {
+      status: idle, audioTools: { ready: true },
+      post(url) {
+        if (url.endsWith('/cancel')) return new Promise((r, j) => { resolveCancel = r; rejectCancel = j; });
+        this.status = running;
+        return new Promise(r => { finish = r; });
+      },
+    };
+    const ui = panel(server); await settle();
+    let result;
+    const original = ui.api.ensureReady().then(v => { result = v; return v; });
+    await settle();
+    ui.confirm.onclick(); await ui.poll();
+    await ui.cancel.onclick();
+    const pending = ui.cancel.onclick();
+    if (reply === 'accepted') {
+      resolveCancel(response({ ok: true }));
+      await pending;
+      assert.match(ui.stage.textContent, /aiInstall\.cancelAwaiting/);
+    } else {
+      server.status = { ...running, cancelling: true, updatedAt: 2 };
+      await ui.poll();
+      rejectCancel(Error('lost response fixture'));
+      await pending;
+      assert.equal(ui.stage.textContent, 'aiInstall.cancellingStage');
+    }
+    server.status = { ...idle, available: true, stage: 'done', updatedAt: 27, cancelling: true };
+    finish(response({ ok: true }));
+    await settle(); await ui.poll();
+    assert.equal(ui.stage.textContent, 'aiInstall.cancelCompleted', reply);
+    assert.equal(ui.cancel.textContent, 'common.cancel');
+    assert.equal(result, undefined);
+    assert.equal(ui.confirm.disabled, false);
+    await ui.cancel.onclick();
+    assert.equal(await original, false);
+    assert.equal(await ui.api.ensureReady(), true);
+  }
+});
+
+test('late unknown cancellation belongs only to the old closed modal, not a new modal or another ensureReady', async () => {
+  let finish, rejectCancel;
+  const server = {
+    status: idle, audioTools: { ready: true },
+    post(url) {
+      if (url.endsWith('/cancel')) return new Promise((_, j) => { rejectCancel = j; });
+      this.status = running;
+      return new Promise(r => { finish = r; });
+    },
+  };
+  const ui = panel(server); await settle();
+  const original = ui.api.ensureReady(); await settle();
+  ui.confirm.onclick(); await ui.poll();
+  await ui.cancel.onclick();
+  const pending = ui.cancel.onclick();
+  assert.equal(await ui.api.ensureReady(), false);
+  ui.background.onclick();
+  assert.equal(await original, false);
+  const reopened = ui.api.openProgress(); await settle();
+  assert.equal(ui.modal.hidden, false);
+  rejectCancel(new Error('offline fixture'));
+  await pending;
+  assert.equal(ui.warnings.length, 0);
+  server.status = { ...idle, available: true, stage: 'done', updatedAt: 27 };
+  finish(response({ ok: true }));
+  await settle(); await ui.poll();
+  assert.equal(await reopened, true);
+  assert.equal(await ui.api.ensureReady(), true);
+});
+
+test('a late success from an explicit Retry cannot ignore a newer explicit cancellation', async () => {
+  let finishRetry;
+  let downloads = 0, cancellations = 0;
+  const server = {
+    status: running,
+    post(url) {
+      if (url.endsWith('/cancel')) {
+        if (++cancellations === 1) {
+          this.status = { ...idle, stage: 'cancelled', updatedAt: 3 };
+          return Promise.resolve(response({ ok: true }));
+        }
+        return Promise.reject(Error('offline fixture'));
+      }
+      downloads++;
+      this.status = { ...running, updatedAt: 4 };
+      return new Promise(r => { finishRetry = r; });
+    },
+  };
+  const ui = panel(server); await settle();
+  let result;
+  const original = ui.api.openProgress().then(v => { result = v; return v; });
+  await settle();
+  await ui.cancel.onclick(); await ui.cancel.onclick();
+  assert.equal(ui.stage.textContent, 'aiInstall.cancelled');
+  ui.confirm.onclick();
+  await ui.poll();
+  await ui.cancel.onclick(); await ui.cancel.onclick();
+  server.status = { ...idle, stage: 'done', available: true, updatedAt: 5 };
+  finishRetry(response({ ok: true }));
+  await settle(); await ui.poll();
+  assert.equal(ui.stage.textContent, 'aiInstall.cancelCompleted');
+  assert.equal(result, undefined);
+  assert.equal(ui.confirm.disabled, false);
+  assert.equal(downloads, 1);
+  assert.equal(cancellations, 2);
+  await ui.cancel.onclick();
+  assert.equal(await original, false);
 });
