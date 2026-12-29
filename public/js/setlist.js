@@ -390,7 +390,15 @@
     ));
   }
 
-  function applyStyle(s, { rerender = true, keepBackdropMotion = false } = {}) {
+  function blockOnlyChanged(before, next) {
+    const blockKeys = ['blockNowX', 'blockNowY', 'blockListX', 'blockListY', 'blockLink'];
+    const keys = Object.keys(next);
+    return keys.length === Object.keys(before).length
+      && blockKeys.some(key => before[key] !== next[key])
+      && keys.every(key => Object.hasOwn(before, key) && (blockKeys.includes(key) || before[key] === next[key]));
+  }
+
+  function applyStyle(s, { rerender = true, keepBackdropMotion = false, keepBlockMotion = false } = {}) {
     if (!s || typeof s !== 'object') return;
     const root = document.documentElement;
     const r = root.style;
@@ -400,9 +408,10 @@
     // 先更新 curStyle，讓 measuredFit() 讀得到這次的「整體縮放」，再套用會被 fit 帶動的欄位。
     const showKeyChanged = (curStyle.showKey === true) !== (s.showKey === true);
     const backdropOnly = keepBackdropMotion && backdropOnlyChanged(curStyle, s);
+    const blockOnly = keepBlockMotion && layoutId === 'classic' && !isSingleMode() && blockOnlyChanged(curStyle, s);
     curStyle = s;
     if (typeof s.timeFormat === 'string') curTimeFormat = s.timeFormat;
-    applyPanelRect();
+    const panelChanged = applyPanelRect();
     applyBlockOffsets();
     const fitChanged = applyFit({ reapply: false });
     applyGenericFields(s, root, r);
@@ -523,7 +532,12 @@
     // 才變──這裡改動時主動觸發一次重繪，避免「設定改了沒反應」。
     const schema = window.SetlistStyleSchema;
     const needsRerender = schema && schema.FIELDS.some((f) => f.needsRerender && has(f.key));
-    if (rerender && needsRerender && (!backdropOnly || fitChanged)) renderActive();
+    // Classic's block positions are CSS translates, not flow/size changes.
+    // Only reuse already-measured rows while their font generation and geometry
+    // are still valid. Final/identical packets use the existing full render path.
+    const reuseBlocks = blockOnly && !panelChanged && !fitChanged && classicRenderSize === classicSize()
+      && canReuseClassicBlocks();
+    if (rerender && needsRerender && (!backdropOnly || fitChanged) && !reuseBlocks) renderActive();
     // 調性開關是在 normalize() 寫進 model 的，切換時要用原始資料重新整理一次。
     if (rerender && showKeyChanged && rerenderFromRaw) rerenderFromRaw();
 
@@ -1744,6 +1758,42 @@
     return [html.clientWidth, html.clientHeight, rootEl.clientWidth, rootEl.clientHeight].join(':');
   };
 
+  // A FontFaceSet has a fresh ready promise for each new loading cycle.
+  // Don't trust geometry recorded before that promise has actually settled.
+  let observedFontReady = null, settledFontReady = null;
+  function readyFontGeneration() {
+    const fonts = document.fonts;
+    const ready = fonts?.ready;
+    if (!ready || typeof ready.then !== 'function') return null;
+    if (observedFontReady !== ready) {
+      observedFontReady = ready;
+      settledFontReady = null;
+      ready.then(() => {
+        if (observedFontReady === ready) settledFontReady = ready;
+      });
+    }
+    return fonts.status === 'loaded' && settledFontReady === ready ? ready : null;
+  }
+
+  let classicBlockMetrics = null;
+  function classicBlockGeometry() {
+    const queues = ['#cl-up', '#cl-past'].map((id) => {
+      const box = rootEl.querySelector(id);
+      const runway = box?.querySelector(':scope > .sl-queue-runway');
+      const track = runway?.firstElementChild;
+      return track ? [box.clientWidth, box.clientHeight, track.scrollHeight,
+        track.getBoundingClientRect().height, getComputedStyle(runway).rowGap] : null;
+    });
+    const title = rootEl.querySelector('#cl-t');
+    const titleMetrics = title ? [title.clientWidth, title.querySelector(':scope > .sl-mq')?.scrollWidth] : null;
+    return JSON.stringify([document.documentElement.dataset.theme, titleMetrics, ...queues]);
+  }
+  function canReuseClassicBlocks() {
+    const fonts = readyFontGeneration();
+    return !!classicBlockMetrics && classicBlockMetrics.fonts === fonts
+      && classicBlockMetrics.geometry === classicBlockGeometry() && fonts === readyFontGeneration();
+  }
+
   function applyPlayingFlag() {
     document.documentElement.dataset.slPlaying = model.current && model.playing ? '1' : '0';
   }
@@ -1760,6 +1810,8 @@
   }
 
   function renderActive() {
+    classicBlockMetrics = null;
+    if (layoutId === 'classic') readyFontGeneration();
     // 播放／暫停狀態掛在 <html>，任何版型的 CSS 都能直接用（音波、轉盤等跟著狀態動的裝飾）
     applyPlayingFlag();
     // 每次重繪都先對齊目前來源尺寸：resize 事件依賴瀏覽器的 rendering lifecycle，
@@ -1777,8 +1829,13 @@
       decorFramePending = true;
       requestAnimationFrame(() => {
         decorFramePending = false;
+        const classicFull = layoutId === 'classic' && !!classicRenderSize;
+        const fonts = classicFull ? readyFontGeneration() : null;
         applyMarquees();
         applyQueueScrolls();
+        if (fonts && fonts === readyFontGeneration()) {
+          classicBlockMetrics = { fonts, geometry: classicBlockGeometry() };
+        }
       });
     }
   }
@@ -1986,6 +2043,7 @@
     // 伺服器送整份樣式。若只調整背板色或透明度，CSS 已即時套用，不必讓清單動畫回到開頭。
     applyStyle(layoutController ? layoutController.filterIncoming(style) : style, {
       keepBackdropMotion: !!templateStyles && payload?.style === style && !layoutController,
+      keepBlockMotion: !!templateStyles && payload?.style === style,
     });
   });
 
@@ -2019,7 +2077,7 @@
             applyStyle,
             getLayout: () => layoutId,
             // 區塊位移同理：只換那五個欄位，本地立刻套用。
-            applyBlocks: (b) => applyStyle({ ...curStyle, blockNowX: b.nx, blockNowY: b.ny, blockListX: b.lx, blockListY: b.ly, blockLink: b.link }),
+            applyBlocks: (b) => applyStyle({ ...curStyle, blockNowX: b.nx, blockNowY: b.ny, blockListX: b.lx, blockListY: b.ly, blockLink: b.link }, { keepBlockMotion: true }),
             hasData: hasSetlistData,
             // 示範資料只畫在這個預覽裡，不經伺服器廣播（廣播會連真正的 OBS 歌單一起換掉）。
             showDemo: (data) => { layoutDemoData = data; renderSetlist(); },

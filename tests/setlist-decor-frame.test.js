@@ -340,3 +340,183 @@ test('started track keeps the current shared dot in timeline and constellation a
     assert.equal(f.nodes.length, 0, layout + ': empty');
   }
 });
+
+async function blockStyleFixture({ width=960,height=540,preview=false,fontsAvailable=true }={}) {
+  const schema=require('../public/js/setlist-style-schema');
+  const handlers=new Map(),frames=[],listeners=new Map();
+  let rowCreates=0,trackClones=0,rowHeight=20;
+  const fonts=fontsAvailable?{status:'loaded',ready:Promise.resolve()}:undefined;
+  let finishFontLoad;
+  const node=(tag='div')=>{
+    let css=new Map(),attrs=new Map(),queries=new Map(),classes=new Set(),markup='';
+    const n={tag,children:[],dataset:{},css,hidden:false,textContent:'',clientWidth:width,clientHeight:height,
+      setAttribute(k,v){attrs.set(k,String(v));},removeAttribute(k){attrs.delete(k);},hasAttribute:k=>attrs.has(k),
+      toggleAttribute(k,v){if(v)attrs.set(k,'');else attrs.delete(k);},
+      className:'',classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),toggle(k,v){if(v)classes.add(k);else classes.delete(k);},contains:k=>classes.has(k)},
+      style:{setProperty(k,v){css.set(k,v);},removeProperty(k){css.delete(k);}},
+      appendChild(child){if(child.className?.split(' ').includes('setlist-row'))rowCreates++;this.children.push(child);return child;},
+      replaceChildren(...children){this.children=children;},removeChild(child){this.children.splice(this.children.indexOf(child),1);},
+      get firstElementChild(){return this.children[0];},get scrollHeight(){return this.children.length*rowHeight;},
+      getBoundingClientRect(){return {height:this.scrollHeight};},
+      cloneNode(){trackClones++;const copy=node(tag);copy.children=this.children.slice();return copy;},
+      querySelector(selector){
+        if(selector===':scope > .sl-queue-runway')return this.children.find(x=>x.className==='sl-queue-runway');
+        if(!queries.has(selector))queries.set(selector,node());
+        return queries.get(selector);
+      },querySelectorAll:()=>[],
+    };
+    Object.defineProperty(n,'innerHTML',{get:()=>markup,set(v){markup=v;n.children=[];queries.clear();}});
+    return n;
+  };
+  const root=node(),html=node(),head=node();
+  Object.defineProperty(root,'clientWidth',{get:()=>parseFloat(root.css.get('width'))||html.clientWidth});
+  Object.defineProperty(root,'clientHeight',{get:()=>parseFloat(root.css.get('height'))||html.clientHeight});
+  root.querySelectorAll=selector=>{
+    if(selector!=='.setlist-upcoming, .setlist-past, .sk-list')return [];
+    const queues=['#cl-up','#cl-past'].map(id=>root.querySelector(id));
+    queues.forEach(q=>q.clientHeight=100);
+    return queues;
+  };
+  const location={origin:'http://localhost',search:preview?'?preview=1':''};
+  const window={location,innerWidth:width,innerHeight:height,addEventListener(name,fn){listeners.set(name,fn);},SetlistStyleSchema:schema};
+  // The real setlist script loads and wires its preview controller; substitute
+  // just the controller's gesture handling and script transport here.
+  const append=head.appendChild;
+  head.appendChild=function(child){append.call(this,child);if(child.tag==='script')child.onload?.();};
+  window.parent={postMessage(){}};
+  window.PreviewLayoutSetlist={attach(hooks){return {
+    set(){},filterIncoming(style){return style;},
+    applyState(msg){if(msg.blocks)hooks.applyBlocks(msg.blocks);}
+  };}};
+  const message=data=>listeners.get('message')({source:window.parent,origin:location.origin,data});
+  vm.runInNewContext(source,{window,location,URLSearchParams,
+    document:{getElementById:()=>root,createElement:node,documentElement:html,head,fonts,querySelectorAll:()=>[]},
+    SharedUtils:{escapeHtml:String},requestAnimationFrame:fn=>frames.push(fn),getComputedStyle:()=>({rowGap:'8px'}),
+    setTimeout(){},clearTimeout(){},fetch:async()=>({json:async()=>({success:false})}),
+    SocketClient:{init(){},on(name,fn){handlers.set(name,fn);},sendWithCallback(){}}
+  });
+  const receive=(event,data)=>handlers.get(event)(structuredClone(data));
+  let style=schema.getDefaultStyle();
+  const current={id:'current',entryId:'current-row',title:'Fixture Current',artist:'Fixture Singer',playing:true};
+  const data={layout:'classic',current,currentTrackStarted:true,styles:{classic:style},songs:[],
+    upcoming:Array.from({length:2000},(_,i)=>({id:String(i),title:'Sample '+i,artist:'Artist '+i}))};
+  const flush=()=>frames.splice(0).forEach(fn=>fn());
+  receive('setlist:update',data);await Promise.resolve();flush();
+  return {html,root,data,receive,
+    beginFontLoad(){fonts.status='loading';fonts.ready=new Promise(r=>{finishFontLoad=r;});},
+    async finishFontLoad(height){rowHeight=height;fonts.status='loaded';finishFontLoad();await Promise.resolve();},
+    setRowHeight(height){rowHeight=height;},
+    up:()=>root.querySelector('#cl-up').firstElementChild,
+    counts:()=>({rows:rowCreates,clones:trackClones,frames:frames.length}),
+    move(patch,legacy=false){
+      style={...style,...patch};data.styles.classic=style;
+      receive('setlist:style',legacy?style:{target:'classic',style});flush();
+    },resize(w,h){window.innerWidth=html.clientWidth=w;window.innerHeight=html.clientHeight=h;},
+    refresh(){receive('setlist:update',data);flush();},
+    async openEditor(){message({type:'setlist-layout:set',on:true,layout:'classic'});await new Promise(r=>setImmediate(r));flush();},
+    editBlocks(blocks){message({type:'setlist-layout:apply',blocks});flush();}
+  };
+}
+
+test('classic OBS block-only motion preserves the current 2,000-row scroll track instead of restarting it', async t=>{
+  const f=await blockStyleFixture(),original=f.up(),before=f.counts();
+  assert.equal(original.children[0].children.length,2000);
+  assert.equal(original.children.length,2,'an overflowing live queue has an animated duplicate');
+  const initialRows=original.children[0].children.map(n=>n.innerHTML);
+  let changedRunway=0;
+  for(let i=1;i<=24;i++){
+    f.move({blockNowX:i*3,blockListX:i*3,blockNowY:-i*2,blockListY:-i*2,blockLink:'linked'});
+    if(f.up()!==original)changedRunway++;
+    assert.equal(f.html.css.get('--sl-bnx'),i*1.5+'px');
+    assert.equal(f.html.css.get('--sl-bly'),-i+'px');
+    assert.deepEqual(f.up().children[0].children.map(n=>n.innerHTML),initialRows);
+    assert.equal(f.up().style.animation,original.style.animation);
+  }
+  const delta=f.counts();
+  t.diagnostic('over 24 block moves: rows recreated='+ (delta.rows-before.rows)+', track clones='+ (delta.clones-before.clones));
+  assert.equal(changedRunway,0);assert.equal(delta.rows-before.rows,0);assert.equal(delta.clones-before.clones,0);
+  f.move({blockNowX:0,blockListX:0,blockNowY:0,blockListY:0,blockLink:'auto'});
+  assert.equal(f.html.hasAttribute('data-sl-blocks'),false);
+  assert.equal(f.html.css.has('--sl-bnx'),false);
+  assert.equal(f.up(),original);
+});
+
+test('block movement combined with real style, source dimensions, legacy packet or song changes still rebuilds the correct track',async()=>{
+  const f=await blockStyleFixture();
+  let runway=f.up();
+  f.move({blockNowX:30,queueScrollSpeed:40});
+  assert.notEqual(f.up(),runway);runway=f.up();
+  f.move({blockNowX:40,blockListX:50,panelW:850,panelH:540});
+  assert.notEqual(f.up(),runway);assert.equal(f.root.css.get('width'),'425px');runway=f.up();
+  f.resize(1280,720);
+  f.move({blockNowX:50});
+  assert.notEqual(f.up(),runway);assert.equal(f.root.css.get('width'),'566.67px');runway=f.up();
+  f.move({blockNowX:60},true); // old payloads without an authoritative style target
+  assert.notEqual(f.up(),runway);runway=f.up();
+  f.data.upcoming[0].title='Changed queue entry';
+  f.refresh();
+  assert.notEqual(f.up(),runway);
+  assert.match(f.up().children[0].children[0].innerHTML,/Changed queue entry/);
+});
+
+test('an identical full packet does not opt in to block-motion-only reuse',async()=>{
+  const f=await blockStyleFixture(),runway=f.up();
+  f.move({});
+  assert.notEqual(f.up(),runway);
+});
+
+test('classic preview block-edit hook uses CSS motion without rebuilding the local scrolling list',async()=>{
+  const f=await blockStyleFixture({preview:true});
+  await f.openEditor();
+  const original=f.up(),before=f.counts();
+  f.editBlocks({nx:20,ny:10,lx:40,ly:-30,link:'free'});
+  assert.equal(f.html.css.get('--sl-bnx'),'10px');
+  assert.equal(f.html.css.get('--sl-bly'),'-15px');
+  assert.equal(f.up(),original);
+  assert.equal(f.counts().rows,before.rows);
+  assert.equal(f.counts().clones,before.clones);
+});
+
+// The viewport and root can stay the same while a webfont changes row metrics.
+// The original render path remeasured in this case; block reuse must do the same.
+test('classic blocks remeasure during font loading, after its ready promise settles and when already loaded geometry changes',async()=>{
+  const f=await blockStyleFixture();
+  const shift=()=>f.root.querySelector('#cl-up').css.get('--sl-queue-shift');
+  assert.equal(shift(),'-40008px');
+  f.beginFontLoad();
+  let runway=f.up();
+  f.move({blockNowX:1});
+  assert.notEqual(f.up(),runway,'loading fonts cannot keep previous metrics');
+  runway=f.up();
+  await f.finishFontLoad(28);
+  f.move({blockNowX:2});
+  assert.notEqual(f.up(),runway,'remeasure under the resolved new font');
+  assert.equal(shift(),'-56008px');
+  runway=f.up();
+  f.move({blockNowX:3});
+  assert.equal(f.up(),runway,'stable measured generation can reuse the track');
+  f.setRowHeight(24); // layout invalidation within the same generation and viewport
+  f.move({blockNowX:4});
+  assert.notEqual(f.up(),runway);
+  assert.equal(shift(),'-48008px');
+});
+
+test('settled font generation change between packets forces fresh metrics even if the row height stayed identical',async()=>{
+  const f=await blockStyleFixture();
+  let runway=f.up();
+  f.move({blockNowX:1});
+  // The loading period occurs entirely between two packets. Widths of glyphs
+  // may differ without changing the line height, so row geometry alone is not enough.
+  f.beginFontLoad();await f.finishFontLoad(20);
+  runway=f.up();
+  f.move({blockNowX:2});
+  assert.notEqual(f.up(),runway);
+});
+
+test('classic blocks keep the old full-render fallback without FontFaceSet support or after a theme switch',async()=>{
+  const f=await blockStyleFixture({fontsAvailable:false});
+  let runway=f.up();f.move({blockNowX:1});assert.notEqual(f.up(),runway);
+  const g=await blockStyleFixture();
+  runway=g.up();g.receive('setlist:theme',{theme:'ink'});g.move({blockNowX:1});
+  assert.notEqual(g.up(),runway);
+});
