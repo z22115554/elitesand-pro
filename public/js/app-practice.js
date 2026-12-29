@@ -57,6 +57,7 @@
   let snapshot = null;
   let timeline = null;
   let trackId = '';
+  let scoringEntryId = null;
   let guideState = { status: 'none', progress: 0, code: '' };
   let guideToken = 0;
   const guideStartAttempts = new Map();
@@ -128,10 +129,25 @@
       timeline = null; lastPlaying = false;
       return;
     }
-    if (nextId !== trackId) changeTrack(nextId, s);
-    else if (s.confirmedEntryId && loopStart != null) {
+    if (nextId !== trackId) {
+      scoringEntryId = null;
+      changeTrack(nextId, s);
+    } else if (s.confirmedEntryId && loopStart != null) {
       if (loopStartEntryId && loopStartEntryId !== s.confirmedEntryId) loopStart = null;
       else loopStartEntryId = s.confirmedEntryId;
+    }
+    if (s.confirmedEntryId) {
+      const newOccurrence = scoringEntryId && scoringEntryId !== s.confirmedEntryId;
+      scoringEntryId = s.confirmedEntryId;
+      // 同曲的另一列是新的一輪，不是手動倒帶；只有已確認的音源身分可以重置。
+      // 已設循環仍由 feedback.playback 判斷其原有的列身分，不改變 A–B 等待規則。
+      if (newOccurrence && !feedback.isLooping()) {
+        engine.setPlaying(false, 0);
+        engine.startNewPass();
+        feedback.contextChanged();
+        timeline = null; lastPlaying = false; cardMicStart = false;
+        hideVerdict();
+      }
     }
     if (s.playing && !lastPlaying) {
       // A confirmed song start takes priority over an unfinished acoustic
