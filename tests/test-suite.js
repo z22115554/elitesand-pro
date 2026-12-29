@@ -10,6 +10,8 @@ const path = require('path');
 const { createIsolatedDirs } = require('./helpers/isolated-data');
 
 const STEPS = [
+  // 只產生關聯地圖和提醒。靜態掃描不判定功能是否通過。
+  ['tools/impact-map/cli.js', '--review'],
   ['--test', 'tests/library-virtual-viewport-coverage.test.js', 'tests/lyrics-timeline-text-ime.test.js', 'tests/word-stage-switch-mount.test.js'],
   ['--test', 'tests/live-stage-package.test.js', 'tests/live-stage-host.test.js', 'tests/live-stage-home-scene.test.js', 'tests/live-stage-emergency-hide.test.js', 'tests/live-stage-messages-i18n.test.js', 'tests/live-stage-framing.test.js', 'tests/live-stage-diagnostics.test.js', 'tests/live-stage-side-screens.test.js', 'tests/live-stage-light-turns.test.js', 'tests/live-stage-centre-screens.test.js', 'tests/live-stage-quality.test.js', 'tests/live-stage-gpu-match.test.js'],
   ['--test', 'tests/exclusive-music.test.js', 'tests/vocal-preflight.test.js', 'tests/vocal-recovery.test.js', 'tests/vocal-ipc.test.js', 'tests/vocal-device-reasons.test.js', 'tests/vocal-tune.test.js', 'tests/vocal-setup.test.js', 'tests/vocal-backing.test.js', 'tests/vocal-library.test.js', 'tests/vocal-studio.test.js', 'tests/vocal-presets.test.js', 'tests/vocal-analysis.test.js', 'tests/vocal-package.test.js', 'tests/practice-card-fonts.test.js'],

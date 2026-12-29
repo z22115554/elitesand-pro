@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>功能關聯地圖 · 聲嶼 Elitesand Pro</title>
+  <style>/* MAP_STYLE */</style>
+</head>
+<body>
+  <header>
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 12v3m5-9v14m5-17v20m5-15v10m5-7v4"/></svg>聲嶼 <span>功能關聯地圖</span></div>
+    <div id="version"></div>
+  </header>
+  <div class="shell">
+    <aside>
+      <label class="finder"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 6 6"/></svg><input id="search" type="search" aria-label="搜尋功能、事件或檔案" placeholder="搜尋名稱或路徑"><kbd>/</kbd></label>
+      <nav id="nav" aria-label="選擇檢視"></nav>
+      <div class="about" id="about"></div>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script id="snapshot" type="application/json">/* MAP_DATA */</script>
+  <script>/* MAP_SCRIPT */</script>
+</body>
+</html>
