@@ -431,3 +431,141 @@ test('When OBS refuses part of the curtain, the streamer still gets where they a
     delete enter.fail.obs;assert.ok(!(await enter.call('enter')).error);assert.equal(enter.air.scene,'stage');assert.deepEqual(enter.broken,[]);
   }finally{enter.close()}
 });
+
+// Real renderer request/paint handlers. The monotonic clock advances while the
+ // PGM render gate deliberately supplies no frames; no OBS instance is involved.
+async function awayPaintFixture({transition='tide',frozen=false}={}){
+  let now=1000,serial=0,receiveAway;
+  const timers=new Map(),acks=[],painted=[];
+  const snooze=(fn,ms)=>{const id=++serial;timers.set(id,{fn,at:now+ms});return id};
+  function advance(ms){
+    const limit=now+ms;
+    for(;;){
+      const due=[...timers].filter(([,t])=>t.at<=limit).sort((a,b)=>a[1].at-b[1].at||a[0]-b[0])[0];
+      if(!due)break;
+      timers.delete(due[0]);now=due[1].at;due[1].fn();
+    }
+    now=limit;
+  }
+  const noop=()=>{},window={ready:true,dispatchEvent:noop,addEventListener:noop};
+  window.StageGpu={control:async()=>({}),onAway:fn=>receiveAway=fn,
+    awayReady:(token,wipe)=>acks.push({token,wipe,at:now})};
+  window.StageStinger={has:id=>['tide','drape','star','slash'].includes(id),prepare:noop,
+    draw:(ctx,kind,closing,opening)=>ctx.log.push(['wipe',kind,closing,opening])};
+  const picture=()=>({canvas:{width:1920,height:1080},log:[],save:noop,restore:noop,
+    setTransform:noop,clearRect(){this.log.push(['clear'])},drawImage:noop,fillRect:noop});
+  const bus={frozen},ctx={
+    window,params:new URLSearchParams(),performance:{now:()=>now},Event:class{},invalidate:noop,
+    localStorage:{getItem:()=>JSON.stringify({transition,auto:false,motion:false,light:'off'}),setItem:noop},
+    rescueBust:{active:false},bus,audio:{paused:true,currentTime:0,duration:100},
+    track:{world:{scene:'aurora'}},quickTweaks:{steady:true,lessFx:false},
+    mix:(a,b,u)=>a+(b-a)*u,smooth:(a,b,v)=>{const u=Math.max(0,Math.min(1,(v-a)/(b-a)));return u*u*(3-2*u)},
+    paper:picture,setTimeout:snooze,clearTimeout:id=>timers.delete(id),setInterval:()=>++serial,clearInterval:noop,
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(root,'../talk-camera.js'),'utf8'),ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(root,'host/stage-controls.js'),'utf8'),ctx);
+  await Promise.resolve();
+  const talk=window.TalkCamera;
+  function paint(){
+    const program=picture();talk.hold(program.canvas);talk.paint(program);
+    painted.push({at:now,away:talk.away,log:program.log});
+    return program.log;
+  }
+  return {talk,bus,quickTweaks:ctx.quickTweaks,paint,painted,acks,advance,request:(mode,token)=>receiveAway(mode,token)};
+}
+
+test('away readiness requires a final renderer paint even after an unrendered quiet change expires',async()=>{
+  const x=await awayPaintFixture({transition:'focus'});
+  x.request('cover',1);x.advance(1800);
+  assert.deepEqual(x.acks,[],'no PGM callback could have completed the transition');
+  assert.equal(x.talk.animating,true,'a static scene still needs its final paint');
+  x.paint();x.advance(200);
+  assert.equal(x.acks.length,1);assert.equal(x.acks[0].token,1);
+  assert.ok(x.acks[0].at>x.painted.at(-1).at);
+  assert.equal(x.talk.animating,false);
+});
+
+test('away readiness does not mistake a partially painted wipe for the closed picture',async()=>{
+  const x=await awayPaintFixture();
+  x.request('shut',2);x.paint();x.advance(300);
+  const partial=x.paint().at(-1);
+  assert.equal(partial[0],'wipe');assert.ok(partial[2]>0&&partial[2]<1);
+  x.advance(1100);
+  assert.deepEqual(x.acks,[],'the last on-air renderer picture is still only partially closed');
+  assert.deepEqual(x.paint().at(-1),['wipe','tide',1,0]);
+  x.advance(200);assert.deepEqual(x.acks.map(a=>a.token),[2]);
+  assert.ok(x.acks[0].at>x.painted.at(-1).at);
+});
+
+test('away readiness still acknowledges normal animation and a deliberately frozen output',async()=>{
+  const normal=await awayPaintFixture();normal.request('empty',3);
+  for(let i=0;i<60;i++){normal.paint();normal.advance(30);}
+  assert.deepEqual(normal.acks.map(a=>a.token),[3]);
+  assert.ok(normal.painted.some(p=>p.at<normal.acks[0].at&&p.log.some(l=>l[0]==='wipe'&&l[2]===1&&l[3]===0)));
+  const frozen=await awayPaintFixture({frozen:true});
+  frozen.request('cover',4);frozen.advance(130);
+  assert.deepEqual(frozen.acks.map(a=>a.token),[4]);
+  const unfrozen=await awayPaintFixture({frozen:true});
+  unfrozen.request('cover',5);unfrozen.advance(50);unfrozen.bus.frozen=false;
+  unfrozen.advance(1300);assert.deepEqual(unfrozen.acks,[]);
+  unfrozen.paint();unfrozen.advance(200);assert.deepEqual(unfrozen.acks.map(a=>a.token),[5]);
+});
+
+test('away readiness keeps the renderer deadline rather than inventing a late acknowledgement',async()=>{
+  const x=await awayPaintFixture();x.request('empty',6);x.advance(5100);
+  assert.deepEqual(x.acks,[]);
+  x.paint();x.advance(500);assert.deepEqual(x.acks,[]);
+});
+
+test('a new away command supersedes the old poll and any already scheduled acknowledgement',async()=>{
+  const quick=await awayPaintFixture();
+  quick.request('cover',7);quick.paint();quick.advance(150);
+  quick.request('off',8);quick.advance(1100);
+  assert.equal(quick.talk.away,'off');assert.deepEqual(quick.acks,[]);
+  quick.paint();quick.advance(200);assert.deepEqual(quick.acks.map(a=>a.token),[8]);
+  const queued=await awayPaintFixture();
+  queued.request('clear',9);queued.paint();queued.advance(60); // 120 ms delayed ack was queued
+  queued.request('shut',10);
+  for(let i=0;i<60;i++){queued.paint();queued.advance(30);}
+  assert.deepEqual(queued.acks.map(a=>a.token),[10]);
+  assert.equal(queued.talk.away,'shut');
+  const same=await awayPaintFixture();same.request('cover',11);same.paint();same.advance(200);
+  same.request('cover',12); // identical mode is not a reason to reset the wipe
+  for(let i=0;i<45;i++){same.paint();same.advance(30);}
+  assert.deepEqual(same.acks.map(a=>a.token),[12]);
+});
+
+test('a manual take can cancel chat without falsely completing a pending away paint',async()=>{
+  const x=await awayPaintFixture();
+  x.talk.set(true);x.talk.cancel();
+  assert.equal(x.talk.chatting,false);
+  x.request('cover',13);
+  x.talk.set(true);x.talk.cancel();
+  assert.equal(x.talk.chatting,false);assert.equal(x.talk.away,'cover');
+  x.advance(1500);assert.deepEqual(x.acks,[]);
+  x.paint();x.advance(200);assert.deepEqual(x.acks.map(a=>a.token),[13]);
+});
+
+test('away acknowledgement tracks the actually painted wipe style without delaying unrelated edits',async()=>{
+  for(const next of ['drape','focus']){
+    const x=await awayPaintFixture({transition:next==='focus'?'tide':'focus'});
+    x.request('cover',14);x.advance(1400);x.paint();x.advance(60);
+    x.talk.configure({transition:next});
+    x.advance(250);
+    assert.deepEqual(x.acks,[],'a changed cover needs its own final renderer picture');
+    x.paint();x.advance(200);
+    assert.deepEqual(x.acks.map(a=>[a.token,a.wipe]),[[14,next!=='focus']]);
+  }
+  const less=await awayPaintFixture();less.request('cover',18);less.advance(1400);less.paint();less.advance(60);
+  less.quickTweaks.lessFx=true;less.advance(250);assert.deepEqual(less.acks,[]);
+  less.paint();less.advance(200);assert.deepEqual(less.acks.map(a=>[a.token,a.wipe]),[[18,false]]);
+  const other=await awayPaintFixture();
+  other.request('cover',15);other.advance(1400);other.paint();other.advance(60);
+  other.talk.configure({frame:'face'});other.advance(200);
+  assert.deepEqual(other.acks.map(a=>a.token),[15],'chat framing does not change the covered picture');
+  const off=await awayPaintFixture();
+  off.request('cover',16);off.advance(1400);off.paint();off.advance(200);
+  off.request('off',17);off.advance(1400);off.paint();off.advance(60);
+  off.talk.configure({transition:'drape'});off.advance(200);
+  assert.deepEqual(off.acks.map(a=>a.token),[16,17],'the fully uncovered picture has no wipe style');
+});

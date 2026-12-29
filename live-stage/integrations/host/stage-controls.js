@@ -106,16 +106,25 @@
   // reloads this page, so the polled state restores an empty stage as well.
   function follow(mode){window.TalkCamera?.vacate?.(mode)}
   if(native&&window.StageGpu.onAway){
+    let awayRequest=0;
     window.StageGpu.onAway((mode,token)=>{
+      const request=++awayRequest;
       current={...current,away:mode};
       follow(mode);
       const started=performance.now();
+      const ready=camera=>window.ready&&camera&&camera.away===mode&&
+        (bus.frozen||(!camera.dissolve&&camera.awayPainted));
       const check=()=>{
-        if(performance.now()-started>4500)return;
+        if(request!==awayRequest||performance.now()-started>4500)return;
         const camera=window.TalkCamera;
-        // A frozen program already hides the change. Otherwise wait out the dissolve.
-        if(window.ready&&camera&&camera.away===mode&&(bus.frozen||!camera.dissolve))
-          return setTimeout(()=>window.StageGpu.awayReady(token,camera.wipe===true),120);
+        // A frozen program already hides the change. Otherwise require the final
+        // renderer picture, not just an animation timer that can expire while held.
+        if(ready(camera))return setTimeout(()=>{
+          if(request!==awayRequest)return;
+          const latest=window.TalkCamera;
+          if(ready(latest))window.StageGpu.awayReady(token,latest.wipe===true);
+          else check()
+        },120);
         if(window.ready&&camera?.away!==mode)follow(mode);
         setTimeout(check,50)
       };

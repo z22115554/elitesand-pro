@@ -74,7 +74,7 @@ window.TalkCamera=(()=>{
  // stays on air, so no viewer sees the avatar being resized or moved.
  const vacant={name:'舞台空景',choice:'emptyStage',emptyStage:true,stationary:true,
    cueClock:{start:0,duration:1},keys:[{at:0,v:[]}]};
- let away='off',leftAt=0;
+ let away='off',leftAt=0,paintedAway='off',paintedStyle='';
  function roam(s){
    const u=quickTweaks.steady?0:s;
    vacant.keys[0].v=[4.9,2.15,7*Math.sin(u*.055),2.5,9.4,0,0];
@@ -97,7 +97,7 @@ window.TalkCamera=(()=>{
      sheer||away==='shut'&&next!=='off'||away==='parked'&&next!=='off'?null:
      wiping()?next==='off'?job('open'):away==='off'?job('close'):null:
        next==='cover'?job('close',.55):away==='cover'&&next==='empty'?job('open',.7):job('full',next==='off'?1.1:.9);
-   away=next;
+   away=next;paintedAway=null;
    if(!window.ready)return;
    invalidate();
    window.dispatchEvent(new Event('talk-camera-change'))
@@ -108,6 +108,7 @@ window.TalkCamera=(()=>{
  // graphics driver that cannot draw the wipe.
  const style=()=>quickTweaks.lessFx||!window.StageStinger?.has(settings.transition)?'focus':settings.transition;
  const wiping=()=>style()!=='focus';
+ const finalAway=()=>paintedAway===away&&(away==='off'||paintedStyle===style());
  // Only an animated wipe can hide a scene it has no picture of.
  const veil=()=>wiping()?style():'tide';
  // Seconds to close and to open. Cloth is heavier than water or paper.
@@ -253,16 +254,22 @@ window.TalkCamera=(()=>{
  function paint(ctx){
    shownHidden=hiding();
    if(bus.frozen)return;
+   // The operator may switch from focus to a wipe (or back) during a pending
+   // host request. Confirm the style actually rendered, not one selected later.
+   const paintStyle=style();
    if(glass()){
      ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.restore();
      const run=held&&held===fading()?held:null;
      if(run&&!run.shown){run.shown=true;run.start=clockNow()}
      const p=run?Math.min(1,(clockNow()-run.start)/run.seconds):1,shut=away==='shut';
      if(run||shut)window.StageStinger?.draw(ctx,run?run.kind:veil(),shut?p:1,shut?0:p,clockNow());
+     if(!run){paintedAway=away;paintedStyle=paintStyle}
      return
    }
    dress(ctx);
-   if(!held||held!==fading())return;
+   // Only a completed programme paint confirms the new away mode. Wall-clock
+   // expiry alone is not evidence when the renderer is holding or GPU-bound.
+   if(!held||held!==fading()){paintedAway=away;paintedStyle=paintStyle;return}
    // The first new picture may take a moment to prepare. It must not eat the opening.
    if(!held.shown){held.shown=true;held.start=clockNow()}
    const p=Math.min(1,(clockNow()-held.start)/held.seconds),old=from?.canvas;
@@ -289,11 +296,11 @@ window.TalkCamera=(()=>{
  }
  return {get active(){return !!mode||away!=='off'},get settings(){return settings},
    // What the operator chose, underneath an empty stage.
-   get chatting(){return !!mode},get away(){return away},get glass(){return glass()&&!bus.frozen},get wipe(){return wiping()},vacate,
+   get chatting(){return !!mode},get away(){return away},get awayPainted(){return finalAway()},get glass(){return glass()&&!bus.frozen},get wipe(){return wiping()},vacate,
    get rig(){if(away!=='off')return roam(seconds());compose(cameraClock());return rig},
    // Drives the lights and the venue. Zero holds both exactly still.
    get lightClock(){return lightClock()},
    get dissolve(){return fading()},hold,paint,
-   get animating(){return !!fading()||away!=='parked'&&(away!=='off'&&wiping()||away==='empty'&&!quickTweaks.steady||cameraClock()>0||lightClock()>0)},
+   get animating(){return !!fading()||(!bus.frozen&&away!=='parked'&&!finalAway())||away!=='parked'&&(away!=='off'&&wiping()||away==='empty'&&!quickTweaks.steady||cameraClock()>0||lightClock()>0)},
    configure,set,toggle:()=>set(!mode),cancel,start,clock,sample}
 })();
