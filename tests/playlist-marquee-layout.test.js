@@ -241,3 +241,74 @@ test('live search still filters normal input immediately; canceled or unchanged 
   assert.equal(f.visible(), 4);
   assert.equal(f.renders(), 3);
 });
+
+test('playlist search reuses only unchanged rows and refreshes them once the dictionary is ready', () => {
+  const from = source.indexOf('  function normalizeFilterText(');
+  const to = source.indexOf('  function isFilterActive(', from);
+  assert.ok(from >= 0 && to > from);
+  let ready = false;
+  let calls = 0;
+  const dictionary = {
+    ready: () => ready,
+    ensure: async () => null,
+    fold(text) { calls++; return text.replaceAll('蓝', '藍'); },
+  };
+  const matches = vm.runInNewContext(source.slice(from, to) + '\ntrackMatchesFilter', {
+    AppShared: { lyricS2T: dictionary }, playlistFilterMode: 'all',
+  });
+  const song = { id: 'same', title: '蓝色 ＭＩＸ', artist: '歌手', performer: '翻唱', originalArtist: '原唱' };
+  assert.equal(matches(song, 0, -1, '藍色'), false);
+  ready = true;
+  assert.equal(matches(song, 0, -1, '藍色'), true);
+  assert.equal(matches(song, 0, -1, 'mix 歌手'), true);
+  assert.equal(matches(song, 0, -1, '翻唱 原唱'), true);
+  assert.equal(calls, 1);
+  for (const key of ['title', 'artist', 'performer', 'originalArtist']) {
+    const previous = key === 'title' ? '藍色 mix' : song[key];
+    song[key] = key.toLowerCase() + '新';
+    assert.equal(matches(song, 0, -1, song[key]), true);
+    assert.equal(matches(song, 0, -1, previous), false);
+  }
+  assert.equal(calls, 5);
+  assert.equal(matches({ ...song, title: '另一列' }, 1, -1, '另一列'), true);
+  assert.equal(matches(song, 0, -1, '另一列'), false);
+  assert.equal(calls, 6);
+});
+
+test('filtering keeps unchanged row attributes intact and still updates selection, visibility and active state', () => {
+  const { loadPlaylist } = require('./helpers/runtime-audit-fixtures');
+  const ui = loadPlaylist();
+  const track = { id: '1', title: '海風' };
+  ui.state.playlist = [track];
+  ui.renderPlaylist();
+  const row = ui.dom.playlist.children[0];
+  const input = {
+    dataset: {}, getAttribute() { return this.label; },
+    setAttribute(name, value) { this.label = value; },
+  };
+  row.querySelector = selector => selector === '.pi-select' ? input : null;
+  ui.filter('海');
+  const writes = [];
+  for (const [target, names] of [[row, ['className', 'hidden', 'draggable']], [row.dataset, ['index', 'selectionKey']],
+    [input, ['checked', 'disabled', 'label']], [input.dataset, ['selectionKey']]]) {
+    for (const name of names) {
+      let value = target[name];
+      Object.defineProperty(target, name, { get: () => value, set(next) { writes.push(name); value = next; } });
+    }
+  }
+  ui.filter('海風');
+  assert.deepEqual(writes, []);
+  ui.filter('山');
+  assert.deepEqual(writes, ['hidden']);
+  ui.filter('');
+  ui.setSelectionMode(true);
+  ui.toggleTrackSelection(ui.getSelectionKey(track));
+  assert.equal(input.checked, true);
+  assert.equal(row.draggable, false);
+  ui.syncRows([{ ...track, title: '晨光' }], 0);
+  assert.equal(row.hidden, false);
+  assert.equal(input.checked, false);
+  assert.equal(input.disabled, true);
+  assert.match(input.label, /晨光/);
+  assert.equal(input.dataset.selectionKey, row.dataset.selectionKey);
+});

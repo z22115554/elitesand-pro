@@ -105,16 +105,21 @@
     return currentTrackIndex >= 0 && index < currentTrackIndex;
   }
 
+  // 連續輸入時，只重算搜尋欄位有變動的歌曲。字典載好後，先前的原文比對也要重算。
+  const playlistSearchCache = new WeakMap();
+  function playlistSearchText(track) {
+    const { title, artist, performer, originalArtist } = track;
+    const dictionary = AppShared.lyricS2T?.ready() ? AppShared.lyricS2T : null;
+    const cached = playlistSearchCache.get(track);
+    if (cached && cached.dictionary === dictionary && cached.title === title && cached.artist === artist &&
+        cached.performer === performer && cached.originalArtist === originalArtist) return cached.text;
+    const text = normalizeFilterText([title, artist, performer, originalArtist].filter(Boolean).join(' '));
+    playlistSearchCache.set(track, { title, artist, performer, originalArtist, dictionary, text });
+    return text;
+  }
+
   function trackMatchesFilter(track, index, currentTrackIndex, query) {
-    if (query) {
-      const haystack = normalizeFilterText([
-        track.title,
-        track.artist,
-        track.performer,
-        track.originalArtist,
-      ].filter(Boolean).join(' '));
-      if (!haystack.includes(query)) return false;
-    }
+    if (query && !playlistSearchText(track).includes(query)) return false;
 
     switch (playlistFilterMode) {
       case 'upcoming': return index !== currentTrackIndex && !isTrackPlayed(track, index, currentTrackIndex);
@@ -653,17 +658,22 @@
       const node = existing[i];
       const playEntryId = typeof track.entryId === 'string' ? track.entryId : '';
       const extrasMarkup = playlistExtrasMarkup(track, i);
+      const rowClass = `playlist-item ${isActive ? 'active' : ''} ${isPlayed ? 'played' : ''} ${isSelected ? 'is-selected' : ''} ${track.audioMissing ? 'audio-missing' : ''}`;
+      const index = String(i);
+      const draggable = !selectionMode;
+      const hidden = !isVisible;
       if (node && node.dataset.trackKey === key) {
-        node.className = `playlist-item ${isActive ? 'active' : ''} ${isPlayed ? 'played' : ''} ${isSelected ? 'is-selected' : ''} ${track.audioMissing ? 'audio-missing' : ''}`;
-        node.dataset.index = String(i);
-        node.dataset.selectionKey = selectionKey;
+        // 重複寫入相同屬性也會通知 DOM 觀察器，搜尋時只更新有變化的值。
+        if (node.className !== rowClass) node.className = rowClass;
+        if (node.dataset.index !== index) node.dataset.index = index;
+        if (node.dataset.selectionKey !== selectionKey) node.dataset.selectionKey = selectionKey;
         if (node.dataset.playEntryId !== playEntryId) node.dataset.playEntryId = playEntryId;
-        node.draggable = !selectionMode;
-        node.hidden = !isVisible;
+        if (node.draggable !== draggable) node.draggable = draggable;
+        if (node.hidden !== hidden) node.hidden = hidden;
         const removeBtn = node.querySelector('.pi-remove');
-        if (removeBtn) removeBtn.dataset.remove = String(i);
+        if (removeBtn && removeBtn.dataset.remove !== index) removeBtn.dataset.remove = index;
         const editBtn = node.querySelector('.pi-edit');
-        if (editBtn) editBtn.dataset.edit = String(i);
+        if (editBtn && editBtn.dataset.edit !== index) editBtn.dataset.edit = index;
         // 換語言或改歌名後提示要跟著變（這一列是就地重用，不會重建）
         const titleVars = { title: track.title || '' };
         for (const [btn, label] of [[removeBtn, t('playlist.removeRow', titleVars)], [editBtn, t('playlist.editRow', titleVars)]]) {
@@ -671,10 +681,11 @@
         }
         const selectInput = node.querySelector('.pi-select');
         if (selectInput) {
-          selectInput.dataset.selectionKey = selectionKey;
-          selectInput.checked = isSelected;
-          selectInput.disabled = isActive;
-          selectInput.setAttribute('aria-label', t(isActive ? 'playlist.selectActiveRow' : 'playlist.selectRow', { title: track.title || '' }));
+          if (selectInput.dataset.selectionKey !== selectionKey) selectInput.dataset.selectionKey = selectionKey;
+          if (selectInput.checked !== isSelected) selectInput.checked = isSelected;
+          if (selectInput.disabled !== isActive) selectInput.disabled = isActive;
+          const label = t(isActive ? 'playlist.selectActiveRow' : 'playlist.selectRow', titleVars);
+          if (selectInput.getAttribute('aria-label') !== label) selectInput.setAttribute('aria-label', label);
         }
         // 同 id 但文字可能變了（例如使用者手動修正歌名/歌手）：只更新文字節點，
         // 刻意不動 <img class="pi-cover">，避免每次 render 都重新解碼封面圖。
@@ -691,13 +702,13 @@
         }
       } else {
         const fresh = document.createElement('div');
-        fresh.className = `playlist-item ${isActive ? 'active' : ''} ${isPlayed ? 'played' : ''} ${isSelected ? 'is-selected' : ''} ${track.audioMissing ? 'audio-missing' : ''}`;
-        fresh.dataset.index = String(i);
+        fresh.className = rowClass;
+        fresh.dataset.index = index;
         fresh.dataset.trackKey = key;
         fresh.dataset.selectionKey = selectionKey;
         fresh.dataset.playEntryId = playEntryId;
-        fresh.draggable = !selectionMode;
-        fresh.hidden = !isVisible;
+        fresh.draggable = draggable;
+        fresh.hidden = hidden;
         fresh.innerHTML = playlistItemMarkup(track, i, selectionKey, isActive, isSelected, extrasMarkup);
         extrasSourceByRow.set(fresh, extrasMarkup);
         if (node) dom.playlist.replaceChild(fresh, node); else dom.playlist.appendChild(fresh);
