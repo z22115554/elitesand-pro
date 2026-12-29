@@ -928,7 +928,7 @@ test('song-follow mixer waits for the high-quality transport to start, not a res
     const decoding=end.startsWith('decode');
     const c={globalThis:{VocalScenes:m},AppShared:{},window:{AppBgm:{syncWithPlayback:on=>bgm.push(on)}},
       state:{currentTrackIndex:0,playlist:[a]},dom:{btnPlay:{setAttribute:nop}},t:x=>x,
-      currentLoadedTrack:()=>a,loadedTrackEntryId:a.entryId,isPlaying:false,
+      currentLoadedTrack:()=>a,loadedTrackEntryId:a.entryId,isPlaying:false,nativeMixerIntent:null,
       rendererRecoveryPending:false,desktopRouting:true,dualAudioModeEnabled:true,outputFault:null,
       audioPlayer:{pause:nop},christmasVolume:null,pausedWaveSeek:null,stLoadToken:1,loadedMasterFilename:'instrumental.wav',
       stReady:!decoding,stLoadCurrent:wait,useSoundTouch:true,stActive:()=>c.stReady,
@@ -953,6 +953,239 @@ test('song-follow mixer waits for the high-quality transport to start, not a res
       assert.equal(m.snapshot().role,'sing');c.requestPlayback(false);assert.equal(m.snapshot().role,'talk');
       assert.deepEqual(events,['transport-start','sing','talk']);
     }
+  }
+});
+
+function nativeMixerFixture({route='native', role='auto', songTone=false}={}) {
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/app-playback.js'),'utf8');
+  const part=k=>{const m=src.match(new RegExp('^  function '+k+'\\([^]*?^  }','m'));assert.ok(m,k);return m[0];};
+  const {m}=fixture(), events=[], sent=[], notices=[], handlers=new Map();
+  const nop=()=>{}, flush=()=>new Promise(resolve=>setImmediate(resolve));
+  let resolveGain, resolveDecode;
+  let mediaAttempt;
+  const source='http://localhost/audio/test.wav';
+  const media={src:source,currentSrc:source,paused:true,muted:route==='decode',ended:false,error:null,readyState:1,
+    addEventListener(name,fn){if(!handlers.has(name))handlers.set(name,[]);handlers.get(name).push(fn);},
+    play(){
+      media.paused=false;
+      events.push('play-request');
+      return new Promise((resolve,reject)=>{mediaAttempt={resolve,reject};});
+    },
+    pause(){media.paused=true;}
+  };
+  m.enable(role!=='off');m.syncWithPlayback(false,'pause',a);
+  if(songTone)m.bind(lib.create('rock'),false);
+  if(role==='talk'||role==='sing')m.override(role);
+  m.subscribe((s,changed)=>{if(changed)events.push(s.scope);});
+  const c={globalThis:{VocalScenes:m},AppShared:{showToast:(msg,kind)=>notices.push([msg,kind])},window:{
+    AppBgm:{syncWithPlayback:on=>events.push('bgm-intent:'+on),observeLivePlayback:on=>events.push('bgm-confirm:'+on)},
+    PracticeCards:{nativePlaybackStarted:()=>events.push('card')}},
+    state:{currentTrackIndex:0,playlist:[a,{...b,entryId:'new'}]},dom:{btnPlay:{setAttribute:nop}},
+    t:x=>x,loadedTrackEntryId:a.entryId,isPlaying:false,nativeMixerIntent:null,
+    desktopRouting:route==='single',dualAudioModeEnabled:route==='single',outputFault:null,
+    audioPlayer:media,christmasVolume:null,pausedWaveSeek:null,stLoadToken:1,loadedMasterFilename:'test.wav',
+    stReady:false,stLoadCurrent:()=>new Promise(resolve=>{resolveDecode=resolve;}),useSoundTouch:route!=='native',
+    instrumentalReady:route==='single'?new Promise(resolve=>{resolveGain=resolve;}):null,
+    separationActive:false,vocalsSTEngine:null,audioProcessorReady:true,
+    initAudioProcessorOnce:nop,applyPitchAndSpeed:nop,endChristmasVolume:nop,
+    setAudioErrorSkipIntent:nop,cancelOutroPauseFinish:nop,scheduleOutroPauseFinish:nop,
+    currentEntryUsesSingleOutput:()=>route==='single',
+    SoundTouchEngine:{pause:nop,play(){events.push('st-play');}},markLocalTrackPlayed:nop,
+    SocketClient:{send:(k,v)=>sent.push([k,v])},audioErrorCount:0,audioErrorSkipAllowed:false,
+    audioErrorSkipTimer:null,SharedUtils:{getAudioErrorMessage:()=> 'synthetic play failure'},
+    practiceTakesOverEnd:()=>true};
+  const eventsFrom=src.indexOf("  audioPlayer.addEventListener('ended', handlePlaybackEnded);");
+  const eventsUntil=src.indexOf('  // Phase 5: 音訊錯誤處理',eventsFrom);
+  assert.ok(eventsFrom>=0&&eventsUntil>eventsFrom);
+  vm.runInNewContext('let nativeStart=null;\n'+src.match(/^  function stActive\(\) \{[^\n]*\}$/m)[0]+'\n'+['currentLoadedTrack','playNativeAfterGain','updatePlayButton','requestPlayback','handleAudioError','handlePlaybackEnded'].map(part).join('\n')+'\n'+src.slice(eventsFrom,eventsUntil),c);
+  const emit=name=>{for(const handler of handlers.get(name)||[])handler();};
+  return {m,c,media,events,sent,notices,flush,emit,
+    gain:()=>resolveGain(),decode:()=>resolveDecode('fail'),pending:()=>mediaAttempt,
+    confirm(){media.readyState=3;emit('playing');mediaAttempt.resolve();},
+    reject(){media.paused=true;mediaAttempt.reject(Error('synthetic play failure'));}};
+}
+
+for(const route of ['native','decode','single']){
+  test('song-follow native mixer waits for confirmed '+route+' playback',async()=>{
+    const f=nativeMixerFixture({route,songTone:true});
+    f.c.requestPlayback(true);
+    assert.equal(f.m.snapshot().role,'talk','play intent alone is not singing');
+    if(route==='decode')f.decode();
+    if(route==='single')f.gain();
+    await f.flush();
+    assert.equal(f.events.filter(e=>e==='play-request').length,1);
+    f.emit('play');
+    assert.equal(f.m.snapshot().role,'talk','a pending play() must not set singing effects');
+    assert.equal(f.m.snapshot().playing,false);
+    assert.equal(f.events.filter(e=>e==='card').length,0);
+    assert.equal(f.events.filter(e=>e==='bgm-confirm:true').length,0);
+    f.confirm();await f.flush();
+    assert.equal(f.m.snapshot().scope,'song:t1');
+    assert.equal(f.m.snapshot().profile.id,'rock');
+    assert.equal(f.events.filter(e=>e==='card').length,1);
+    f.emit('playing'); // recovering from buffering: no new native start
+    assert.equal(f.events.filter(e=>e==='card').length,1);
+    assert.equal(f.events.filter(e=>e==='song:t1').length,1);
+    f.c.requestPlayback(false);
+    assert.equal(f.m.snapshot().role,'talk');
+    assert.equal(f.m.snapshot().track.id,'t1');
+  });
+}
+
+test('song-follow native mixer rejects stale, paused, unready, muted and failed starts',async()=>{
+  for(const defect of ['pause','new-track','new-load','other-source','other-current-src','unready','muted','ended','error','soundtouch','rejected']){
+    const f=nativeMixerFixture();
+    f.c.requestPlayback(true);f.emit('play');
+    if(defect==='rejected'){
+      f.reject();await f.flush();
+      assert.equal(f.notices.length,1);
+      assert.equal(f.m.snapshot().role,'talk');
+    }else{
+      f.media.readyState=3;
+      if(defect==='pause')f.c.requestPlayback(false);
+      if(defect==='new-track') { f.c.state.currentTrackIndex=1;f.c.loadedTrackEntryId='new'; }
+      if(defect==='new-load')++f.c.stLoadToken;
+      if(defect==='other-source')f.media.src=f.media.currentSrc='http://localhost/audio/new.wav';
+      if(defect==='other-current-src')f.media.currentSrc='http://localhost/audio/old.wav';
+      if(defect==='unready')f.media.readyState=1;
+      if(defect==='muted')f.media.muted=true;
+      if(defect==='ended')f.media.ended=true;
+      if(defect==='error')f.media.error={code:3};
+      if(defect==='soundtouch'){f.c.useSoundTouch=true;f.c.stReady=true;}
+      f.emit('playing');
+      assert.equal(f.m.snapshot().role,'talk',defect);
+      assert.equal(f.events.filter(e=>e==='card').length,0,defect);
+    }
+    assert.ok(!f.events.includes('sing'),'must never briefly switch the microphone to sing: '+defect);
+  }
+});
+
+test('song-follow native mixer preserves manual role and auto-off, and uses the new song after a switch',async()=>{
+  for(const [role,scope] of [['off','global'],['talk','talk'],['sing','song:t1']]){
+    const f=nativeMixerFixture({role,songTone:role==='sing'});
+    f.c.requestPlayback(true);f.emit('play');
+    assert.equal(f.m.snapshot().scope,scope);
+    assert.equal(f.m.snapshot().playing,false);
+    f.confirm();await f.flush();
+    assert.equal(f.m.snapshot().scope,scope);
+    assert.equal(f.m.snapshot().playing,true);
+    f.c.requestPlayback(false);assert.equal(f.m.snapshot().scope,scope);
+  }
+  // Direct native autoplay can emit 'playing' before play() fulfills and sets isPlaying.
+  const auto=nativeMixerFixture({songTone:true});
+  const nativeStart=auto.c.playNativeAfterGain();
+  auto.emit('play');assert.equal(auto.m.snapshot().role,'talk');
+  assert.equal(auto.c.isPlaying,false);
+  auto.confirm();await nativeStart;
+  assert.equal(auto.m.snapshot().scope,'song:t1');
+  auto.c.isPlaying=true;auto.c.updatePlayButton();
+  assert.equal(auto.events.filter(e=>e==='song:t1').length,1);
+
+  const f=nativeMixerFixture({songTone:true});
+  f.c.requestPlayback(true);f.emit('play');f.c.requestPlayback(false);
+  f.emit('playing'); // delayed old event after pause
+  ++f.c.stLoadToken;f.c.state.currentTrackIndex=1;f.c.loadedTrackEntryId='new';
+  f.media.src=f.media.currentSrc='http://localhost/audio/new.wav';
+  f.c.updatePlayButton();f.c.requestPlayback(true);
+  f.emit('play');f.confirm();await f.flush();
+  assert.equal(f.m.snapshot().track.id,'t2');
+  assert.equal(f.m.snapshot().scope,'sing','old song-specific tone must not leak to the new song');
+  assert.equal(f.events.filter(e=>e==='card').length,1);
+});
+
+test('song-follow native mixer can recover a not-yet-ready playing event without replaying a card',async()=>{
+  for(const route of ['native','decode','single'])for(const transient of ['readyState','currentSrc']){
+    const f=nativeMixerFixture({route});
+    f.c.requestPlayback(true);
+    if(route==='decode')f.decode();
+    if(route==='single')f.gain();
+    await f.flush();f.emit('play');
+    if(transient==='currentSrc'){f.media.readyState=3;f.media.currentSrc='http://localhost/audio/old.wav';}
+    f.emit('playing');
+    assert.equal(f.m.snapshot().scope,'talk',route+':'+transient);
+    assert.equal(f.events.filter(e=>e==='card').length,0);
+    f.media.currentSrc=f.media.src;f.confirm();await f.flush();
+    assert.equal(f.m.snapshot().scope,'sing',route+':'+transient);
+    f.c.updatePlayButton();f.emit('playing');
+    assert.equal(f.events.filter(e=>e==='sing').length,1);
+    assert.equal(f.events.filter(e=>e==='card').length,0,'card keeps its original one-shot rule');
+  }
+});
+
+test('song-follow native mixer cannot revive an invalidated pending start, but an older failed play cannot discard the new owner',async()=>{
+  for(const cancel of ['pause-event','ended-event','media-error','rejected','source-change','muted','soundtouch']){
+    const f=nativeMixerFixture();
+    f.c.requestPlayback(true);f.emit('play');f.emit('playing'); // unready
+    if(cancel==='pause-event'){f.media.paused=true;f.emit('pause');f.media.paused=false;}
+    if(cancel==='ended-event'){f.media.ended=true;f.emit('ended');f.media.ended=false;}
+    if(cancel==='media-error'){f.media.error={code:3};f.c.handleAudioError(Error('media'),'media');f.media.error=null;}
+    if(cancel==='rejected'){f.reject();await f.flush();f.media.paused=false;}
+    if(cancel==='source-change'){
+      const old=f.media.src;f.media.src='http://localhost/audio/new.wav';f.emit('playing');f.media.src=old;
+    }
+    if(cancel==='muted'){f.media.muted=true;f.emit('playing');f.media.muted=false;}
+    if(cancel==='soundtouch'){f.c.useSoundTouch=true;f.c.stReady=true;f.emit('playing');f.c.stReady=false;}
+    f.media.readyState=3;f.emit('playing');
+    assert.equal(f.m.snapshot().scope,'talk',cancel);
+    assert.equal(f.events.filter(e=>e==='sing').length,0,cancel);
+  }
+  const f=nativeMixerFixture();
+  f.c.requestPlayback(true);f.emit('play');
+  const old=f.pending();
+  f.c.requestPlayback(false);
+  ++f.c.stLoadToken;f.c.state.currentTrackIndex=1;f.c.loadedTrackEntryId='new';
+  f.media.src=f.media.currentSrc='http://localhost/audio/new.wav';
+  f.c.updatePlayButton();f.c.requestPlayback(true);f.emit('play');
+  old.reject(Error('synthetic stale play failure'));await f.flush();
+  assert.equal(f.m.snapshot().scope,'talk');
+  f.confirm();await f.flush();
+  assert.equal(f.m.snapshot().scope,'sing');
+  assert.equal(f.m.snapshot().track.id,'t2');
+});
+
+function installNativeMixerPlayTrack(f){
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const src=fs.readFileSync(path.join(__dirname,'../public/js/app-playback.js'),'utf8');
+  const part=src.match(/^  function playTrack\([^]*?^  }/m)[0];
+  const nop=()=>{};
+  Object.assign(f.c,{
+    isSeeking:null,loadedQueueEntryId:'old',lastPlayTimeMs:0,stDesiredStartTime:0,practiceSourceEntryId:'old',
+    singleOutputEntry:'new',currentOffsetMs:0,dualAudioActive:false,currentPlaybackRate:1,vocalsLoadPromise:null,
+    cancelPendingAudioMetadataSeek:nop,clearOutputIssue:nop,notifyPracticePlayback:nop,updateMiniPlayerInfo:nop,
+    safeHttpUrl:()=>'',updateOffsetDisplay:nop,applyTrackPitchSpeed:nop,applyTrackVolume:nop,wireDualRouting:nop,
+    updateSeparationUiForTrack:nop,seekLoadedTrack:nop,CustomEvent:class{},
+    applyTrackLoudness:()=>({hasStems:true,masterFilename:'new.wav'}),
+    desktopRouting:true,dualAudioModeEnabled:true,useSoundTouch:true,currentEntryUsesSingleOutput:()=>true
+  });
+  Object.assign(f.c.AppShared,{setMarqueeText:nop,renderPlaylist:nop,renderLyricsPreview:nop});
+  Object.assign(f.c.dom,{albumArt:{style:{},classList:{add:nop,remove:nop}}});
+  f.c.window.dispatchEvent=nop;f.c.SoundTouchEngine.stop=nop;
+  vm.runInNewContext(part,f.c);
+}
+
+test('song-follow native mixer uses the real single-output playTrack to bind the next song before its gain is ready',async()=>{
+  for(const role of ['auto','off','talk','sing','repeat']){
+    const f=nativeMixerFixture({role:role==='repeat'?'auto':role,songTone:true});
+    f.c.requestPlayback(true);f.emit('play');f.confirm();await f.flush();
+    const scopes={auto:'song:t1',off:'global',talk:'talk',sing:'song:t1',repeat:'song:t1'};
+    assert.equal(f.m.snapshot().scope,scopes[role]);
+    if(role==='repeat')f.c.state.playlist[1]={...a,entryId:'new',title:'A again'};
+    let gain;
+    f.c.instrumentalReady=new Promise(resolve=>{gain=resolve;});
+    installNativeMixerPlayTrack(f);f.c.playTrack(1,true,{singleOutput:true});
+    const track=f.c.state.playlist[1];
+    assert.equal(f.m.snapshot().track.id,track.id);
+    assert.equal(f.m.snapshot().track.title,track.title);
+    assert.equal(f.m.snapshot().playing,false,'B is selected but still waiting for gain');
+    assert.equal(f.m.snapshot().scope,({auto:'talk',off:'global',talk:'talk',sing:'sing',repeat:'talk'})[role]);
+    assert.equal(f.events.filter(e=>e==='play-request').length,1);
+    gain();await f.flush();
+    assert.equal(f.events.filter(e=>e==='play-request').length,2);
+    f.media.currentSrc=f.media.src;f.emit('play');f.confirm();await f.flush();
+    assert.equal(f.m.snapshot().playing,true);
+    assert.equal(f.m.snapshot().scope,({auto:'sing',off:'global',talk:'talk',sing:'sing',repeat:'song:t1'})[role]);
+    assert.equal(f.events.filter(e=>e==='card').length,2);
   }
 });
 

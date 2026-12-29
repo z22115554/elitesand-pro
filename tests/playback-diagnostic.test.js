@@ -52,7 +52,7 @@ function loadErrorSkip() {
   const toasts = [], events = [], timers = new Map(), plays = [], volumeResets = [];
   let nextTimer = 0;
   const sandbox = vm.createContext({
-    SharedUtils: loadShared('en'), stLoadToken: 7, desktopRouting: false, dualAudioModeEnabled: false,
+    SharedUtils: loadShared('en'), stLoadToken: 7, desktopRouting: false, dualAudioModeEnabled: false, nativeMixerIntent: null,
     separationActive: false, audioErrorCount: 0, audioErrorSkipAllowed: true, audioErrorSkipTimer: null,
     loadedTrackEntryId: 'entry-a', outputFault: false,
     endChristmasVolume: () => volumeResets.push(true),

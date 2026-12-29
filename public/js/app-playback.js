@@ -43,6 +43,8 @@
   let stTrackGain = null;         // 統一音量：每首歌的響度校正增益（-14 LUFS 對齊）
   let stLimiter = null;           // 統一音量提升小聲歌時的防爆音保險（高門檻，平常完全透明）
   let isPlaying = false;
+  // Acknowledged native start, independent of the PracticeCards one-shot intent.
+  let nativeMixerIntent = null;
 
   // ── AI 分離雙軌播放：已完成分離且同時有伴奏／人聲 stem 的歌曲自動啟用。
   // 伴奏＝主 SoundTouchEngine（跟一般單軌播放共用同一份，只是把它載入的檔案換成伴奏檔）；
@@ -1574,9 +1576,16 @@
 
   function updatePlayButton() {
     if (isPlaying) pausedWaveSeek = null;
-    // Autoplay, output errors and remote controls also converge here. Repeated
-    // notifications are coalesced by the mixer, independently of BGM.
-    globalThis.VocalScenes?.syncWithPlayback(isPlaying, loadedTrackEntryId == null ? 'end' : 'pause', currentLoadedTrack());
+    // Native play() may still be waiting for media or gain. Keep the current
+    // song bound but only follow singing once this exact native load confirmed.
+    const highQuality = stActive();
+    if (!isPlaying || highQuality) nativeMixerIntent = null;
+    const nativeStarted = nativeMixerIntent?.confirmed
+      && nativeMixerIntent.token === stLoadToken && nativeMixerIntent.entry === loadedTrackEntryId
+      && nativeMixerIntent.src === audioPlayer.src
+      && !audioPlayer.paused && !audioPlayer.muted && !audioPlayer.ended && !audioPlayer.error;
+    globalThis.VocalScenes?.syncWithPlayback(isPlaying && (highQuality || !!nativeStarted),
+      loadedTrackEntryId == null ? 'end' : 'pause', currentLoadedTrack());
     // 以 SVG 切換播放/暫停圖示
     const playIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const pauseIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
@@ -1649,7 +1658,7 @@
     isPlaying = shouldPlay;
     cancelOutroPauseFinish();
     if (window.AppBgm) window.AppBgm.syncWithPlayback(shouldPlay, 'pause');
-    // updatePlayButton synchronizes the mixer when playback starts or pauses.
+    // Mixer changes follow the high-quality transport or confirmed native playback.
     // The request alone can still be waiting for decoding or an output device.
     if (shouldPlay && !(desktopRouting && dualAudioModeEnabled)) markLocalTrackPlayed(state.playlist[state.currentTrackIndex]);
     if (!shouldPlay) {
@@ -1917,6 +1926,7 @@
   }
 
   function handlePlaybackEnded() {
+    nativeMixerIntent = null;
     christmasVolume?.cancel();
     if (practiceTakesOverEnd(isPlaying)) return;
     const playlist = state.playlist;
@@ -2035,6 +2045,32 @@
     }
   });
 
+  // Unlike a card drop, mixer confirmation can wait through a temporarily
+  // unready 'playing' event. A new play/load or real pause/error ends ownership.
+  audioPlayer.addEventListener('play', () => {
+    nativeMixerIntent = loadedTrackEntryId && audioPlayer.src && !stActive()
+      && !audioPlayer.paused && !audioPlayer.muted && !audioPlayer.ended && !audioPlayer.error
+      ? { token: stLoadToken, entry: loadedTrackEntryId, src: audioPlayer.src, confirmed: false } : null;
+    if (nativeMixerIntent) globalThis.VocalScenes?.syncWithPlayback(false, 'pause', currentLoadedTrack());
+  });
+  audioPlayer.addEventListener('pause', () => {
+    if (audioPlayer.paused) nativeMixerIntent = null;
+  });
+  audioPlayer.addEventListener('playing', () => {
+    const owner = nativeMixerIntent;
+    if (!owner) return;
+    if (owner.token !== stLoadToken || owner.entry !== loadedTrackEntryId
+        || owner.src !== audioPlayer.src || stActive() || audioPlayer.paused || audioPlayer.muted
+        || audioPlayer.ended || audioPlayer.error) {
+      nativeMixerIntent = null;
+      return;
+    }
+    const track = currentLoadedTrack();
+    if (!track || audioPlayer.readyState < 2 || owner.src !== audioPlayer.currentSrc) return;
+    owner.confirmed = true;
+    globalThis.VocalScenes?.syncWithPlayback(true, 'pause', track);
+  });
+
   // Phase 5: 音訊錯誤處理
   audioPlayer.addEventListener('error', () => {
     // 停播清空 src 可能觸發 error；不吞掉下一首真的讀取失敗。
@@ -2066,6 +2102,10 @@
   }
 
   function handleAudioError(error, source = 'play') {
+    // A late rejection from an older play() must not discard a new, healthy
+    // media intent. Real media errors and failed/stopped native playback do.
+    if (nativeMixerIntent && (source === 'media' || audioPlayer.paused || audioPlayer.ended || audioPlayer.error))
+      nativeMixerIntent = null;
     globalThis.VocalScenes?.syncWithPlayback(false, 'pause', currentLoadedTrack());
     endChristmasVolume();
     if (desktopRouting && dualAudioModeEnabled) reportOutputFault({ code: 'decode' });
