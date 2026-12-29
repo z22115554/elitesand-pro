@@ -59,7 +59,10 @@ function buildLedOverlay(){
  vig.addColorStop(0,'rgba(0,0,0,0)');
  vig.addColorStop(1,'rgba(2,3,12,0.34)');
  g.fillStyle=vig;g.fillRect(0,0,w,h);
- ledOverlay=g.canvas;return ledOverlay
+ ledOverlay=g.canvas;
+ const clearStill=()=>{if(backdrop)backdrop.still=null};
+ ledOverlay.addEventListener('contextlost',clearStill);ledOverlay.addEventListener('contextrestored',clearStill);
+ return ledOverlay
 }
 function isMediaReady(src){
  if(!src)return false;
@@ -209,7 +212,10 @@ function buildWall(){
    screen.trim.value=wc==='auto'?house:1;
    for(const k of ['strip','frame','shell'])screen[k].color.copy(screen.base[k]).multiplyScalar(screen.trim.value)
  }});
- backdrop={panel,map,group,parent:scenery,screen};return backdrop
+ const wall=backdrop={panel,map,group,parent:scenery,screen};
+ const clearStill=()=>{wall.still=null};
+ panel.canvas.addEventListener('contextlost',clearStill);panel.canvas.addEventListener('contextrestored',clearStill);
+ return wall
 }
 // One programme clock and one texture for all the surfaces, including multiview.
 // The LD score is sampled by song time, never by the current camera or frame count.
@@ -507,17 +513,27 @@ function updateWall(t,poses){
  if(scenery.userData.centrepiece)scenery.userData.centrepiece.value=mode==='off'?0:1;
  if(mode==='off'||track.world.scene==='studio'||native){
    HazeWall.set(null,false);
-   if(backdrop)backdrop.group.visible=false;return
+   if(backdrop){backdrop.group.visible=false;backdrop.still=null}return
  }
- const {group,panel:c,map,screen}=buildWall();group.visible=true;HazeWall.set(stageProfile().wallPos,true);
+ const wall=buildWall(),{group,panel:c,map,screen}=wall;group.visible=true;HazeWall.set(stageProfile().wallPos,true);
  const clockPose=camera(t);
  const cue=LiveLighting.score(t,clockPose,look);
  const feed=mode==='media'?null:LiveVJ.feed(t,cue);
  // Graphics leave the unlit mesh open. A camera or a file is a solid picture.
  screen.clock.value=t;screen.mesh.value=mode==='media'||mode==='imag'||mode==='live'||mode==='feed'?0:mode==='text'?.55:1;
+ // Only a loaded local image has immutable pixels. The cabinet's lights and
+ // clock above still update every frame, but don't re-upload the same 1200x500
+ // image and LED grid for each camera or song frame.
+ const media=mode==='media'?window.DeskMedia?.get(5):null,fit=mode==='media'?window.StageWallMedia.fit:null;
+ const url=typeof HTMLImageElement!=='undefined'&&media instanceof HTMLImageElement&&isMediaReady(media)?media.currentSrc:'';
+ const still=typeof url==='string'&&url.startsWith('blob:')&&!c.isContextLost?.();
+ const prev=wall.still;
+ if(still&&prev?.media===media&&prev.url===url&&prev.fit===fit&&prev.w===media.naturalWidth&&prev.h===media.naturalHeight&&
+    prev.canvasW===c.canvas.width&&prev.canvasH===c.canvas.height)return;
+ wall.still=null;
  c.fillStyle='#000';c.fillRect(0,0,1200,500);
  if(mode==='media'){
-   drawExternalMedia(c,window.DeskMedia?.get(5),window.StageWallMedia.fit,cue)
+   drawExternalMedia(c,media,fit,cue)
  }else if(mode==='imag'){
    drawImagFeed(c,cue,feed)
  }else{
@@ -552,7 +568,8 @@ function updateWall(t,poses){
    }
  }
  c.drawImage(buildLedOverlay(),0,0);
- map.needsUpdate=true
+ map.needsUpdate=true;
+ if(still&&!c.isContextLost?.())wall.still={media,url,fit,w:media.naturalWidth,h:media.naturalHeight,canvasW:c.canvas.width,canvasH:c.canvas.height}
 }
 function stageTypography(a,t){
  const look=frameLook;
