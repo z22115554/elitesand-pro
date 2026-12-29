@@ -9,6 +9,7 @@ const roots = ['public', 'server', 'electron', 'live-stage', 'native', 'ai', 'pr
 const limit = 4 * 1024 * 1024;
 const tracked = p => !/(?:^|\/)(?:\.|vendor\/|node_modules\/|third[-_]party\/|dist\/|build\/)|\.min\./i.test(p) &&
   (/^(?:public|server|electron|live-stage|native|ai|practice-cards)\/.+\.(?:[cm]?js|html|css|py|cpp|h|inc)$/.test(p) ||
+   p === 'live-stage/integrations/spout/build-native.cmd' || p === 'tools/package-live-stage.js' ||
    /^tools\/(?:build-(?:installer|portable|spout-native)|prepare-spout-native)\.ps1$/.test(p) ||
    /^tests\/.+\.(?:[cm]?js|py)$/.test(p));
 

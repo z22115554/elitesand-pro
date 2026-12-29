@@ -8,6 +8,27 @@ const { parse, render } = require('./cli');
 
 const web = 'public/js/panel.js';
 const server = 'server/action.js';
+test('stage paths cover the performer, program output and native build on either side of a cut', () => {
+  const { tracked } = require('./repository');
+  const guide = require('./flows').find(x => x.id === 'stage');
+  const paths = guide.nodes.flatMap(n => n.files);
+  for (const p of ['live-stage/performer.js', 'live-stage/engine/theatre.js',
+    'live-stage/integrations/obs/pgm.js', 'live-stage/integrations/spout/build-native.cmd', 'tools/package-live-stage.js']) {
+    assert.ok(tracked(p) && paths.includes(p), p);
+  }
+  assert.equal(tracked('live-stage/integrations/spout/build/stage_gpu.node'), false);
+});
+
+test('removing one GPU channel listener keeps the other direction visible', () => {
+  const a = 'live-stage/integrations/host/gpu-preload.cjs';
+  const b = 'live-stage/integrations/host/stage-gpu.cjs';
+  const previous = { [a]: "ipcRenderer.on('stage-port', receive);ipcRenderer.send('stage-gpu-enable', true)",
+    [b]: "desk.webContents.postMessage('stage-port', null, ports);ipcMain.on('stage-gpu-enable', start)" };
+  const result = change(previous, { ...previous, [a]: "ipcRenderer.send('stage-gpu-enable', true)" });
+  assert.deepEqual(result.warnings.map(w => w.id), ['renderer/stage-port']);
+  assert.equal(result.warnings[0].refs[0].file, a);
+});
+
 const before = {
   [web]: "SocketClient.sendWithCallback('x:y', payload, done); SocketClient.on('x:y', render);",
   [server]: "socket.on('x:y', save); io.to(room).emit('x:y', payload);",
