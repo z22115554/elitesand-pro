@@ -42,6 +42,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 
 - YouTube 單曲與播放清單：自動下載音訊、辨識歌手／歌名、搜尋歌詞、抓封面。
 - 程式內 YouTube 搜尋：預設優先顯示 YouTube Music 歌曲，歌名先出現、其他資訊逐步補齊；可切換查看其他 YouTube 版本；每次最多搜尋 30 秒，逾時保留已找到的結果，也可繼續找更多。
+- 製作 AI 伴奏時會依可用顯示記憶體調整分離工作量，降低直播時的負擔。
 - 本機音檔拖放匯入：MP3、FLAC、WAV、M4A、OGG。
 - 匯入前檢查時長、類型與重複項，降低誤抓非音樂內容的機率。
 - 單一下載佇列、批次工作、取消、重試與工作狀態管理。
@@ -134,7 +135,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 #### Live Stage、人聲混音與收藏卡
 
 - Live Stage：把 VTube Studio 角色帶上 15 座 3D 舞台，鏡頭、燈光和歌詞跟著音樂變化；導播台可以切鏡、換舞台，畫面直接送進 OBS，也能用動畫轉場在自己的 OBS 場景與舞台間來回切換。所有舞台都可選高效能或 30 FPS。附逐步新手教學。
-- 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。
+- 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。 首次設定有四步引導，「快速」可試聽音色與修音，還能一次把混音加入多個 OBS 場景，切到沒加入的場景時會提醒。
 - 即時修音：關閉、輕修或重修，跟著歌曲旋律修正送給觀眾的歌聲，耳機仍是原音，伴奏自動對齊。歌曲要先建立旋律，僅支援 Windows。
 - 演唱收藏卡：用麥克風唱完整首並取得分數就能拆卡包，卡面可用自己的立繪；可把卡片發給觀眾收進卡冊，觀眾用聊天室或頻道點數在直播上秀卡。
 
@@ -253,6 +254,7 @@ Everything runs on your own machine; OBS loads transparent lyrics and setlist ov
 
 - YouTube single videos and playlists: audio download, artist/title detection, lyrics lookup, cover art.
 - In-app search prefers YouTube Music songs, showing titles before the remaining details arrive. Switch to other YouTube versions anytime. Each search is limited to 30 seconds; partial results remain available and you can load more.
+- AI backing track generation adjusts the separation workload to available GPU memory to reduce the impact on live streams.
 - Local audio drag-and-drop: MP3, FLAC, WAV, M4A, OGG.
 - Pre-import checks for duration, type, and duplicates.
 - Single download queue, batch jobs, cancel, retry, and job-status management.
@@ -345,7 +347,7 @@ Fourteen performance templates, each with independent style settings (font, size
 #### Live Stage, vocal mixer & performance cards
 
 - Live Stage: take your VTube Studio avatar to 15 3D stages where cameras, lights and lyrics follow the music. Cut cameras and change stages from the control desk, send the picture straight to OBS, and switch between your own OBS scene and the stage with animated transitions. Every stage offers a Performance mode and 30 FPS. Includes a step-by-step guide.
-- Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only.
+- Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only. A four-step guide helps you get started. Use Quick to preview tones and pitch correction, add the mix to multiple OBS scenes at once and get a warning if a scene has no mix.
 - Live pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound and the backing is aligned automatically. Build the song’s melody first; Windows only.
 - Performance cards: finish a scored song with your mic to open a card pack, with your own artwork if you like. Share cards with viewers for their albums, and let them show a card on stream through chat or Channel Points.
 
@@ -464,6 +466,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 - YouTube 単曲・プレイリストの音源、曲情報、カバー、歌詞の自動取得。
 - アプリ内 YouTube 検索：YouTube Music の曲を優先し、曲名から先に表示して情報を追加します。他の YouTube バージョンにも切り替えられます。検索は最大30秒で、時間切れでも取得済みの結果は保持し、追加表示できます。
+- AI 伴奏の作成時は GPU メモリの空きに応じて分離の処理量を調整し、配信中の負荷を抑えます。
 - ローカル音源のドラッグ取り込み：MP3・FLAC・WAV・M4A・OGG。
 - 取り込み前に長さ・種類・重複をチェック。
 - ダウンロードキュー、バッチ処理、キャンセル、再試行、ジョブ状態管理。
@@ -556,7 +559,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 #### Live Stage・ボーカルミックス・歌唱コレクション
 
 - Live Stage：VTube Studio のアバターで 15 の 3D ステージへ。カメラ、照明、歌詞が音楽に合わせて動きます。操作卓でカメラやステージを切り替え、映像はそのまま OBS へ。自分の OBS シーンとステージはアニメーション付きで切り替えられます。全ステージで軽量画質と 30 FPS を選択可能。手順ガイド付き。
-- ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。
+- ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。 初回設定は 4 ステップ。「クイック」で音色や音程補正を試聴できます。複数の OBS シーンにまとめて追加でき、未設定のシーンに切り替えると通知します。
 - リアルタイム音程補正：オフ・弱め・強め。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンは元の音のまま、伴奏のタイミングも自動でそろいます。先に曲のメロディーを作成してください（Windows のみ）。
 - 歌唱コレクション：マイクで 1 曲歌い切って採点されるとカードパックを開封。絵柄は自分のイラストに変更できます。視聴者に配ってアルバムに集めてもらい、チャットやチャンネルポイントで配信に表示してもらえます。
 
@@ -675,6 +678,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 
 - YouTube 단일 영상·재생목록의 음원, 메타데이터, 커버, 가사 자동 가져오기.
 - 앱 내 YouTube 검색: YouTube Music 곡을 우선 표시하고 곡명부터 보여 준 뒤 나머지 정보를 추가합니다. 다른 YouTube 버전도 확인할 수 있습니다. 검색은 최대 30초이며, 시간 초과 시에도 찾은 결과를 유지하고 더 불러올 수 있습니다.
+- AI 반주를 만들 때 남은 GPU 메모리에 맞춰 분리 작업량을 조절해 방송 중 부담을 줄입니다.
 - 로컬 음원 끌어다 놓기: MP3, FLAC, WAV, M4A, OGG.
 - 가져오기 전 길이·유형·중복 검사.
 - 다운로드 대기열, 배치 작업, 취소, 재시도, 작업 상태 관리.
@@ -767,7 +771,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 #### Live Stage·보컬 믹싱·노래 컬렉션 카드
 
 - Live Stage: VTube Studio 캐릭터로 15개 3D 무대에 서면 카메라, 조명, 가사가 음악에 맞춰 움직입니다. 콘솔에서 카메라와 무대를 바꾸고 화면은 바로 OBS로 보냅니다. 내 OBS 장면과 무대를 애니메이션 전환으로 오갈 수 있고, 모든 무대에서 고성능 화질과 30 FPS를 선택할 수 있습니다. 단계별 가이드가 있습니다.
-- 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다.
+- 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다. 첫 설정은 네 단계로 진행합니다. ‘빠른 설정’에서 음색과 음정 보정을 미리 들어 보세요. 여러 OBS 장면에 한 번에 추가할 수 있고, 믹스가 없는 장면으로 전환하면 알려 드립니다.
 - 실시간 음정 보정: 끄기, 약하게, 강하게. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰은 원음 그대로이며 반주 타이밍도 자동으로 맞춥니다. 먼저 곡의 멜로디를 만들어야 하며 Windows 전용입니다.
 - 노래 컬렉션 카드: 마이크로 한 곡을 끝까지 부르고 점수를 받으면 카드 팩을 엽니다. 카드 그림은 내 일러스트로 바꿀 수 있습니다. 시청자에게 나눠 준 카드는 앨범에 모이고, 채팅이나 채널 포인트로 방송에 띄울 수 있습니다.
 
@@ -886,6 +890,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 
 - YouTube 单曲与播放列表：自动下载音频、识别歌手／歌名、搜索歌词、抓封面。
 - 程序内 YouTube 搜索：默认优先显示 YouTube Music 歌曲，先显示歌名、其他信息逐步补齐；可切换查看其他 YouTube 版本；每次最多搜索 30 秒，超时保留已找到的结果，也可继续加载更多。
+- 制作 AI 伴奏时会根据可用显存调整分离工作量，减轻直播时的负担。
 - 本地音频拖放导入：MP3、FLAC、WAV、M4A、OGG。
 - 导入前检查时长、类型与重复项。
 - 单一下载队列、批量作业、取消、重试与作业状态管理。
@@ -978,7 +983,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 #### Live Stage、人声混音与收藏卡
 
 - Live Stage：把 VTube Studio 角色带上 15 座 3D 舞台，镜头、灯光和歌词跟着音乐变化；导播台可以切镜、换舞台，画面直接送进 OBS，也能用动画转场在自己的 OBS 场景与舞台间来回切换。所有舞台都可选高性能或 30 FPS。附逐步新手教学。
-- 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。
+- 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。 首次设置有四步引导，“快速”可试听音色与修音，还能一次把混音添加到多个 OBS 场景，切换到未添加的场景时会提醒。
 - 实时修音：关闭、轻修或重修，跟着歌曲旋律修正送给观众的歌声，耳机仍是原声，伴奏自动对齐。歌曲要先建立旋律，仅支持 Windows。
 - 演唱收藏卡：用麦克风唱完整首并取得分数就能拆卡包，卡面可用自己的立绘；可把卡片发给观众收进卡册，观众用聊天室或频道点数在直播上秀卡。
 

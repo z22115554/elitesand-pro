@@ -16,7 +16,7 @@
   const RELEASES = [
     {
       version: '1.4.1',
-      date: '2026-12-27',
+      date: '2026-12-29',
       items: [
         {
           feature: 'vocal-tune',
@@ -41,6 +41,27 @@
           ],
         },
         {
+          feature: 'vocal-desk',
+          title: ["混音快速設定與多場景輸出", "Quick mixer setup across OBS scenes", "ミキサーのクイック設定と複数シーンへの出力", "믹서 빠른 설정과 여러 OBS 장면에 출력하기", "混音快速设置与多场景输出"],
+          desc: [
+            "第一次使用有四步引導。平常用「快速」就能選音色、調修音和音量、試聽再送出。現在可一次加入多個 OBS 場景，切到未加入的場景時會提醒你。歌曲開始播放後才會自動切換演唱音色。",
+            "A four-step guide walks you through setup. Use Quick to choose a tone, adjust pitch correction and volume, and monitor the result. Add the mix to several OBS scenes at once and get a warning if you switch to one without it. Automatic switching now waits for playback to start before applying the singing tone.",
+            "初回は 4 ステップで設定できます。「クイック」で音色、音程補正、音量を調整して試聴し、複数の OBS シーンにまとめて追加できます。未設定のシーンに切り替えるとお知らせします。歌唱用の音色への自動切替は曲の再生開始に合わせます。",
+            "처음에는 네 단계로 설정해요. ‘빠른 설정’에서 음색, 음정 보정, 음량을 조절하고 미리 들어 보세요. 여러 OBS 장면에 한 번에 추가할 수 있고, 믹스를 넣지 않은 장면으로 전환하면 알려 줘요. 노래 음색은 곡 재생이 시작될 때 자동으로 바뀌어요.",
+            "首次使用有四步引导。平时用“快速”就能选音色、调修音和音量、试听再输出。现在可以一次添加到多个 OBS 场景，切换到未添加的场景时会提醒你。歌曲开始播放后才会自动切换演唱音色。",
+          ],
+        },
+        {
+          title: ["更快找到原曲，縮短伴奏等待時間", "Find the studio track and get the backing track sooner", "原曲を探しやすく、伴奏の待ち時間も短く", "원곡 검색과 반주 준비가 더 빨라졌어요", "更快找到原曲，缩短伴奏等待时间"],
+          desc: [
+            "搜尋會先顯示 YouTube Music 歌曲，再補上其他影片，方便挑到與歌詞對得上的錄音室版本。製作伴奏沿用原本的分離模型，會依可用顯示記憶體調整工作量，減少直播時的負擔。",
+            "YouTube Music songs appear before other videos, making it easier to pick the studio recording that matches your lyrics. Backing tracks use the same separation model, with the workload adjusted to available GPU memory to reduce the load while streaming.",
+            "YouTube Music の楽曲をほかの動画より先に表示するので、歌詞のタイミングに合うスタジオ音源を選びやすくなりました。伴奏作成には従来の分離モデルを使い、GPU メモリの空きに応じて処理量を調整して配信中の負荷を抑えます。",
+            "다른 영상보다 YouTube Music 곡을 먼저 보여 줘서 가사 타이밍에 맞는 스튜디오 음원을 고르기 쉬워졌어요. 반주를 만들 때는 기존 분리 모델을 그대로 쓰고, 남은 GPU 메모리에 맞춰 작업량을 조절해 방송 중 부담을 줄여요.",
+            "搜索会先显示 YouTube Music 歌曲，再补上其他视频，方便挑选与歌词同步的录音室版本。制作伴奏沿用原来的分离模型，会根据可用显存调整工作量，减轻直播时的负担。",
+          ],
+        },
+        {
           feature: 'live-stage',
           title: ["Live Stage：在自己的場景和舞台間切換", "Live Stage: switch between your scene and the stage", "Live Stage：自分のシーンとステージを切り替え", "Live Stage: 내 장면과 무대 전환", "Live Stage：在自己的场景和舞台间切换"],
           desc: [
@@ -60,6 +81,27 @@
             "すべてのステージで画質「軽量」と 30 FPS を選べます。照明、エフェクト、歌詞はそのままです。GPU の負荷が高いときに映像がどんどん遅れることもなくなりました。サビの照明はグループごとに動き、最後のサビだけ全体が一斉に動きます。",
             "모든 무대에서 ‘고성능’ 화질과 30 FPS를 선택할 수 있으며 조명, 효과, 가사는 그대로 유지됩니다. 그래픽 카드가 바쁠 때 화면이 점점 늦어지지 않습니다. 후렴에서는 조명이 그룹별로 번갈아 움직이고, 마지막 후렴에서만 모두 함께 움직입니다.",
             "所有舞台都能选「高性能」，也可以改成 30 FPS，灯光、特效和歌词都保留。显卡忙的时候，画面不会再越来越慢。副歌的灯改成分组轮流转动，最后一次副歌才全部一起动。",
+          ],
+        },
+        {
+          feature: 'live-stage',
+          title: ["Live Stage 自動跟隨 VTS 顯示卡", "Live Stage follows the VTS graphics card", "VTS と同じ GPU を自動選択", "Live Stage에서 VTS와 같은 GPU 자동 선택", "Live Stage 自动跟随 VTS 显卡"],
+          desc: [
+            "使用雙顯示卡時，先開啟 VTube Studio 和 Spout2，再開啟導播台。「自動」會選用 VTS 所在的顯示卡。收不到角色畫面時，可到直播設定查看原因。切鏡、分割畫面和靜態背景也減少了重複繪製。",
+            "On a dual-GPU computer, start VTube Studio and enable Spout2 before opening the switcher. Auto selects the GPU sending the VTS feed. Check Live settings if the avatar is missing. Camera cuts, split screens and still backgrounds also need fewer redraws.",
+            "GPU が 2 つある場合は、先に VTube Studio で Spout2 を有効にしてからスイッチャーを開いてください。「自動」では VTS と同じ GPU を選びます。映像が届かない場合は「配信設定」を確認してください。カメラ切替、分割画面、静止背景の再描画も減らしました。",
+            "GPU가 두 개라면 VTube Studio에서 Spout2를 먼저 켜고 스위처를 여세요. ‘자동’에서는 VTS와 같은 GPU를 선택해요. 캐릭터가 보이지 않으면 방송 설정에서 원인을 확인하세요. 카메라 전환, 분할 화면, 정지 배경의 중복 렌더링도 줄였어요.",
+            "使用双显卡时，请先开启 VTube Studio 和 Spout2，再打开导播台。“自动”会选择 VTS 所在的显卡。收不到角色画面时，可到直播设置查看原因。切换镜头、分屏和静态背景也减少了重复绘制。",
+          ],
+        },
+        {
+          title: ["歌單與練唱更順手", "Smoother playlists and practice", "曲リストと練習の改善", "재생목록과 연습 기능 개선", "歌单与练唱更顺手"],
+          desc: [
+            "長清單搜尋和經典歌單拖曳更流暢。同一首歌排了兩次，練唱會分開計分。取消安裝 AI 元件時，若剛好已安裝完成，會等你按「繼續」才恢復原操作。",
+            "Searching long lists and dragging songs in Classic view are smoother. Practice scores repeated entries separately. If AI installation finishes just as you cancel, the original action stays paused until you choose Continue.",
+            "長いリストの検索とクラシック表示での並べ替えがスムーズになりました。同じ曲が 2 回入っていても練習では別々に採点します。キャンセルと同時に AI のインストールが完了した場合は、「続行」を押すまで元の操作を再開しません。",
+            "긴 목록 검색과 클래식 목록의 드래그가 더 부드러워졌어요. 같은 곡을 두 번 넣어도 연습 점수는 따로 매겨요. AI 설치를 취소하는 순간 설치가 끝나더라도 ‘계속’을 눌러야 원래 작업을 다시 시작해요.",
+            "长列表搜索和经典歌单拖动更流畅。同一首歌排了两次，练唱会分开计分。取消安装 AI 组件时，如果刚好已经安装完成，会等你点击“继续”才恢复原操作。",
           ],
         },
         {
