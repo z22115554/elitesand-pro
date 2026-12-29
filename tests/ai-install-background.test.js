@@ -740,7 +740,7 @@ test('explicit cancel with an unconfirmed POST cannot resume the waiting action 
     assert.equal(result, undefined, failure + ': do not automatically start the feature the user asked to stop');
     assert.equal(ui.modal.hidden, false);
     assert.equal(ui.confirm.disabled, false);
-    assert.equal(ui.confirm.textContent, 'aiInstall.retry');
+    assert.equal(ui.confirm.textContent, 'aiInstall.continue');
     assert.match(ui.stage.textContent, /aiInstall\.cancelCompleted/);
     assert.equal(ui.warnings.filter(args => String(args[0]).includes('AI_INSTALL_CANCEL_COMPLETED_INSTEAD')).length, 1);
     await ui.poll();
@@ -809,6 +809,11 @@ test('AI install unconfirmed cancellation message is present in all five locale 
       const message = i18n.catalogs[locale][key];
       assert.equal(typeof message, 'string', locale);
       assert.ok(message.length > 20 && !message.includes(key), locale);
+      if (key === 'aiInstall.cancelCompleted') {
+        const label = i18n.catalogs[locale]['aiInstall.continue'];
+        assert.ok(label && message.includes(label), locale);
+        assert.notEqual(label, i18n.catalogs[locale]['aiInstall.retry'], locale);
+      }
       return message;
     });
     assert.equal(new Set(messages).size, 5);
@@ -848,6 +853,7 @@ test('accepted cancel or observed cancelling is not cleanup completion when the 
     finish(response({ ok: true }));
     await settle(); await ui.poll();
     assert.equal(ui.stage.textContent, 'aiInstall.cancelCompleted', reply);
+    assert.equal(ui.confirm.textContent, 'aiInstall.continue', reply);
     assert.equal(ui.cancel.textContent, 'common.cancel');
     assert.equal(result, undefined);
     assert.equal(ui.confirm.disabled, false);

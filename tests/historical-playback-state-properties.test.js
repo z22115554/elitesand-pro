@@ -939,7 +939,7 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
   const choose = randomFor(0x795fccae);
   const source = read('public/js/ai-separation-client');
   const script = [
-    section(source, '    const close = (ready)', '    const onCancel ='),
+    section(source, '    let cancellation = null;', '    const onCancel ='),
     section(source, '  function publishInstallStatus(', '  async function watchInstallStatus('),
     'installSubscribers.add(render); this.step = refreshInstallStatus;',
   ].join('\n');
@@ -951,7 +951,7 @@ test('the AI component installer closes before WebGPU warmup and releases retrie
     let complete, reject, calls = 0;
     const env = {
       installStatus: { active: true, stage: 'downloading' },
-      cancellation: null, statusRequest: null, installRequest: null, installModal: {}, installSubscribers: new Set(),
+      statusRequest: null, installRequest: null, installModal: {}, installSubscribers: new Set(),
       currentStatus: null, cancelArmed: false, cancelPending: false, cancelTimer: null,
       failedAttempt: false, requestError: '', renderInstallNotice: noop,
       modal: { hidden: false }, resolveModal: (value) => observed.push(['resolved', value]),

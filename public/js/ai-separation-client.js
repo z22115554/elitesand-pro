@@ -555,18 +555,20 @@
         : canCancel ? t(cancelArmed ? 'aiInstall.cancelConfirm' : 'aiInstall.cancelInstall')
           : t('common.cancel');
       confirm.disabled = busy || cancelPending;
-      confirm.textContent = t(busy ? 'aiInstall.downloading' : failedAttempt ? 'aiInstall.retry'
+      const completedAfterCancel = cancelUnconfirmed && !cancelRetryInFlight && !cancelPending &&
+        !status.active && status.available && ['done', 'ffmpeg-repaired'].includes(status.stage);
+      confirm.textContent = t(busy ? 'aiInstall.downloading' : completedAfterCancel ? 'aiInstall.continue'
+        : failedAttempt ? 'aiInstall.retry'
         : audioRepairOnly ? 'guide.ffmpegDownload' : 'aiInstall.confirm');
       const percent = installPercent(status);
       const stageText = busy ? installStageText(status.active ? status : {})
         : error || (incomplete ? t('aiInstall.incomplete') : waitingForRetry ? t('aiInstall.cancelled') : installStageText(status));
       stageEl.textContent = stageText;
       if (cancelUnconfirmed && !cancelRetryInFlight && !cancelling) {
-        const completed = !cancelPending && !status.active && status.available && ['done', 'ffmpeg-repaired'].includes(status.stage);
         const key = cancelPending ? 'aiInstall.cancelling'
-          : completed ? 'aiInstall.cancelCompleted' : cancelSignalAccepted ? 'aiInstall.cancelAwaiting' : 'aiInstall.cancelUnconfirmed';
+          : completedAfterCancel ? 'aiInstall.cancelCompleted' : cancelSignalAccepted ? 'aiInstall.cancelAwaiting' : 'aiInstall.cancelUnconfirmed';
         stageEl.textContent = (busy || error ? stageText + ' — ' : '') + t(key);
-        const code = cancelPending ? null : completed ? 'AI_INSTALL_CANCEL_COMPLETED_INSTEAD'
+        const code = cancelPending ? null : completedAfterCancel ? 'AI_INSTALL_CANCEL_COMPLETED_INSTEAD'
           : cancelSignalAccepted ? null : 'AI_INSTALL_CANCEL_UNCONFIRMED';
         if (code && !cancelDiagnostics.has(code)) {
           cancelDiagnostics.add(code);
