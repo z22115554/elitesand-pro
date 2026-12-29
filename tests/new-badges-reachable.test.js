@@ -11,6 +11,13 @@ const path = require('path');
 const SKIP = process.env.ELITESAND_SKIP_BROWSER_TESTS === '1';
 const SCRIPT = path.join(__dirname, '..', 'public', 'js', 'new-badges.js');
 
+// setContent 改寫目前文件，不會觸發下次導覽的 addInitScript。
+// 一律在範例頁載入後固定日期，避免功能上線滿 60 天後誤判圓點位置。
+function setFixtureDate() {
+  const fixed = Date.parse('2026-12-07T00:00:00');
+  Date.now = () => fixed;
+}
+
 async function launchBrowser(chromium) {
   const args = ['--no-sandbox', '--disable-dev-shm-usage'];
   if (process.env.ELITESAND_TEST_BROWSER) return chromium.launch({ executablePath: process.env.ELITESAND_TEST_BROWSER, args });
@@ -59,8 +66,8 @@ test('NEW 門：只為「打開門就看得到」的功能亮，被條件隱藏�
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(() => { const fixed = Date.parse('2026-12-07T00:00:00'); Date.now = () => fixed; });
     await page.setContent(HTML);
+    await page.evaluate(setFixtureDate);
     await page.addScriptTag({ path: SCRIPT });
     const doors = () => page.evaluate(() => {
       window.NewBadges.refreshDoors();
@@ -122,10 +129,10 @@ test('「清除所有 NEW」：所有功能記成看過、畫面上的 NEW 與�
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(() => { const fixed = Date.parse('2026-12-07T00:00:00'); Date.now = () => fixed; });
     // 要讀得到 localStorage，頁面得有正常的網址：用假網址回傳測試頁
     await page.route('http://new-badges.test/', (route) => route.fulfill({ contentType: 'text/html', body: HTML.replace('<nav>', '<button id="help-clear-new" type="button">清除所有 NEW</button><nav>') }));
     await page.goto('http://new-badges.test/');
+    await page.evaluate(setFixtureDate);
     await page.addScriptTag({ path: SCRIPT });
     await page.evaluate(() => window.NewBadges.refreshDoors());
     assert.ok(await page.evaluate(() => document.querySelectorAll('.new-badge').length > 0), '清除前有 NEW');
@@ -151,12 +158,12 @@ test('NEW 圓點：放進元素裡、不帶文字；停用中的按鈕放後面�
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(() => { const fixed = Date.parse('2026-12-07T00:00:00'); Date.now = () => fixed; });
     await page.setContent(`<!doctype html><html><body>
       <button id="wide" type="button" data-new-feature="lyrics-word-timing" data-new-placement="after">歌詞時間軸編輯…</button>
       <button id="off" type="button" data-new-feature="practice-loop" disabled>A–B 循環</button>
       <label><span id="lbl" data-new-feature="per-song-volume">記住每首歌的音量</span></label>
     </body></html>`);
+    await page.evaluate(setFixtureDate);
     await page.addScriptTag({ path: SCRIPT });
     const state = () => page.evaluate(() => {
       const one = (id) => { const el = document.getElementById(id); const inside = el.querySelector('.new-badge'); const after = el.nextElementSibling?.classList.contains('new-badge') ? el.nextElementSibling : null; return { inside: !!inside, after: !!after, text: (inside || after)?.textContent || '' }; };
@@ -195,8 +202,8 @@ test('點 NEW 圓點只清提示，不開始自動對時或切換設定', { skip
       <span id="other-auto" data-new-feature="auto-sync">自動對時</span>
     </body></html>`);
     await page.addStyleTag({ path: path.join(__dirname, '..', 'public', 'css', 'panel.css') });
+    await page.evaluate(setFixtureDate);
     await page.evaluate(() => {
-      Date.now = () => Date.parse('2026-12-07T00:00:00');
       window.requests = [];
       window.AppShared = { state: { currentTrackIndex: 0, playlist: [{ id: 'track-1' }] } };
       window.SocketClient = {
