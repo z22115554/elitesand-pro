@@ -2571,7 +2571,8 @@ class AudioProcessor {
     throwIfCancelled(signal);
     const started = Date.now();
     return new Promise((resolve, reject) => {
-      const child = spawn(ffmpegProvider.getFfmpegPath(), ['-hide_banner', '-nostats', '-i', filePath, '-vn', '-af', 'ebur128', '-f', 'null', '-'],
+      // 只使用最後的 LUFS 摘要：將每 100ms 的量測訊息改為 verbose，保留 info 摘要及錯誤。
+      const child = spawn(ffmpegProvider.getFfmpegPath(), ['-hide_banner', '-nostats', '-i', filePath, '-vn', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-'],
         { env: process.env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
       const onAbort = () => { void terminate(child); };
       signal?.addEventListener('abort', onAbort, { once: true });

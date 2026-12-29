@@ -104,7 +104,7 @@ function queuedConversion() {
     spawn(_command, args) {
       let stop;
       const stopped = new Promise(resolve => { stop = resolve; });
-      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), input: path.basename(args[args.indexOf('-i') + 1]), stopped, stop });
+      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), input: path.basename(args[args.indexOf('-i') + 1]), args: Array.from(args), stopped, stop });
       children.push(child); return child;
     },
     terminate(child) { killed.push(child.input); }, waitForTermination: (child) => child.stopped,
@@ -274,4 +274,41 @@ test('cancelling a running loudness scan still waits for its own FFmpeg teardown
   assert.deepEqual(c.state, [-18.2]);
   assert.deepEqual(f.removed, []);
   assert.deepEqual(f.finished, []);
+});
+
+test('loudness scans make unused frame logging verbose and preserve final LUFS and failure behavior', async () => {
+  const outcomes = [
+    { chunks: ['[Parsed_ebur128_0] Summary:\n Integrated loudness:\n I: -18.', '2 LUFS\n Threshold: -28.2 LUFS\n'], expected: -18.2 },
+    { chunks: ['t: 0.1 I: -21.7 LUFS\n Summary:\n I: -16.4 LUFS\n'], expected: -16.4 },
+    { chunks: ['Summary:\n I: -70.0 LUFS\n'], expected: -70 },
+    { chunks: ['Summary:\n I: nan LUFS\n'], expected: null },
+    { chunks: ['Summary:\n I: -70.1 LUFS\n'], expected: null },
+    { chunks: ['Summary:\n I: 0.0 LUFS\n'], expected: null },
+    { chunks: ['[ffmpeg] decode failed\n'], expected: null },
+    { chunks: ['Summary:\n I: -19.5 LUFS\n', 'decode failed\n'], exit: 1, expected: null },
+    { launchError: true, chunks: [], expected: null },
+  ];
+  const filters = [];
+  for (const sample of outcomes) {
+    const f = queuedConversion();
+    const result = f.settle(f.measureLoudness('/fixture/testTrack01.webm').then(filePath => ({ filePath })));
+    await f.turn(); f.release(); await f.turn();
+    assert.equal(f.children.length, 1);
+    const child = f.children[0];
+    const args = child.args;
+    filters.push(args[args.indexOf('-af') + 1]);
+    assert.ok(args.includes('-nostats'));
+    assert.deepEqual(args.slice(-3), ['-f', 'null', '-']);
+    for (const chunk of sample.chunks) child.stderr.emit('data', Buffer.from(chunk));
+    if (sample.launchError) child.emit('error', Object.assign(new Error('unavailable FFmpeg'), { code: 'ENOENT' }));
+    else child.emit('close', sample.exit ?? 0);
+    child.stop();
+    await Promise.all([result.done, f.held]);
+    assert.deepEqual(result.state, [sample.expected]);
+    assert.deepEqual(f.removed, []);
+    assert.deepEqual(f.finished, []);
+  }
+  // Keep info-level diagnostics and the final Summary; only the unused
+  // ten-per-second frame messages move to verbose logging.
+  assert.deepEqual(filters, outcomes.map(() => 'ebur128=framelog=verbose'));
 });
