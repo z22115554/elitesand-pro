@@ -379,7 +379,7 @@ async function nativePackPage(hold = 'portrait', holdManual = false) {
   await new Promise(resolve=>setImmediate(resolve));
   const api=window.PracticeCards,events=new EventEmitter(),src='https://fixture.invalid/audio/b.wav';
   const media={addEventListener:(n,fn)=>events.on(n,fn),paused:false,muted:false,ended:false,error:null,readyState:4,src,currentSrc:src};
-  const ctx={audioPlayer:media,window,stLoadToken:2,loadedTrackEntryId:'b',stActive:()=>false,
+  const ctx={audioPlayer:media,window,stLoadToken:2,loadedTrackEntryId:'b',stActive:()=>false,nativeMixerIntent:null,
     currentLoadedTrack:()=>ctx.loadedTrackEntryId==='b'?{id:'b'}:null,handlePlaybackEnded(){}};
   const player=read('../public/js/app-playback'),from=player.indexOf("  audioPlayer.addEventListener('ended', handlePlaybackEnded);");
   const to=player.indexOf('  // Phase 5: ',from);

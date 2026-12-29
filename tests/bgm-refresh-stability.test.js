@@ -379,17 +379,17 @@ test('BGM keeps a pending start during failed refresh or a reorder that still in
 
 function liveTransport(f, soundTouch) {
   const playback = fs.readFileSync(path.join(__dirname, '../public/js/app-playback.js'), 'utf8');
-  const listeners = {};
+  const audioPlayer = new EventTarget();
   const ctx = {
     window: f.window, dom: { btnPlay: { setAttribute() {} } }, stActive: () => soundTouch,
     isPlaying: false, pendingAutoplay: false, handlePlaybackEnded() {},
-    audioPlayer: { addEventListener(name, fn) { listeners[name] = fn; } },
+    nativeMixerIntent: null, audioPlayer,
   };
   const a = playback.indexOf('  function updatePlayButton(');
   const b = playback.indexOf("  audioPlayer.addEventListener('ended', handlePlaybackEnded);");
   vm.runInNewContext(playback.slice(a, playback.indexOf('  // 迷你播放器', a)) +
     playback.slice(b, playback.indexOf('  // Phase 5:', b)), ctx);
-  return { update(playing) { ctx.isPlaying = playing; ctx.updatePlayButton(); }, listeners };
+  return { update(playing) { ctx.isPlaying = playing; ctx.updatePlayButton(); }, audioPlayer };
 }
 
 test('direct live start makes BGM yield; standby unlocks without starting BGM or releasing player mode', async () => {
@@ -419,7 +419,7 @@ test('native autoplay only holds the pending BGM when the audio is playing', asy
   const live = liveTransport(f, false);
   live.update(true);
   assert.equal(f.button.disabled, false);
-  live.listeners.playing?.();
+  live.audioPlayer.dispatchEvent(new Event('playing'));
   f.attempts[0].resolve();
   await Promise.resolve();
   assert.equal(f.button.disabled, true);
