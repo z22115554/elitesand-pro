@@ -25,6 +25,7 @@ let XS = 0;
 let GIRL, GIRL_BW, GIRL_INV, GIRL_SIL, MASCOT, MASCOT_SIL;
 const FACE = { x: 0.49, y: 0.15, s: 0.12 }; window.FACE = FACE;   // 臉在圖中的位置（比例），換圖後校正
 function trimmed(img) {
+  if (img.alertFrame) return img; // The same surface is updated in place for animated artwork.
   const c = mk(img.width, img.height), x = c.getContext('2d'); x.drawImage(img, 0, 0);
   const d = x.getImageData(0, 0, c.width, c.height).data;
   let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
@@ -406,15 +407,23 @@ function sceneMain(ctx, t) {
   const jx = (R(f, 1) - 0.5) * shake, jy = (R(f, 2) - 0.5) * shake;
   ctx.save(); ctx.translate(CX + jx, CY + jy); const zs = 1 + pk * 0.07; ctx.scale(zs, zs); ctx.rotate((R(f, 3) - 0.5) * pk * 0.03); ctx.translate(-CX, -CY);
   const phase = Math.floor(Math.max(0, t - T_HIT) / 0.4) % 2;
-  if (CFG.flip && phase === 1) hotBG(ctx, t); else palBG(ctx, t, PAL[CFG.pal]);
-  shockRings(ctx, t);
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+    if (CFG.flip && phase === 1) hotBG(ctx, t); else palBG(ctx, t, PAL[CFG.pal]);
+  });
+  alertPiece(ctx, 'effect', CX, CY, W, H, () => {
+    shockRings(ctx, t);
+  });
   // 角色從右邊衝進來（帶彩色殘影）
   const gk = lin(t, 4.12, 4.42), gx = 1500 + (1 - eo5(gk)) * 900, gy = 820 + (1 - eo(gk)) * 60;
   const gh = 1700 + Math.sin(t * 3) * 12 + pk * 40;
-  if (gk > 0) {
-    if (CFG.power > 0.6 && gk < 1 && GIRL_SIL) for (let k = 1; k <= 4; k++) drawImg(ctx, silhouette(GIRL_SIL, `hsl(${k * 70},100%,60%)`), gx + k * 90 * (1 - gk), gy, gh, 0.04, 0.35);
-    neonOutline(ctx, GIRL_SIL, gx, gy, gh, t, 0.04); drawImg(ctx, GIRL, gx, gy, gh, 0.04); }
-  coins(ctx, t);
+  if (gk > 0) alertPiece(ctx, 'figure', gx, 540, 810, 1080, () => {
+    if (gk > 0) {
+      if (CFG.power > 0.6 && gk < 1 && GIRL_SIL) for (let k = 1; k <= 4; k++) drawImg(ctx, silhouette(GIRL_SIL, `hsl(${k * 70},100%,60%)`), gx + k * 90 * (1 - gk), gy, gh, 0.04, 0.35);
+      neonOutline(ctx, GIRL_SIL, gx, gy, gh, t, 0.04); drawImg(ctx, GIRL, gx, gy, gh, 0.04); }
+  });
+  alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    coins(ctx, t);
+  });
   // 大字＋每拍殘影
   const tk = lin(t, 3.86, 4.06);
   if (tk > 0) {
@@ -423,14 +432,24 @@ function sceneMain(ctx, t) {
     titleText(ctx, t, 730, 420, s * 1.3, -0.08); }
   subLine(ctx, t, eo(lin(t, 4.35, 4.55)));
   const mk2 = lin(t, 4.55, 4.85);
-  if (CFG.mascot && MASCOT && mk2 > 0) { const s = eback(mk2, 2.6) * (1 + pk * 0.06); const bob = Math.abs(Math.sin(t * 15.7)) * -26;
-    const mr = -0.1 + Math.sin(t * 15.7) * 0.08;
-    neonOutline(ctx, MASCOT_SIL, 245, 850 + bob, 470 * s, t + 0.3, mr); drawImg(ctx, MASCOT, 245, 850 + bob, 470 * s, mr); }
-  if (CFG.slash) slash(ctx, t);
-  if (CFG.extra) CFG.extra(ctx, t, pk);
+  if (CFG.mascot && MASCOT && mk2 > 0) alertPiece(ctx, 'pet', 245, 850, 460, 460, () => {
+    if (CFG.mascot && MASCOT && mk2 > 0) { const s = eback(mk2, 2.6) * (1 + pk * 0.06); const bob = Math.abs(Math.sin(t * 15.7)) * -26;
+      const mr = -0.1 + Math.sin(t * 15.7) * 0.08;
+      neonOutline(ctx, MASCOT_SIL, 245, 850 + bob, 470 * s, t + 0.3, mr); drawImg(ctx, MASCOT, 245, 850 + bob, 470 * s, mr); }
+  });
+  if (CFG.slash) alertPiece(ctx, 'ribbon', CX, CY, W, H, () => {
+    if (CFG.slash) slash(ctx, t);
+  });
+  if (CFG.extra) alertPiece(ctx, 'accent', CX, CY, W, H, () => {
+    if (CFG.extra) CFG.extra(ctx, t, pk);
+  });
   ctx.restore();
-  if (CFG.ticker && t > 4.2) { const e = 1 - eo5(lin(t, 4.2, 4.4)); tickerBand(ctx, t, 92 - e * 180, -1); tickerBand(ctx, t, H - 92 + e * 180, 1); }
-  if (CFG.led) ledFrame(ctx, t);
+  if (CFG.ticker && t > 4.2) alertPiece(ctx, 'ticker', CX, CY, W, H, () => {
+    if (CFG.ticker && t > 4.2) { const e = 1 - eo5(lin(t, 4.2, 4.4)); tickerBand(ctx, t, 92 - e * 180, -1); tickerBand(ctx, t, H - 92 + e * 180, 1); }
+  });
+  if (CFG.led) alertPiece(ctx, 'lights', CX, CY, W, H, () => {
+    if (CFG.led) ledFrame(ctx, t);
+  });
   flash(ctx, (1 - lin(t, 3.84, 3.98)) * 0.9);
   if (t >= 4.42) flash(ctx, (1 - lin(t, 4.42, 4.52)) * 0.4, '#ffe680');   // 角色落地的金色閃
   if (CFG.mascot && t >= 4.85) flash(ctx, (1 - lin(t, 4.85, 4.93)) * 0.3, '#ff9ad0');

@@ -187,7 +187,9 @@ function xs8t_teamFrame(f) {
 function xs8t_teamAt(ctx, S, a = 1) {   // S: { x, y, s, face, rot, ph }
   const f = ((Math.floor(S.ph * 10) % 10) + 10) % 10, c = xs8t_teamFrame(f), K = XS8T_TK, B = XS8T_TB, p = XS8T_TP;
   ctx.save(); ctx.globalAlpha *= a; ctx.translate(S.x, S.y); ctx.rotate(S.rot); ctx.scale(S.face * S.s / K, S.s / K);
-  ctx.drawImage(c, -(p - B.x0 + XS8T_TA.x) * K, -(p - B.y0 + XS8T_TA.y) * K); ctx.restore();
+  const x = -(p - B.x0 + XS8T_TA.x) * K, y = -(p - B.y0 + XS8T_TA.y) * K;
+  alertPiece(ctx, 'sleigh', x + c.width / 2, y + c.height / 2, c.width, c.height, () => ctx.drawImage(c, x, y));
+  ctx.restore();
 }
 function xs8t_aim(raw, t) {   // heading from the path velocity (clamped to +-0.3) and gallop phase
   const S = raw(t); if (!S) return null;
@@ -198,18 +200,20 @@ function xs8t_off(S, lx, ly) { const c = Math.cos(S.rot), s = Math.sin(S.rot), X
 // gold stardust: one grain every dt seconds from the tail, drifting down, shrinking, fading (at(te) gives the team at that time)
 function xs8t_dust(ctx, t, at, t0, t1, o = {}) {
   const dt = o.dt ?? 0.016, n = o.n ?? 80, life = o.life ?? 1.3, base = Math.floor(t / dt), A = o.a ?? 1;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < n; k++) {
-    const id = base - k, te = id * dt, age = t - te; if (te < t0 || te > t1 || age > life || age < 0) continue;
-    const S = at(te); if (!S) continue;
-    const [ex, ey] = xs8t_off(S, -300 + R(id, 902) * 60, 96 + R(id, 903) * 18), sp = S.s * 2, q = age / life;
-    const x = ex + (R(id, 904) - 0.5) * 40 * sp + Math.sin(age * 3 + id) * 14 * age, y = ey + age * (22 + R(id, 905) * 46) + (R(id, 906) - 0.5) * 30 * sp;
-    const a = Math.pow(1 - q, 1.5) * A, sz = (4 + R(id, 907) * 11) * (0.5 + sp) * (1 - q * 0.6);
-    ctx.globalAlpha = a; ctx.drawImage(tintDot(id % 5 ? '#ffd88a' : '#ffffff'), x - sz, y - sz, sz * 2, sz * 2);
-    if (id % 7 === 0) star4(ctx, x, y, sz * 1.5, '#fff3c4', a * 0.9);
-    if (id % 4 === 0 && q < 0.5) { const gg = sz * 4; ctx.globalAlpha = a * 0.12; ctx.drawImage(tintDot('#ffb860'), x - gg, y - gg, gg * 2, gg * 2); }
-  }
-  ctx.restore();
+  if (t >= t0 && t <= t1 + life) alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < n; k++) {
+      const id = base - k, te = id * dt, age = t - te; if (te < t0 || te > t1 || age > life || age < 0) continue;
+      const S = at(te); if (!S) continue;
+      const [ex, ey] = xs8t_off(S, -300 + R(id, 902) * 60, 96 + R(id, 903) * 18), sp = S.s * 2, q = age / life;
+      const x = ex + (R(id, 904) - 0.5) * 40 * sp + Math.sin(age * 3 + id) * 14 * age, y = ey + age * (22 + R(id, 905) * 46) + (R(id, 906) - 0.5) * 30 * sp;
+      const a = Math.pow(1 - q, 1.5) * A, sz = (4 + R(id, 907) * 11) * (0.5 + sp) * (1 - q * 0.6);
+      ctx.globalAlpha = a; ctx.drawImage(tintDot(id % 5 ? '#ffd88a' : '#ffffff'), x - sz, y - sz, sz * 2, sz * 2);
+      if (id % 7 === 0) star4(ctx, x, y, sz * 1.5, '#fff3c4', a * 0.9);
+      if (id % 4 === 0 && q < 0.5) { const gg = sz * 4; ctx.globalAlpha = a * 0.12; ctx.drawImage(tintDot('#ffb860'), x - gg, y - gg, gg * 2, gg * 2); }
+    }
+    ctx.restore();
+  });
 }
 
 // ---------- gift box, card, ribbon, holly, snow crystal ----------
@@ -254,18 +258,22 @@ function xs8t_cardBg(key, w, h, hs) {   // cream card: gold edge, faint snowflak
 function xs8t_ribbon(ctx, cx, cy, s, maxW, ok) {   // red name ribbon (length follows the name, shrinks if too long); s: scale, maxW: widest band before scaling
   ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
   ctx.font = xs8t_font(56); const nw = ctx.measureText(P.name).width, bw = clamp(nw + 150, Math.min(460, maxW), maxW), bh = 82;
-  for (const d of [-1, 1]) {
-    const ex = d * bw / 2;
-    ctx.fillStyle = '#8e1b36'; ctx.beginPath(); ctx.moveTo(ex - d * 30, -26); ctx.lineTo(ex + d * 70, -18); ctx.lineTo(ex + d * 46, 10); ctx.lineTo(ex + d * 70, 40); ctx.lineTo(ex - d * 30, 36); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#5c0e22'; ctx.beginPath(); ctx.moveTo(ex - d * 2, bh / 2 - 6); ctx.lineTo(ex - d * 26, bh / 2 - 6); ctx.lineTo(ex - d * 26, 40); ctx.closePath(); ctx.fill();
-  }
-  const x0 = -bw / 2, band = () => { ctx.beginPath(); ctx.moveTo(x0, -bh / 2 + 5); ctx.quadraticCurveTo(0, -bh / 2 - 7, x0 + bw, -bh / 2 + 5); ctx.lineTo(x0 + bw, bh / 2 + 3); ctx.quadraticCurveTo(0, bh / 2 - 9, x0, bh / 2 + 3); ctx.closePath(); };
-  let gr = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2); gr.addColorStop(0, '#f6697f'); gr.addColorStop(0.45, '#d23656'); gr.addColorStop(1, '#a11f3f');
-  ctx.save(); ctx.shadowColor = 'rgba(40,0,20,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; band(); ctx.fillStyle = gr; ctx.fill(); ctx.restore();
-  ctx.save(); band(); ctx.clip(); gr = ctx.createLinearGradient(0, -bh / 2, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(x0, -bh / 2 - 10, bw, bh / 2 + 10); ctx.restore();
-  ctx.strokeStyle = '#ffd98c'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 4, -bh / 2 + 12); ctx.quadraticCurveTo(0, -bh / 2, x0 + bw - 4, -bh / 2 + 12); ctx.moveTo(x0 + 4, bh / 2 - 4); ctx.quadraticCurveTo(0, bh / 2 - 16, x0 + bw - 4, bh / 2 - 4); ctx.stroke();
-  ctx.shadowColor = 'rgba(90,0,24,0.7)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
-  xs8t_fit(ctx, P.name, 0, 0, bw - 120, xs8t_font(56), '#fff8ea', 'center', ok ? 'name' : null);
+  alertPiece(ctx, 'ribbon', 0, 0, bw + 140, bh, () => {
+    for (const d of [-1, 1]) {
+      const ex = d * bw / 2;
+      ctx.fillStyle = '#8e1b36'; ctx.beginPath(); ctx.moveTo(ex - d * 30, -26); ctx.lineTo(ex + d * 70, -18); ctx.lineTo(ex + d * 46, 10); ctx.lineTo(ex + d * 70, 40); ctx.lineTo(ex - d * 30, 36); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#5c0e22'; ctx.beginPath(); ctx.moveTo(ex - d * 2, bh / 2 - 6); ctx.lineTo(ex - d * 26, bh / 2 - 6); ctx.lineTo(ex - d * 26, 40); ctx.closePath(); ctx.fill();
+    }
+    const x0 = -bw / 2, band = () => { ctx.beginPath(); ctx.moveTo(x0, -bh / 2 + 5); ctx.quadraticCurveTo(0, -bh / 2 - 7, x0 + bw, -bh / 2 + 5); ctx.lineTo(x0 + bw, bh / 2 + 3); ctx.quadraticCurveTo(0, bh / 2 - 9, x0, bh / 2 + 3); ctx.closePath(); };
+    let gr = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2); gr.addColorStop(0, '#f6697f'); gr.addColorStop(0.45, '#d23656'); gr.addColorStop(1, '#a11f3f');
+    ctx.save(); ctx.shadowColor = 'rgba(40,0,20,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; band(); ctx.fillStyle = gr; ctx.fill(); ctx.restore();
+    ctx.save(); band(); ctx.clip(); gr = ctx.createLinearGradient(0, -bh / 2, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(x0, -bh / 2 - 10, bw, bh / 2 + 10); ctx.restore();
+    ctx.strokeStyle = '#ffd98c'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 4, -bh / 2 + 12); ctx.quadraticCurveTo(0, -bh / 2, x0 + bw - 4, -bh / 2 + 12); ctx.moveTo(x0 + 4, bh / 2 - 4); ctx.quadraticCurveTo(0, bh / 2 - 16, x0 + bw - 4, bh / 2 - 4); ctx.stroke();
+  });
+  alertPiece(ctx, 'byline', 0, 0, bw - 120, 64, () => {
+    ctx.shadowColor = 'rgba(90,0,24,0.7)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+    xs8t_fit(ctx, P.name, 0, 0, bw - 120, xs8t_font(56), '#fff8ea', 'center', ok ? 'name' : null);
+  });
   ctx.restore();
 }
 function xs8t_crystal() {
@@ -285,8 +293,8 @@ function xs8t_caret(ctx, t, rev, x, y, h) { if (P.msg && rev > 0 && rev < msgLen
 // amount: gold 3D word (wordV2 like d4) with a ring and shards when it lands
 function xs8t_amount(ctx, t, x, y, t0, o) {
   const k = lin(t, t0, t0 + 0.16); if (k <= 0) return;
-  xs8t_glow(ctx, '#ffc85a', x, y, o.gw, o.gh, 0.32 + 0.08 * Math.sin(t * 2.6) + 0.5 * Math.exp(-(t - t0) * 3));
-  wordV2(ctx, P.amountText, x, y, k, { s: o.s, maxW: o.maxW, rot: o.rot ?? -0.03, fill: xs8t_gold(ctx), stroke: '#3c0d1e', depth: o.depth ?? 8, big: o.big ?? 2.2, beat: o.beat ?? 0 });
+  alertPiece(ctx, 'effect', x, y, o.gw, o.gh, () => xs8t_glow(ctx, '#ffc85a', x, y, o.gw, o.gh, 0.32 + 0.08 * Math.sin(t * 2.6) + 0.5 * Math.exp(-(t - t0) * 3)));
+  wordV2(ctx, P.amountText, x, y, k, { piece: 'amount', s: o.s, maxW: o.maxW, rot: o.rot ?? -0.03, fill: xs8t_gold(ctx), stroke: '#3c0d1e', depth: o.depth ?? 8, big: o.big ?? 2.2, beat: o.beat ?? 0 });
   ringBurst(ctx, x, y, t - t0, { r0: 40 * o.s / 0.9, r1: o.ring, sq: 0.36, w: 26, dur: 0.5, col: '#ffe9a8' });
   shardsV2(ctx, x, y, t - t0 - 0.02, o.shards ?? 22);
 }
@@ -295,18 +303,22 @@ function xs8t_tag(ctx, t, x, y, k, o = {}) {
   if (k <= 0) return; const px = o.px ?? 56, font = titleFont(CFG.title).replace('200px', `${px}px`), s = (k < 1 ? eback(k, 2.2) : 1) * (o.s ?? 1);
   ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot ?? -0.04); ctx.scale(s, s);
   ctx.font = font; const tw0 = ctx.measureText(CFG.title).width, f = Math.min(1, (o.maxW ?? 600) / tw0), tw = tw0 * f, h = px * 1.5, x0 = -28, x1 = tw + 92;
-  const band = () => { ctx.beginPath(); ctx.moveTo(x0, -h / 2); ctx.lineTo(x1, -h / 2); ctx.lineTo(x1 - 16, 0); ctx.lineTo(x1, h / 2); ctx.lineTo(x0, h / 2); ctx.quadraticCurveTo(x0 - 14, 0, x0, -h / 2); ctx.closePath(); };
-  ctx.save(); ctx.shadowColor = 'rgba(30,0,16,0.5)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6;
-  let gr = ctx.createLinearGradient(0, -h / 2, 0, h / 2); gr.addColorStop(0, '#f05a74'); gr.addColorStop(0.5, '#c42a4c'); gr.addColorStop(1, '#8a1634'); band(); ctx.fillStyle = gr; ctx.fill(); ctx.restore();
-  ctx.save(); band(); ctx.clip(); gr = ctx.createLinearGradient(0, -h / 2, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(x0 - 20, -h / 2, x1 - x0 + 40, h / 2); ctx.restore();
-  band(); ctx.strokeStyle = '#ffd98c'; ctx.lineWidth = 4; ctx.stroke();
-  ctx.setLineDash([1, 8]); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,236,190,0.75)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 8, -h / 2 + 9); ctx.lineTo(x1 - 8, -h / 2 + 9); ctx.moveTo(x0 + 8, h / 2 - 9); ctx.lineTo(x1 - 8, h / 2 - 9); ctx.stroke(); ctx.setLineDash([]);
-  const sp = 0.75 + 0.25 * Math.sin(t * 5); star4(ctx, 12, 0, 22 * sp + 6, '#ffe7a0', 1); xs8t_glow(ctx, '#ffd890', 12, 0, 70, 70, 0.5);
-  ctx.save(); ctx.translate(46, 2); ctx.scale(f, f); ctx.font = font; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#5a0a22'; ctx.lineWidth = 9; ctx.strokeText(CFG.title, 0, 0);
-  gr = ctx.createLinearGradient(0, -px / 2, 0, px / 2); gr.addColorStop(0, '#fffaf0'); gr.addColorStop(0.55, '#fff0c8'); gr.addColorStop(1, '#ffd27a'); ctx.fillStyle = gr; ctx.fillText(CFG.title, 0, 0);
-  ctx.restore();
-  if (k >= 1) dbgBox(ctx, 'text', 'title', x0, -h / 2, x1, h / 2);
+  alertPiece(ctx, 'badge', (x0 + x1) / 2, 0, x1 - x0, h, () => {
+    const band = () => { ctx.beginPath(); ctx.moveTo(x0, -h / 2); ctx.lineTo(x1, -h / 2); ctx.lineTo(x1 - 16, 0); ctx.lineTo(x1, h / 2); ctx.lineTo(x0, h / 2); ctx.quadraticCurveTo(x0 - 14, 0, x0, -h / 2); ctx.closePath(); };
+    ctx.save(); ctx.shadowColor = 'rgba(30,0,16,0.5)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6;
+    let gr = ctx.createLinearGradient(0, -h / 2, 0, h / 2); gr.addColorStop(0, '#f05a74'); gr.addColorStop(0.5, '#c42a4c'); gr.addColorStop(1, '#8a1634'); band(); ctx.fillStyle = gr; ctx.fill(); ctx.restore();
+    ctx.save(); band(); ctx.clip(); gr = ctx.createLinearGradient(0, -h / 2, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(x0 - 20, -h / 2, x1 - x0 + 40, h / 2); ctx.restore();
+    band(); ctx.strokeStyle = '#ffd98c'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.setLineDash([1, 8]); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,236,190,0.75)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 8, -h / 2 + 9); ctx.lineTo(x1 - 8, -h / 2 + 9); ctx.moveTo(x0 + 8, h / 2 - 9); ctx.lineTo(x1 - 8, h / 2 - 9); ctx.stroke(); ctx.setLineDash([]);
+    const sp = 0.75 + 0.25 * Math.sin(t * 5); star4(ctx, 12, 0, 22 * sp + 6, '#ffe7a0', 1); xs8t_glow(ctx, '#ffd890', 12, 0, 70, 70, 0.5);
+  });
+  alertPiece(ctx, 'heading', 46 + tw / 2, 2, Math.max(1, tw), px * f, () => {
+    ctx.save(); ctx.translate(46, 2); ctx.scale(f, f); ctx.font = font; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#5a0a22'; ctx.lineWidth = 9; ctx.strokeText(CFG.title, 0, 0);
+    const gr = ctx.createLinearGradient(0, -px / 2, 0, px / 2); gr.addColorStop(0, '#fffaf0'); gr.addColorStop(0.55, '#fff0c8'); gr.addColorStop(1, '#ffd27a'); ctx.fillStyle = gr; ctx.fillText(CFG.title, 0, 0);
+    ctx.restore();
+    if (k >= 1) dbgBox(ctx, 'text', 'title', x0, -h / 2, x1, h / 2);
+  });
   ctx.restore();
 }
 // local snow (d1, d2 only snow around their own area, not over the whole stream)
@@ -361,56 +373,68 @@ function v2Xs8tD1(ctx, t) {
   const bh = B.h, bw = img ? bh * img.width / img.height : bh * 0.89, bx = xs8t_d1box(t), tb = t - T.land, lq = t - T.pop;
   ctx.save(); ctx.translate(-out * 140, out * 520); ctx.rotate(out * -0.06);
   // ground shadow, local snow
-  xs8t_snowIn(ctx, t, 26, 60, 560, 1000, 1070, lin(t, 0.3, 1.0), 0);
+  alertPiece(ctx, 'snow', 530, 815, 940, 510, () => xs8t_snowIn(ctx, t, 26, 60, 560, 1000, 1070, lin(t, 0.3, 1.0), 0));
   const near = lin(t, T.land - 0.4, T.land);
-  if (near > 0) { ctx.save(); ctx.globalAlpha *= 0.35 * near; ctx.fillStyle = '#0c0a26'; ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, bw * 0.62, bh * 0.08, 0, 0, 7); ctx.fill(); ctx.restore(); }
+  if (near > 0) alertPiece(ctx, 'effect', B.x, B.y, bw * 1.5, 40, () => {
+    ctx.save(); ctx.globalAlpha *= 0.35 * near; ctx.fillStyle = '#0c0a26'; ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, bw * 0.62, bh * 0.08, 0, 0, 7); ctx.fill(); ctx.restore();
+  });
   // parachute opens at 0.12; after landing the canopy drifts right, collapses and fades
   const ok = lin(t, T.chute, T.chute + 0.3), dq = lin(t, T.land, T.land + 0.75);
   if (ok > 0 && dq < 1) {
     const ch = xs8t_chute(), sx = (0.25 + 0.75 * eback(ok, 2.4)) * (1 - dq * 0.45), sy = (0.4 + 0.6 * eo(ok)) * (1 - dq * 0.7);
     const top = [bx.x + Math.sin(bx.rot) * bh, bx.y - Math.cos(bx.rot) * bh];
     const cx = top[0] + Math.sin(bx.rot * 0.5) * bh * 0.9 + eo(dq) * 150, cy = top[1] - bh * 1.2 + dq * dq * 170 - (1 - eo(ok)) * 30, crot = bx.rot * 0.6 + dq * 0.7 + Math.sin(t * 3.1) * 0.05;
-    ctx.save(); ctx.globalAlpha *= 1 - dq;
-    ctx.strokeStyle = 'rgba(240,232,214,0.9)'; ctx.lineWidth = 2; ctx.beginPath();   // lines from four points on the hem to the top of the box
-    for (const f of [-0.95, -0.35, 0.35, 0.95]) { const rx = cx + Math.cos(crot) * f * 140 * sx * 0.8, ry = cy + Math.sin(crot) * f * 140 * sx * 0.8; ctx.moveTo(rx, ry); ctx.quadraticCurveTo((rx + top[0]) / 2 + dq * 30, (ry + top[1]) / 2 + dq * 40, top[0] + f * bw * 0.22, top[1] + bh * 0.06); }
-    ctx.stroke();
-    ctx.translate(cx, cy); ctx.rotate(crot); ctx.scale(sx * 0.8, sy * 0.8); ctx.drawImage(ch, -160, -170); ctx.restore();
+    alertPiece(ctx, 'item', cx, cy - 32, 240 * sx, 200 * sy, () => {
+      ctx.save(); ctx.globalAlpha *= 1 - dq;
+      ctx.strokeStyle = 'rgba(240,232,214,0.9)'; ctx.lineWidth = 2; ctx.beginPath();   // lines from four points on the hem to the top of the box
+      for (const f of [-0.95, -0.35, 0.35, 0.95]) { const rx = cx + Math.cos(crot) * f * 140 * sx * 0.8, ry = cy + Math.sin(crot) * f * 140 * sx * 0.8; ctx.moveTo(rx, ry); ctx.quadraticCurveTo((rx + top[0]) / 2 + dq * 30, (ry + top[1]) / 2 + dq * 40, top[0] + f * bw * 0.22, top[1] + bh * 0.06); }
+      ctx.stroke();
+      ctx.translate(cx, cy); ctx.rotate(crot); ctx.scale(sx * 0.8, sy * 0.8); ctx.drawImage(ch, -160, -170); ctx.restore();
+    });
   }
   if (t < T.land + 0.3) {   // a short trail of gold sparkles behind the falling box
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (let k = 1; k <= 7; k++) { const p = xs8t_d1box(t - k * 0.045); if (t - k * 0.045 < 0) break; const s = (12 - k) * 1.4, a = (1 - k / 8) * 0.55 * (1 - lin(t, T.land, T.land + 0.3)); ctx.globalAlpha = a; ctx.drawImage(tintDot(k % 2 ? '#ffd88a' : '#ffffff'), p.x + Math.sin(k * 2.1) * 14 - s, p.y - bh * 0.5 - s, s * 2, s * 2); if (k % 3 === 1) star4(ctx, p.x + Math.sin(k * 2.1) * 14, p.y - bh * 0.5, s * 1.4, '#fff3c4', a); }
-    ctx.restore();
+    alertPiece(ctx, 'confetti', bx.x, bx.y - bh, 220, 260, () => {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (let k = 1; k <= 7; k++) { const p = xs8t_d1box(t - k * 0.045); if (t - k * 0.045 < 0) break; const s = (12 - k) * 1.4, a = (1 - k / 8) * 0.55 * (1 - lin(t, T.land, T.land + 0.3)); ctx.globalAlpha = a; ctx.drawImage(tintDot(k % 2 ? '#ffd88a' : '#ffffff'), p.x + Math.sin(k * 2.1) * 14 - s, p.y - bh * 0.5 - s, s * 2, s * 2); if (k % 3 === 1) star4(ctx, p.x + Math.sin(k * 2.1) * 14, p.y - bh * 0.5, s * 1.4, '#fff3c4', a); }
+      ctx.restore();
+    });
   }
   // gift box: bounces on landing; the lid pops at 1.3
   if (img) {
-    const lidH = img.height * XS8T_LID;
-    ctx.save(); ctx.translate(bx.x, bx.y); ctx.rotate(bx.rot); ctx.scale(1 / bx.sq, bx.sq);
-    ctx.drawImage(img, 0, lidH, img.width, img.height - lidH, -bw / 2, -bh * (1 - XS8T_LID), bw, bh * (1 - XS8T_LID));
-    if (lq < 0) ctx.drawImage(img, 0, 0, img.width, lidH, -bw / 2, -bh, bw, bh * XS8T_LID);
-    ctx.restore();
-    xs8t_glow(ctx, '#ffd890', bx.x, bx.y - bh * 0.5, bh * 1.9, bh * 1.9, (0.22 + 0.08 * Math.sin(t * 3)) * lin(t, 0.2, 0.8));
-    if (lq >= 0) {   // the lid flies up to the right, turns and lands leaning against the box
-      const lh2 = bh * XS8T_LID, k = Math.min(1, lq / 0.55), lx = bx.x + bw * 0.8 * eo(k), ly = mixv(bx.y - bh + lh2 / 2, B.y - lh2 * 0.62, k * k) - 190 * Math.sin(Math.PI * Math.min(1, k * 1.15)), lr = 0.5 * eo(k) + Math.sin(k * Math.PI) * 1.4;
-      ctx.save(); ctx.translate(lx, Math.min(ly, B.y - lh2 * 0.62)); ctx.rotate(lr); ctx.drawImage(img, 0, 0, img.width, lidH, -bw / 2, -lh2 / 2, bw, lh2); ctx.restore();
-      if (lq < 0.9) { const k = lq / 0.9; star4(ctx, bx.x, bx.y - bh * 0.82, 40 + 120 * eo(k), '#fff8e0', Math.sin(Math.PI * k)); ringBurst(ctx, bx.x, bx.y - bh * 0.8, lq, { r0: 20, r1: 260, sq: 0.5, w: 16, dur: 0.45, col: '#ffe6b0' }); }
-      xs8t_glow(ctx, '#ffcf70', bx.x, bx.y - bh * 1.0, bh * 1.5, bh * 2.4, 0.55 * Math.exp(-lq * 2.2) + 0.18);
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';   // gold sparkles keep rising out of the box
-      for (let i = 0; i < 14; i++) { const ph = (lq * (0.6 + R(i, 1201) * 0.5) + R(i, 1202)) % 1, s = 3 + R(i, 1203) * 6; ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8; ctx.drawImage(tintDot(i % 3 ? '#ffd88a' : '#ffffff'), bx.x + (R(i, 1204) - 0.5) * bw * 0.7 + Math.sin(ph * 6 + i) * 10 - s, bx.y - bh * 0.6 - ph * 170 - s, s * 2, s * 2); }
+    alertPiece(ctx, 'gift', bx.x, bx.y - bh / 2, bw * 1.4, bh, () => {
+      const lidH = img.height * XS8T_LID;
+      ctx.save(); ctx.translate(bx.x, bx.y); ctx.rotate(bx.rot); ctx.scale(1 / bx.sq, bx.sq);
+      ctx.drawImage(img, 0, lidH, img.width, img.height - lidH, -bw / 2, -bh * (1 - XS8T_LID), bw, bh * (1 - XS8T_LID));
+      if (lq < 0) ctx.drawImage(img, 0, 0, img.width, lidH, -bw / 2, -bh, bw, bh * XS8T_LID);
       ctx.restore();
-    }
+      xs8t_glow(ctx, '#ffd890', bx.x, bx.y - bh * 0.5, bh * 1.9, bh * 1.9, (0.22 + 0.08 * Math.sin(t * 3)) * lin(t, 0.2, 0.8));
+      if (lq >= 0) {   // the lid flies up to the right, turns and lands leaning against the box
+        const lh2 = bh * XS8T_LID, k = Math.min(1, lq / 0.55), lx = bx.x + bw * 0.8 * eo(k), ly = mixv(bx.y - bh + lh2 / 2, B.y - lh2 * 0.62, k * k) - 190 * Math.sin(Math.PI * Math.min(1, k * 1.15)), lr = 0.5 * eo(k) + Math.sin(k * Math.PI) * 1.4;
+        ctx.save(); ctx.translate(lx, Math.min(ly, B.y - lh2 * 0.62)); ctx.rotate(lr); ctx.drawImage(img, 0, 0, img.width, lidH, -bw / 2, -lh2 / 2, bw, lh2); ctx.restore();
+        if (lq < 0.9) { const k = lq / 0.9; star4(ctx, bx.x, bx.y - bh * 0.82, 40 + 120 * eo(k), '#fff8e0', Math.sin(Math.PI * k)); ringBurst(ctx, bx.x, bx.y - bh * 0.8, lq, { r0: 20, r1: 260, sq: 0.5, w: 16, dur: 0.45, col: '#ffe6b0' }); }
+        xs8t_glow(ctx, '#ffcf70', bx.x, bx.y - bh * 1.0, bh * 1.5, bh * 2.4, 0.55 * Math.exp(-lq * 2.2) + 0.18);
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';   // gold sparkles keep rising out of the box
+        for (let i = 0; i < 14; i++) { const ph = (lq * (0.6 + R(i, 1201) * 0.5) + R(i, 1202)) % 1, s = 3 + R(i, 1203) * 6; ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8; ctx.drawImage(tintDot(i % 3 ? '#ffd88a' : '#ffffff'), bx.x + (R(i, 1204) - 0.5) * bw * 0.7 + Math.sin(ph * 6 + i) * 10 - s, bx.y - bh * 0.6 - ph * 170 - s, s * 2, s * 2); }
+        ctx.restore();
+      }
+    });
   }
-  xs8t_puff(ctx, B.x, B.y, tb, 16, 80);
+  if (tb >= 0 && tb <= 0.8) alertPiece(ctx, 'confetti', B.x, B.y, 280, 140, () => xs8t_puff(ctx, B.x, B.y, tb, 16, 80));
   // card: springs out of the box, straightens and grows into place on the left
   const ck = lin(t, T.pop + 0.05, T.pop + 0.5);
   if (ck > 0) {
     const e = eo(ck), s = 0.1 + 0.9 * eback(ck, 1.5), px = mixv(B.x - 10, C.x, e), py = mixv(B.y - bh * 0.8, C.y, e) - Math.sin(Math.PI * ck) * 60, bg = xs8t_cardBg('1', C.w, C.h, 0.72), ok2 = ck >= 1 && t >= T.type1;
     ctx.save(); ctx.translate(px, py); ctx.rotate((1 - e) * 0.32 - 0.012); ctx.scale(s, s); ctx.translate(-C.x, -C.y);
-    ctx.drawImage(bg, C.x - bg.width / 2, C.y - bg.height / 2);
+    alertPiece(ctx, 'plate', C.x, C.y, C.w, C.h, () => ctx.drawImage(bg, C.x - bg.width / 2, C.y - bg.height / 2));
     const rev = n * lin(t, T.type0, T.type1);
-    xs8t_msg(ctx, C.x, C.y - 14, C.w - 96, 156, rev, ok2, { max: 40, min: 19 });
-    xs8t_caret(ctx, t, rev, C.x + C.w / 2 - 66, C.y + 58, 24);
+    alertPiece(ctx, 'message', C.x, C.y - 14, C.w - 96, 156, () => {
+      xs8t_msg(ctx, C.x, C.y - 14, C.w - 96, 156, rev, ok2, { max: 40, min: 19 });
+      xs8t_caret(ctx, t, rev, C.x + C.w / 2 - 66, C.y + 58, 24);
+    });
     xs8t_ribbon(ctx, C.x, C.y - C.h / 2 + 4, 0.74, 820, ck >= 1);
-    for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.25) % 1, sp = Math.sin(ph * Math.PI); star4(ctx, C.x + [-1, 1, -1, 1][i] * (C.w / 2 - 6), C.y + [-1, -1, 1, 1][i] * (C.h / 2 - 6), 6 + sp * 12, '#fff6d0', sp * ctx.globalAlpha); }
+    alertPiece(ctx, 'accent', C.x, C.y, C.w, C.h, () => {
+      for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.25) % 1, sp = Math.sin(ph * Math.PI); star4(ctx, C.x + [-1, 1, -1, 1][i] * (C.w / 2 - 6), C.y + [-1, -1, 1, 1][i] * (C.h / 2 - 6), 6 + sp * 12, '#fff6d0', sp * ctx.globalAlpha); }
+    });
     ctx.restore();
   }
   xs8t_amount(ctx, t, C.x, C.y + C.h / 2 - 46, T.amt, { s: 0.36, maxW: 560, gw: 560, gh: 150, ring: 420, shards: 18, depth: 6 });
@@ -487,50 +511,64 @@ function v2Xs8tD2(ctx, t) {
   const T = XS8T_2, M = XS8T_M2, B = XS8T_BN, n = msgLen() || 6, out = ei(lin(t, T.out, T.dur - 0.05)), app = eo(lin(t, 0, 0.4));
   ctx.save(); ctx.translate(0, out * 1200);
   // faint night over the bottom third to lift the banner off the stream; a patch of night sky round the moon
-  ctx.save(); ctx.globalAlpha *= app;
-  const hz = ctx.createLinearGradient(0, 600, 0, H); hz.addColorStop(0, 'rgba(12,14,50,0)'); hz.addColorStop(1, 'rgba(12,14,50,0.72)'); ctx.fillStyle = hz; ctx.fillRect(-80, 600, W + 160, H - 520);
-  const hc = xs8t_haze(); ctx.drawImage(hc, M.x - 600, M.y - 500);
-  ctx.restore();
-  xs8t_twinkleIn(ctx, t, 14, M.x - 460, M.y - 300, M.x + 400, M.y + 260, app, 7);
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalAlpha *= app;
+    const hz = ctx.createLinearGradient(0, 600, 0, H); hz.addColorStop(0, 'rgba(12,14,50,0)'); hz.addColorStop(1, 'rgba(12,14,50,0.72)'); ctx.fillStyle = hz; ctx.fillRect(-80, 600, W + 160, H - 520);
+    const hc = xs8t_haze(); ctx.drawImage(hc, M.x - 600, M.y - 500);
+    ctx.restore();
+  });
+  alertPiece(ctx, 'star', M.x, M.y, 860, 560, () => xs8t_twinkleIn(ctx, t, 14, M.x - 460, M.y - 300, M.x + 400, M.y + 260, app, 7));
   const pulse = decay(t, [[T.pass, 0.8], [T.amt, 0.4], [T.hey, 0.6]], 3) + 0.08 * Math.sin(t * 1.7);
-  xs8t_moonAt(ctx, M, lin(t, 0, 0.45), pulse);
-  if (t >= T.pass - 0.05 && t < T.pass + 0.8) { const q = lin(t, T.pass - 0.05, T.pass + 0.8); star4(ctx, M.x - 30, M.y - 8, 40 + 110 * eo(q), '#fffaf0', Math.sin(q * Math.PI) * 0.9); }
+  alertPiece(ctx, 'item', M.x, M.y, M.r * 2, M.r * 2, () => {
+    xs8t_moonAt(ctx, M, lin(t, 0, 0.45), pulse);
+    if (t >= T.pass - 0.05 && t < T.pass + 0.8) { const q = lin(t, T.pass - 0.05, T.pass + 0.8); star4(ctx, M.x - 30, M.y - 8, 40 + 110 * eo(q), '#fffaf0', Math.sin(q * Math.PI) * 0.9); }
+  });
   // the tiny sleigh flying back (in front of the moon)
   const Sb = xs8t_aim(xs8t_d2back, t);
   if (Sb) { xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d2back, te), T.back, T.back + 1.3, { n: 30, dt: 0.03, life: 0.8 }); xs8t_teamAt(ctx, Sb, clamp(Math.min(t - T.back, T.back + 1.3 - t) * 4)); }
-  if (t >= T.hey - 0.05 && t < T.hey + 0.6) { const q = lin(t, T.hey - 0.05, T.hey + 0.6); star4(ctx, M.x + 20, M.y + 20, 30 + 80 * eo(q), '#fff6dc', Math.sin(q * Math.PI)); }
-  xs8t_snowIn(ctx, t, 34, 0, 520, W, 1080, app * 0.9, 20);
+  if (t >= T.hey - 0.05 && t < T.hey + 0.6) alertPiece(ctx, 'effect', M.x, M.y, M.r * 2, M.r * 2, () => {
+    const q = lin(t, T.hey - 0.05, T.hey + 0.6); star4(ctx, M.x + 20, M.y + 20, 30 + 80 * eo(q), '#fff6dc', Math.sin(q * Math.PI));
+  });
+  alertPiece(ctx, 'snow', CX, 800, W, 560, () => xs8t_snowIn(ctx, t, 34, 0, 520, W, 1080, app * 0.9, 20));
   // banner: woven right to left behind the falling stardust; gifts pop onto the corners once done
   const front = xs8t_d2front(t), L = B.x - B.w / 2 - 80, Rr = B.x + B.w / 2 + 80, bk = decay(t, [[T.done, 1], [T.amt, 0.7]], 9), bn = xs8t_banner();
   if (front < Rr) {
     ctx.save(); const s = 1 + bk * 0.012; ctx.translate(B.x, B.y); ctx.scale(s, s); ctx.translate(-B.x, -B.y);
-    ctx.save(); ctx.beginPath(); ctx.rect(Math.max(L, front), B.y - B.h, Rr - Math.max(L, front), B.h * 2); ctx.clip(); ctx.drawImage(bn, B.x - bn.width / 2, B.y - bn.height / 2); ctx.restore();
-    if (front > L && front < Rr) xs8t_glow(ctx, '#ffd890', front, B.y, 140, B.h * 1.5, 0.9);
+    alertPiece(ctx, 'plate', B.x, B.y, B.w, B.h, () => {
+      ctx.save(); ctx.beginPath(); ctx.rect(Math.max(L, front), B.y - B.h, Rr - Math.max(L, front), B.h * 2); ctx.clip(); ctx.drawImage(bn, B.x - bn.width / 2, B.y - bn.height / 2); ctx.restore();
+      if (front > L && front < Rr) xs8t_glow(ctx, '#ffd890', front, B.y, 140, B.h * 1.5, 0.9);
+    });
     const ok = t >= T.type1, rev = n * lin(t, T.type0, T.type1);
     if (t >= T.done) {
-      xs8t_msg(ctx, B.x - 40, B.y + 24, B.w - 220, B.h - 92, rev, ok, { max: 42, min: 20, fill: '#fdf6e6', glow: 'rgba(150,170,255,0.55)', glowB: 10 });
+      alertPiece(ctx, 'message', B.x - 40, B.y + 24, B.w - 220, B.h - 92, () => xs8t_msg(ctx, B.x - 40, B.y + 24, B.w - 220, B.h - 92, rev, ok, { max: 42, min: 20, fill: '#fdf6e6', glow: 'rgba(150,170,255,0.55)', glowB: 10 }));
       xs8t_ribbon(ctx, 800, B.y - B.h / 2 + 2, 0.7 * (t < T.done + 0.3 ? eback(lin(t, T.done, T.done + 0.3), 1.8) : 1), 880, t > T.done + 0.3);
     }
     ctx.restore();
     if (t >= T.done) for (const [gx, gy, gh, v, d] of [[B.x - B.w / 2 + 34, B.y + B.h / 2 + 10, 96, 1, 0], [B.x + B.w / 2 - 28, B.y + B.h / 2 + 12, 112, 2, 0.08]]) {
       const img = xs8t_gift(v), k = lin(t, T.done + d, T.done + d + 0.35); if (!img || k <= 0) continue; const s = eback(k, 2.4), w = gh * img.width / img.height, hop = Math.abs(Math.sin((t - T.done) * 3 + d * 9)) * 4 * lin(t, T.amt, T.amt + 0.3);
-      xs8t_glow(ctx, '#ffd890', gx, gy - gh * 0.5, gh * 1.6, gh * 1.6, 0.3);
-      ctx.save(); ctx.translate(gx, gy - hop); ctx.rotate((d ? 0.1 : -0.12)); ctx.scale(s, s); ctx.drawImage(img, -w / 2, -gh, w, gh); ctx.restore();
+      alertPiece(ctx, 'gift', gx, gy - hop - gh * s / 2, w * s, gh * s, () => {
+        xs8t_glow(ctx, '#ffd890', gx, gy - gh * 0.5, gh * 1.6, gh * 1.6, 0.3);
+        ctx.save(); ctx.translate(gx, gy - hop); ctx.rotate((d ? 0.1 : -0.12)); ctx.scale(s, s); ctx.drawImage(img, -w / 2, -gh, w, gh); ctx.restore();
+      });
     }
     if (t >= T.done && t < T.done + 0.6) {   // a sheen sweeps across the finished banner
-      const q = eio(lin(t, T.done, T.done + 0.6)), sx = mixv(B.x - B.w / 2 - 200, B.x + B.w / 2 + 200, q);
-      ctx.save(); ctx.beginPath(); ctx.roundRect(B.x - B.w / 2 + 9, B.y - B.h / 2 + 9, B.w - 18, B.h - 18, 23); ctx.clip(); ctx.globalCompositeOperation = 'lighter';
-      const gr = ctx.createLinearGradient(sx - 160, 0, sx + 160, 0); gr.addColorStop(0, 'rgba(255,230,170,0)'); gr.addColorStop(0.5, 'rgba(255,236,190,0.38)'); gr.addColorStop(1, 'rgba(255,230,170,0)');
-      ctx.fillStyle = gr; ctx.transform(1, 0, -0.35, 1, 0.35 * B.y, 0); ctx.fillRect(sx - 160, B.y - B.h, 320, B.h * 2); ctx.restore();
+      alertPiece(ctx, 'accent', B.x, B.y, B.w, B.h, () => {
+        const q = eio(lin(t, T.done, T.done + 0.6)), sx = mixv(B.x - B.w / 2 - 200, B.x + B.w / 2 + 200, q);
+        ctx.save(); ctx.beginPath(); ctx.roundRect(B.x - B.w / 2 + 9, B.y - B.h / 2 + 9, B.w - 18, B.h - 18, 23); ctx.clip(); ctx.globalCompositeOperation = 'lighter';
+        const gr = ctx.createLinearGradient(sx - 160, 0, sx + 160, 0); gr.addColorStop(0, 'rgba(255,230,170,0)'); gr.addColorStop(0.5, 'rgba(255,236,190,0.38)'); gr.addColorStop(1, 'rgba(255,230,170,0)');
+        ctx.fillStyle = gr; ctx.transform(1, 0, -0.35, 1, 0.35 * B.y, 0); ctx.fillRect(sx - 160, B.y - B.h, 320, B.h * 2); ctx.restore();
+      });
     }
   }
   // team gliding down-left with its stardust rain
-  xs8t_d2rain(ctx, t);
+  if (t >= 0.18 && t <= 1.75 + 1.2) alertPiece(ctx, 'confetti', CX, 520, W, 820, () => xs8t_d2rain(ctx, t));
   const S = xs8t_aim(xs8t_d2raw, t);
   if (S) { xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d2raw, te), 0.2, 1.75, { n: 50, life: 0.7, a: 0.6 }); xs8t_teamAt(ctx, S, 1); }
   xs8t_tag(ctx, t, 330, 666, lin(t, T.done + 0.1, T.done + 0.3), { px: 50, maxW: 420 });
   xs8t_amount(ctx, t, 1400, B.y - B.h / 2 + 4, T.amt, { s: 0.5, maxW: 430, gw: 640, gh: 180, ring: 380, shards: 24, depth: 7, beat: bk * 0.03 });
-  if (t >= T.amt) { ctx.save(); const q = t - T.amt, cr = xs8t_crystal(); for (let i = 0; i < 10; i++) { if (q > 1.4) break; const a = R(i, 1351) * 6.283, v = 300 + R(i, 1352) * 400, k = (1 - Math.exp(-q * 3)) / 3, s = (20 + R(i, 1353) * 22) * (1 - q / 1.6); ctx.globalAlpha = Math.pow(1 - q / 1.4, 1.2); ctx.save(); ctx.translate(1400 + Math.cos(a) * v * k * 1.4, B.y - B.h / 2 + Math.sin(a) * v * k * 0.7 + q * q * 60); ctx.rotate(q * 3 * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore(); } ctx.restore(); }
+  if (t >= T.amt && t <= T.amt + 1.4) alertPiece(ctx, 'effect', 1400, B.y - B.h / 2 + 4, 560, 240, () => {
+    ctx.save(); const q = t - T.amt, cr = xs8t_crystal(); for (let i = 0; i < 10; i++) { const a = R(i, 1351) * 6.283, v = 300 + R(i, 1352) * 400, k = (1 - Math.exp(-q * 3)) / 3, s = (20 + R(i, 1353) * 22) * (1 - q / 1.6); ctx.globalAlpha = Math.pow(1 - q / 1.4, 1.2); ctx.save(); ctx.translate(1400 + Math.cos(a) * v * k * 1.4, B.y - B.h / 2 + Math.sin(a) * v * k * 0.7 + q * q * 60); ctx.rotate(q * 3 * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore(); } ctx.restore();
+  });
   ctx.restore();
 }
 
@@ -660,53 +698,65 @@ function xs8t_d3gifts(ctx, t) {
     if (t < G.td) continue; const img = xs8t_gift(G.v); if (!img) continue;
     if (G.hero && t > T.card + 0.22) continue;
     const landed = t >= G.tl, [x, y, h, rot] = xs8t_d3giftAt(G, t), tb = t - G.tl, w = h * img.width / img.height;
-    if (!landed) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let k = 1; k <= 4; k++) { const [px, py, ph] = xs8t_d3giftAt(G, t - k * 0.05), s = ph * 0.5 * (1 - k / 5); ctx.globalAlpha = 0.45 * (1 - k / 5); ctx.drawImage(tintDot('#ffe1a0'), px - s, py - ph / 2 - s, s * 2, s * 2); } ctx.restore(); }
-    const hop = landed ? Math.abs(Math.sin(tb * 10)) * Math.exp(-tb * 6) * h * 0.18 : 0, sq = landed ? 1 - 0.14 * Math.exp(-tb * 14) : 1;
-    let a = 1, sc = 1; if (G.hero && t > T.card) { const k = lin(t, T.card, T.card + 0.22); a = 1 - k; sc = 1 + k * 0.25; }
-    const near = landed ? 1 : lin(lin(t, G.td, G.tl), 0.8, 1);
-    if (near > 0) { ctx.save(); ctx.globalAlpha *= 0.35 * near * a; ctx.fillStyle = '#20245e'; ctx.beginPath(); ctx.ellipse(x, y, w * 0.55, h * 0.09, 0, 0, 7); ctx.fill(); ctx.restore(); }
-    xs8t_glow(ctx, '#ffd890', x, y - h * 0.5, h * 1.8, h * 1.8, (0.28 + 0.1 * Math.sin(t * 3 + G.i)) * a + (G.hero && t > T.card - 0.08 ? 0.6 * Math.sin(Math.PI * lin(t, T.card - 0.08, T.card + 0.22)) : 0));
-    ctx.save(); ctx.globalAlpha *= a; ctx.translate(x, y - hop); ctx.rotate(rot); ctx.scale(sc / sq, sc * sq); ctx.drawImage(img, -w / 2, -h, w, h); ctx.restore();
-    if (landed) xs8t_puff(ctx, x, y, tb, G.hero ? 30 : 8, h * (G.hero ? 2 : 0.9));
+    alertPiece(ctx, 'gift', x, y - h / 2, w, h, () => {
+      if (!landed) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let k = 1; k <= 4; k++) { const [px, py, ph] = xs8t_d3giftAt(G, t - k * 0.05), s = ph * 0.5 * (1 - k / 5); ctx.globalAlpha = 0.45 * (1 - k / 5); ctx.drawImage(tintDot('#ffe1a0'), px - s, py - ph / 2 - s, s * 2, s * 2); } ctx.restore(); }
+      const hop = landed ? Math.abs(Math.sin(tb * 10)) * Math.exp(-tb * 6) * h * 0.18 : 0, sq = landed ? 1 - 0.14 * Math.exp(-tb * 14) : 1;
+      let a = 1, sc = 1; if (G.hero && t > T.card) { const k = lin(t, T.card, T.card + 0.22); a = 1 - k; sc = 1 + k * 0.25; }
+      const near = landed ? 1 : lin(lin(t, G.td, G.tl), 0.8, 1);
+      if (near > 0) { ctx.save(); ctx.globalAlpha *= 0.35 * near * a; ctx.fillStyle = '#20245e'; ctx.beginPath(); ctx.ellipse(x, y, w * 0.55, h * 0.09, 0, 0, 7); ctx.fill(); ctx.restore(); }
+      xs8t_glow(ctx, '#ffd890', x, y - h * 0.5, h * 1.8, h * 1.8, (0.28 + 0.1 * Math.sin(t * 3 + G.i)) * a + (G.hero && t > T.card - 0.08 ? 0.6 * Math.sin(Math.PI * lin(t, T.card - 0.08, T.card + 0.22)) : 0));
+      ctx.save(); ctx.globalAlpha *= a; ctx.translate(x, y - hop); ctx.rotate(rot); ctx.scale(sc / sq, sc * sq); ctx.drawImage(img, -w / 2, -h, w, h); ctx.restore();
+      if (landed) xs8t_puff(ctx, x, y, tb, G.hero ? 30 : 8, h * (G.hero ? 2 : 0.9));
+    });
   }
   const hero = XS8T_GIFTS3.find((G) => G.hero); if (t >= hero.tl) ringBurst(ctx, hero.lx, hero.ly, t - hero.tl, { r0: 60, r1: 560, sq: 0.18, w: 24, dur: 0.6, col: '#f6f2ff' });
 }
 function xs8t_d3card(ctx, t, k, rev, ok) {
   const C = XS8T_C3, bg = xs8t_cardBg('3', C.w, C.h, 1), s = k < 1 ? 0.15 + 0.85 * eback(k, 1.5) : 1, y = mixv(960, C.y, eo(k));
   ctx.save(); ctx.translate(C.x, y); ctx.rotate((1 - eo(k)) * -0.14); ctx.scale(s, s); ctx.translate(-C.x, -C.y);
-  ctx.drawImage(bg, C.x - bg.width / 2, C.y - bg.height / 2);
-  xs8t_msg(ctx, C.x, C.y + 30, C.w - 130, C.h - 120, rev, ok, { max: 54, min: 24 });
-  xs8t_caret(ctx, t, rev, C.x + C.w / 2 - 84, C.y + C.h / 2 - 52, 32);
+  alertPiece(ctx, 'plate', C.x, C.y, C.w, C.h, () => ctx.drawImage(bg, C.x - bg.width / 2, C.y - bg.height / 2));
+  alertPiece(ctx, 'message', C.x, C.y + 30, C.w - 130, C.h - 120, () => {
+    xs8t_msg(ctx, C.x, C.y + 30, C.w - 130, C.h - 120, rev, ok, { max: 54, min: 24 });
+    xs8t_caret(ctx, t, rev, C.x + C.w / 2 - 84, C.y + C.h / 2 - 52, 32);
+  });
   xs8t_ribbon(ctx, C.x, C.y - C.h / 2 + 4, 0.94, 940, ok);
-  for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.25) % 1, sp = Math.sin(ph * Math.PI); star4(ctx, C.x + [-1, 1, -1, 1][i] * (C.w / 2 - 6), C.y + [-1, -1, 1, 1][i] * (C.h / 2 - 6), 8 + sp * 16, '#fff6d0', sp * ctx.globalAlpha); }
+  alertPiece(ctx, 'accent', C.x, C.y, C.w, C.h, () => {
+    for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.25) % 1, sp = Math.sin(ph * Math.PI); star4(ctx, C.x + [-1, 1, -1, 1][i] * (C.w / 2 - 6), C.y + [-1, -1, 1, 1][i] * (C.h / 2 - 6), 8 + sp * 16, '#fff6d0', sp * ctx.globalAlpha); }
+  });
   ctx.restore();
 }
 function xs8t_d3gather(ctx, t) {   // before the amount: stardust spirals into the amount spot
   const q = lin(t, 3.62, XS8T_3.boom); if (q <= 0 || q >= 1) return; const A = XS8T_AM3;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 64; i++) { const st = R(i, 1001) * 0.35, k = clamp((q - st) / (1 - st)); if (k <= 0) continue; const e = eio(k), an = R(i, 1002) * 6.283 + e * 3.4, r = (1 - e) * (300 + R(i, 1003) * 380), s = 5 + R(i, 1004) * 10;
-    ctx.globalAlpha = Math.sin(k * Math.PI) * 0.85 + 0.1; ctx.drawImage(tintDot(i % 3 ? '#ffd877' : '#ffffff'), A.x + Math.cos(an) * r * 1.4 - s, A.y + Math.sin(an) * r * 0.55 - s, s * 2, s * 2); }
-  ctx.globalAlpha = q * 0.55; ctx.drawImage(tintDot('#ffcf66'), A.x - 300 * q, A.y - 110 * q, 600 * q, 220 * q);
-  ctx.restore();
+  alertPiece(ctx, 'confetti', A.x, A.y, 980, 440, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 64; i++) { const st = R(i, 1001) * 0.35, k = clamp((q - st) / (1 - st)); if (k <= 0) continue; const e = eio(k), an = R(i, 1002) * 6.283 + e * 3.4, r = (1 - e) * (300 + R(i, 1003) * 380), s = 5 + R(i, 1004) * 10;
+      ctx.globalAlpha = Math.sin(k * Math.PI) * 0.85 + 0.1; ctx.drawImage(tintDot(i % 3 ? '#ffd877' : '#ffffff'), A.x + Math.cos(an) * r * 1.4 - s, A.y + Math.sin(an) * r * 0.55 - s, s * 2, s * 2); }
+    ctx.globalAlpha = q * 0.55; ctx.drawImage(tintDot('#ffcf66'), A.x - 300 * q, A.y - 110 * q, 600 * q, 220 * q);
+    ctx.restore();
+  });
 }
 function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the celebration picture (about half of d4)
   const q = t - XS8T_3.boom; if (q < 0 || q > 3) return; const { x: cx, y: cy } = XS8T_AM3;
-  if (XS8T_IMG.cele && q < 1.1) { const k = eo(lin(q, 0, 1.05)), s = 0.7 + 1.6 * k, im = XS8T_IMG.cele; ctx.save(); ctx.globalAlpha *= 0.8 * (1 - lin(q, 0.2, 1.05)); ctx.translate(cx, cy + 20); ctx.rotate(k * 0.2); ctx.drawImage(im, -im.width * s / 2, -im.height * s / 2, im.width * s, im.height * s); ctx.restore(); }
+  if (XS8T_IMG.cele && q < 1.1) alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    const k = eo(lin(q, 0, 1.05)), s = 0.7 + 1.6 * k, im = XS8T_IMG.cele; ctx.save(); ctx.globalAlpha *= 0.8 * (1 - lin(q, 0.2, 1.05)); ctx.translate(cx, cy + 20); ctx.rotate(k * 0.2); ctx.drawImage(im, -im.width * s / 2, -im.height * s / 2, im.width * s, im.height * s); ctx.restore();
+  });
   ringBurst(ctx, cx, cy, q, { r0: 70, r1: 1200, sq: 0.55, w: 40, dur: 0.55, col: '#fff1c8' }); ringBurst(ctx, cx, cy, q - 0.1, { r0: 50, r1: 900, sq: 0.58, w: 18, dur: 0.65, col: '#cfe2ff' });
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 90; i++) {
-    const life = 1.3 + R(i, 963) * 1.5; if (q > life) continue;
-    const a = R(i, 961) * 6.283, v = 450 + R(i, 962) * 1200, k = (1 - Math.exp(-q * 3.2)) / 3.2, x = cx + Math.cos(a) * v * k * 1.3 + Math.sin(q * 2 + i) * 14 * q, y = cy + Math.sin(a) * v * k * 0.8 + q * q * 70;
-    const al = Math.pow(1 - q / life, 1.3), s = (6 + R(i, 964) * 14) * (1 - q / life * 0.5);
-    ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
-  }
-  ctx.restore();
-  const cr = xs8t_crystal();
-  for (let i = 0; i < 14; i++) {
-    const life = 1.6 + R(i, 1041) * 1.2; if (q > life) continue;
-    const a = R(i, 1042) * 6.283, v = 600 + R(i, 1043) * 1000, k = (1 - Math.exp(-q * 2.6)) / 2.6, x = cx + Math.cos(a) * v * k * 1.25, y = cy + Math.sin(a) * v * k * 0.8 + q * q * 50, s = (24 + R(i, 1044) * 40) * (1 - q / life * 0.3);
-    ctx.save(); ctx.globalAlpha *= Math.pow(1 - q / life, 1.2) * 0.95; ctx.translate(x, y); ctx.rotate(q * (2 + R(i, 1045) * 3) * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore();
-  }
+  alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 90; i++) {
+      const life = 1.3 + R(i, 963) * 1.5; if (q > life) continue;
+      const a = R(i, 961) * 6.283, v = 450 + R(i, 962) * 1200, k = (1 - Math.exp(-q * 3.2)) / 3.2, x = cx + Math.cos(a) * v * k * 1.3 + Math.sin(q * 2 + i) * 14 * q, y = cy + Math.sin(a) * v * k * 0.8 + q * q * 70;
+      const al = Math.pow(1 - q / life, 1.3), s = (6 + R(i, 964) * 14) * (1 - q / life * 0.5);
+      ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
+    }
+    ctx.restore();
+    const cr = xs8t_crystal();
+    for (let i = 0; i < 14; i++) {
+      const life = 1.6 + R(i, 1041) * 1.2; if (q > life) continue;
+      const a = R(i, 1042) * 6.283, v = 600 + R(i, 1043) * 1000, k = (1 - Math.exp(-q * 2.6)) / 2.6, x = cx + Math.cos(a) * v * k * 1.25, y = cy + Math.sin(a) * v * k * 0.8 + q * q * 50, s = (24 + R(i, 1044) * 40) * (1 - q / life * 0.3);
+      ctx.save(); ctx.globalAlpha *= Math.pow(1 - q / life, 1.2) * 0.95; ctx.translate(x, y); ctx.rotate(q * (2 + R(i, 1045) * 3) * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore();
+    }
+  });
 }
 function xs8t_d3orbit(ctx, t, behind) {   // hold: tiny sleigh circling the moon (upper half of the orbit behind it)
   const T = XS8T_3, M = XS8T_M3; if (t < T.orbit) return;
@@ -728,25 +778,31 @@ function xs8t_d3scene(ctx, t) {
   const T = XS8T_3, M = XS8T_M3, B = T.boom, n = msgLen() || 6, A = eo(lin(t, 0, 0.4));
   const pk = decay(t, [[B, 1], [T.title, 0.6]], 8), cardHit = t >= T.card ? Math.exp(-(t - T.card) * 9) : 0;
   ctx.save(); ctx.globalAlpha = A;
-  ctx.drawImage(xs8t_sky(), 0, 0);
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => ctx.drawImage(xs8t_sky(), 0, 0));
   ctx.save(); shakeAt(ctx, t, cardHit * 10 + pk * 20);
-  xs8t_twinkleIn(ctx, t, 22, 0, 0, W, 600, A, 31);
+  alertPiece(ctx, 'star', CX, 300, W, 600, () => xs8t_twinkleIn(ctx, t, 22, 0, 0, W, 600, A, 31));
   xs8t_d3orbit(ctx, t, true);
   const pulse = decay(t, [[T.moon, 0.8], [B, 1]], 3) + 0.08 * Math.sin(t * 1.7);
-  xs8t_moonAt(ctx, M, lin(t, 0.05, 0.5), pulse);
-  if (t >= T.moon - 0.05 && t < T.moon + 0.8) { const q = lin(t, T.moon - 0.05, T.moon + 0.8); star4(ctx, M.x - 30, M.y - 10, 50 + 140 * eo(q), '#fffaf0', Math.sin(q * Math.PI) * 0.9); }
+  alertPiece(ctx, 'item', M.x, M.y, M.r * 2, M.r * 2, () => {
+    xs8t_moonAt(ctx, M, lin(t, 0.05, 0.5), pulse);
+    if (t >= T.moon - 0.05 && t < T.moon + 0.8) { const q = lin(t, T.moon - 0.05, T.moon + 0.8); star4(ctx, M.x - 30, M.y - 10, 50 + 140 * eo(q), '#fffaf0', Math.sin(q * Math.PI) * 0.9); }
+  });
   xs8t_d3orbit(ctx, t, false);
-  ctx.drawImage(xs8t_land(), 0, 520);
-  ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (const [i, h] of XS8T_HOUSES.entries()) { ctx.globalAlpha = (0.25 + 0.15 * Math.sin(t * (2 + i) + i * 2)) * A; ctx.drawImage(tintDot('#ffb860'), h.x - 34 * h.s, h.y - 46 * h.s, 68 * h.s, 52 * h.s); } ctx.restore();
-  for (let i = 0; i < 30; i++) { const ph = (t * (0.45 + R(i, 981) * 0.6) + R(i, 982)) % 1, s = Math.sin(ph * Math.PI) - 0.3; if (s <= 0) continue; star4(ctx, M.x + (R(i, 983) - 0.5) * (i % 3 ? 640 : 2100), 930 + R(i, 984) * 140, 3 + s * 13, '#ffffff', s * 1.3 * A); }
+  alertPiece(ctx, 'backdrop', CX, 800, W, 560, () => ctx.drawImage(xs8t_land(), 0, 520));
+  alertPiece(ctx, 'lights', CX, 810, W, 320, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (const [i, h] of XS8T_HOUSES.entries()) { ctx.globalAlpha = (0.25 + 0.15 * Math.sin(t * (2 + i) + i * 2)) * A; ctx.drawImage(tintDot('#ffb860'), h.x - 34 * h.s, h.y - 46 * h.s, 68 * h.s, 52 * h.s); } ctx.restore();
+  });
+  alertPiece(ctx, 'accent', CX, 930, W, 300, () => {
+    for (let i = 0; i < 30; i++) { const ph = (t * (0.45 + R(i, 981) * 0.6) + R(i, 982)) % 1, s = Math.sin(ph * Math.PI) - 0.3; if (s <= 0) continue; star4(ctx, M.x + (R(i, 983) - 0.5) * (i % 3 ? 640 : 2100), 930 + R(i, 984) * 140, 3 + s * 13, '#ffffff', s * 1.3 * A); }
+  });
   xs8t_d3gifts(ctx, t);
-  const t0 = xs8t_treeImg(0); if (t0) for (const [x, y, h] of [[30, 1150, 700], [1900, 1160, 740]]) ctx.drawImage(t0, x - h / 3, y - h, h * 2 / 3, h);
+  const t0 = xs8t_treeImg(0); if (t0) for (const [x, y, h] of [[30, 1150, 700], [1900, 1160, 740]]) alertPiece(ctx, 'tree', x, y - h / 2, h * 2 / 3, h, () => ctx.drawImage(t0, x - h / 3, y - h, h * 2 / 3, h));
   // first pass: the wide sweep, close to the camera (in front of the near trees)
   const S = xs8t_aim(xs8t_d3raw, t);
   xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d3raw, te), T.sweep0, T.sweep1, { n: 90, dt: 0.014, life: 1.2 });
   if (S) xs8t_teamAt(ctx, S, 1);
   ctx.restore();
-  xs8t_d3snow(ctx, t, A);
+  alertPiece(ctx, 'snow', CX, CY, W, H, () => xs8t_d3snow(ctx, t, A));
   // screen layer: climax burst (behind the card), card, the returning team and gathering stardust, amount, title
   xs8t_d3boom(ctx, t);
   const ck = lin(t, T.card, T.card + 0.46);
@@ -755,13 +811,15 @@ function xs8t_d3scene(ctx, t) {
   xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d3back, te), T.back, T.back + 1.3, { n: 70, dt: 0.014, life: 1.0 });
   if (Sb) xs8t_teamAt(ctx, Sb, clamp((t - T.back) * 5));
   xs8t_d3gather(ctx, t);
-  if (t >= T.title - 0.05) xs8t_glow(ctx, '#ff8aa0', XS8T_TT3.x, XS8T_TT3.y, 1100, 300, (0.28 + 0.08 * Math.sin(t * 3)) / 0.9);
+  if (t >= T.title - 0.05) alertPiece(ctx, 'effect', XS8T_TT3.x, XS8T_TT3.y, 1100, 300, () => xs8t_glow(ctx, '#ff8aa0', XS8T_TT3.x, XS8T_TT3.y, 1100, 300, (0.28 + 0.08 * Math.sin(t * 3)) / 0.9));
   xs8t_amount(ctx, t, XS8T_AM3.x, XS8T_AM3.y, B, { s: 0.84, maxW: 960, gw: 980, gh: 280, ring: 850, shards: 30, depth: 9, big: 2.5, beat: pk * 0.04 });
   heroTitle(ctx, t, XS8T_TT3.x, XS8T_TT3.y, lin(t, T.title, T.title + 0.2), { maxW: 1020, s: 0.86, rot: -0.035, depth: 14, pk: pk + 0.1 + 0.1 * Math.sin(t * 3.1), ext: ['#5a1020', '#7c1a30'] });
   if (t >= T.title) ringBurst(ctx, XS8T_TT3.x, XS8T_TT3.y, t - T.title - 0.08, { r0: 90, r1: 950, sq: 0.4, w: 30, dur: 0.5, col: '#ffd6de' });
   ctx.restore();
-  if (t >= B && t < B + 0.45) { flash(ctx, (1 - lin(t, B, B + 0.13)) * 0.75, '#fffaf0'); ctx.save(); ctx.globalCompositeOperation = 'lighter'; flash(ctx, (1 - lin(t, B, B + 0.45)) * 0.2, '#ffd9a0'); ctx.restore(); }
-  if (t >= T.card && t < T.card + 0.12) flash(ctx, (1 - lin(t, T.card, T.card + 0.12)) * 0.15, '#fff3c8');
+  if (t >= B && t < B + 0.45) alertPiece(ctx, 'effect', CX, CY, W, H, () => {
+    flash(ctx, (1 - lin(t, B, B + 0.13)) * 0.75, '#fffaf0'); ctx.save(); ctx.globalCompositeOperation = 'lighter'; flash(ctx, (1 - lin(t, B, B + 0.45)) * 0.2, '#ffd9a0'); ctx.restore();
+  });
+  if (t >= T.card && t < T.card + 0.12) alertPiece(ctx, 'effect', CX, CY, W, H, () => flash(ctx, (1 - lin(t, T.card, T.card + 0.12)) * 0.15, '#fff3c8'));
 }
 function v2Xs8tD3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xs8t_d3scene }); }
 

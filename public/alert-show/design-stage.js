@@ -110,7 +110,7 @@
     el.style.visibility = pos ? 'visible' : 'hidden';
     if (!pos) return false;
     const { x, y, scale, alpha } = pos;
-    el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + l.angle + 'deg) scale(' + scale + ')';
+    el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + l.angle + 'deg) scale(' + (l.flipX ? -scale : scale) + ',' + (l.flipY ? -scale : scale) + ')';
     el.style.opacity = String(alpha);
     return true;
   }
@@ -124,15 +124,17 @@
         : ({ 'zh-TW': '觀眾', en: 'Viewer', ja: '視聴者', ko: '시청자', 'zh-CN': '观众' }[message.lang] || 'Viewer');
     }
     const still = typeof message.frameAt === 'number';
+    const pieces = window.AlertPieces.create(design, values, positionAt, still);
     const world = node('div', document.body, {
       position: 'absolute', left: '50%', top: '50%', width: '1920px', height: '1080px',
       overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none',
     });
     world.id = 'design-stage';
-    const resize = () => { world.style.transform = 'translate(-50%, -50%) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) + ')'; };
+    let wholeScale = 1;
+    const resize = () => { world.style.transform = 'translate(-50%, -50%) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ')'; };
     window.addEventListener('resize', resize);
     resize();
-    const cleanup = [], layers = [];
+    const cleanup = [], layers = [], animations = [];
     let closed = false, draw = window.draw, audio, started = false, portrait = null, nativeDuration;
     const onStop = fn => cleanup.push(fn);
     const fail = error => {
@@ -154,14 +156,38 @@
         el.src = src;
       });
     }
+    async function drawingImage(asset, motion, img = new Image()) {
+      const src = media(asset);
+      const type = asset.endsWith('.gif') ? 'image/gif' : asset.endsWith('.webp') ? 'image/webp' : '';
+      if (!type || still || !window.ImageDecoder) return mediaReady(img, src);
+      const controller = new AbortController();
+      onStop(() => controller.abort());
+      const timer = setTimeout(() => controller.abort(), 1800);
+      try {
+        const response = await fetch(src, { signal: controller.signal });
+        if (!response.ok) throw new Error('MEDIA');
+        const data = await response.arrayBuffer();
+        if (closed) return;
+        // WebP animations have the ANIMATION flag set in a VP8X chunk.
+        if (type === 'image/gif' || (new Uint8Array(data)[15] === 88 && (new Uint8Array(data)[20] & 2))) {
+          const animation = await window.AlertPieces.animation(data, type, motion, onStop, fail).catch(fail);
+          if (closed) return;
+          if (animation) { animations.push(animation); return animation.canvas; }
+        }
+        const url = URL.createObjectURL(new Blob([data], { type }));
+        onStop(() => URL.revokeObjectURL(url));
+        return mediaReady(img, url);
+      } finally { clearTimeout(timer); }
+    }
     async function prepare() {
       const jobs = [];
       const faces = new Map();
       const { code, sound } = design;
       let mascot;
       if (design.base.visible) {
-        if (design.portrait) jobs.push(mediaReady(new Image(), media(design.portrait)).then(img => { portrait = img; }));
-        if (design.mascot) jobs.push(mediaReady(new Image(), media(design.mascot)).then(img => { mascot = img; }));
+        if (design.portrait) jobs.push(drawingImage(design.portrait, design.variant === 0 && ['sub','g1'].includes(design.tier)
+          ? design.faceBox : design.base).then(img => { portrait = img; }));
+        if (design.mascot) jobs.push(drawingImage(design.mascot, design.base).then(img => { mascot = img; }));
       }
       const gain = Number(message.volume) * sound.volume / 100;
       if (!still && gain > 0 && !message.muted && sound.enabled) {
@@ -170,10 +196,19 @@
         audio.onerror = () => fail(new Error('MEDIA'));
         audio.src = sound.asset ? media(sound.asset) : defaultSound;
       }
-      for (const l of design.layers) {
-        if (!l.visible) continue;
+      const native = Object.values(design.pieces);
+      for (const l of [...design.layers, ...native]) {
+        if (!l.visible || !l.type) continue;
+        const piece = native.includes(l);
         const box = node('div', world, { position: 'absolute', top: 0, left: 0, width: l.w + 'px', height: l.h + 'px', display: 'flex', alignItems: 'center', visibility: 'hidden' });
-        const layer = { el: box, l };
+        const layer = { el: box, l, piece };
+        if (piece) box.hidden = true;
+        else {
+          if (l.behind) box.style.zIndex = '-1';
+          if (l.hue || l.saturation !== 100 || l.brightness !== 100) {
+            box.style.filter = 'hue-rotate(' + l.hue + 'deg) saturate(' + l.saturation + '%) brightness(' + l.brightness + '%)';
+          }
+        }
         layers.push(layer);
         if (l.type === 'text') {
           if (l.fontAsset && !faces.has(l.fontAsset)) {
@@ -197,7 +232,10 @@
             visual.playbackRate = l.speed;
             onStop(() => { visual.pause(); visual.removeAttribute('src'); visual.load(); });
           }
-          jobs.push(mediaReady(visual, media(l.asset)).catch(e => { visual.remove(); throw e; }));
+          const ready = piece && l.type === 'image' ? drawingImage(l.asset, l, visual) : mediaReady(visual, media(l.asset));
+          jobs.push(ready.then(source => {
+            if (piece && !closed) pieces.set(l, source);
+          }).catch(e => { visual.remove(); throw e; }));
         }
       }
       if (code.enabled) {
@@ -210,9 +248,12 @@
       if ((portrait || mascot) && !(['sub', 'g1'].includes(design.tier) && design.variant === 0)) {
         draw = window.prepareAlertPortrait(portrait, mascot);
       }
-      for (const { el, l } of layers) if (l.type === 'text') textLayer(el, l, values);
+      for (const { el, l, piece } of layers) if (l.type === 'text') {
+        if (piece) pieces.text(l); else textLayer(el, l, values);
+      }
       window.alertPortrait = portrait;
       window.alertCard = {};
+      window.alertCardStyle = design.card;
       window.alertCaption = D.expand(design.caption, values);
       world.prepend(canvas);
       Object.assign(canvas.style, { position: 'absolute', left: 0, top: 0, width: design.base.w + 'px', height: design.base.h + 'px', objectFit: 'fill' });
@@ -222,7 +263,15 @@
       if (closed) return;
       nativeDuration = original;
       const b = design.base, duration = design.duration;
+      const whole = positionAt({ ...design.whole, x: 0, y: 0, opacity: 100, visible: true }, t, duration);
+      world.style.opacity = whole ? whole.alpha : 0;
+      if (whole) {
+        world.style.left = (50 + whole.x / 19.2) + '%';
+        world.style.top = (50 + whole.y / 10.8) + '%';
+        if (wholeScale !== whole.scale) { wholeScale = whole.scale; resize(); }
+      }
       if (pose(canvas, b, t, duration)) {
+        for (const animation of animations) animation.tick(t);
         if ((design.tier === 'sub' || design.tier === 'g1') && design.variant === 0) {
           for (const key of ['faceBox', 'titleBox', 'lineBox']) {
             const l = design[key], pos = positionAt(l, t, duration);
@@ -233,15 +282,16 @@
         }
         const end = b.end > b.delay ? b.end : duration;
         const phase = clamp((t - b.delay) / Math.max(0.01, end - b.delay));
-        draw(Math.min(original - 0.001, phase * original));
+        pieces.render(draw, t, phase, original, message.inspectParts);
       }
       for (const layer of layers) {
         const { el, l, video } = layer;
-        const visible = pose(el, l, t, duration);
+        const visible = layer.piece ? !!positionAt(l, t, duration) : pose(el, l, t, duration);
         if (video && visible && !layer.started) {
           layer.started = true;
           if (still && Number.isFinite(video.duration) && video.duration > 0) {
             video.currentTime = ((t - l.delay) * l.speed) % video.duration;
+            if (layer.piece) video.onseeked = () => { video.onseeked = null; if (!closed) frame(t, original); };
           } else if (!still) video.play().catch(fail);
         } else if (video && !visible && !video.paused) video.pause();
       }
@@ -262,10 +312,11 @@
 
     // Move the existing still frame during a drag. Keep decoded media, fonts and the
     // script result alive until pointer-up, when the editor sends the final draft.
-    function reposition(key, box, t) {
+    function reposition(key, box, t, ref) {
       if (closed || !still || !nativeDuration || !box) return;
+      if (D.pieceKeys.includes(key) && !design.pieces[key] && ref) design.pieces[key] = D.piece(ref, design.duration);
       const item = Number.isInteger(key) ? design.layers[key] :
-        ['base', 'faceBox', 'titleBox', 'lineBox'].includes(key) ? design[key] : null;
+        ['base', 'faceBox', 'titleBox', 'lineBox'].includes(key) ? design[key] : D.pieceKeys.includes(key) ? design.pieces[key] : null;
       if (!item || ![box.x, box.y, box.w, box.h, t].every(Number.isFinite)) return;
       const resized = item.w !== box.w || item.h !== box.h;
       Object.assign(item, { x: box.x, y: box.y, w: box.w, h: box.h });
@@ -273,7 +324,9 @@
         const el = key === 'base' ? canvas : layers.find(layer => layer.l === item)?.el;
         if (el) {
           Object.assign(el.style, { width: item.w + 'px', height: item.h + 'px' });
-          if (item.type === 'text') { el.replaceChildren(); textLayer(el, item, values); }
+          if (item.type === 'text') {
+            if (item.ref) pieces.text(item); else { el.replaceChildren(); textLayer(el, item, values); }
+          }
         }
       }
       frame(t, nativeDuration);
@@ -290,9 +343,9 @@
         canvas.removeAttribute('style');
       }
       world.remove();
-      window.alertPortrait = window.alertCard = window.alertCaption = null;
+      window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
     }
-    return { prepare, frame, reposition, stop, duration: design.duration, title: D.expand(design.title, values) };
+    return { prepare, frame, reposition, stop, info: pieces.info, duration: design.duration, title: D.expand(design.title, values) };
   }
   window.AlertDesignPlayer = { create };
 })();

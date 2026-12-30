@@ -92,8 +92,18 @@ function premiumExtra(ctx, t, pk) {
 function drawBust(ctx, cx, cy, r, t) {
   const pal = PAL[CFG.pal];
   const bg = ctx.createRadialGradient(cx, cy - r * 0.3, 0, cx, cy, r); bg.addColorStop(0, pal.bg[1]); bg.addColorStop(1, pal.bg[3]);
-  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = bg; ctx.fill(); ctx.clip();
-  speedLines(ctx, cx, cy, 30, r * 0.5, 'rgba(255,255,255,0.35)', Math.floor(t * 20), t * 0.5);
+  const style = window.alertCardStyle;
+  const crop = style?.crop || 'circle', border = style?.border ?? 10;
+  const outline = radius => {
+    ctx.beginPath();
+    if (crop === 'circle') ctx.arc(cx, cy, radius, 0, 7);
+    else ctx.roundRect(cx - radius, cy - radius, radius * 2, radius * 2, crop === 'round' ? radius * 0.36 : 0);
+  };
+  ctx.save();
+  if (crop !== 'free') {
+    outline(r); ctx.fillStyle = bg; ctx.fill(); ctx.clip();
+    speedLines(ctx, cx, cy, 30, r * 0.5, 'rgba(255,255,255,0.35)', Math.floor(t * 20), t * 0.5);
+  }
   if (window.alertPortrait) {
     const portrait = window.alertPortrait;
     const k = Math.min(2 * r / portrait.width, 2 * r / portrait.height);
@@ -101,8 +111,9 @@ function drawBust(ctx, cx, cy, r, t) {
   } else if (GIRL) { const fx = FACE.x * GIRL.width, fy = FACE.y * GIRL.height, sz = FACE.s * GIRL.height * 1.9;
     ctx.drawImage(GIRL, fx - sz / 2, fy - sz * 0.42, sz, sz, cx - r, cy - r, r * 2, r * 2); }
   ctx.restore();
-  ctx.save(); ctx.lineWidth = 10; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
-  ctx.lineWidth = 5; ctx.strokeStyle = pal.edge[1]; ctx.beginPath(); ctx.arc(cx, cy, r + 7, 0, 7); ctx.stroke(); ctx.restore();
+  if (crop === 'free' || !border) return;
+  ctx.save(); ctx.lineWidth = border; ctx.strokeStyle = style?.custom ? style.edge : '#fff'; outline(r); ctx.stroke();
+  ctx.lineWidth = border / 2; ctx.strokeStyle = style?.custom ? style.highlight : pal.edge[1]; outline(r + border * 0.7); ctx.stroke(); ctx.restore();
 }
 function giftBox(ctx, x, y, s, col) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -125,27 +136,45 @@ function cardPart(ctx, box, x, y, w, h, sc) {
 }
 function sceneCard(ctx, t) {
   const parts = window.alertCard || {};
+  const style = window.alertCardStyle?.custom ? window.alertCardStyle : null;
   const big = CFG.n > 0, D = CFG.dur, pal = PAL[CFG.pal];
   const inK = lin(t, 0, 0.42), outK = ei(lin(t, D - 0.45, D - 0.05));
   const sc = big ? 1.15 : 1;
   const x0 = 60 + (1 - eback(inK, 1.2)) * -1100 - outK * 1100, y0 = 860;
   ctx.save(); ctx.translate(x0, y0); ctx.scale(sc, sc);
   // 卡片本體
-  const path = () => { ctx.beginPath(); ctx.moveTo(40, -92); ctx.lineTo(900, -92); ctx.lineTo(866, 92); ctx.lineTo(6, 92); ctx.closePath(); };
-  ctx.save(); ctx.shadowColor = pal.glow; ctx.shadowBlur = 30; path();
-  const bd = ctx.createLinearGradient(0, -92, 0, 92); bd.addColorStop(0, '#22184a'); bd.addColorStop(1, '#0c0820'); ctx.fillStyle = bd; ctx.fill(); ctx.restore();
-  ctx.save(); path(); ctx.clip();
-  if (big) { ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 18; i++) { const yy = -92 + R(i, 1) * 184, len = 120 + R(i, 2) * 300, x = ((R(i, 3) * 1400 - t * (900 + R(i, 4) * 900)) % 1400 + 1400) % 1400 - 200;
-      ctx.fillStyle = `rgba(150,220,255,${0.12 + R(i, 5) * 0.2})`; ctx.fillRect(x, yy, len, 2 + R(i, 6) * 3); }
-    ctx.globalCompositeOperation = 'source-over'; }
-  const sw = lin(t, 0.45, 0.95);
-  if (sw > 0 && sw < 1) { const gx = -200 + sw * 1300; const gr = ctx.createLinearGradient(gx - 140, 0, gx + 140, 0);
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(-100, -100, 1100, 200); }
-  ctx.restore();
+  const path = () => {
+    const offset = style?.slant ?? 34, radius = style?.radius || 0;
+    ctx.beginPath();
+    if (!radius) {
+      ctx.moveTo(23 + offset / 2, -92); ctx.lineTo(883 + offset / 2, -92);
+      ctx.lineTo(883 - offset / 2, 92); ctx.lineTo(23 - offset / 2, 92);
+    } else {
+      ctx.save(); ctx.transform(1, 0, -offset / 184, 1, 0, 0);
+      ctx.roundRect(23, -92, 860, 184, radius); ctx.restore();
+    }
+    ctx.closePath();
+  };
+  alertPiece(ctx, 'plate', 453, 0, 894, 184, () => {
+    ctx.save(); ctx.shadowColor = style?.highlight || pal.glow; ctx.shadowBlur = style?.glow ?? 30; path();
+    const bd = ctx.createLinearGradient(0, -92, 0, 92); bd.addColorStop(0, style?.top || '#22184a'); bd.addColorStop(1, style?.bottom || '#0c0820'); ctx.fillStyle = bd; ctx.fill(); ctx.restore();
+  });
+  if (big || (t > 0.45 && t < 0.95)) alertPiece(ctx, 'effect', 453, 0, 894, 184, () => {
+    ctx.save(); path(); ctx.clip();
+    if (big) { ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 18; i++) { const yy = -92 + R(i, 1) * 184, len = 120 + R(i, 2) * 300, x = ((R(i, 3) * 1400 - t * (900 + R(i, 4) * 900)) % 1400 + 1400) % 1400 - 200;
+        ctx.fillStyle = `rgba(150,220,255,${0.12 + R(i, 5) * 0.2})`; ctx.fillRect(x, yy, len, 2 + R(i, 6) * 3); }
+      ctx.globalCompositeOperation = 'source-over'; }
+    const sw = lin(t, 0.45, 0.95);
+    if (sw > 0 && sw < 1) { const gx = -200 + sw * 1300; const gr = ctx.createLinearGradient(gx - 140, 0, gx + 140, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gr; ctx.fillRect(-100, -100, 1100, 200); }
+    ctx.restore();
+  });
   // 邊框
-  ctx.save(); path(); const eg = ctx.createLinearGradient(0, 0, 900, 0); eg.addColorStop(0, pal.edge[0]); eg.addColorStop(1, pal.edge[1]);
-  ctx.strokeStyle = eg; ctx.lineWidth = 6; ctx.stroke(); ctx.restore();
+  if (!style || style.thickness) alertPiece(ctx, 'rim', 453, 0, 894, 184, () => {
+    ctx.save(); path(); const eg = ctx.createLinearGradient(0, 0, 900, 0); eg.addColorStop(0, style?.edge || pal.edge[0]); eg.addColorStop(1, style?.highlight || pal.edge[1]);
+    ctx.strokeStyle = eg; ctx.lineWidth = style?.thickness ?? 6; ctx.stroke(); ctx.restore();
+  });
   // 頭像（彈出）
   const bk = lin(t, 0.18, 0.46); if (bk > 0 && parts.faceBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.faceBox, 200, 820, 236, 236, sc); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); drawBust(ctx, 0, 0, 118, t); ctx.restore(); }
   // 標題
@@ -162,17 +191,20 @@ function sceneCard(ctx, t) {
     ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
     fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left'); ctx.restore(); }
   // 贈禮徽章
-  if (big) { const gk = lin(t, 0.5, 0.75); if (gk > 0) { const s = eback(gk, 2.4) * (1 + Math.sin(t * 12) * 0.04); giftBox(ctx, 840, -98, s, '#ff5a8c');
+  if (big) { const gk = lin(t, 0.5, 0.75); if (gk > 0) { const s = eback(gk, 2.4) * (1 + Math.sin(t * 12) * 0.04); alertPiece(ctx, 'gift', 840, -98, 90, 90, () => giftBox(ctx, 840, -98, s, '#ff5a8c'));
+    alertPiece(ctx, 'amount', 902, -80, 115, 60, () => {
     ctx.save(); ctx.translate(840, -98); ctx.scale(s, s); ctx.font = "44px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#1a0838'; ctx.lineWidth = 10; ctx.strokeText('×' + CFG.n, 62, 30); ctx.fillStyle = '#ffe14a'; ctx.fillText('×' + CFG.n, 62, 30); ctx.restore(); } }
+    ctx.strokeStyle = '#1a0838'; ctx.lineWidth = 10; ctx.strokeText('×' + CFG.n, 62, 30); ctx.fillStyle = '#ffe14a'; ctx.fillText('×' + CFG.n, 62, 30); ctx.restore(); }); } }
   ctx.restore();
   // 星芒
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const n = big ? 14 : 8;
-  for (let i = 0; i < n; i++) { const p = lin(t, 0.3 + R(i, 1) * 0.3, 0.8 + R(i, 1) * 0.3); if (p <= 0 || p >= 1) continue;
-    const a = R(i, 2) * Math.PI * 2, d = 80 + eo(p) * (120 + R(i, 3) * 140);
-    star4(ctx, x0 + 140 * sc + Math.cos(a) * d, y0 - 40 * sc + Math.sin(a) * d, (16 + R(i, 4) * 22) * Math.sin(p * Math.PI), i % 2 ? '#fff' : '#bff0ff', 1); }
-  ctx.restore();
+  if (t > 0.3 && t < 1.1) alertPiece(ctx, 'star', x0 + 140 * sc, y0 - 40 * sc, 600, 600, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const n = big ? 14 : 8;
+    for (let i = 0; i < n; i++) { const p = lin(t, 0.3 + R(i, 1) * 0.3, 0.8 + R(i, 1) * 0.3); if (p <= 0 || p >= 1) continue;
+      const a = R(i, 2) * Math.PI * 2, d = 80 + eo(p) * (120 + R(i, 3) * 140);
+      star4(ctx, x0 + 140 * sc + Math.cos(a) * d, y0 - 40 * sc + Math.sin(a) * d, (16 + R(i, 4) * 22) * Math.sin(p * Math.PI), i % 2 ? '#fff' : '#bff0ff', 1); }
+    ctx.restore();
+  });
 }
 
 // ======================= 贈訂 ×5：中央橫帶 =======================
@@ -183,20 +215,30 @@ function scenePanel(ctx, t) {
   const hh = 270 * vis, sl = 46;
   const f = Math.floor(t * 60), pk = Math.exp(-Math.max(0, t - 0.42) * 12) * (t >= 0.42 ? 1 : 0);
   ctx.save(); ctx.translate((R(f, 1) - 0.5) * pk * 16, (R(f, 2) - 0.5) * pk * 16);
-  ctx.fillStyle = `rgba(0,0,0,${0.35 * vis})`; ctx.fillRect(-20, -20, W + 40, H + 40);
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+    ctx.fillStyle = `rgba(0,0,0,${0.35 * vis})`; ctx.fillRect(-20, -20, W + 40, H + 40);
+  });
   const band = () => { ctx.beginPath(); ctx.moveTo(-20, CY - hh + sl); ctx.lineTo(W + 20, CY - hh - sl); ctx.lineTo(W + 20, CY + hh - sl); ctx.lineTo(-20, CY + hh + sl); ctx.closePath(); };
-  ctx.save(); band(); ctx.clip(); palBG(ctx, t + 4, pal, 720, CY); coins(ctx, t - 0.42 + T_HIT); ctx.restore();
+  alertPiece(ctx, 'ribbon', CX, CY, W, hh * 2 + sl * 2, () => {
+    ctx.save(); band(); ctx.clip(); palBG(ctx, t + 4, pal, 720, CY); coins(ctx, t - 0.42 + T_HIT); ctx.restore();
+  });
   // 上邊線（畫在人物下層，人物探出時不會被切過）
-  ctx.save(); ctx.lineWidth = 8; ctx.strokeStyle = pal.edge[0]; ctx.shadowColor = pal.glow; ctx.shadowBlur = 24;
-  ctx.beginPath(); ctx.moveTo(-20, CY - hh + sl); ctx.lineTo(W + 20, CY - hh - sl); ctx.stroke(); ctx.restore();
+  alertPiece(ctx, 'rim', CX, CY - hh, W, 98, () => {
+    ctx.save(); ctx.lineWidth = 8; ctx.strokeStyle = pal.edge[0]; ctx.shadowColor = pal.glow; ctx.shadowBlur = 24;
+    ctx.beginPath(); ctx.moveTo(-20, CY - hh + sl); ctx.lineTo(W + 20, CY - hh - sl); ctx.stroke(); ctx.restore();
+  });
   // 角色：從帶子上緣探出，下緣切齊
   const gk = lin(t, 0.36, 0.62);
-  if (gk > 0) { ctx.save(); ctx.beginPath(); ctx.moveTo(-20, -20); ctx.lineTo(W + 20, -20); ctx.lineTo(W + 20, CY + hh - sl); ctx.lineTo(-20, CY + hh + sl); ctx.closePath(); ctx.clip();
-    const gx = 1490 + (1 - eo5(gk)) * 800, gy = 900, gh = 1600 + Math.sin(t * 3) * 10;
-    ctx.globalAlpha = 1 - close; neonOutline(ctx, GIRL_SIL, gx, gy, gh, t, 0.03); drawImg(ctx, GIRL, gx, gy, gh, 0.03, 1 - close); ctx.restore(); }
+  if (gk > 0) alertPiece(ctx, 'figure', 1490 + (1 - eo5(gk)) * 800, 450, 840, 720, () => {
+    if (gk > 0) { ctx.save(); ctx.beginPath(); ctx.moveTo(-20, -20); ctx.lineTo(W + 20, -20); ctx.lineTo(W + 20, CY + hh - sl); ctx.lineTo(-20, CY + hh + sl); ctx.closePath(); ctx.clip();
+      const gx = 1490 + (1 - eo5(gk)) * 800, gy = 900, gh = 1600 + Math.sin(t * 3) * 10;
+      ctx.globalAlpha = 1 - close; neonOutline(ctx, GIRL_SIL, gx, gy, gh, t, 0.03); drawImg(ctx, GIRL, gx, gy, gh, 0.03, 1 - close); ctx.restore(); }
+  });
   // 下邊線（畫在人物上層，當作人物的下緣切線）
-  ctx.save(); ctx.lineWidth = 8; ctx.strokeStyle = pal.edge[0]; ctx.shadowColor = pal.glow; ctx.shadowBlur = 24;
-  ctx.beginPath(); ctx.moveTo(-20, CY + hh + sl); ctx.lineTo(W + 20, CY + hh - sl); ctx.stroke(); ctx.restore();
+  alertPiece(ctx, 'rim', CX, CY + hh, W, 98, () => {
+    ctx.save(); ctx.lineWidth = 8; ctx.strokeStyle = pal.edge[0]; ctx.shadowColor = pal.glow; ctx.shadowBlur = 24;
+    ctx.beginPath(); ctx.moveTo(-20, CY + hh + sl); ctx.lineTo(W + 20, CY + hh - sl); ctx.stroke(); ctx.restore();
+  });
   // 大字
   const tk = lin(t, 0.26, 0.44);
   if (tk > 0) { const s = tk < 1 ? 2.4 - 1.4 * eback(tk, 1.4) : 1 + pk * 0.06; ctx.save(); ctx.globalAlpha = 1 - close; titleText(ctx, t + 3.6, 690, CY - 60, s * 1.05, -0.05); ctx.restore(); }

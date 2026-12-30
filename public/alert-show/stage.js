@@ -298,7 +298,7 @@
         post('started', { id: current.id, tier: tier, variant: variant, duration: duration });
         if (designPlayer && Number.isFinite(message.frameAt)) {
           designPlayer.frame(Math.max(0, Math.min(duration - 0.001, message.frameAt)), nativeDuration);
-          post('frame', { id: current.id });
+          post('frame', Object.assign({ id: current.id }, designPlayer.info()));
           return;
         }
         var loop = function (now) {
@@ -401,7 +401,7 @@
     if (!message || typeof message !== 'object' || message.target !== 'alert-show-stage') return;
     if (message.type === 'play') { applyFace(message.face); play(message); }
     else if (message.type === 'layout' && designPlayer && current && message.id === current.id) {
-      designPlayer.reposition(message.key, message.box, message.frameAt);
+      designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
     }
     else if (message.type === 'stop') stop('stopped');
     else if (message.type === 'face') applyFace(message.face);

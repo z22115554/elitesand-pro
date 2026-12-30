@@ -14,12 +14,45 @@
   dialog.setAttribute('data-i18n-skip', '');
   document.body.appendChild(dialog);
   const el = id => dialog.querySelector('#ad-' + id);
-  const point = key => typeof key === 'number' ? design.layers[key] : design[key];
+  const native = key => D.pieceKeys.includes(key);
+  const catalogBoxes = new Map();
+  let visibleBoxes = {}, boxKey = '', defaults = {};
+  const sceneKey = () => design.tier + ':' + design.variant;
+  const anchors = () => catalogBoxes.get(sceneKey()) || {};
+  const point = key => typeof key === 'number' ? design.layers[key] :
+    native(key) ? design.pieces[key] || (defaults[key] ||= D.piece(anchors()[key] || {}, design.duration)) : design[key];
+  function remember(key) {
+    if (native(key) && !design.pieces[key]) design.pieces[key] = point(key);
+  }
+  function syncScene() {
+    if (boxKey === sceneKey()) return;
+    boxKey = sceneKey();
+    visibleBoxes = {};
+    defaults = {};
+  }
+  function discover(m) {
+    if (!design || !m.boxes) return;
+    const refs = anchors();
+    const before = Object.keys(refs).length;
+    const at = playhead / design.duration;
+    const prev = Object.keys(visibleBoxes).join();
+    visibleBoxes = m.boxes;
+    for (const [key, box] of Object.entries({ ...m.boxes, ...m.references })) {
+      if (native(key) && !refs[key]) refs[key] = { at, ...box };
+    }
+    catalogBoxes.set(sceneKey(), refs);
+    if (!drag && (before !== Object.keys(refs).length || prev !== Object.keys(visibleBoxes).join())) renderLayers();
+    else if (!drag) bounds();
+  }
   const isCard = () => design.variant === 0 && ['sub', 'g1'].includes(design.tier);
-  const entries = () => [...(isCard() && design.base.visible ? parts : []), 'base'];
+  const entries = () => design.base.visible ?
+    [...(isCard() ? parts : []), ...D.pieceKeys.filter(k => anchors()[k] || design.pieces[k]), 'base'] : ['base'];
   let data, catalog, design, itemId, selected, tab, settings;
   let dirty = false, ready = false, playing = false, busy = false, msgId = '', timer, raf;
   let playhead = 1.5, bg = 'grid', customBg = '#38535c', drag, start, warning;
+  let allMotion = false;
+  const undo = [], redo = [];
+  let checkpoint, saved, lastField, lastEdit;
   const sample = { name: 'Mika', months: 6, count: 5, viewers: 23, amount: 'NT$ 500', message: '' };
   const root = '/api/alert-designs';
   const text = (parent, tag, value, cls) => {
@@ -91,7 +124,7 @@
     status(t('working'));
     try { await fn(); }
     catch (err) {
-      const key = err.message === 'LIMIT_EXCEEDED' ? 'full' :
+      const key = err.message === 'UPDATE_SERVER' ? 'updateServer' : err.message === 'LIMIT_EXCEEDED' ? 'full' :
         ['BAD_ASSET','BAD_PACKAGE','INVALID_DESIGN','MISSING_ASSET'].includes(err.message) ? 'fileError' : 'error';
       status(t(key), true);
     } finally {
@@ -137,19 +170,27 @@
     return D.normalize({ version: 1, event, variant: v.index, tier: v.tier, duration: v.dur, layers: [] }, catalog);
   }
   function load(item, event = 'sub') {
+    allMotion = false;
     itemId = item?.id || '';
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
+    boxKey = '';
+    syncScene();
     playhead = Math.min(design.duration * 0.53, 3);
     selected = 'base';
     tab = 'style';
     dirty = false;
     el('name').value = item?.name || (t(eventLabels[design.event]) + ' · ' + templateName(D.choices(design.event, catalog)[0]));
+    undo.length = redo.length = 0;
+    saved = checkpoint = snapshot();
+    lastField = null;
     refresh();
   }
   function loadActive(event) {
     load(data.items.find(i => i.id === data.active[event]), event);
   }
   function showState() {
+    el('undo').disabled = !undo.length;
+    el('redo').disabled = !redo.length;
     const current = itemId && data.active[design.event] === itemId;
     el('unbind').hidden = !data.active[design.event];
     el('trial').disabled = el('export').disabled = !itemId || dirty;
@@ -174,14 +215,48 @@
       });
       itemId = data.item.id;
       design = data.item.design;
+      defaults = {};
       el('name').value = data.item.name;
       dirty = false;
+      saved = checkpoint = snapshot();
+      lastField = null;
       refresh();
       status(t(apply ? 'active' : 'saved') + ' · ' + data.item.name);
     });
   }
+  function snapshot() {
+    return JSON.stringify({ name: el('name').value, design });
+  }
+  function stepHistory(from, to) {
+    if (!from.length || drag || busy) return;
+    to.push(checkpoint);
+    checkpoint = from.pop();
+    const state = JSON.parse(checkpoint);
+    design = state.design;
+    el('name').value = state.name;
+    defaults = {};
+    syncScene();
+    if (!listKeys().includes(selected)) selected = 'base';
+    playhead = Math.min(playhead, design.duration - 0.01);
+    dirty = checkpoint !== saved;
+    lastField = null;
+    refresh();
+  }
   function setDirty() {
-    dirty = true;
+    if (drag) { drag.moved = true; return; }
+    const next = snapshot();
+    if (next === checkpoint) return;
+    const field = document.activeElement;
+    const now = performance.now();
+    if (!field?.matches('input:not([type=checkbox]),textarea') || field !== lastField || now - lastEdit > 750) {
+      undo.push(checkpoint);
+      if (undo.length > 60) undo.shift();
+    }
+    lastField = field;
+    lastEdit = now;
+    redo.length = 0;
+    checkpoint = next;
+    dirty = next !== saved;
     showState();
   }
   function post(command) {
@@ -225,6 +300,7 @@
     const lang = I18n.current();
     post({
       type: 'play', id: msgId, lang, tier: design.tier, variant: design.variant, eventType: design.event,
+      inspectParts: !play && !catalogBoxes.has(sceneKey()) && design.base.visible,
       titleOverride: design.event === 'follow' ? t('alertShow.followTitle') : '',
       design, ...testValues(), volume: (settings?.alerts?.volume ?? 70) / 100,
       ...(play ? {} : { frameAt: playhead, muted: true }),
@@ -252,6 +328,7 @@
       return;
     }
     if (!msgId || m.id !== msgId) return;
+    if (m.type === 'frame') discover(m);
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
       playhead = Math.min(3, design.duration * 0.53);
@@ -278,18 +355,26 @@
   }
   function layerLabel(key) {
     const l = point(key);
+    if (native(key)) return t('alertDesign.piece.' + key);
     if (key === 'base') return t('base');
     if (typeof key !== 'number') return t(key);
     return l.type === 'text' ? l.text.slice(0, 32) || t('text') : t(l.type) + ' ' + (key + 1);
   }
-  function select(key) {
+  function select(key, jump = true) {
     selected = key;
+    allMotion = false;
+    if (jump && native(key) && !visibleBoxes[key] && anchors()[key]) {
+      const b = design.base;
+      seek(b.delay + anchors()[key].at * ((b.end > b.delay ? b.end : design.duration) - b.delay));
+    }
     if (tab !== 'motion') tab = 'style';
     renderLayers();
     inspector();
+    el('props').scrollTop = 0;
   }
   function listKeys() {
-    return [...design.layers.keys()].reverse().concat(entries());
+    const custom = [...design.layers.keys()].reverse();
+    return [...custom.filter(i => !point(i).behind), ...entries(), ...custom.filter(i => point(i).behind)];
   }
   function renderLayers() {
     const list = el('layers');
@@ -297,17 +382,28 @@
     for (const key of listKeys()) {
       const l = point(key);
       const r = text(list, 'div', '', 'ad-layer' + (selected === key ? ' chosen' : '') + (parts.includes(key) ? ' ad-part' : ''));
+      r.dataset.layer = key;
+      if (native(key)) r.classList.add('ad-piece');
+      if (native(key) && !visibleBoxes[key]) {
+        r.classList.add('ad-inactive');
+        const at = anchors()[key]?.at;
+        if (at != null) r.title = t('jumpTo') + ' ' + (at * design.duration).toFixed(2) + ' s';
+      }
       const name = text(r, 'button', layerLabel(key), 'ad-layer-label');
       name.type = 'button';
       name.title = name.textContent;
       name.onclick = () => select(key);
+      if (native(key) && !visibleBoxes[key] && anchors()[key]) {
+        text(r, 'small', (anchors()[key].at * design.duration).toFixed(1) + ' s');
+      }
       const toggle = text(r, 'button', l.visible ? '−' : '+', 'ad-icon');
       toggle.type = 'button';
       toggle.title = (l.visible ? t('hide') : t('visible')) + ' · ' + name.textContent;
       toggle.setAttribute('aria-label', toggle.title);
       toggle.onclick = () => {
+        remember(key);
         l.visible = !l.visible;
-        if (!design.base.visible && parts.includes(selected)) selected = 'base';
+        if (!design.base.visible && (parts.includes(selected) || native(selected))) selected = 'base';
         changed(true);
       };
       r.classList.toggle('off', !l.visible);
@@ -322,6 +418,8 @@
     tracks();
   }
   function changed(full = false) {
+    syncScene();
+    remember(selected);
     setDirty();
     playhead = Math.min(playhead, design.duration - 0.01);
     if (full) { renderSelectors(); renderLayers(); inspector(); }
@@ -329,6 +427,7 @@
     schedule();
   }
   function refresh() {
+    syncScene();
     renderSelectors();
     renderLayers();
     inspector();
@@ -338,6 +437,12 @@
   function add(l) {
     if (design.layers.length >= 20) return status(t('limit'), true);
     selected = design.layers.push(D.layer(l, design.duration)) - 1;
+    tab = 'style';
+    changed(true);
+    el('props').scrollTop = 0;
+  }
+  function replaceArt(key, file) {
+    design.pieces[key] = D.piece({ ...point(key), type: file.kind, asset: file.asset, visible: true }, design.duration);
     tab = 'style';
     changed(true);
   }
@@ -353,23 +458,27 @@
   // Preview coordinates stay independent of monitor DPI and the iframe's responsive size.
   function boxOf(key) {
     const p = point(key);
-    if (!parts.includes(key)) return p;
+    if (!parts.includes(key) && !native(key)) return p;
     const b = design.base;
-    const scale = design.tier === 'g1' ? 1.15 : 1;
-    const def = defaultDesign(design.event)[key];
-    const dx = (p.x + (scale - 1) * (def.x - 60) - 960) * b.w / 1920;
-    const dy = (p.y + (scale - 1) * (def.y - 860) - 540) * b.h / 1080;
+    const ref = p.ref, box = visibleBoxes[key] || ref;
+    const scale = !ref && design.tier === 'g1' ? 1.15 : 1;
+    const def = ref || defaultDesign(design.event)[key];
+    const ox = ref ? (box.x - ref.x) * p.w / ref.w : (scale - 1) * (def.x - 60);
+    const oy = ref ? (box.y - ref.y) * p.h / ref.h : (scale - 1) * (def.y - 860);
+    const a = p.angle * Math.PI / 180;
+    const dx = (p.x + ox * Math.cos(a) - oy * Math.sin(a) - 960) * b.w / 1920;
+    const dy = (p.y + oy * Math.cos(a) + ox * Math.sin(a) - 540) * b.h / 1080;
     const r = b.angle * Math.PI / 180;
     return {
       x: b.x + dx * Math.cos(r) - dy * Math.sin(r), y: b.y + dy * Math.cos(r) + dx * Math.sin(r),
-      w: p.w * scale * b.w / 1920, h: p.h * scale * b.h / 1080, angle: p.angle + b.angle,
+      w: p.w * (ref ? box.w / ref.w : scale) * b.w / 1920, h: p.h * (ref ? box.h / ref.h : scale) * b.h / 1080, angle: p.angle + b.angle,
       visible: p.visible && b.visible,
     };
   }
   function bounds() {
     const box = boxOf(selected);
     const border = el('selection');
-    border.hidden = !box.visible || selected === 'base' && box.w === 1920 && box.h === 1080 && box.x === 960 && box.y === 540;
+    border.hidden = !box.visible || (native(selected) && !visibleBoxes[selected]) || selected === 'base' && box.w === 1920 && box.h === 1080 && box.x === 960 && box.y === 540;
     Object.assign(border.style, {
       width: box.w / 19.2 + '%', height: box.h / 10.8 + '%', left: box.x / 19.2 + '%', top: box.y / 10.8 + '%',
       transform: 'translate(-50%,-50%) rotate(' + box.angle + 'deg)',
@@ -381,16 +490,24 @@
     const x = (event.clientX - r.left) * 1920 / r.width, y = (event.clientY - r.top) * 1080 / r.height;
     const sizing = event.target === el('resize');
     if (!sizing) {
-      const found = listKeys().find(key => {
+      const hits = listKeys().filter(key => {
+        if (native(key) && !visibleBoxes[key]) return false;
+        const l = point(key);
+        if (playhead < l.delay || (l.end > l.delay && playhead >= l.end)) return false;
         const b = boxOf(key);
         const a = -b.angle * Math.PI / 180, dx = x - b.x, dy = y - b.y;
         return b.visible && Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= b.w / 2 &&
           Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2;
       });
+      const rank = k => typeof k === 'number' ? (point(k).behind ? 3 : 0) : k === 'base' ? 2 : 1;
+      hits.sort((k, v) => rank(k) - rank(v) || (rank(k) === 1 ? boxOf(k).w * boxOf(k).h - boxOf(v).w * boxOf(v).h : 0));
+      const found = event.altKey ? hits[(hits.indexOf(selected) + 1) % hits.length] :
+        (hits.includes(selected) && selected !== 'base' && rank(selected) <= rank(hits[0]) && boxOf(selected).w * boxOf(selected).h <= boxOf(hits[0]).w * boxOf(hits[0]).h * 1.05 ? selected : hits[0]);
       if (found == null) return;
-      select(found);
+      select(found, false);
     }
     drag = { r, x: event.clientX, y: event.clientY, initial: { ...point(selected) }, sizing };
+    el('surface').focus({ preventScroll: true });
     el('surface').setPointerCapture(event.pointerId);
     event.preventDefault();
   }
@@ -407,10 +524,11 @@
   }
   function onMove(event) {
     if (!drag) return;
+    remember(selected);
     const l = point(selected), v = drag.initial;
     let dx = (event.clientX - drag.x) * 1920 / drag.r.width;
     let dy = (event.clientY - drag.y) * 1080 / drag.r.height;
-    if (parts.includes(selected)) {
+    if (parts.includes(selected) || native(selected)) {
       const b = design.base, a = -b.angle * Math.PI / 180;
       const x = dx * Math.cos(a) - dy * Math.sin(a);
       dy = (dx * Math.sin(a) + dy * Math.cos(a)) * 1080 / b.h;
@@ -437,12 +555,14 @@
       raf = 0;
       if (!drag || !msgId) return;
       const { x, y, w, h } = point(selected);
-      post({ type: 'layout', id: msgId, key: selected, box: { x, y, w, h }, frameAt: playhead });
+      post({ type: 'layout', id: msgId, key: selected, ref: point(selected).ref, box: { x, y, w, h }, frameAt: playhead });
     });
   }
   function endDrag() {
     if (!drag) return;
+    const moved = drag.moved;
     drag = null;
+    if (moved) setDirty();
     el('surface').classList.remove('snapX', 'snapY');
     preview();
   }
@@ -455,10 +575,10 @@
   function tracks() {
     const container = el('tracks');
     container.replaceChildren();
-    const keys = ['base'];
-    if (isCard() && design.base.visible) {
-      keys.push(...parts.filter(key => selected === key || design[key].delay || design[key].end ||
-        design[key].enter !== 'none' || design[key].exit !== 'none'));
+    const keys = allMotion || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
+    if (design.base.visible) {
+      keys.push(...entries().filter(key => key !== 'base' && (selected === key || point(key).delay || point(key).end ||
+        point(key).enter !== 'none' || point(key).exit !== 'none')));
     }
     keys.push(...design.layers.keys(), 'sound');
     keys.forEach(key => {
@@ -466,7 +586,8 @@
       const r = text(container, 'div', '', 'ad-track');
       const isAudio = key === 'sound';
       const chooseTrack = () => {
-        if (isAudio) { tab = 'audio'; inspector(); }
+        if (key === 'whole') { tab = 'motion'; allMotion = true; inspector(); tracks(); }
+        else if (isAudio) { tab = 'audio'; inspector(); }
         else { tab = 'motion'; select(key); }
       };
       const label = text(r, 'button', isAudio ? t('audio') : layerLabel(key));
@@ -476,8 +597,8 @@
       const bar = text(lane, 'button', '', 'ad-bar');
       bar.type = 'button';
       bar.setAttribute('aria-label', label.textContent);
-      bar.classList.toggle('chosen', tab === 'audio' ? isAudio : selected === key);
-      bar.classList.toggle('off', isAudio ? !item.enabled : !item.visible);
+      bar.classList.toggle('chosen', tab === 'audio' ? isAudio : (tab === 'motion' && allMotion ? key === 'whole' : selected === key));
+      bar.classList.toggle('off', isAudio ? !item.enabled : item.visible === false);
       const pct = time => Math.min(100, 100 * time / design.duration) + '%';
       bar.style.left = pct(item.delay);
       bar.style.right = item.end > item.delay ? (100 - parseFloat(pct(item.end))) + '%' : '0';
@@ -496,6 +617,7 @@
         bar.onpointermove = next => {
           if (Math.abs(next.clientX - x) < 2) return;
           moved = true;
+          remember(key);
           const max = design.duration - (stop > delay ? stop - delay : 0.05);
           item.delay = +Math.max(0, Math.min(max, delay + (next.clientX - x) / rect.width * design.duration)).toFixed(2);
           bar.style.left = pct(item.delay);
@@ -566,9 +688,10 @@
       options(select, values.map((id, i) => [id, labels[i]]), obj[key]);
       select.onchange = () => { obj[key] = values[select.selectedIndex]; changed(); };
     }
-    function color(key) {
-      const n = input(row(pane, key), 'color', l[key], t(key));
-      n.oninput = () => { l[key] = n.value; changed(); };
+    function color(key, obj = l) {
+      const n = input(row(pane, key), 'color', obj[key], t(key));
+      n.id = 'ad-prop-' + key;
+      n.oninput = () => { obj[key] = n.value; changed(); };
     }
     function stringField(obj, key, len, label = key, multi = false, vars = false) {
       const r = text(pane, 'div', '', 'ad-field');
@@ -637,17 +760,80 @@
       num(l, 'opacity', 0, 100);
     }
 
+    function resetPart() {
+      if (native(selected)) {
+        delete defaults[selected];
+        delete design.pieces[selected];
+        if (isCard() && (selected === 'plate' || selected === 'rim')) {
+          const c = defaultDesign(design.event).card;
+          const keys = selected === 'plate' ? ['top','bottom','glow','slant','radius'] : ['edge','highlight','thickness'];
+          for (const key of keys) design.card[key] = c[key];
+          if (['top','bottom','glow','slant','radius','edge','highlight','thickness'].every(k => design.card[k] === c[k])) {
+            design.card.custom = false;
+          }
+        }
+        if (!anchors()[selected]) selected = 'base';
+        remember(selected);
+      } else if (isPart) {
+        design[selected] = defaultDesign(design.event)[selected];
+        if (selected === 'faceBox') {
+          design.portrait = '';
+          Object.assign(design.card, { crop: 'circle', border: 10 });
+        } else design[selected === 'titleBox' ? 'title' : 'caption'] = '';
+      }
+      changed(true);
+    }
+    function cardOptions() {
+      const c = design.card;
+      heading('cardStyle');
+      check(c, 'custom', 'changeStyle', true);
+      if (!c.custom) return;
+      for (const key of ['top','bottom','edge','highlight']) color(key, c);
+      num(c, 'radius', 0, 92);
+      num(c, 'slant', -90, 90);
+      num(c, 'thickness', 0, 24);
+      num(c, 'glow', 0, 72);
+    }
+    function pieceOptions() {
+      const key = selected;
+      const bar = text(pane, 'div', '', 'ad-actions ad-swap');
+      if (!l.type || l.type === 'text') {
+        button(bar, 'swapArt', () => upload(images + ',video/webm', f => replaceArt(key, f)));
+      }
+      if (l.type !== 'text') button(bar, 'swapText', () => {
+        const credit = design.event === 'donation' ? '{amount}' : design.event === 'raid' ? '{viewers}' :
+          design.event === 'resub' ? '{months}' : design.event === 'gift' ? '{count}' : '{name}';
+        const value = { heading: design.title || t(eventLabels[design.event]), byline: design.caption || '{name}',
+          amount: credit, message: ['donation','resub'].includes(design.event) ? '{message}' : '{name}' }[key];
+        design.pieces[key] = D.piece({ ...l, visible: true, type: 'text', text: value || '{name}',
+          size: Math.round(l.h * 0.73), wrap: key === 'message' }, design.duration);
+        changed(true);
+      });
+      if (l.type) {
+        button(bar, 'detach', () => {
+          if (design.layers.length >= 20) return status(t('limit'), true);
+          const copy = { ...l, ...boxOf(key), visible: true };
+          l.visible = false;
+          add(copy);
+        }).title = t('detachHint');
+      }
+    }
     if (tab === 'motion') {
-      if (isPart) note('timingNote');
-      heading('timeline');
-      num(l, 'delay', 0, design.duration, 0.05);
-      num(l, 'end', 0, design.duration, 0.05);
+      const scope = text(pane, 'div', '', 'ad-actions ad-motion-mode');
+      for (const [id, all] of [['onePart', false], ['whole', true]]) {
+        button(scope, id, () => { allMotion = all; inspector(); tracks(); }, allMotion === all);
+      }
+      if (!allMotion && (isPart || native(selected))) note('timingNote');
+      const target = allMotion ? design.whole : l;
+      text(pane, 'h4', allMotion ? t('whole') : layerLabel(selected));
+      num(target, 'delay', 0, design.duration, 0.05);
+      num(target, 'end', 0, design.duration, 0.05);
       note('durationHint');
-      combo(l, 'enter', D.effects);
-      combo(l, 'exit', D.effects);
-      num(l, 'speed', 0.2, 4, 0.1);
-      num(l, 'repeat', 1, 30);
-      check(l, 'loop');
+      combo(target, 'enter', D.effects);
+      combo(target, 'exit', D.effects);
+      num(target, 'speed', 0.2, 4, 0.1);
+      num(target, 'repeat', 1, 30);
+      check(target, 'loop');
     } else if (tab === 'audio') {
       const a = design.sound;
       check(a, 'enabled', 'enableSound');
@@ -691,7 +877,19 @@
         f.spellcheck = false;
       }
     } else {
+      if (native(selected) || isPart) {
+        const info = text(pane, 'div', '', 'ad-row ad-current');
+        text(info, 'strong', layerLabel(selected));
+        button(info, 'resetPart', resetPart);
+      }
       check(l, 'visible', 'visible', true);
+      if (native(selected)) pieceOptions();
+      if (typeof selected === 'number') check(l, 'behind', 'behind', true);
+      if (selected === 'faceBox') {
+        combo(design.card, 'crop', ['circle','round','square','free'], ['circle','round','square','unframed'].map(t));
+        num(design.card, 'border', 0, 20);
+      }
+      if (isCard() && ['plate','rim'].includes(selected)) cardOptions();
       if (selected === 'base' || selected === 'faceBox') assetControl(design, 'portrait', 'portrait', images, ['image']);
       if (selected === 'base' && design.tier !== 'sub' && !isCard()) assetControl(design, 'mascot', 'mascot', images, ['image']);
       if ((selected === 'base' && !(design.tier === 'sub' && design.variant === 4)) || selected === 'titleBox') {
@@ -732,6 +930,14 @@
         if (l.type) assetControl(l, 'asset', 'replace', images + ',video/webm', ['image','video']);
         layout();
       }
+      if (native(selected) || typeof selected === 'number') {
+        check(l, 'flipX');
+        check(l, 'flipY');
+        num(l, 'hue', -180, 180);
+        num(l, 'saturation', 0, 250);
+        num(l, 'brightness', 0, 200);
+      }
+      if (isCard() && selected === 'base') cardOptions();
     }
   }
   // Edits are limited to a copy of the current template. Only the same event and known local files are accepted.
@@ -798,6 +1004,9 @@
         } else add({ type: file.kind, asset: file.asset, enter: 'zoom' });
       });
       btn.disabled = file.kind === 'font' && point(selected).type !== 'text';
+      if (native(selected) && ['image', 'video'].includes(file.kind)) {
+        button(bar, 'replace', () => { modal.close(); replaceArt(selected, file); }).title = layerLabel(selected);
+      }
       if (!file.used && !D.assets(design).includes(file.asset)) {
         button(bar, 'common.delete', async () => {
           if (!await ask('removeAsset')) return;
@@ -931,10 +1140,15 @@
       changed(true);
     });
     for (const key of ['style','motion','audio','sample','code']) {
-      button(el('tabs'), key, () => { tab = key; inspector(); tracks(); });
+      button(el('tabs'), key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
     }
     const toolbar = el('previewbar');
     text(toolbar, 'strong', t('local'));
+    text(toolbar, 'span', t('selectHint'), 'ad-select-hint');
+    button(toolbar, 'undo', () => stepHistory(undo, redo)).id = 'ad-undo';
+    button(toolbar, 'redo', () => stepHistory(redo, undo)).id = 'ad-redo';
+    el('surface').tabIndex = 0;
+    el('surface').setAttribute('aria-label', t('selectHint'));
     const custom = input(toolbar, 'color', customBg, t('custom'));
     const backgrounds = text(toolbar, 'select', '', 'input');
     backgrounds.setAttribute('aria-label', t('background'));
@@ -987,9 +1201,24 @@
   dialog.oncancel = e => { e.preventDefault(); close(); };
   dialog.addEventListener('keydown', e => {
     e.stopPropagation();
-    if (e.ctrlKey && e.key.toLowerCase() === 's') {
+    if (e.isComposing || !design || busy || drag || dialog.querySelector('dialog[open]')) return;
+    const key = e.key.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && key === 's') {
       e.preventDefault();
-      if (design && !busy && !dialog.querySelector('dialog[open]')) save(false);
+      save(false);
+    } else if (mod && (key === 'z' || key === 'y') && !e.target.matches('input[type=text],textarea')) {
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) stepHistory(redo, undo);
+      else stepHistory(undo, redo);
+    } else if (!mod && !playing && key.startsWith('arrow') && !e.target.matches('input,textarea,select')) {
+      e.preventDefault();
+      const l = point(selected);
+      const step = e.shiftKey ? 10 : 1;
+      if (key === 'arrowleft' || key === 'arrowright') l.x = bound(l.x + (key === 'arrowleft' ? -step : step), 0, 1920);
+      else l.y = bound(l.y + (key === 'arrowup' ? -step : step), 0, 1080);
+      syncBoxes();
+      changed();
     }
   });
   open.addEventListener('click', () => {
@@ -1003,6 +1232,7 @@
     });
     work(async () => {
       [data, catalog] = await Promise.all([request(''), fetch('/alert-show/catalog.json').then(r => r.json())]);
+      if (!data.pieceEditing) throw new Error('UPDATE_SERVER');
       loadActive('sub');
     });
   });

@@ -9,6 +9,10 @@
   const effects = ['none', 'fade', 'slide', 'bounce', 'zoom', 'float', 'rise'];
   const fonts = ['Noto Sans TC', 'LXGW WenKai TC', 'Dela Gothic One', 'Noto Sans JP', 'Noto Sans KR', 'Arial', 'Georgia', 'monospace'];
   const vars = ['name', 'months', 'count', 'amount', 'message', 'viewers', 'event'];
+  // Named drawing groups inside the original animations. Store only the groups the user edited.
+  const pieceKeys = ['figure','pet','heading','byline','amount','message','plate','rim','effect','backdrop',
+    'badge','item','confetti','ticker','accent','intro','sleigh','tree','globe','snow','gift','star','ribbon',
+    'lights','vehicle','bubble','stamp','paper','wave'];
   const kinds = { image: ['png', 'webp', 'gif', 'jpg'], video: ['webm'], audio: ['wav', 'mp3', 'ogg'], font: ['woff2', 'ttf'] };
   const obj = v => v && typeof v === 'object' && !Array.isArray(v);
   const num = (v, min, max, fallback) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -36,10 +40,15 @@
       speed: num(v.speed, 0.2, 4, 1), repeat: Math.round(num(v.repeat, 1, 30, 1)), loop: v.loop === true,
     };
   }
+  function tint(v) {
+    return { hue: num(v.hue, -180, 180, 0), saturation: num(v.saturation, 0, 250, 100),
+      brightness: num(v.brightness, 0, 200, 100) };
+  }
   function layer(v, duration = 60) {
     check(obj(v) && ['text', 'image', 'video'].includes(v.type));
     const text = v.type === 'text';
-    const out = { type: v.type, ...layout(v, text ? 1120 : 460, text ? 180 : 460), ...motion(v, duration) };
+    const out = { type: v.type, ...layout(v, text ? 1120 : 460, text ? 180 : 460), ...motion(v, duration),
+      behind: v.behind === true, flipX: v.flipX === true, flipY: v.flipY === true, ...tint(v) };
     if (!text) {
       out.asset = asset(v.asset, v.type);
       check(out.asset);
@@ -53,6 +62,14 @@
       align: pick(v.align, ['center', 'left', 'right']), wrap: v.wrap === true,
       spacing: num(v.spacing, -10, 60, 0), leading: num(v.leading, 0.8, 2.5, 1.2),
     });
+  }
+  function piece(v, duration = 60) {
+    check(obj(v));
+    const r = layout(v.ref || v, 360, 200);
+    const { x, y, w, h } = r;
+    const p = v.type ? layer(v, duration) : { ...layout(v, w, h, x, y), ...motion(v, duration),
+      flipX: v.flipX === true, flipY: v.flipY === true, ...tint(v) };
+    return { ...p, ref: { x, y, w, h } };
   }
   function choices(event, data = catalog) {
     const group = event === 'resub' || event === 'follow' ? 'sub' : event;
@@ -70,6 +87,15 @@
     check(Array.isArray(input.layers) && input.layers.length <= 20);
     const duration = num(input.duration, 1, 60, match?.dur || 4);
     const b = input.base || {}, a = input.sound || {}, c = input.code || {};
+    const card = input.card || {};
+    const pieces = {};
+    if (input.pieces != null) {
+      check(obj(input.pieces));
+      for (const [key, value] of Object.entries(input.pieces)) {
+        check(pieceKeys.includes(key));
+        pieces[key] = piece(value, duration);
+      }
+    }
     const part = (key, x, y, w, h) => ({
       ...layout(input[key] || {}, w, h, x, y),
       ...motion(input[key] || {}, duration),
@@ -77,6 +103,14 @@
     return {
       version: 1, event, tier, variant, duration,
       base: { ...layout(b, 1920, 1080), ...motion(b, duration) },
+      pieces, whole: motion(input.whole || {}, duration),
+      card: {
+        custom: card.custom === true, top: color(card.top, '#22184a'), bottom: color(card.bottom, '#0c0820'),
+        edge: color(card.edge, '#ffffff'), highlight: color(card.highlight, '#77dfff'),
+        thickness: num(card.thickness, 0, 24, 6), glow: num(card.glow, 0, 72, 30),
+        slant: num(card.slant, -90, 90, 34), radius: num(card.radius, 0, 92, 0),
+        crop: pick(card.crop, ['circle','round','square','free']), border: num(card.border, 0, 20, 10),
+      },
       // 卡片的元件在固定位置交給原動畫繪製，儲存相對於原稿的移動和縮放。
       faceBox: part('faceBox', 200, 820, 236, 236), titleBox: part('titleBox', 620, 842, 540, 96),
       lineBox: part('lineBox', 625, 912, 545, 48),
@@ -89,7 +123,8 @@
     };
   }
   function assets(design) {
-    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...design.layers.map(l => l.asset || l.fontAsset)].filter(Boolean))];
+    const layers = [...design.layers, ...Object.values(design.pieces || {})];
+    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...layers.map(l => l.asset || l.fontAsset)].filter(Boolean))];
   }
   function values(message) {
     return {
@@ -101,5 +136,5 @@
   function expand(text, values) {
     return text.replace(/\{([a-z]+)\}/g, (all, key) => Object.hasOwn(values, key) ? String(values[key]) : all);
   }
-  return { normalize, choices, layer, assets, values, expand, events, effects, fonts, vars };
+  return { normalize, choices, layer, piece, pieceKeys, assets, values, expand, events, effects, fonts, vars };
 });

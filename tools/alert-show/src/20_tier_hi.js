@@ -166,8 +166,10 @@ function sceneGate(ctx, t) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createLinearGradient(CX - 140 * pulse, 0, CX + 140 * pulse, 0);
       gr.addColorStop(0, 'rgba(255,220,120,0)'); gr.addColorStop(0.5, `rgba(255,250,220,${Math.min(1, 0.6 * pulse)})`); gr.addColorStop(1, 'rgba(255,220,120,0)');
       ctx.fillStyle = gr; ctx.fillRect(CX - 300, 0, 600, H); ctx.restore(); }
-    drawDoor(ctx, DOOR_TEX.L, -1, th, -slide, doorA);
-    drawDoor(ctx, DOOR_TEX.R, 1, th, slide, doorA);
+    alertPiece(ctx, 'item', CX, CY, W, H, () => {
+      drawDoor(ctx, DOOR_TEX.L, -1, th, -slide, doorA);
+      drawDoor(ctx, DOOR_TEX.R, 1, th, slide, doorA);
+    });
     if (t >= 0.6 && t < OPEN + 0.05) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const p = decay(t, beats.slice(1, 4), 5) + lin(t, 1.35, OPEN);
       ctx.fillStyle = `rgba(255,250,220,${Math.min(1, 0.5 + p)})`; ctx.fillRect(CX - 2 - p * 3, 0, 4 + p * 6, H); ctx.restore(); }
   }

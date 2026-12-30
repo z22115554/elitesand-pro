@@ -37,12 +37,16 @@ function titleFace(ctx, t, x, y, s, rot) {   // 字面：漸層、上半高光�
   ctx.restore();
 }
 function titleText(ctx, t, x, y, s, rot) {   // 覆寫：外框用快取的圖
-  s *= titleFit(x);
-  titleLayerDraw(ctx, x, y, s, rot, 0, null); titleFace(ctx, t, x, y, s, rot);
+  title3D(ctx, t, x, y, s, rot, 0, null);
+
 }
 function title3D(ctx, t, x, y, s, rot, depth, col) {   // 覆寫：立體厚度＋外框是一張圖
   s *= titleFit(x);
-  titleLayerDraw(ctx, x, y, s, rot, depth, col); titleFace(ctx, t, x, y, s, rot);
+  const w = (titleW(CFG.title) + 64 + depth * 1.4) * Math.abs(s), h = (242 + depth * 2.2) * Math.abs(s);
+  const c = Math.abs(Math.cos(rot)), r = Math.abs(Math.sin(rot));
+  alertPiece(ctx, 'heading', x, y, Math.max(1, w * c + h * r), Math.max(1, w * r + h * c), () => {
+    titleLayerDraw(ctx, x, y, s, rot, depth, col); titleFace(ctx, t, x, y, s, rot);
+  });
 }
 
 // 直書大字、演出中的大字、巨大數字也是同樣的畫法（粗描邊疊出立體厚度），一樣先畫成圖。
@@ -90,11 +94,13 @@ function wordV2(ctx, txt, x, y, k, o = {}) {   // 覆寫：演出中的大字與
     for (let i = depth; i >= 1; i--) { c.strokeStyle = stroke; c.lineWidth = 40; c.strokeText(txt, i * 1.3, i * 2); }
     c.strokeStyle = stroke; c.lineWidth = 40; c.strokeText(txt, 0, 0); c.strokeStyle = '#fff'; c.lineWidth = 12; c.strokeText(txt, 0, 0);
   };
-  const K = Math.min(3, Math.max(1, (o.s ?? 1) * fit)) * 1.1;   /* 依停下來時的大小決定解析度，放大的數字才不會糊 */
-  const L = tw * K < 3600 ? strokeLayer(['w', txt, font, depth, stroke, K.toFixed(2)].join('|'), tw + 190, 380, K, strokes) : null;
-  if (L) strokeLayerDraw(ctx, L); else strokes(ctx);
-  ctx.font = font; ctx.fillStyle = o.fill || '#ffe14a'; ctx.fillText(txt, 0, 0);
-  ctx.save(); ctx.beginPath(); ctx.rect(-2000, -95, 4000, 80); ctx.clip(); ctx.globalAlpha *= 0.3; ctx.fillStyle = '#fff'; ctx.fillText(txt, 0, 0); ctx.restore();
+  alertPiece(ctx, o.piece || 'heading', 0, 0, tw + 50, 190 + depth * 2, () => {
+    const K = Math.min(3, Math.max(1, (o.s ?? 1) * fit)) * 1.1;   /* 依停下來時的大小決定解析度，放大的數字才不會糊 */
+    const L = tw * K < 3600 ? strokeLayer(['w', txt, font, depth, stroke, K.toFixed(2)].join('|'), tw + 190, 380, K, strokes) : null;
+    if (L) strokeLayerDraw(ctx, L); else strokes(ctx);
+    ctx.font = font; ctx.fillStyle = o.fill || '#ffe14a'; ctx.fillText(txt, 0, 0);
+    ctx.save(); ctx.beginPath(); ctx.rect(-2000, -95, 4000, 80); ctx.clip(); ctx.globalAlpha *= 0.3; ctx.fillStyle = '#fff'; ctx.fillText(txt, 0, 0); ctx.restore();
+  });
   if (k >= 1 && o.box !== false) { const w = tw + 50; dbgBox(ctx, 'text', 'word:' + txt, -w / 2, -95, w / 2, 95); }
   ctx.restore();
 }
@@ -127,11 +133,13 @@ function stickSprite(hue, sc) {
   const sprite = { c, pad }; _stickSprites.set(key, sprite); return sprite;
 }
 function crowdV2(ctx, t, y0, sc = 1, rows = 1) {   // 覆寫：觀眾剪影＋螢光棒（畫法同原版，螢光棒改貼圖）
-  for (let rw = rows - 1; rw >= 0; rw--) { const n = Math.round(30 / sc) + rw * 3;
-    for (let i = 0; i < n; i++) { const x = (i + 0.5 + (rw % 2) * 0.5) * W / n + (R(i, 1 + rw) - 0.5) * 30, y = y0 - rw * 90 * sc + R(i, 2 + rw) * 50 * sc, hr = (42 + R(i, 3) * 10) * sc, wave = Math.sin(t * 7 + i * 0.6 + rw) * 0.5, hue = [330, 200, 50, 280][Math.floor(t * 1.5 + i + rw) % 4];
-      const sp = stickSprite(hue, sc);
-      ctx.save(); ctx.translate(x + 44 * sc, y + 10 * sc); ctx.rotate(wave); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(sp.c, -8 * sc - sp.pad, -150 * sc - sp.pad); ctx.restore();
-      ctx.fillStyle = rw ? '#150826' : '#0a0414'; ctx.beginPath(); ctx.arc(x, y + hr, hr, 0, 7); ctx.fill(); ctx.fillRect(x - hr * 1.3, y + hr * 1.6, hr * 2.6, 400); } }
+  alertPiece(ctx, 'accent', CX, (y0 + H - (150 + (rows - 1) * 90) * sc) / 2, W, Math.max(1, H - y0 + (150 + (rows - 1) * 90) * sc), () => {
+    for (let rw = rows - 1; rw >= 0; rw--) { const n = Math.round(30 / sc) + rw * 3;
+      for (let i = 0; i < n; i++) { const x = (i + 0.5 + (rw % 2) * 0.5) * W / n + (R(i, 1 + rw) - 0.5) * 30, y = y0 - rw * 90 * sc + R(i, 2 + rw) * 50 * sc, hr = (42 + R(i, 3) * 10) * sc, wave = Math.sin(t * 7 + i * 0.6 + rw) * 0.5, hue = [330, 200, 50, 280][Math.floor(t * 1.5 + i + rw) % 4];
+        const sp = stickSprite(hue, sc);
+        ctx.save(); ctx.translate(x + 44 * sc, y + 10 * sc); ctx.rotate(wave); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(sp.c, -8 * sc - sp.pad, -150 * sc - sp.pad); ctx.restore();
+        ctx.fillStyle = rw ? '#150826' : '#0a0414'; ctx.beginPath(); ctx.arc(x, y + hr, hr, 0, 7); ctx.fill(); ctx.fillRect(x - hr * 1.3, y + hr * 1.6, hr * 2.6, 400); } }
+  });
 }
 
 // 巨大化的近景大樓：四塊看板各畫一次彩虹背景。改成每格只在一張小圖上畫一次，四塊看板共用。
@@ -152,7 +160,9 @@ function boardTexture(t) {
 function cityNear(ctx, t, lit) {   // 覆寫：看板另外畫（共用同一張），其餘跟原版一樣
   const o = { seed: 7, n: 16, lit, line: '#0a0620', cols: ['#1e1846', '#241c50', '#1a1440', '#2a2058'], win: ['#ffe28a', '#ffb0e0', '#1a1240'],
     prof: (xc, i) => { const d = Math.min(1, Math.abs(xc - 960) / 760); return 120 + 40 * R(i, 9) + (300 + 240 * R(i, 10)) * Math.pow(d, 1.5); } };
-  skylineV2(ctx, t, o);
+  alertPiece(ctx, 'item', CX, 745, W, 670, () => {
+    skylineV2(ctx, t, o);
+  });
   if (lit <= 0.5) return;
   const bw = (W + 200) / o.n;
   let tex = null;
@@ -160,9 +170,11 @@ function cityNear(ctx, t, lit) {   // 覆寫：看板另外畫（共用同一張
     const w = bw * (0.82 + R(i, o.seed + 1) * 0.3), x = -100 + i * bw + R(i, o.seed + 2) * 20, h = o.prof(x + w / 2, i), y = 1080 - h;
     if (h <= 260) continue;
     if (!tex) tex = boardTexture(t);
-    ctx.fillStyle = '#05030c'; ctx.fillRect(x + 8, y + 30, w - 16, 96);
-    ctx.save(); ctx.beginPath(); ctx.rect(x + 12, y + 34, w - 24, 88); ctx.clip();
-    ctx.drawImage(tex.c, x + w / 2 - tex.BW / 2 - tex.M, y + 34 - tex.M);
-    ctx.restore();
+    alertPiece(ctx, 'amount', x + w / 2, y + 78, w - 16, 96, () => {
+      ctx.fillStyle = '#05030c'; ctx.fillRect(x + 8, y + 30, w - 16, 96);
+      ctx.save(); ctx.beginPath(); ctx.rect(x + 12, y + 34, w - 24, 88); ctx.clip();
+      ctx.drawImage(tex.c, x + w / 2 - tex.BW / 2 - tex.M, y + 34 - tex.M);
+      ctx.restore();
+    });
   }
 }

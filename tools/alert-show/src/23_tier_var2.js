@@ -73,8 +73,8 @@ function cardFace(ctx, kind, h, t, sub) {   // 以卡片中心為原點畫正面
   if (kind === 'ssr') { bg.addColorStop(0, '#fff6d0'); bg.addColorStop(0.5, '#ffd36a'); bg.addColorStop(1, '#ff9ad0'); } else { bg.addColorStop(0, '#e8f6ff'); bg.addColorStop(1, '#8fc8ff'); }
   ctx.fillStyle = bg; ctx.fillRect(wx, wy, ww, wh);
   if (kind === 'ssr') { ctx.save(); ctx.globalCompositeOperation = 'lighter'; godRays(ctx, 0, wy + wh * 0.3, 18, 'rgba(255,255,255,0.25)', t * 0.6, 900, 0.4, 6); ctx.restore();
-    if (GIRL) { const gh = wh * 2.3, gw = GIRL.width * gh / GIRL.height; ctx.drawImage(GIRL, -gw / 2 + (0.5 - FACE.x) * gw * 0.6, wy - FACE.y * gh + wh * 0.32, gw, gh); } }
-  else if (sub === 'r1' && MASCOT) { const mh = wh * 0.8; drawImg(ctx, MASCOT, 0, wy + wh * 0.52, mh, -0.05); }
+    if (GIRL) { const gh = wh * 2.3, gw = GIRL.width * gh / GIRL.height; alertPiece(ctx, 'figure', wx + ww / 2, wy + wh / 2, ww, wh, () => ctx.drawImage(GIRL, -gw / 2 + (0.5 - FACE.x) * gw * 0.6, wy - FACE.y * gh + wh * 0.32, gw, gh));  } }
+  else if (sub === 'r1' && MASCOT) { const mh = wh * 0.8; alertPiece(ctx, 'pet', 0, wy + wh * 0.52, MASCOT.width * mh / MASCOT.height, mh, () => drawImg(ctx, MASCOT, 0, wy + wh * 0.52, mh, -0.05));  }
   else { ctx.font = "900 " + Math.round(ww * 0.2) + "px 'Noto Sans TC'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2a6ad0'; ctx.fillText('THANK', 0, wy + wh * 0.42); ctx.fillText('YOU', 0, wy + wh * 0.6); }
   ctx.restore();
   return { plateY: kind === 'ssr' ? hh * 0.343 : null, w };
@@ -106,7 +106,7 @@ function vCards(ctx, t) {
     ctx.restore();
     if (fk > 0 && fk < 1 && c.kind !== 'ssr') sparkBurst(ctx, x, y, (t - c.flip) * 1.5, 8, 0.6, '#cfe8ff');
   });
-  if (after > 0 && after < 0.2) flash(ctx, (1 - after / 0.2) * 0.45, '#fff3c0');
+  if (after > 0 && after < 0.2) v2Flash(ctx, (1 - after / 0.2) * 0.45, '#fff3c0');
   sparkBurst(ctx, CX, 480, after, 18, 1.6, '#fff6c0');
   if (after > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 26; i++) { const ph = (t * (0.6 + R(i, 1)) + R(i, 2)) % 1; star4(ctx, CX + (R(i, 3) - 0.5) * 900, 820 - ph * 600, 14 * Math.sin(ph * Math.PI), i % 2 ? '#fff' : '#ffe9a0', (1 - out) * Math.sin(ph * Math.PI)); } ctx.restore(); }
   const tk = lin(t, F3 + 0.35, F3 + 0.55);

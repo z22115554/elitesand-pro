@@ -28,7 +28,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
   for (const name of ['js/alert-design.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
-    'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
+    'alert-show/design-pieces.js', 'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
     fs.mkdirSync(path.dirname(web(name)), { recursive: true });
     fs.writeFileSync(web(name), fixture(name));
   }
@@ -45,6 +45,9 @@ test('release build preserves the stage schema and its local interpreter worker'
   stage.window = stage;
   vm.runInContext(read('js/alert-design.js'), stage);
   assert.equal(stage.AlertDesign.normalize(design()).event, 'sub');
+  assert.match(read('alert-show/stage.html'), /design-pieces\.js[\s\S]*design-stage\.js/);
+  vm.runInContext(read('alert-show/design-pieces.js'), stage);
+  assert.equal(typeof stage.AlertPieces.create, 'function');
   const script = read('alert-show/design-stage.js').match(/new Worker\(['"]([^'"]+)['"]\)/)[1];
   let posted;
   const worker = vm.createContext({ postMessage: x => { posted = x; } });
@@ -53,6 +56,94 @@ test('release build preserves the stage schema and its local interpreter worker'
   vm.runInContext(read(script), worker);
   worker.onmessage({ data: { values: { name: '小樹' }, js: 'return event.name;' } });
   assert.equal(posted.result, '小樹');
+});
+
+test('native artwork, fonts, card style and motion survive save, restart and export without separate layers', async () => {
+  const D = require('../public/js/alert-design');
+  const root = dir('parts');
+  const db = store.createStore(root);
+  const { asset } = db.upload(png);
+  const fontAsset = db.upload(fixture('fonts/ibm-plex-sans-latin-400-normal.woff2')).asset;
+  const ref = { x: 450, y: 900, w: 920, h: 180 };
+  const source = design({
+    whole: { enter: 'zoom', exit: 'fade' },
+    card: { custom: true, top: '#847210', radius: 300, crop: 'round' },
+    pieces: {
+      plate: { ...ref, ref, x: 740, angle: -30, type: 'image', asset, flipX: true, delay: 0.7 },
+      rim: { ...ref, ref, type: 'text', text: '{name}', fontAsset },
+      star: { visible: false },
+    },
+  });
+  const { item } = db.save({ name: '自訂底板', design: source, apply: true });
+  const d = store.createStore(root).resolveDesign('sub');
+  assert.deepEqual(d, D.normalize(source));
+  assert.deepEqual(d.pieces.plate.ref, ref);
+  assert.equal(d.pieces.plate.x, 740);
+  assert.equal(d.pieces.star.visible, false);
+  assert.equal(d.card.radius, 92);
+  assert.equal(d.card.crop, 'round');
+  assert.equal(d.whole.enter, 'zoom');
+  assert.deepEqual(D.assets(d).sort(), [asset, fontAsset].sort());
+  const imported = store.createStore(dir('import-parts')).importPackage(await db.exportPackage(item.id));
+  assert.deepEqual(imported.item.design, d);
+  assert.deepEqual(D.normalize(design()).pieces, {});
+  assert.throws(() => D.normalize(design({ pieces: { unknown: {} } })), /INVALID_DESIGN/);
+  assert.throws(() => D.normalize(design({ pieces: { figure: { type: 'image', asset: fontAsset } } })), /INVALID_DESIGN/);
+});
+
+test('editor discovers short intros once, live playback draws once and respects hidden groups', () => {
+  const stage = { window: {} };
+  require('node:vm').runInNewContext(fixture('alert-show/design-pieces.js').toString(), stage);
+  const { create } = stage.window.AlertPieces;
+  const ctx = { getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 20, f: 30 }) };
+  const scene = design({ pieces: { plate: { visible: false } } });
+  let draws = 0, shown = 0;
+  function draw(at) {
+    draws++;
+    const paint = stage.window.alertPiecePainter;
+    if (at < 0.4) paint(ctx, 'intro', 40, 60, 20, 10, () => {});
+    paint(ctx, 'plate', 400, 200, 300, 90, () => { shown++; });
+  }
+  const editor = create(scene, {}, () => null, true);
+  editor.render(draw, 2, 0.5, 4, true);
+  const { boxes, references } = editor.info();
+  assert.equal(boxes.intro, undefined);
+  assert.equal(references.intro.x, 100);
+  assert.equal(references.intro.h, 20);
+  assert.equal(boxes.plate.y, 430);
+  draws = shown = 0;
+  editor.render(draw, 2, 0.5, 4, true);
+  const live = create(scene, {}, () => null, false);
+  live.render(draw, 2, 0.5, 4, true);
+  assert.equal(draws, 2);
+  assert.equal(shown, 0);
+  assert.equal(live.info().references, undefined);
+  assert.equal(stage.window.alertPiecePainter, undefined);
+});
+
+test('animated replacements follow the stage clock and release the queued frame on stop', async () => {
+  const painted = [], released = [], stops = [];
+  let closed = false;
+  class Decoder {
+    tracks = { selectedTrack: { frameCount: 3, animated: true, repetitionCount: 0 } };
+    async decode({ frameIndex }) {
+      return { image: { displayWidth: 48, displayHeight: 48, duration: 100000, index: frameIndex,
+        close: () => released.push(frameIndex) } };
+    }
+    close() { closed = true; }
+  }
+  const getContext = () => ({ drawImage: frame => painted.push(frame.index) });
+  const stage = { window: {}, ImageDecoder: Decoder, document: { createElement: () => ({ getContext }) } };
+  require('node:vm').runInNewContext(fixture('alert-show/design-pieces.js').toString(), stage);
+  const art = await stage.window.AlertPieces.animation([], 'image/gif', { loop: true, delay: 1, speed: 2 },
+    fn => stops.push(fn), assert.fail);
+  art.tick(1.04);
+  assert.deepEqual(painted, [0]);
+  for (const t of [1.06, 1.11, 1.16]) { art.tick(t); await Promise.resolve(); }
+  assert.deepEqual(painted, [0, 1, 2, 0]);
+  stops.forEach(stop => stop());
+  assert.equal(closed, true);
+  assert.deepEqual(released, [0, 1, 2, 0, 1]);
 });
 
 test('alert media reads headers, enforces dimensions and excludes unrecognized formats', () => {

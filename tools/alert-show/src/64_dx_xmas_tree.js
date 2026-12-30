@@ -57,12 +57,21 @@ function xt9t_card(w, h) {   // gift-tag paper with frame, holly, two eyelets an
   xt9t_cards.set(key, out); return out;
 }
 // card text: name on the ribbon, message in the middle, optional amount at the bottom; lit = 0..1 fades text in
+function xt9t_plate(ctx, C, bg, lit, piece = 'plate') {
+  alertPiece(ctx, piece, 0, 0, C.w, C.h, () => {
+    const x = -C.w / 2 - bg.pad, y = -C.h / 2 - bg.pad;
+    if (lit < 1) ctx.drawImage(bg.dark, x, y);
+    if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit; ctx.drawImage(bg.c, x, y); ctx.restore(); }
+  });
+}
 function xt9t_cardText(ctx, t, C, o) {
   const { w, h } = C, done = o.done, n = msgLen();
-  nwFitDraw(ctx, P.name, P.name, 0, -h / 2 + 4, C.rw - 60, nwFont(o.nameF), '#fff8ea', 'center', done ? 'name' : null);
+  alertPiece(ctx, 'byline', 0, -h / 2 + 4, C.rw - 60, o.nameF * 1.2, () => nwFitDraw(ctx, P.name, P.name, 0, -h / 2 + 4, C.rw - 60, nwFont(o.nameF), '#fff8ea', 'center', done ? 'name' : null));
   const fam = nwFont(10).split('px ')[1], rev = n ? n * lin(t, o.type0, o.type1) : undefined;
-  if (P.msg) drawMsg(ctx, P.msg, 0, o.my, o.mw, o.mh, { max: o.max, min: o.min, fill: '#4b2230', fam, reveal: rev, box: done && rev >= n });
-  else { ctx.save(); ctx.globalAlpha *= lin(t, o.type0, o.type0 + 0.3); nwFitDraw(ctx, LX('thanks'), LX('thanks'), 0, o.my, o.mw - 40, nwFont(o.max + 8), '#4b2230', 'center', done ? 'msg' : null); ctx.restore(); }
+  alertPiece(ctx, 'message', 0, o.my, o.mw, o.mh, () => {
+    if (P.msg) drawMsg(ctx, P.msg, 0, o.my, o.mw, o.mh, { max: o.max, min: o.min, fill: '#4b2230', fam, reveal: rev, box: done && rev >= n });
+    else { ctx.save(); ctx.globalAlpha *= lin(t, o.type0, o.type0 + 0.3); nwFitDraw(ctx, LX('thanks'), LX('thanks'), 0, o.my, o.mw - 40, nwFont(o.max + 8), '#4b2230', 'center', done ? 'msg' : null); ctx.restore(); }
+  });
 }
 const xt9t_amts = new Map();
 function xt9t_amtImg(font, mw) {   // gold amount text with a warm glow, drawn once per text/size
@@ -77,20 +86,26 @@ function xt9t_amtImg(font, mw) {   // gold amount text with a warm glow, drawn o
 }
 function xt9t_amount(ctx, x, y, font, mw, k, done, rot = 0) {
   if (k <= 0 || !P.amountText) return; const A = xt9t_amtImg(font, mw), s = k < 1 ? eback(k, 2.6) : 1;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s); ctx.drawImage(A.c, -A.c.width / 2, -A.c.height / 2); ctx.restore();
-  if (done) dbgBoxC(ctx, 'text', 'amount', x, y, A.w, A.px, rot);
+  alertPiece(ctx, 'amount', x, y, Math.max(1, A.w * s), A.px * s, () => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s); ctx.drawImage(A.c, -A.c.width / 2, -A.c.height / 2); ctx.restore();
+    if (done) dbgBoxC(ctx, 'text', 'amount', x, y, A.w, A.px, rot);
+  });
 }
 function xt9t_pill(ctx, x, y, k, o = {}) {   // small title on a red ribbon with holly (d1, d2)
   if (k <= 0) return; const s = (k < 1 ? eback(k, 2.2) : 1) * (o.s ?? 1), font = titleFont(CFG.title).replace('200px', (o.px ?? 58) + 'px');
   ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot ?? -0.04); ctx.scale(s, s);
   ctx.font = font; const tw = Math.min(o.maxW ?? 600, ctx.measureText(CFG.title).width), hh = (o.px ?? 58) * 0.72;
-  const rg = ctx.createLinearGradient(0, -hh, 0, hh); rg.addColorStop(0, '#f04a60'); rg.addColorStop(0.55, '#c8223e'); rg.addColorStop(1, '#8e1430');
-  ctx.save(); ctx.shadowColor = 'rgba(30,0,10,0.5)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; ctx.beginPath(); ctx.roundRect(-22, -hh, tw + 70, hh * 2, 18); ctx.fillStyle = rg; ctx.fill(); ctx.restore();
-  ctx.strokeStyle = '#ffd98e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(-22, -hh, tw + 70, hh * 2, 18); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,217,142,0.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.roundRect(-14, -hh + 8, tw + 54, hh * 2 - 16, 12); ctx.stroke(); ctx.setLineDash([]);
-  xt9t_holly(ctx, tw + 44, -hh + 2, 0.62, true);
-  fitText(ctx, CFG.title, 4, 3, o.maxW ?? 600, font, '#fff7e2', '#5a0418', 9, 'left');
-  if (k >= 1) dbgBox(ctx, 'text', 'title', -22, -hh, tw + 48, hh);
+  alertPiece(ctx, 'badge', tw / 2 + 13, 0, tw + 70, hh * 2, () => {
+    const rg = ctx.createLinearGradient(0, -hh, 0, hh); rg.addColorStop(0, '#f04a60'); rg.addColorStop(0.55, '#c8223e'); rg.addColorStop(1, '#8e1430');
+    ctx.save(); ctx.shadowColor = 'rgba(30,0,10,0.5)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; ctx.beginPath(); ctx.roundRect(-22, -hh, tw + 70, hh * 2, 18); ctx.fillStyle = rg; ctx.fill(); ctx.restore();
+    ctx.strokeStyle = '#ffd98e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(-22, -hh, tw + 70, hh * 2, 18); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,217,142,0.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.roundRect(-14, -hh + 8, tw + 54, hh * 2 - 16, 12); ctx.stroke(); ctx.setLineDash([]);
+    xt9t_holly(ctx, tw + 44, -hh + 2, 0.62, true);
+  });
+  alertPiece(ctx, 'heading', 4 + tw / 2, 3, Math.max(1, tw), hh * 1.5, () => {
+    fitText(ctx, CFG.title, 4, 3, o.maxW ?? 600, font, '#fff7e2', '#5a0418', 9, 'left');
+    if (k >= 1) dbgBox(ctx, 'text', 'title', -22, -hh, tw + 48, hh);
+  });
   ctx.restore();
 }
 function xt9t_bulb(ctx, x, y, col, a, r) {   // one lit bulb: halo + core (call inside a 'lighter' block)
@@ -102,19 +117,23 @@ function xt9t_glass(x, px, py, s = 1) {   // unlit bulb (baked into the cached l
   x.fillStyle = 'rgba(70,70,60,0.85)'; x.fillRect(px - 2.5 * s, py - 9 * s, 5 * s, 5 * s); x.fillStyle = 'rgba(210,220,200,0.8)'; x.beginPath(); x.ellipse(px, py, 4.6 * s, 6.2 * s, 0, 0, 7); x.fill();
 }
 function xt9t_snow(ctx, t, n, seed, x0, y0, w, h, size, sp, a, col) {
-  ctx.save(); ctx.fillStyle = col; ctx.globalAlpha = a; ctx.beginPath();
-  for (let i = 0; i < n; i++) {
-    const x = x0 + (((R(i, seed) * w + Math.sin(t * 0.9 + i) * 20 + t * 14) % w) + w) % w, y = y0 + (R(i, seed + 1) * h + t * sp * (0.7 + R(i, seed + 2) * 0.6)) % h, r = size * (0.6 + R(i, seed + 3) * 0.8);
-    ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
-  }
-  ctx.fill(); ctx.restore();
+  alertPiece(ctx, 'snow', x0 + w / 2, y0 + h / 2, w, h, () => {
+    ctx.save(); ctx.fillStyle = col; ctx.globalAlpha = a; ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = x0 + (((R(i, seed) * w + Math.sin(t * 0.9 + i) * 20 + t * 14) % w) + w) % w, y = y0 + (R(i, seed + 1) * h + t * sp * (0.7 + R(i, seed + 2) * 0.6)) % h, r = size * (0.6 + R(i, seed + 3) * 0.8);
+      ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
+    }
+    ctx.fill(); ctx.restore();
+  });
 }
 function xt9t_sparks(ctx, x, y, d, n, seed, v0, v1, size, dur = 0.9, sq = 0.7) {   // star sparks thrown out from a point
   if (d < 0 || d > dur) return; const q = d / dur;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < n; k++) { const ang = R(k, seed) * Math.PI * 2, v = v0 + R(k, seed + 1) * (v1 - v0);
-    star4(ctx, x + Math.cos(ang) * v * eo(q), y + Math.sin(ang) * v * eo(q) * sq + 40 * q * q, size * (0.5 + R(k, seed + 2)) * (1 - q), k % 3 ? '#fff4c8' : '#ffd36e', 1 - q); }
-  ctx.restore();
+  alertPiece(ctx, 'confetti', x, y, v1 * 2, v1 * 2 * sq, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < n; k++) { const ang = R(k, seed) * Math.PI * 2, v = v0 + R(k, seed + 1) * (v1 - v0);
+      star4(ctx, x + Math.cos(ang) * v * eo(q), y + Math.sin(ang) * v * eo(q) * sq + 40 * q * q, size * (0.5 + R(k, seed + 2)) * (1 - q), k % 3 ? '#fff4c8' : '#ffd36e', 1 - q); }
+    ctx.restore();
+  });
 }
 // damped pendulum driven by the sideways acceleration of its hanging point; returns phi(t) from a cached table
 const xt9t_swings = new Map();
@@ -189,18 +208,24 @@ function xt9t_d1(ctx, t) {
   const L = XT9T_D1, C = L.card, B = xt9t_branch();
   ctx.save(); ctx.translate(-(1 - inK) * 860 - out * 860, 0);
   // soft shade in the corner so the tag reads on any stream; warm glow once lit
-  ctx.save(); const sh = ctx.createRadialGradient(360, 900, 60, 360, 900, 720); sh.addColorStop(0, 'rgba(8,10,30,0.55)'); sh.addColorStop(1, 'rgba(8,10,30,0)'); ctx.fillStyle = sh; ctx.fillRect(-200, 360, 1300, 800); ctx.restore();
-  if (lit > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32 * lit + 0.25 * pk; ctx.drawImage(tintDot('#ffb860'), C.x - 520, C.y - 360, 1040, 680); ctx.restore(); }
+  alertPiece(ctx, 'backdrop', 430, 800, 860, 560, () => {
+    ctx.save(); const sh = ctx.createRadialGradient(360, 900, 60, 360, 900, 720); sh.addColorStop(0, 'rgba(8,10,30,0.55)'); sh.addColorStop(1, 'rgba(8,10,30,0)'); ctx.fillStyle = sh; ctx.fillRect(-200, 360, 1300, 800); ctx.restore();
+  });
+  if (lit > 0) alertPiece(ctx, 'effect', C.x, C.y, C.w * 1.5, C.h * 1.5, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32 * lit + 0.25 * pk; ctx.drawImage(tintDot('#ffb860'), C.x - 520, C.y - 360, 1040, 680); ctx.restore();
+  });
   ringBurst(ctx, C.x, C.y - 120, t - ring, { r0: 60, r1: 520, sq: 0.45, w: 22, dur: 0.6, rot: 0, col: 'rgba(255,214,140,0.85)' });
   // tag on two cords (drawn before the branch so the knots hide in the needles)
   const sw = t - 0.38, swing = sw > 0 ? 0.045 * Math.exp(-sw * 2.2) * Math.sin(sw * 7.5) : 0, bump = decay(t, [[ring, 1]], 7) * Math.sin((t - ring) * 22) * 0.015;
   const rot = swing + bump + 0.008 * Math.sin(t * 1.3), CC = xt9t_card(C.w, C.h), top = C.y - C.h / 2;
   ctx.save(); ctx.translate(C.x, top); ctx.rotate(rot);
-  ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  for (const d of [-1, 1]) { const ex = d * (C.w / 2 - 34), ey = 34, [sx, sy] = xt9t_stem(d < 0 ? 0.13 : 0.86), ax = L.bx + sx - C.x, ay = L.by + sy - top; ctx.save(); ctx.rotate(-rot); ctx.beginPath(); ctx.moveTo(Math.cos(rot) * ex - Math.sin(rot) * ey, Math.sin(rot) * ex + Math.cos(rot) * ey); ctx.lineTo(ax, ay); ctx.stroke(); ctx.restore(); }
+  alertPiece(ctx, 'ribbon', 0, -25, C.w - 60, 120, () => {
+    ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const d of [-1, 1]) { const ex = d * (C.w / 2 - 34), ey = 34, [sx, sy] = xt9t_stem(d < 0 ? 0.13 : 0.86), ax = L.bx + sx - C.x, ay = L.by + sy - top; ctx.save(); ctx.rotate(-rot); ctx.beginPath(); ctx.moveTo(Math.cos(rot) * ex - Math.sin(rot) * ey, Math.sin(rot) * ex + Math.cos(rot) * ey); ctx.lineTo(ax, ay); ctx.stroke(); ctx.restore(); }
+  });
   ctx.translate(0, C.h / 2); const s = 1 + pk * 0.02 + bt * 0.006; ctx.scale(s, s);
-  if (lit < 1) ctx.drawImage(CC.dark, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
-  if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit; ctx.drawImage(CC.c, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+  xt9t_plate(ctx, C, CC, lit);
+  if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit;
     const done = inK >= 1 && out <= 0 && t > T.amt + 0.3;
     xt9t_cardText(ctx, t, CC, { nameF: 40, type0: T.type0, type1: T.type1, my: -28, mw: C.w - 110, mh: C.h - 150, max: 40, min: 19, done });
     xt9t_amount(ctx, 0, C.h / 2 - 50, "62px 'Dela Gothic One', 'Noto Sans TC'", C.w - 230, lin(t, T.amt - 0.04, T.amt + 0.22), done, -0.02);
@@ -208,12 +233,16 @@ function xt9t_d1(ctx, t) {
   ctx.restore();
   // branch: night copy, then the lit copy on the bell
   ctx.save(); ctx.translate(L.bx, L.by + bt * 2);
-  if (lit < 1) ctx.drawImage(B.dark, 0, 0);
-  if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit; ctx.drawImage(B.c, 0, 0); ctx.restore(); }
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  B.bulbs.forEach(([bx, by], i) => { const d = t - ring - i * 0.03; if (d < 0) return; const pop = Math.exp(-d * 5), tw = 0.8 + 0.2 * Math.sin(t * 3.4 + i * 1.9);
-    xt9t_bulb(ctx, bx, by, XT9T_COLS[i % 5], clamp(d / 0.05) * Math.min(1.5, tw + pop), 46 + pop * 34); });
-  ctx.restore();
+  alertPiece(ctx, 'tree', B.c.width / 2, B.c.height / 2, B.c.width, B.c.height, () => {
+    if (lit < 1) ctx.drawImage(B.dark, 0, 0);
+    if (lit > 0) { ctx.save(); ctx.globalAlpha *= lit; ctx.drawImage(B.c, 0, 0); ctx.restore(); }
+    if (lit > 0) alertPiece(ctx, 'lights', B.c.width / 2, B.c.height / 2, B.c.width, B.c.height, () => {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      B.bulbs.forEach(([bx, by], i) => { const d = t - ring - i * 0.03; if (d < 0) return; const pop = Math.exp(-d * 5), tw = 0.8 + 0.2 * Math.sin(t * 3.4 + i * 1.9);
+        xt9t_bulb(ctx, bx, by, XT9T_COLS[i % 5], clamp(d / 0.05) * Math.min(1.5, tw + pop), 46 + pop * 34); });
+      ctx.restore();
+    });
+  });
   for (let i = 0; i < B.bulbs.length; i += 2) xt9t_sparks(ctx, B.bulbs[i][0], B.bulbs[i][1], t - ring, 7, 1980 + i * 11, 40, 150, 11, 0.8);
   ctx.restore();
   // amount sparkle, title, falling snow in the corner
@@ -260,46 +289,54 @@ function xt9t_d2(ctx, t) {
   const phiC = xt9t_swing('d2c', D, (q) => -xt9t_d2off(q), 6.2, 2.4, 0.0009)(t), phiT = xt9t_swing('d2t', D, (q) => -xt9t_d2off(q), 7.6, 2.6, 0.001)(t);
   ctx.save(); ctx.translate(0, (up + out) * 560);
   // lower-third shade; warm wash after the climax
-  const hz = ctx.createLinearGradient(0, 500, 0, H); hz.addColorStop(0, 'rgba(8,10,34,0)'); hz.addColorStop(0.35, 'rgba(8,10,34,0.5)'); hz.addColorStop(1, 'rgba(8,10,34,0.8)'); ctx.fillStyle = hz; ctx.fillRect(-80, 500, W + 160, H - 420);
+  alertPiece(ctx, 'backdrop', CX, 790, W, 580, () => {
+    const hz = ctx.createLinearGradient(0, 500, 0, H); hz.addColorStop(0, 'rgba(8,10,34,0)'); hz.addColorStop(0.35, 'rgba(8,10,34,0.5)'); hz.addColorStop(1, 'rgba(8,10,34,0.8)'); ctx.fillStyle = hz; ctx.fillRect(-80, 500, W + 160, H - 420);
+  });
   const warm = t > T.light0 ? 0.25 * lin(t, T.light0, top) + 0.25 * lin(t, top, top + 0.3) + 0.25 * pk : 0;
-  if (warm > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(warm); ctx.translate(960, 860); ctx.scale(1, 0.32); ctx.drawImage(tintDot('#ffb05a'), -1100, -1100, 2200, 2200); ctx.restore(); }
+  if (warm > 0) alertPiece(ctx, 'effect', CX, L.y, W, 500, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(warm); ctx.translate(960, 860); ctx.scale(1, 0.32); ctx.drawImage(tintDot('#ffb05a'), -1100, -1100, 2200, 2200); ctx.restore();
+  });
   if (t > top) ringBurst(ctx, 960, L.y + 20, t - top, { r0: 100, r1: 1200, sq: 0.12, w: 14, dur: 0.6, rot: 0, col: 'rgba(255,220,150,0.5)' });
   ctx.save(); ctx.translate(-off, 0);
   const Wr = xt9t_wire(), lit = (px) => (t >= onAt(px) ? 1 : 0);
   // cords + card + tag hang under the wire
   const cardLit = eo(lin(t, onAt(L.card.x - L.card.w / 2 + 80), onAt(L.card.x - L.card.w / 2 + 80) + 0.3)), tagLit = eo(lin(t, top, top + 0.22));
   const C = L.card, CC = xt9t_card(C.w, C.h), dx = Math.sin(phiC) * C.l, dy = (1 - Math.cos(phiC)) * C.l, cx = C.x + dx, cy = C.y + dy;
-  ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  for (const d of [-1, 1]) { const ex = cx + d * (C.w / 2 - 34), ey = cy - C.h / 2 + 34, hx = C.x + d * (C.w / 2 - 34); ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, xt9t_wy(hx) + 2); ctx.stroke(); }
   const G = L.tag, TG = xt9t_tag();
-  ctx.beginPath(); ctx.moveTo(G.x, xt9t_wy(G.x) + 2); ctx.lineTo(G.x + Math.sin(phiT) * (G.l + 22), xt9t_wy(G.x) + Math.cos(phiT) * (G.l + 22)); ctx.stroke();
-  ctx.drawImage(Wr.c, Wr.x0, Wr.oy);
+  alertPiece(ctx, 'ribbon', (cx + G.x) / 2 - C.w / 4, L.y + 40, G.x - cx + C.w / 2, 160, () => {
+    ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const d of [-1, 1]) { const ex = cx + d * (C.w / 2 - 34), ey = cy - C.h / 2 + 34, hx = C.x + d * (C.w / 2 - 34); ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, xt9t_wy(hx) + 2); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(G.x, xt9t_wy(G.x) + 2); ctx.lineTo(G.x + Math.sin(phiT) * (G.l + 22), xt9t_wy(G.x) + Math.cos(phiT) * (G.l + 22)); ctx.stroke();
+  });
+  alertPiece(ctx, 'accent', CX + off, Wr.oy + Wr.c.height / 2, W, Wr.c.height, () => ctx.drawImage(Wr.c, Wr.x0, Wr.oy));
   // card
   ctx.save(); ctx.translate(cx, cy); const s = 1 + pk * 0.015 + bt * 0.006; ctx.scale(s, s);
-  if (cardLit < 1) ctx.drawImage(CC.dark, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
-  if (cardLit > 0) { ctx.save(); ctx.globalAlpha *= cardLit; ctx.drawImage(CC.c, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+  xt9t_plate(ctx, C, CC, cardLit);
+  if (cardLit > 0) { ctx.save(); ctx.globalAlpha *= cardLit;
     xt9t_cardText(ctx, t, CC, { nameF: 44, type0: T.type0, type1: T.type1, my: 14, mw: C.w - 200, mh: C.h - 106, max: 44, min: 20, done: off < 1 && out <= 0 && t > top + 0.3 && Math.abs(phiC) < 0.05 });
     ctx.restore(); }
   ctx.restore();
   // amount tag (pivots on its cord)
   ctx.save(); ctx.translate(G.x, xt9t_wy(G.x) + 2); ctx.rotate(-phiT); ctx.translate(0, G.l + G.h / 2); const ts = 1 + 0.08 * decay(t, [[top, 1]], 6); ctx.scale(ts, ts);
-  if (tagLit < 1) ctx.drawImage(TG.dark, -G.w / 2 - TG.pad, -G.h / 2 - TG.pad);
-  if (tagLit > 0) { ctx.save(); ctx.globalAlpha *= tagLit; ctx.drawImage(TG.c, -G.w / 2 - TG.pad, -G.h / 2 - TG.pad); ctx.restore();
+  xt9t_plate(ctx, G, TG, tagLit, 'item');
+  if (tagLit > 0) {
     xt9t_amount(ctx, 0, 12, "70px 'Dela Gothic One', 'Noto Sans TC'", G.w - 70, lin(t, top - 0.02, top + 0.22), off < 1 && out <= 0 && t > top + 0.3 && Math.abs(phiT) < 0.05); }
   ctx.restore();
   // bulbs
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (const [px, py, col, i] of Wr.bulbs) {
-    const sx = px - off; if (sx < -60 || sx > W + 60) continue;
-    const d = t - onAt(px); if (d < 0) continue;
-    const pop = Math.exp(-d * 5), chase = ch ? 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 5 - i * 0.7), 2) : 0.85 + 0.15 * Math.sin(t * 3.1 + i * 1.7);
-    xt9t_bulb(ctx, px, py, col, clamp(d / 0.05) * Math.min(1.6, chase + pop * 0.8 + pk * 0.7), 40 + pop * 30 + pk * 24);
-  }
-  // the spark running along the wire
-  if (spark > -100 && t < top + 0.05) { const sy = xt9t_wy(spark) + 4, fl = 1 + 0.2 * Math.sin(t * 40);
-    for (let k = 10; k >= 1; k--) { const px = spark - k * 18; ctx.globalAlpha = 0.35 * (1 - k / 11); ctx.drawImage(tintDot('#ffd36e'), px - 18, xt9t_wy(px) - 14, 36, 36); }
-    ctx.globalAlpha = 0.9; ctx.drawImage(tintDot('#ffe2a0'), spark - 60 * fl, sy - 60 * fl, 120 * fl, 120 * fl); ctx.globalAlpha = 1; star4(ctx, spark, sy, 24 * fl, '#ffffff', 0.95); }
-  ctx.restore();
+  if (t >= T.light0) alertPiece(ctx, 'lights', CX + off, L.y, W, 130, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const [px, py, col, i] of Wr.bulbs) {
+      const sx = px - off; if (sx < -60 || sx > W + 60) continue;
+      const d = t - onAt(px); if (d < 0) continue;
+      const pop = Math.exp(-d * 5), chase = ch ? 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 5 - i * 0.7), 2) : 0.85 + 0.15 * Math.sin(t * 3.1 + i * 1.7);
+      xt9t_bulb(ctx, px, py, col, clamp(d / 0.05) * Math.min(1.6, chase + pop * 0.8 + pk * 0.7), 40 + pop * 30 + pk * 24);
+    }
+    // the spark running along the wire
+    if (spark > -100 && t < top + 0.05) { const sy = xt9t_wy(spark) + 4, fl = 1 + 0.2 * Math.sin(t * 40);
+      for (let k = 10; k >= 1; k--) { const px = spark - k * 18; ctx.globalAlpha = 0.35 * (1 - k / 11); ctx.drawImage(tintDot('#ffd36e'), px - 18, xt9t_wy(px) - 14, 36, 36); }
+      ctx.globalAlpha = 0.9; ctx.drawImage(tintDot('#ffe2a0'), spark - 60 * fl, sy - 60 * fl, 120 * fl, 120 * fl); ctx.globalAlpha = 1; star4(ctx, spark, sy, 24 * fl, '#ffffff', 0.95); }
+    ctx.restore();
+  });
   if (t > T.light0 && t < top + 0.6) for (let k = 0; k < 14; k++) { const px = -40 + (2030 * k) / 13, d = t - onAt(px); if (d > 0 && d < 0.6) xt9t_sparks(ctx, px, xt9t_wy(px) + 12, d, 5, 2010 + k * 7, 30, 110, 9, 0.6); }
   if (t > top) for (let k = 0; k < 6; k++) xt9t_sparks(ctx, 160 + k * 320, xt9t_wy(160 + k * 320) + 12, t - top - k * 0.03, 10, 2050 + k * 13, 80, 260, 14, 1.0);
   ctx.restore();
@@ -368,30 +405,37 @@ function xt9t_level(t) {   // tree-image y above which the tree is still dark
 function xt9t_onAt(i, j, n) { return XT9T_T.d3.cues[i] + (xt9t_rings()[i].dir > 0 ? j : n - 1 - j) * 0.26 / (n - 1); }
 function xt9t_treeDraw(ctx, t) {   // inside the tree transform (tree-image coords, x centred)
   const T = XT9T_T.d3, B = T.boom, C = xt9t_tree(); if (!C) return; const lv = xt9t_level(t), litAll = t >= B;
-  if (!litAll || lv > -20) ctx.drawImage(C.dark, C.ox, C.oy);
-  if (lv < C.h) {
-    if (lv <= -20 || litAll) ctx.drawImage(C.lit, C.ox, C.oy);
-    else { const x = C.scratch.getContext('2d'), ly = lv - C.oy; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, C.w, C.h); x.drawImage(C.lit, 0, 0);
-      const gr = x.createLinearGradient(0, ly - 110, 0, ly + 20); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); x.globalCompositeOperation = 'destination-in'; x.fillStyle = gr; x.fillRect(0, 0, C.w, C.h);
-      ctx.drawImage(C.scratch, C.ox, C.oy); }
-  }
-  if (t >= B) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 * Math.exp(-(t - B) * 2.5); ctx.drawImage(C.lit, C.ox, C.oy); ctx.restore(); }
-  // ring glow, bulbs, ring halo + sparks
-  const drain = t >= T.charge && t < B ? 1 - 0.5 * eo(lin(t, T.charge, B - 0.05)) : 1, post = t >= B ? Math.exp(-(t - B) * 3) : 0;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  xt9t_rings().forEach((rg, i) => {
-    const f = eo(lin(t, T.cues[i], T.cues[i] + 0.4)); if (f > 0) { ctx.globalAlpha = 0.3 * f * drain; ctx.drawImage(tintDot('#ffc070'), -rg.hw * 1.35, rg.cy - rg.hw * 0.42 - 10, rg.hw * 2.7, rg.hw * 0.84 + 20); }
-    const n = rg.pts.length;
-    rg.pts.forEach(([x, y], j) => { const d = t - xt9t_onAt(i, j, n); if (d < 0) return; const ord = rg.dir > 0 ? j : n - 1 - j, pop = Math.exp(-d * 5);
-      const chase = t >= B ? 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 5.2 - ord * 0.75 + i * 1.3), 2) : 0.8 + 0.2 * Math.sin(t * 3.1 + j * 1.7 + i * 2.3);
-      xt9t_bulb(ctx, x, y, XT9T_COLS[(j + i * 2) % 5], clamp(d / 0.05) * Math.min(1.6, chase * drain + pop * 0.9 + post * 0.6), 30 + pop * 34 + post * 14); });
-    const d = t - T.cues[i]; if (d > -0.05 && d < 1) { ctx.save(); ctx.globalAlpha = 0.5 * Math.exp(-Math.max(0, d) * 3.2) * clamp((d + 0.05) / 0.08); ctx.translate(0, rg.cy); ctx.scale(1, 0.32); ctx.drawImage(tintDot('#ffd28a'), -rg.hw * 2.3, -rg.hw * 2.3, rg.hw * 4.6, rg.hw * 4.6); ctx.restore(); }
+  alertPiece(ctx, 'tree', 0, 450, 600, 900, () => {
+    if (!litAll || lv > -20) ctx.drawImage(C.dark, C.ox, C.oy);
+    if (lv < C.h) {
+      if (lv <= -20 || litAll) ctx.drawImage(C.lit, C.ox, C.oy);
+      else { const x = C.scratch.getContext('2d'), ly = lv - C.oy; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, C.w, C.h); x.drawImage(C.lit, 0, 0);
+        const gr = x.createLinearGradient(0, ly - 110, 0, ly + 20); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); x.globalCompositeOperation = 'destination-in'; x.fillStyle = gr; x.fillRect(0, 0, C.w, C.h);
+        ctx.drawImage(C.scratch, C.ox, C.oy); }
+    }
+    if (t >= B) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 * Math.exp(-(t - B) * 2.5); ctx.drawImage(C.lit, C.ox, C.oy); ctx.restore(); }
+    // ring glow, bulbs, ring halo + sparks
+    if (t >= T.cues[0] - 0.05) alertPiece(ctx, 'lights', 0, 450, 600, 900, () => {
+      const drain = t >= T.charge && t < B ? 1 - 0.5 * eo(lin(t, T.charge, B - 0.05)) : 1, post = t >= B ? Math.exp(-(t - B) * 3) : 0;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      xt9t_rings().forEach((rg, i) => {
+        const f = eo(lin(t, T.cues[i], T.cues[i] + 0.4)); if (f > 0) { ctx.globalAlpha = 0.3 * f * drain; ctx.drawImage(tintDot('#ffc070'), -rg.hw * 1.35, rg.cy - rg.hw * 0.42 - 10, rg.hw * 2.7, rg.hw * 0.84 + 20); }
+        const n = rg.pts.length;
+        rg.pts.forEach(([x, y], j) => { const d = t - xt9t_onAt(i, j, n); if (d < 0) return; const ord = rg.dir > 0 ? j : n - 1 - j, pop = Math.exp(-d * 5);
+          const chase = t >= B ? 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 5.2 - ord * 0.75 + i * 1.3), 2) : 0.8 + 0.2 * Math.sin(t * 3.1 + j * 1.7 + i * 2.3);
+          xt9t_bulb(ctx, x, y, XT9T_COLS[(j + i * 2) % 5], clamp(d / 0.05) * Math.min(1.6, chase * drain + pop * 0.9 + post * 0.6), 30 + pop * 34 + post * 14); });
+        const d = t - T.cues[i]; if (d > -0.05 && d < 1) { ctx.save(); ctx.globalAlpha = 0.5 * Math.exp(-Math.max(0, d) * 3.2) * clamp((d + 0.05) / 0.08); ctx.translate(0, rg.cy); ctx.scale(1, 0.32); ctx.drawImage(tintDot('#ffd28a'), -rg.hw * 2.3, -rg.hw * 2.3, rg.hw * 4.6, rg.hw * 4.6); ctx.restore(); }
+      });
+      ctx.restore();
+    });
+    xt9t_rings().forEach((rg, i) => { const d = t - T.cues[i];
+      ringBurst(ctx, 0, rg.cy, d, { r0: rg.hw * 0.6, r1: rg.hw * 1.8 + 200, sq: 0.24, dur: 0.75, w: 14, rot: 0, col: 'rgba(255,206,120,0.75)' });
+      if (d > 0 && d < 0.8) alertPiece(ctx, 'confetti', 0, rg.cy, rg.hw * 2, 240, () => {
+        for (let k = 0; k < 10; k++) { const p = rg.pts[(k * 3) % rg.pts.length], q = d / 0.8, ang = R(k + i * 31, 2171) * Math.PI * 2, v = 50 + R(k + i * 31, 2172) * 110;
+          star4(ctx, p[0] + Math.cos(ang) * v * eo(q), p[1] + Math.sin(ang) * v * eo(q) * 0.7 - 26 * q, (6 + R(k, 2173) * 9) * (1 - q), k % 3 ? '#fff4c8' : '#ffd36e', 1 - q); }
+      });
+    });
   });
-  ctx.restore();
-  xt9t_rings().forEach((rg, i) => { const d = t - T.cues[i];
-    ringBurst(ctx, 0, rg.cy, d, { r0: rg.hw * 0.6, r1: rg.hw * 1.8 + 200, sq: 0.24, dur: 0.75, w: 14, rot: 0, col: 'rgba(255,206,120,0.75)' });
-    if (d > 0 && d < 0.8) for (let k = 0; k < 10; k++) { const p = rg.pts[(k * 3) % rg.pts.length], q = d / 0.8, ang = R(k + i * 31, 2171) * Math.PI * 2, v = 50 + R(k + i * 31, 2172) * 110;
-      star4(ctx, p[0] + Math.cos(ang) * v * eo(q), p[1] + Math.sin(ang) * v * eo(q) * 0.7 - 26 * q, (6 + R(k, 2173) * 9) * (1 - q), k % 3 ? '#fff4c8' : '#ffd36e', 1 - q); } });
 }
 function xt9t_orbPos(t) {   // guide light: runs along each ring, hops to the next, then climbs to the star
   const T = XT9T_T.d3, rg = xt9t_rings(), st = (i) => rg[i].pts[rg[i].dir > 0 ? 0 : rg[i].pts.length - 1], en = (i) => rg[i].pts[rg[i].dir > 0 ? rg[i].pts.length - 1 : 0];
@@ -409,29 +453,36 @@ function xt9t_orbPos(t) {   // guide light: runs along each ring, hops to the ne
 }
 function xt9t_orb(ctx, t) {
   if (t < 0.55 || t >= XT9T_T.d3.boom) return;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let k = 20; k >= 0; k--) { const p = xt9t_orbPos(t - k * 0.012); if (!p) continue; const s = 1 - k / 21, r = 5 + 20 * s; ctx.globalAlpha = 0.42 * s; ctx.drawImage(tintDot(k % 2 ? '#ffd36e' : '#fff4d0'), p[0] - r, p[1] - r, r * 2, r * 2); }
-  const p = xt9t_orbPos(t); if (p) { const fl = 1 + 0.15 * Math.sin(t * 40); ctx.globalAlpha = 0.85; ctx.drawImage(tintDot('#ffe2a0'), p[0] - 60 * fl, p[1] - 60 * fl, 120 * fl, 120 * fl); ctx.globalAlpha = 1; ctx.drawImage(glowDot(), p[0] - 16, p[1] - 16, 32, 32); star4(ctx, p[0], p[1], 22 * fl, '#ffffff', 0.9); }
-  ctx.restore();
+  const p = xt9t_orbPos(t); if (!p) return;
+  alertPiece(ctx, 'item', p[0], p[1], 120, 120, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let k = 20; k >= 0; k--) { const p = xt9t_orbPos(t - k * 0.012); if (!p) continue; const s = 1 - k / 21, r = 5 + 20 * s; ctx.globalAlpha = 0.42 * s; ctx.drawImage(tintDot(k % 2 ? '#ffd36e' : '#fff4d0'), p[0] - r, p[1] - r, r * 2, r * 2); }
+    const fl = 1 + 0.15 * Math.sin(t * 40); ctx.globalAlpha = 0.85; ctx.drawImage(tintDot('#ffe2a0'), p[0] - 60 * fl, p[1] - 60 * fl, 120 * fl, 120 * fl); ctx.globalAlpha = 1; ctx.drawImage(glowDot(), p[0] - 16, p[1] - 16, 32, 32); star4(ctx, p[0], p[1], 22 * fl, '#ffffff', 0.9);
+    ctx.restore();
+  });
 }
 function xt9t_star(ctx, t) {   // tree coords; the star sits at (0, -38)
   const C = xt9t_tree(), T = XT9T_T.d3, B = T.boom, sx = 0, sy = -38; if (!C || !C.star) return;
   const ch = eo(lin(t, T.charge, B)), lit = t >= B, pk = lit ? Math.exp(-(t - B) * 4) : 0, sh = 160 * (1 + 0.14 * pk + 0.03 * ch + (lit ? 0.02 * Math.sin(t * 3) : 0));
-  ctx.save(); ctx.globalCompositeOperation = 'lighter'; const ga = lit ? 0.7 + 0.15 * Math.sin(t * 2.4) + 0.5 * pk : 0.12 + 0.55 * ch;
-  ctx.globalAlpha = clamp(ga * 0.65); ctx.drawImage(tintDot('#ffcf78'), sx - 300, sy - 300, 600, 600);
-  ctx.globalAlpha = clamp(ga); ctx.drawImage(tintDot('#fff2c8'), sx - 140, sy - 140, 280, 280); ctx.restore();
-  const w = C.star.width * sh / C.star.height;
-  ctx.drawImage(lit ? C.star : C.starDark, sx - w / 2, sy - sh / 2 + 6, w, sh);
-  if (!lit && ch > 0) { ctx.save(); ctx.globalAlpha *= ch; ctx.drawImage(C.star, sx - w / 2, sy - sh / 2 + 6, w, sh); ctx.restore(); }
-  if (lit || ch > 0) { const c = lit ? 0.5 + 0.25 * Math.sin(t * 5) + pk : ch; ctx.save(); ctx.globalCompositeOperation = 'lighter'; star4(ctx, sx, sy + 8, 80 * c + 26, '#ffffff', clamp(c)); ctx.translate(sx, sy + 8); ctx.rotate(Math.PI / 4); star4(ctx, 0, 0, 44 * c + 12, '#fff4c8', clamp(c * 0.8)); ctx.restore(); }
+  alertPiece(ctx, 'star', sx, sy + 6, sh, sh, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const ga = lit ? 0.7 + 0.15 * Math.sin(t * 2.4) + 0.5 * pk : 0.12 + 0.55 * ch;
+    ctx.globalAlpha = clamp(ga * 0.65); ctx.drawImage(tintDot('#ffcf78'), sx - 300, sy - 300, 600, 600);
+    ctx.globalAlpha = clamp(ga); ctx.drawImage(tintDot('#fff2c8'), sx - 140, sy - 140, 280, 280); ctx.restore();
+    const w = C.star.width * sh / C.star.height;
+    ctx.drawImage(lit ? C.star : C.starDark, sx - w / 2, sy - sh / 2 + 6, w, sh);
+    if (!lit && ch > 0) { ctx.save(); ctx.globalAlpha *= ch; ctx.drawImage(C.star, sx - w / 2, sy - sh / 2 + 6, w, sh); ctx.restore(); }
+    if (lit || ch > 0) { const c = lit ? 0.5 + 0.25 * Math.sin(t * 5) + pk : ch; ctx.save(); ctx.globalCompositeOperation = 'lighter'; star4(ctx, sx, sy + 8, 80 * c + 26, '#ffffff', clamp(c)); ctx.translate(sx, sy + 8); ctx.rotate(Math.PI / 4); star4(ctx, 0, 0, 44 * c + 12, '#fff4c8', clamp(c * 0.8)); ctx.restore(); }
+  });
 }
 function xt9t_gather(ctx, t) {   // 2.85 whoosh: light pulled in to the star (tree coords)
   const T = XT9T_T.d3; if (t < T.charge - 0.05 || t >= T.boom) return;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 44; i++) { const k = lin(t, T.charge + R(i, 2191) * 0.15, T.boom - 0.02); if (k <= 0 || k >= 1) continue;
-    const a0 = R(i, 2192) * Math.PI * 2 + k * 2.2, r = (300 + R(i, 2193) * 520) * (1 - ei(k)), x = Math.cos(a0) * r, y = -38 + Math.sin(a0) * r * 0.8;
-    ctx.globalAlpha = Math.sin(k * Math.PI); ctx.drawImage(tintDot(i % 3 ? '#ffe0a0' : '#ffffff'), x - 13, y - 13, 26, 26); }
-  ctx.restore();
+  alertPiece(ctx, 'confetti', 0, -38, 1300, 980, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 44; i++) { const k = lin(t, T.charge + R(i, 2191) * 0.15, T.boom - 0.02); if (k <= 0 || k >= 1) continue;
+      const a0 = R(i, 2192) * Math.PI * 2 + k * 2.2, r = (300 + R(i, 2193) * 520) * (1 - ei(k)), x = Math.cos(a0) * r, y = -38 + Math.sin(a0) * r * 0.8;
+      ctx.globalAlpha = Math.sin(k * Math.PI); ctx.drawImage(tintDot(i % 3 ? '#ffe0a0' : '#ffffff'), x - 13, y - 13, 26, 26); }
+    ctx.restore();
+  });
 }
 function xt9t_d3Scene(ctx, t) {
   const T = XT9T_T.d3, B = T.boom, L = XT9T_D3, app = eo(lin(t, 0, 0.35)), bk = eo(lin(t, B, B + 0.6)), lit4 = T.cues.reduce((s, q) => s + eo(lin(t, q, q + 0.4)), 0) / 4;
@@ -440,29 +491,39 @@ function xt9t_d3Scene(ctx, t) {
   ctx.save(); ctx.globalAlpha = app;
   // dim the stream: cool blue before, warm after the star
   dimBG(ctx, 1, [L.tx, 620, 1000, `rgba(40,60,150,${0.4 * (1 - bk)})`]);
-  ctx.save(); ctx.fillStyle = 'rgba(4,6,22,0.22)'; ctx.fillRect(-80, -80, W + 160, H + 160); ctx.restore();
-  if (bk > 0 || lit4 > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(0.25 * lit4 + 0.45 * bk + 0.08 * Math.sin(t * 1.7) * bk); ctx.drawImage(tintDot('#ffae5e'), L.tx - 700, 80, 1400, 1100); ctx.restore(); }
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+    ctx.save(); ctx.fillStyle = 'rgba(4,6,22,0.22)'; ctx.fillRect(-80, -80, W + 160, H + 160); ctx.restore();
+  });
+  if (bk > 0 || lit4 > 0) alertPiece(ctx, 'effect', L.tx, 620, 1100, 900, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(0.25 * lit4 + 0.45 * bk + 0.08 * Math.sin(t * 1.7) * bk); ctx.drawImage(tintDot('#ffae5e'), L.tx - 700, 80, 1400, 1100); ctx.restore();
+  });
   ctx.save(); camV2(ctx, CX, CY, 1 + pk * 0.012); shakeAt(ctx, t, pk * 10);
   // snowy ground under the tree
-  const gy = L.ty + 900 * L.s + 8, gg = ctx.createRadialGradient(L.tx, gy + 30, 20, L.tx, gy + 30, 520);
-  gg.addColorStop(0, bk > 0 ? 'rgba(255,236,214,0.75)' : 'rgba(200,214,255,0.55)'); gg.addColorStop(1, 'rgba(200,214,255,0)');
-  ctx.save(); ctx.translate(L.tx, gy + 30); ctx.scale(1, 0.18); ctx.translate(-L.tx, -gy - 30); ctx.fillStyle = gg; ctx.fillRect(L.tx - 560, gy - 500, 1120, 1100); ctx.restore();
+  alertPiece(ctx, 'backdrop', L.tx, L.ty + 900 * L.s + 38, 1100, 210, () => {
+    const gy = L.ty + 900 * L.s + 8, gg = ctx.createRadialGradient(L.tx, gy + 30, 20, L.tx, gy + 30, 520);
+    gg.addColorStop(0, bk > 0 ? 'rgba(255,236,214,0.75)' : 'rgba(200,214,255,0.55)'); gg.addColorStop(1, 'rgba(200,214,255,0)');
+    ctx.save(); ctx.translate(L.tx, gy + 30); ctx.scale(1, 0.18); ctx.translate(-L.tx, -gy - 30); ctx.fillStyle = gg; ctx.fillRect(L.tx - 560, gy - 500, 1120, 1100); ctx.restore();
+  });
   xt9t_snow(ctx, t, 70, 2201, -20, -40, W + 40, H + 80, 1.8, 46, 0.55, bk > 0 ? '#fff0dc' : '#d6e0ff');
   // rays behind the tree after the star ignites
   const d = t - B;
-  if (d >= 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(0.16 + 0.34 * Math.exp(-d * 2.6)); ctx.translate(L.tx, L.ty - 38 * L.s); ctx.rotate(t * 0.12); const rs = 560 + 260 * eo(clamp(d / 0.5)); ctx.drawImage(xt9t_rays(), -rs, -rs, rs * 2, rs * 2); ctx.restore(); }
+  if (d >= 0) alertPiece(ctx, 'effect', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(0.16 + 0.34 * Math.exp(-d * 2.6)); ctx.translate(L.tx, L.ty - 38 * L.s); ctx.rotate(t * 0.12); const rs = 560 + 260 * eo(clamp(d / 0.5)); ctx.drawImage(xt9t_rays(), -rs, -rs, rs * 2, rs * 2); ctx.restore();
+  });
   ctx.save(); ctx.translate(L.tx, L.ty); ctx.scale(L.s, L.s);
   xt9t_treeDraw(ctx, t); xt9t_star(ctx, t); xt9t_gather(ctx, t); xt9t_orb(ctx, t);
   ctx.restore();
   const [sx, sy] = [L.tx, L.ty - 38 * L.s];
   ringBurst(ctx, sx, sy, d, { r0: 50, r1: 1100, sq: 0.9, w: 26, dur: 0.7, col: 'rgba(255,230,160,0.75)' });
   if (d >= 0 && d < 1.8) xt9t_sparks(ctx, sx, sy, d, 70, 2211, 300, 900, 20, 1.6, 0.85);
-  if (d >= 0) sparkleField(ctx, t * 0.8, 12, L.tx - 300, 240, L.tx + 300, 980, 0.55, ['#fff', '#ffe6a8']);
+  if (d >= 0) sparkleField(ctx, t * 0.8, 12, L.tx - 300, 240, L.tx + 300, 980, 0.55, ['#fff', '#ffe6a8'], 'confetti');
   if (bk > 0) {   // warm bokeh drifting up once the tree is lit
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 14; i++) { const x = R(i, 2241) * W + Math.sin(t * 0.3 + i) * 40, y = ((R(i, 2242) * (H + 300) - t * (20 + R(i, 2243) * 26)) % (H + 300) + H + 300) % (H + 300) - 150, r = 36 + R(i, 2244) * 60;
-      ctx.globalAlpha = bk * (0.08 + 0.08 * Math.sin(t * 1.3 + i * 2)); ctx.drawImage(tintDot(['#ffd28a', '#ff9a8a', '#fff0c8'][i % 3]), x - r, y - r, r * 2, r * 2); }
-    ctx.restore();
+    alertPiece(ctx, 'accent', CX, CY, W, H, () => {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 14; i++) { const x = R(i, 2241) * W + Math.sin(t * 0.3 + i) * 40, y = ((R(i, 2242) * (H + 300) - t * (20 + R(i, 2243) * 26)) % (H + 300) + H + 300) % (H + 300) - 150, r = 36 + R(i, 2244) * 60;
+        ctx.globalAlpha = bk * (0.08 + 0.08 * Math.sin(t * 1.3 + i * 2)); ctx.drawImage(tintDot(['#ffd28a', '#ff9a8a', '#fff0c8'][i % 3]), x - r, y - r, r * 2, r * 2); }
+      ctx.restore();
+    });
   }
   // gift tag hung from the top edge on two gold cords
   const C = L.card, CC = xt9t_card(C.w, C.h), k = lin(t, T.card, T.card + 0.5);
@@ -470,11 +531,13 @@ function xt9t_d3Scene(ctx, t) {
     const dropY = (1 - eback(k, 1.3)) * -720, sw = t - T.card - 0.5, rot = (sw > 0 ? 0.04 * Math.exp(-sw * 2) * Math.sin(sw * 6.5) : 0) + 0.006 * Math.sin(t * 1.25), top = C.y - C.h / 2 + dropY;
     const cardLit = eo(lin(t, T.cues[0] - 0.05, T.cues[0] + 0.3));
     ctx.save(); ctx.translate(C.x, top); ctx.rotate(rot);
-    ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    for (const dd of [-1, 1]) { const ex = dd * (C.w / 2 - 34), ey = 34; ctx.save(); ctx.rotate(-rot); ctx.beginPath(); ctx.moveTo(Math.cos(rot) * ex - Math.sin(rot) * ey, Math.sin(rot) * ex + Math.cos(rot) * ey); ctx.lineTo(dd * (C.w / 2 - 70), -top - 40); ctx.stroke(); ctx.restore(); }
+    alertPiece(ctx, 'ribbon', 0, (34 - top) / 2, C.w - 60, Math.abs(top) + 34, () => {
+      ctx.strokeStyle = '#b8862e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      for (const dd of [-1, 1]) { const ex = dd * (C.w / 2 - 34), ey = 34; ctx.save(); ctx.rotate(-rot); ctx.beginPath(); ctx.moveTo(Math.cos(rot) * ex - Math.sin(rot) * ey, Math.sin(rot) * ex + Math.cos(rot) * ey); ctx.lineTo(dd * (C.w / 2 - 70), -top - 40); ctx.stroke(); ctx.restore(); }
+    });
     ctx.translate(0, C.h / 2);
-    if (cardLit < 1) ctx.drawImage(CC.dark, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
-    if (cardLit > 0) { ctx.save(); ctx.globalAlpha *= cardLit; ctx.drawImage(CC.c, -C.w / 2 - CC.pad, -C.h / 2 - CC.pad);
+    xt9t_plate(ctx, C, CC, cardLit);
+    if (cardLit > 0) { ctx.save(); ctx.globalAlpha *= cardLit;
       xt9t_cardText(ctx, t, CC, { nameF: 46, type0: T.type0, type1: T.type1, my: 8, mw: C.w - 190, mh: C.h - 118, max: 46, min: 21, done: k >= 1 && Math.abs(rot) < 0.03 && t > T.amount + 0.3 });
       ctx.restore(); }
     ctx.restore();
@@ -484,13 +547,15 @@ function xt9t_d3Scene(ctx, t) {
   heroTitle(ctx, t, L.title[0], L.title[1] + Math.sin(t * 2) * 3, lin(t, T.title, T.title + 0.18), { maxW: 900, rot: -0.03, pk: pk + 0.04 * Math.sin(t * 3), depth: 14, s: 0.74 });
   const ak = lin(t, T.amount - 0.04, T.amount + 0.22);
   if (ak > 0) { ringBurst(ctx, L.amt[0], L.amt[1], t - T.amount, { r0: 50, r1: 520, sq: 0.3, w: 22, dur: 0.55, rot: 0, col: 'rgba(255,220,130,0.95)' });
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 * ak; ctx.translate(L.amt[0], L.amt[1] + 4); ctx.scale(1, 0.34); ctx.drawImage(tintDot('#ffb04a'), -420, -420, 840, 840); ctx.restore();
+    alertPiece(ctx, 'effect', L.amt[0], L.amt[1], 840, 280, () => {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 * ak; ctx.translate(L.amt[0], L.amt[1] + 4); ctx.scale(1, 0.34); ctx.drawImage(tintDot('#ffb04a'), -420, -420, 840, 840); ctx.restore();
+    });
     xt9t_amount(ctx, L.amt[0], L.amt[1], "104px 'Dela Gothic One', 'Noto Sans TC'", 720, ak, t > T.amount + 0.3, -0.03);
     xt9t_sparks(ctx, L.amt[0], L.amt[1], t - T.amount, 22, 2231, 180, 360, 14, 1.1, 0.5); }
   ctx.restore();
   ctx.restore();
-  if (d >= 0 && d < 0.22) flash(ctx, (1 - d / 0.22) * 0.38, '#fffaf0');
-  if (t >= T.charge && t < B) flash(ctx, ei(lin(t, T.charge, B)) * 0.12, '#ffe6b0');
+  if (d >= 0 && d < 0.22) alertPiece(ctx, 'effect', CX, CY, W, H, () => flash(ctx, (1 - d / 0.22) * 0.38, '#fffaf0'));
+  if (t >= T.charge && t < B) alertPiece(ctx, 'effect', CX, CY, W, H, () => flash(ctx, ei(lin(t, T.charge, B)) * 0.12, '#ffe6b0'));
 }
 function xt9t_d3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9t_d3Scene }); }
 

@@ -128,11 +128,11 @@ function vRoulette(ctx, t) {
   if (t > WH_T.slow + 0.05 && t < WH_T.stop) { ctx.save(); ctx.globalAlpha = Math.floor(t * 8) % 2 ? 1 : 0.5; ctx.translate(960, 1010); smallTitle(ctx, t, 'CHANCE!', 0, 0, 80, PAL.gold, 'center'); ctx.restore(); }
   if (won) {
     const l = t - STOP;
-    coinFountain(ctx, t, STOP, STOP + 1.4, 40);
+    v2CoinFountain(ctx, t, STOP, STOP + 1.4, 40);
     const gk = lin(l, 0.2, 0.55); if (gk > 0 && GIRL) { ctx.save(); ctx.globalAlpha = 1 - out; const gx = 1520 + (1 - eback(gk, 1.6)) * 700 + out * 700; neonOutline(ctx, GIRL_SIL, gx, 650, 860, t, 0.04); drawImg(ctx, GIRL, gx, 650, 860, 0.04); ctx.restore(); }
     const tk = lin(l, 0.35, 0.55); if (tk > 0) { const ss = tk < 1 ? 1.8 - 0.8 * eback(tk, 1.6) : 1; ctx.save(); ctx.globalAlpha = 1 - out; ctx.translate(900, 110); ctx.rotate(-0.03); ctx.scale(ss, ss); smallTitle(ctx, t, CFG.title, 0, 0, 120, pal, 'center'); ctx.restore(); }
     const nk = eo(lin(l, 0.55, 0.75)); if (nk > 0) { ctx.save(); ctx.globalAlpha = (1 - out) * nk; ctx.font = "900 48px 'Noto Sans TC'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2a0008'; ctx.lineWidth = 12; ctx.strokeText(nameLine(), 900, 210); ctx.fillStyle = '#fff'; ctx.fillText(nameLine(), 900, 210); ctx.restore(); }
-    flash(ctx, (1 - lin(t, STOP, STOP + 0.12)) * 0.5, '#fff3c0');
+    v2Flash(ctx, (1 - lin(t, STOP, STOP + 0.12)) * 0.5, '#fff3c0');
   }
 }
 VARS.g10[1] = { name: '幸運大轉盤', fn: vRoulette, dur: 5.3 };
@@ -147,26 +147,32 @@ function drawPaper(ctx, PW, PH, t, l) {   // 以報紙中心為原點；l = 落�
   ctx.drawImage(NEWS_PAPER, -PW / 2, -PH / 2, PW, PH);
   const [px0, py0, px1, py1] = G.photo, rx = X(px0), ry = Y(py0), rw = (px1 - px0) * PW, rh = (py1 - py0) * PH;
   ctx.save(); ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip(); ctx.fillStyle = '#f6efe2'; ctx.fillRect(rx, ry, rw, rh);
-  if (l >= 0.05 && GIRL) { const gh = rh * 2.3, gw = GIRL.width * gh / GIRL.height; ctx.drawImage(GIRL, rx + rw / 2 - FACE.x * gw, ry + rh * 0.4 - FACE.y * gh, gw, gh);
-    if (l < 0.25) { ctx.fillStyle = `rgba(255,255,255,${1 - l / 0.25})`; ctx.fillRect(rx, ry, rw, rh); } }
-  ctx.restore(); ctx.strokeStyle = '#2a2420'; ctx.lineWidth = Math.max(3, PW * 0.006); ctx.strokeRect(rx, ry, rw, rh);
+  alertPiece(ctx, 'figure', rx + rw / 2, ry + rh / 2, rw, rh, () => {
+    if (l >= 0.05 && GIRL) { const gh = rh * 2.3, gw = GIRL.width * gh / GIRL.height; ctx.drawImage(GIRL, rx + rw / 2 - FACE.x * gw, ry + rh * 0.4 - FACE.y * gh, gw, gh);
+      if (l < 0.25) { ctx.fillStyle = `rgba(255,255,255,${1 - l / 0.25})`; ctx.fillRect(rx, ry, rw, rh); } }
+  });
+  ctx.restore(); alertPiece(ctx, 'rim', rx + rw / 2, ry + rh / 2, rw, rh, () => { ctx.strokeStyle = '#2a2420'; ctx.lineWidth = Math.max(3, PW * 0.006); ctx.strokeRect(rx, ry, rw, rh); });
   if (l < 0) return;
   // 標題橫帶：黑底白字砸進來
   const [bx0, by0, bx1, by1] = G.banner, hk = lin(l, 0.15, 0.3);
-  if (hk > 0) { ctx.save(); ctx.fillStyle = '#1a1414'; ctx.fillRect(X(bx0), Y(by0), (bx1 - bx0) * PW, (by1 - by0) * PH);
+  if (hk > 0) { ctx.save(); alertPiece(ctx, 'plate', X((bx0 + bx1) / 2), Y((by0 + by1) / 2), (bx1 - bx0) * PW, (by1 - by0) * PH, () => { ctx.fillStyle = '#1a1414'; ctx.fillRect(X(bx0), Y(by0), (bx1 - bx0) * PW, (by1 - by0) * PH); });
     const fs = (by1 - by0) * PH * 0.7, s = hk < 1 ? 1.6 - 0.6 * eback(hk, 1.5) : 1; ctx.translate(X((bx0 + bx1) / 2), Y((by0 + by1) / 2)); ctx.scale(s, s);
     ctx.font = `${fs}px 'Dela Gothic One', 'Noto Sans TC'`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
-    const tw = ctx.measureText(CFG.title).width, sc = Math.min(1, (bx1 - bx0) * PW * 0.92 / tw); ctx.scale(sc, sc); ctx.fillText(CFG.title, 0, fs * 0.05); ctx.restore(); }
+    const tw = ctx.measureText(CFG.title).width, sc = Math.min(1, (bx1 - bx0) * PW * 0.92 / tw); ctx.scale(sc, sc); alertPiece(ctx, 'heading', 0, fs * 0.05, Math.max(1, tw), fs * 1.1, () => ctx.fillText(CFG.title, 0, fs * 0.05));  ctx.restore(); }
   // 紅色印章「號外」
   const sk = lin(l, 0.35, 0.47);
   if (sk > 0) { const [sx, sy, sr] = G.stamp, s = sk < 1 ? 2.4 - 1.4 * sk : 1; ctx.save(); ctx.translate(X(sx), Y(sy)); ctx.rotate(-0.18); ctx.scale(s, s); ctx.globalAlpha = Math.min(1, sk * 2);
-    ctx.fillStyle = '#d0142c'; ctx.beginPath(); ctx.arc(0, 0, sr * PW * 0.92, 0, 7); ctx.fill();
-    ctx.font = `900 ${sr * PW * 0.62}px 'Noto Sans TC'`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff6e8'; ctx.fillText(LX('ex1'), 0, -sr * PW * 0.33, sr * PW * 1.5); ctx.fillText(LX('ex2'), 0, sr * PW * 0.36, sr * PW * 1.5); ctx.restore(); }
+    alertPiece(ctx, 'badge', 0, 0, sr * PW * 1.84, sr * PW * 1.84, () => {
+      ctx.fillStyle = '#d0142c'; ctx.beginPath(); ctx.arc(0, 0, sr * PW * 0.92, 0, 7); ctx.fill();
+      ctx.font = `900 ${sr * PW * 0.62}px 'Noto Sans TC'`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff6e8'; ctx.fillText(LX('ex1'), 0, -sr * PW * 0.33, sr * PW * 1.5); ctx.fillText(LX('ex2'), 0, sr * PW * 0.36, sr * PW * 1.5);
+    });
+    ctx.restore(); }
   // 紅色副標帶：名字與份數
   const nk = eo(lin(l, 0.55, 0.8));
-  if (nk > 0) { const by = Y(G.band), bh = PH * 0.06; ctx.save(); ctx.fillStyle = '#c8102e'; ctx.fillRect(X(0.03), by - bh / 2, PW * 0.94 * nk, bh);
+  if (nk > 0) { const by = Y(G.band), bh = PH * 0.06; ctx.save(); alertPiece(ctx, 'ribbon', X(0.03) + PW * 0.47 * nk, by, PW * 0.94 * nk, bh, () => { ctx.fillStyle = '#c8102e'; ctx.fillRect(X(0.03), by - bh / 2, PW * 0.94 * nk, bh); });
     ctx.beginPath(); ctx.rect(X(0.03), by - bh / 2, PW * 0.94 * nk, bh); ctx.clip();
-    ctx.font = `900 ${bh * 0.56}px 'Noto Sans TC'`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(nameLine(), 0, by + 2); ctx.restore(); }
+    ctx.font = `900 ${bh * 0.56}px 'Noto Sans TC'`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; const txt = nameLine();
+    countedByline(ctx, txt, ctx.measureText(txt).width, bh * 0.6, () => ctx.fillText(txt, 0, by + 2), by + 2); ctx.restore(); }
 }
 let _newsSmall = null;
 function newsSmall() {   // 背景小報紙：照片框先塗滿，避免露出透明洞
@@ -191,7 +197,7 @@ function vExtra(ctx, t) {
   ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 18; ctx.fillStyle = '#000'; ctx.fillRect(-PW / 2 + 6, -PH / 2 + 6, PW - 12, PH - 12); ctx.shadowColor = 'transparent';
   drawPaper(ctx, PW, PH, t, t >= LAND ? t - LAND : -1);
   ctx.restore();
-  if (t >= LAND) flash(ctx, (1 - lin(t, LAND, LAND + 0.12)) * 0.5, '#fff');
+  if (t >= LAND) v2Flash(ctx, (1 - lin(t, LAND, LAND + 0.12)) * 0.5, '#fff');
   if (t >= LAND && t < LAND + 0.5) { ctx.save(); ctx.globalAlpha = 1 - (t - LAND) / 0.5; speedLines(ctx, 960, 540, 60, 560, 'rgba(255,255,255,0.8)', 7, 0, 1); ctx.restore(); }
   // 落地後：右側大字
   const l = t - MOVE;
@@ -246,18 +252,18 @@ function vVersus(ctx, t) {
     if (vk > 0) { const s = vk < 1 ? 3.2 - 2.2 * eo(vk) : 1 + Math.sin(t * 30) * 0.02 * lin(t, CLASH, PUSH); ctx.save(); ctx.translate(edge(470), 470); ctx.rotate(-0.12); ctx.scale(s, s);
       smallTitle(ctx, t, 'VS', 0, 0, 260, PAL.gold, 'center'); ctx.restore();
       if (t < VS + 0.5) for (let i = 0; i < 4; i++) bolt(ctx, edge(470), 470, edge(470) + Math.cos(i * 1.7 + 0.4) * 520, 470 + Math.sin(i * 1.7 + 0.4) * 380, i + Math.floor(t * 30), 6, '#fff6c0');
-      if (t >= VS) flash(ctx, (1 - lin(t, VS, VS + 0.12)) * 0.45, '#fff'); }
+      if (t >= VS) v2Flash(ctx, (1 - lin(t, VS, VS + 0.12)) * 0.45, '#fff'); }
   } else {
     // 勝負揭曉：金色背景，大勝利
     const l = t - WIN;
     palBG(ctx, t, PAL.gold, 960, 520); ctx.save(); ctx.globalCompositeOperation = 'lighter'; godRays(ctx, 960, 520, 14, 'rgba(255,240,180,0.2)', t * 0.4, 1800, 0.45, 16); ctx.restore();
-    confetti(ctx, t, WIN, 70, ['#ffd24a', '#ff5a6a', '#5fb8ff', '#ffffff'], 21);
+    v2Confetti(ctx, t, WIN, 70, ['#ffd24a', '#ff5a6a', '#5fb8ff', '#ffffff'], 21);
     const gk = lin(l, 0.1, 0.4); if (GIRL && gk > 0) { const s = eback(gk, 1.6); ctx.save(); ctx.translate(820, 620); ctx.scale(s, s); neonOutline(ctx, GIRL_SIL, 0, 0, 900, t, 0.03); drawImg(ctx, GIRL, 0, 0, 900, 0.03); ctx.restore(); }
     const mk2 = lin(l, 0.25, 0.5); if (MASCOT && mk2 > 0) drawImg(ctx, MASCOT, 300, 760 + (1 - eback(mk2, 1.6)) * 500, 440, -0.1);
     const wk = lin(l, 0.05, 0.22); if (wk > 0) { const s = wk < 1 ? 2.6 - 1.6 * eo(wk) : 1; ctx.save(); ctx.translate(1430, 300); ctx.rotate(-0.08); ctx.scale(s, s); smallTitle(ctx, t, '大勝利!', 0, 0, 150, PAL.red, 'center'); ctx.restore(); }
     const tk = lin(l, 0.45, 0.65); if (tk > 0) { const ss = tk < 1 ? 1.8 - 0.8 * eback(tk, 1.6) : 1; ctx.save(); ctx.translate(1430, 560); ctx.rotate(-0.05); ctx.scale(ss, ss); smallTitle(ctx, t, CFG.title, 0, 0, 110, pal, 'center'); ctx.restore(); }
     const nk = eo(lin(l, 0.65, 0.85)); if (nk > 0) { ctx.save(); ctx.globalAlpha *= nk; ctx.font = "900 48px 'Noto Sans TC'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#3a1400'; ctx.lineWidth = 12; ctx.strokeText(nameLine(), 1430, 670); ctx.fillStyle = '#fff'; ctx.fillText(nameLine(), 1430, 670); ctx.restore(); }
-    flash(ctx, (1 - lin(t, WIN, WIN + 0.15)) * 0.7, '#fff');
+    v2Flash(ctx, (1 - lin(t, WIN, WIN + 0.15)) * 0.7, '#fff');
   }
   ctx.restore();
 }

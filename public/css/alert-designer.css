@@ -54,6 +54,16 @@
 .ad-layer > button,.ad-track > button { min-width:0; border:0; background:transparent; font:inherit; color:inherit; padding:8px; }
 .ad-layer-label,.ad-track > button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
 .ad-layer-label { flex:1; }
+.ad-layer.ad-piece { align-items:center; font-size:12px; }
+.ad-layer.ad-piece small { color:var(--text-faint); font:11px 'IBM Plex Mono',monospace; flex-shrink:0; }
+.ad-layer.ad-piece .ad-layer-label { padding:6px 8px 6px 21px; }
+.ad-layer.ad-inactive:not(.chosen) { color:var(--text-dim); }
+#ad-props .ad-current { padding-bottom:8px; border-bottom:1px solid var(--border); }
+#ad-props .ad-current strong { color:var(--accent-ink); max-width:55%; overflow-wrap:anywhere; }
+#ad-props .ad-motion-mode { margin-top:0; }
+#ad-props .ad-swap button { flex-basis:auto; }
+#ad-props .ad-row:not(.ad-number) > span { max-width:58%; overflow-wrap:anywhere; }
+#ad-props .ad-row:has(select) > span { max-width:38%; }
 .ad-layer.ad-part > .ad-layer-label { padding-left:21px; font-size:12px; }
 .ad-layer > button.ad-icon { font:16px 'IBM Plex Mono',monospace; width:29px; color:var(--text-dim); }
 .ad-layer.off > .ad-layer-label { opacity:.48; text-decoration:line-through; }
@@ -61,6 +71,9 @@
 #alert-designer .ad-tools { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .ad-center { background:var(--bg-base); padding:12px 16px; display:flex; flex-direction:column; gap:10px; }
 #ad-previewbar strong,#ad-timebar h4 { margin-right:auto; color:var(--text-dim); }
+#ad-previewbar .ad-select-hint { margin-right:auto; font-size:11px; color:var(--text-dim); }
+#ad-surface:focus:not(:focus-visible) { outline:none; }
+@media (max-width:1320px) { #ad-previewbar .ad-select-hint { display:none; } }
 #alert-designer #ad-previewbar select { width:auto; max-width:55%; }
 #ad-surface {
   position:relative; width:100%; aspect-ratio:16/9; max-width:calc((min(95vh,960px) - 314px) * 16 / 9);

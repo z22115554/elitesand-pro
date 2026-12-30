@@ -323,50 +323,58 @@ function xg10_drawGlobe(ctx, t, o) {   // 畫整顆球（含底座）。o: x, gy
   const r = o.r, cs = r / XG10_CR, cy = -XG10_BASE * r;
   ctx.save(); ctx.translate(o.x, o.gy + o.dy); ctx.rotate(o.rot); ctx.scale(o.sx, o.sy);
   // 玻璃與裡面的小世界
-  ctx.save(); ctx.translate(0, cy);
-  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.clip();
-  const sc = xg10_innerScene(), m = 1.05; ctx.drawImage(sc, -r * m, -r * m * 0.98, r * 2 * m, r * 2 * m);   // 中間被水放大一點
-  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.arc(0, 0, r * 0.84, 0, 7, true); ctx.clip();   // 邊緣一圈：透過水看到被壓小的影像
-  ctx.globalAlpha = 0.9; ctx.drawImage(sc, -r * 0.94, -r * 0.9, r * 1.88, r * 1.88); ctx.restore();
-  const lights = 0.65 + 0.35 * Math.sin(t * 2.3);   // 樹上的燈一閃一閃
-  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.scale(cs * m, cs * m);
-  XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
-  ctx.restore();
-  xg10_innerSnow(ctx, t, r);
-  const sa = sstep(clamp(xg10_storm(t) - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(xg10_E(t) * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪時球裡一片白
-  if (o.glow > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createRadialGradient(0, r * 0.1, 0, 0, 0, r); gr.addColorStop(0, `rgba(235,250,255,${0.9 * o.glow})`); gr.addColorStop(0.5, `rgba(170,225,255,${0.45 * o.glow})`); gr.addColorStop(1, `rgba(140,200,255,${0.25 * o.glow})`); ctx.fillStyle = gr; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore(); }
-  if (o.lit > 0) {   // 流動的高光
-    const ph = (t * 0.28) % 1, bx = -1.6 * r + ph * 3.2 * r, bd = xg10_band(); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * o.lit; ctx.rotate(0.55); ctx.drawImage(bd, bx - 120 * cs * 1.4, -450 * cs * 1.2, 240 * cs * 1.4, 900 * cs * 1.2); ctx.restore();
-  }
-  const cg = ctx.createLinearGradient(0, r * 0.2, 0, r); cg.addColorStop(0, 'rgba(40,70,140,0)'); cg.addColorStop(1, 'rgba(40,70,140,0.35)'); ctx.fillStyle = cg; ctx.fillRect(-r, 0, r * 2, r);   // 水的藍色
-  ctx.restore();
-  ctx.save(); ctx.globalCompositeOperation = 'lighter'; const cu = xg10_caustic(); ctx.globalAlpha = 0.55 + 0.25 * Math.sin(t * 3.1) + (o.glow || 0) * 0.4; ctx.drawImage(cu, -r * 0.62, r * 0.47, r * 1.24, r * 0.33);
-  ctx.globalAlpha = 0.3 + 0.2 * Math.sin(t * 2.3 + 1); ctx.save(); ctx.scale(-1, 1); ctx.drawImage(cu, -r * 0.55, r * 0.5, r * 1.1, r * 0.29); ctx.restore(); ctx.restore();
-  const gl = xg10_glass(), gp = 30 * cs; ctx.drawImage(gl, -r - gp, -r - gp, r * 2 + gp * 2, r * 2 + gp * 2);
-  if (o.glow > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(o.glow); ctx.drawImage(gl, -r - gp, -r - gp, r * 2 + gp * 2, r * 2 + gp * 2); ctx.restore(); }
-  ctx.restore();
-  // 底座
-  const bs = xg10_base(); ctx.drawImage(bs, -bs.ox * cs, cy - bs.oy * cs, bs.width * cs, bs.height * cs);
+  alertPiece(ctx, 'globe', 0, (cy - r) / 2, r * 2, r - cy, () => {
+    ctx.save(); ctx.translate(0, cy);
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.clip();
+    const sc = xg10_innerScene(), m = 1.05; ctx.drawImage(sc, -r * m, -r * m * 0.98, r * 2 * m, r * 2 * m);   // 中間被水放大一點
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.arc(0, 0, r * 0.84, 0, 7, true); ctx.clip();   // 邊緣一圈：透過水看到被壓小的影像
+    ctx.globalAlpha = 0.9; ctx.drawImage(sc, -r * 0.94, -r * 0.9, r * 1.88, r * 1.88); ctx.restore();
+    alertPiece(ctx, 'lights', 0, 0, r * 2, r * 2, () => {
+      const lights = 0.65 + 0.35 * Math.sin(t * 2.3);   // 樹上的燈一閃一閃
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.scale(cs * m, cs * m);
+      XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
+      ctx.restore();
+    });
+    alertPiece(ctx, 'snow', 0, 0, r * 2, r * 2, () => {
+      xg10_innerSnow(ctx, t, r);
+      const sa = sstep(clamp(xg10_storm(t) - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(xg10_E(t) * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪時球裡一片白
+    });
+    if (o.glow > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createRadialGradient(0, r * 0.1, 0, 0, 0, r); gr.addColorStop(0, `rgba(235,250,255,${0.9 * o.glow})`); gr.addColorStop(0.5, `rgba(170,225,255,${0.45 * o.glow})`); gr.addColorStop(1, `rgba(140,200,255,${0.25 * o.glow})`); ctx.fillStyle = gr; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore(); }
+    if (o.lit > 0) {   // 流動的高光
+      const ph = (t * 0.28) % 1, bx = -1.6 * r + ph * 3.2 * r, bd = xg10_band(); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * o.lit; ctx.rotate(0.55); ctx.drawImage(bd, bx - 120 * cs * 1.4, -450 * cs * 1.2, 240 * cs * 1.4, 900 * cs * 1.2); ctx.restore();
+    }
+    const cg = ctx.createLinearGradient(0, r * 0.2, 0, r); cg.addColorStop(0, 'rgba(40,70,140,0)'); cg.addColorStop(1, 'rgba(40,70,140,0.35)'); ctx.fillStyle = cg; ctx.fillRect(-r, 0, r * 2, r);   // 水的藍色
+    ctx.restore();
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const cu = xg10_caustic(); ctx.globalAlpha = 0.55 + 0.25 * Math.sin(t * 3.1) + (o.glow || 0) * 0.4; ctx.drawImage(cu, -r * 0.62, r * 0.47, r * 1.24, r * 0.33);
+    ctx.globalAlpha = 0.3 + 0.2 * Math.sin(t * 2.3 + 1); ctx.save(); ctx.scale(-1, 1); ctx.drawImage(cu, -r * 0.55, r * 0.5, r * 1.1, r * 0.29); ctx.restore(); ctx.restore();
+    const gl = xg10_glass(), gp = 30 * cs; ctx.drawImage(gl, -r - gp, -r - gp, r * 2 + gp * 2, r * 2 + gp * 2);
+    if (o.glow > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(o.glow); ctx.drawImage(gl, -r - gp, -r - gp, r * 2 + gp * 2, r * 2 + gp * 2); ctx.restore(); }
+    ctx.restore();
+    // 底座
+    const bs = xg10_base(); ctx.drawImage(bs, -bs.ox * cs, cy - bs.oy * cs, bs.width * cs, bs.height * cs);
+  });
   // 名牌上的字
   const nk = o.nk ?? 1;
   if (nk > 0) {
     const s = r / XG10_A.r, Pl = XG10_PLATE, pw = Pl.w * XG10_A.r - 44, ph = Pl.h * XG10_A.r - 26;
-    ctx.save(); ctx.translate(0, cy + Pl.y * r); ctx.scale(s, s);
-    const fam = nwFont(10).replace(/^900 10px /, '');
-    if (nk < 1) { ctx.beginPath(); ctx.rect(-pw / 2 - 10, -ph, (pw + 20) * nk, ph * 2); ctx.clip(); }
-    ctx.font = `900 52px ${fam}`; const nw1 = ctx.measureText(P.name).width, npx = Math.min(52, Math.floor(52 * pw / Math.max(1, nw1)));
-    if (npx >= 28) {   // 一行放得下就用一行
-      ctx.font = `900 ${npx}px ${fam}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(255,250,225,0.75)'; ctx.fillText(P.name, 0, 4); ctx.fillStyle = '#4a2a0c'; ctx.fillText(P.name, 0, 2);
-    } else {
-      drawMsg(ctx, P.name, 0, 2, pw, ph, { max: 52, min: 20, fam, weight: 900, gap: 1.1, fill: 'rgba(255,250,225,0.75)', box: false });
-      drawMsg(ctx, P.name, 0, 0, pw, ph, { max: 52, min: 20, fam, weight: 900, gap: 1.1, fill: '#4a2a0c', box: false });
-    }
-    if (nk >= 1) dbgBox(ctx, 'text', 'name', -pw / 2, -ph / 2, pw / 2, ph / 2);
-    ctx.restore();
-    if (nk < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const hx = (-pw / 2 + pw * nk) * s, hy = cy + Pl.y * r; ctx.drawImage(tintDot('#fff2c0'), hx - 40, hy - 40, 80, 80); star4(ctx, hx, hy, 34, '#ffffff', 0.9); ctx.restore(); }
-    const sw = ((t - XG10_T.name1) / 2.6) % 1;   // 刻好之後偶爾閃一道光
-    if (t > XG10_T.name1 && sw < 0.35) { const q = sw / 0.35, hx = (-0.5 + q) * Pl.w * r; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.sin(q * Math.PI) * 0.7; ctx.drawImage(tintDot('#fff0c0'), hx - 30, cy + Pl.y * r - 30, 60, 60); ctx.restore(); }
+    alertPiece(ctx, 'byline', 0, cy + Pl.y * r, pw * s, ph * s, () => {
+      ctx.save(); ctx.translate(0, cy + Pl.y * r); ctx.scale(s, s);
+      const fam = nwFont(10).replace(/^900 10px /, '');
+      if (nk < 1) { ctx.beginPath(); ctx.rect(-pw / 2 - 10, -ph, (pw + 20) * nk, ph * 2); ctx.clip(); }
+      ctx.font = `900 52px ${fam}`; const nw1 = ctx.measureText(P.name).width, npx = Math.min(52, Math.floor(52 * pw / Math.max(1, nw1)));
+      if (npx >= 28) {   // 一行放得下就用一行
+        ctx.font = `900 ${npx}px ${fam}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255,250,225,0.75)'; ctx.fillText(P.name, 0, 4); ctx.fillStyle = '#4a2a0c'; ctx.fillText(P.name, 0, 2);
+      } else {
+        drawMsg(ctx, P.name, 0, 2, pw, ph, { max: 52, min: 20, fam, weight: 900, gap: 1.1, fill: 'rgba(255,250,225,0.75)', box: false });
+        drawMsg(ctx, P.name, 0, 0, pw, ph, { max: 52, min: 20, fam, weight: 900, gap: 1.1, fill: '#4a2a0c', box: false });
+      }
+      if (nk >= 1) dbgBox(ctx, 'text', 'name', -pw / 2, -ph / 2, pw / 2, ph / 2);
+      ctx.restore();
+      if (nk < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const hx = (-pw / 2 + pw * nk) * s, hy = cy + Pl.y * r; ctx.drawImage(tintDot('#fff2c0'), hx - 40, hy - 40, 80, 80); star4(ctx, hx, hy, 34, '#ffffff', 0.9); ctx.restore(); }
+      const sw = ((t - XG10_T.name1) / 2.6) % 1;   // 刻好之後偶爾閃一道光
+      if (t > XG10_T.name1 && sw < 0.35) { const q = sw / 0.35, hx = (-0.5 + q) * Pl.w * r; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.sin(q * Math.PI) * 0.7; ctx.drawImage(tintDot('#fff0c0'), hx - 30, cy + Pl.y * r - 30, 60, 60); ctx.restore(); }
+    });
   }
   ctx.restore();
 }
@@ -378,8 +386,11 @@ function xg10_puffs(ctx, t, x, gy, r) {   // 落地時噴起來的雪
   const dot = glowDot(); ctx.save();
   XG10_T.hits.forEach((h, j) => { const q = (t - h) / 0.75; if (q < 0 || q > 1) return; const amp = [1, 0.55, 0.3][j];
     ringBurst(ctx, x, gy - 6, t - h, { r0: r * 0.8, r1: 420 * amp, sq: 0.14, dur: 0.5, col: 'rgba(225,240,255,0.85)', w: 26 * amp, rot: 0 });
-    for (let i = 0; i < 34; i++) { const s = i % 2 ? 1 : -1, d = (r * 0.75 + R(i + j * 50, 871) * r * 0.9 * amp) * eo(q), px = x + s * d, py = gy - 10 - Math.sin(Math.min(1, q * 1.3) * Math.PI) * (20 + R(i, 872) * 110) * amp - q * 10, sz = (16 + R(i, 873) * 40) * (0.6 + amp * 0.5);
-      ctx.globalAlpha = (1 - q) * 0.8; ctx.drawImage(dot, px - sz, py - sz, sz * 2, sz * 2); } });
+    alertPiece(ctx, 'confetti', x, gy, r * 4, r * 1.5, () => {
+      for (let i = 0; i < 34; i++) { const s = i % 2 ? 1 : -1, d = (r * 0.75 + R(i + j * 50, 871) * r * 0.9 * amp) * eo(q), px = x + s * d, py = gy - 10 - Math.sin(Math.min(1, q * 1.3) * Math.PI) * (20 + R(i, 872) * 110) * amp - q * 10, sz = (16 + R(i, 873) * 40) * (0.6 + amp * 0.5);
+        ctx.globalAlpha = (1 - q) * 0.8; ctx.drawImage(dot, px - sz, py - sz, sz * 2, sz * 2); }
+    });
+  });
   ctx.restore();
 }
 function xg10_burst(ctx, t, cx, cy, front) {   // 6.40 衝出球外的雪花：先往外噴，之後一直往下飄（到底再回到上面）
@@ -399,27 +410,34 @@ function xg10_burst(ctx, t, cx, cy, front) {   // 6.40 衝出球外的雪花：�
 function xg10_girl(ctx, t, k, pk) {
   const por = xg10_portrait(); if (!por || k <= 0) return;
   const h = XG10_GIRL.h, e = eo5(k), x = XG10_GIRL.x, y = H + 70 - h / 2 + (1 - e) * 820 + Math.sin(t * 2.2) * 7 - pk * 10, rot = 0.02 + Math.sin(t * 1.7) * 0.012;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); const hh = h * por.k, ww = por.width * hh / por.height; ctx.drawImage(por, -ww / 2, -hh / 2, ww, hh);
-  const w0 = GIRL.width * h / GIRL.height, fx = -w0 / 2 + FACE.x * w0, fy = -h / 2 + FACE.y * h, fr = FACE.s * h * 0.5;
-  if (GIRL === xg10_defGirl) { const hat = xg10_hat(), hs = FACE.s * h * 2.1 / 244; ctx.save(); ctx.translate(fx + fr * 0.05, fy - fr * 1.72); ctx.rotate(-0.16 + Math.sin(t * 2.2) * 0.015); ctx.scale(hs, hs); ctx.drawImage(hat, -hat.ox, -hat.oy); ctx.restore(); }
-  dbgBox(ctx, 'face', 'girl', fx - fr, fy - fr * 0.85, fx + fr, fy + fr * 1.05);
-  ctx.restore();
+  alertPiece(ctx, 'figure', x, y, GIRL.width * h / GIRL.height, h, () => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); const hh = h * por.k, ww = por.width * hh / por.height; ctx.drawImage(por, -ww / 2, -hh / 2, ww, hh);
+    const w0 = GIRL.width * h / GIRL.height, fx = -w0 / 2 + FACE.x * w0, fy = -h / 2 + FACE.y * h, fr = FACE.s * h * 0.5;
+    if (GIRL === xg10_defGirl) { const hat = xg10_hat(), hs = FACE.s * h * 2.1 / 244; ctx.save(); ctx.translate(fx + fr * 0.05, fy - fr * 1.72); ctx.rotate(-0.16 + Math.sin(t * 2.2) * 0.015); ctx.scale(hs, hs); ctx.drawImage(hat, -hat.ox, -hat.oy); ctx.restore(); }
+    dbgBox(ctx, 'face', 'girl', fx - fr, fy - fr * 0.85, fx + fr, fy + fr * 1.05);
+    ctx.restore();
+  });
 }
 function xg10_cardDraw(ctx, t) {
   const T = XG10_T, k = lin(t, T.card0, T.card0 + 0.5); if (k <= 0) return; const C = XG10_CARD, cc = xg10_card(), e = k < 1 ? eback(k, 1.4) : 1;
-  ctx.save(); ctx.translate(C.x + (1 - eo5(k)) * 900, C.y + Math.sin(t * 1.3) * 4); ctx.rotate(-0.025 + (1 - e) * 0.35 + Math.sin(t * 1.1) * 0.004); ctx.drawImage(cc, -cc.width / 2, -cc.height / 2);
+  ctx.save(); ctx.translate(C.x + (1 - eo5(k)) * 900, C.y + Math.sin(t * 1.3) * 4); ctx.rotate(-0.025 + (1 - e) * 0.35 + Math.sin(t * 1.1) * 0.004);
+  alertPiece(ctx, 'plate', 0, 0, C.w, C.h, () => ctx.drawImage(cc, -cc.width / 2, -cc.height / 2));
   const n = msgLen(), ok = t >= T.type1 && k >= 1, tw = C.w - 150, th = C.h - 110;
-  if (P.msg) drawMsg(ctx, P.msg, -4, 10, tw, th, { max: 50, min: 22, weight: 700, fam: "'LXGW WenKai TC', 'Gaegu', 'Noto Sans TC'", fill: '#4a2638', reveal: n * lin(t, T.type0, T.type1), box: ok });
-  else { const a = lin(t, T.type0, T.type0 + 0.5); ctx.globalAlpha *= a; fitText(ctx, LX('thanks'), 0, 8, tw, cyFont(76), '#4a2638', null, 0, 'center'); if (ok && a >= 1) dbgBoxC(ctx, 'text', 'msg', 0, 8, tw, 90); }
+  alertPiece(ctx, 'message', -4, 10, tw, th, () => {
+    if (P.msg) drawMsg(ctx, P.msg, -4, 10, tw, th, { max: 50, min: 22, weight: 700, fam: "'LXGW WenKai TC', 'Gaegu', 'Noto Sans TC'", fill: '#4a2638', reveal: n * lin(t, T.type0, T.type1), box: ok });
+    else { const a = lin(t, T.type0, T.type0 + 0.5); ctx.globalAlpha *= a; fitText(ctx, LX('thanks'), 0, 8, tw, cyFont(76), '#4a2638', null, 0, 'center'); if (ok && a >= 1) dbgBoxC(ctx, 'text', 'msg', 0, 8, tw, 90); }
+  });
   ctx.restore();
 }
 function xg10_amtDraw(ctx, t, pk) {
   const T = XG10_T, k = lin(t, T.amt0, T.amt1); if (k <= 0) return; const c = xg10_amt(P.amountText), A = XG10_AMT, fit = Math.min(1, A.w / c.tw);
   const s = fit * (k < 1 ? eback(k, 2.4) : 1) * (1 + pk * 0.05 + 0.015 * Math.sin(t * 3)), y = A.y + Math.sin(t * 1.8) * 5;
-  ctx.save(); ctx.globalAlpha *= Math.min(1, k * 3); ctx.translate(A.x, y); ctx.scale(s, s); ctx.drawImage(c, -c.width / 2, -c.height / 2); ctx.restore();
-  if (k >= 1) { dbgBoxC(ctx, 'text', 'amount', A.x, y, c.tw * fit, c.th * fit * 1.1);
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 7; i++) { const ph = (t * 0.7 + R(i, 901)) % 1, sa = Math.sin(ph * Math.PI); star4(ctx, A.x + (R(i, 902) - 0.5) * c.tw * fit * 1.05, y + (R(i, 903) - 0.5) * c.th * fit * 0.9, 8 + sa * 22, i % 2 ? '#ffffff' : '#fff2b0', sa * 0.9); } ctx.restore(); }
-  const q = t - T.amt1; if (q >= 0 && q < 0.5) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - q / 0.5; ctx.drawImage(tintDot('#fff6d0'), A.x - 420, y - 130, 840, 260); ctx.restore(); ringBurst(ctx, A.x, y, q, { r0: 160, r1: 520, sq: 0.36, dur: 0.45, col: 'rgba(255,240,200,0.9)', rot: 0 }); }
+  alertPiece(ctx, 'amount', A.x, y, Math.max(1, c.tw * fit), c.th * fit * 1.1, () => {
+    ctx.save(); ctx.globalAlpha *= Math.min(1, k * 3); ctx.translate(A.x, y); ctx.scale(s, s); ctx.drawImage(c, -c.width / 2, -c.height / 2); ctx.restore();
+    if (k >= 1) { dbgBoxC(ctx, 'text', 'amount', A.x, y, c.tw * fit, c.th * fit * 1.1);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 7; i++) { const ph = (t * 0.7 + R(i, 901)) % 1, sa = Math.sin(ph * Math.PI); star4(ctx, A.x + (R(i, 902) - 0.5) * c.tw * fit * 1.05, y + (R(i, 903) - 0.5) * c.th * fit * 0.9, 8 + sa * 22, i % 2 ? '#ffffff' : '#fff2b0', sa * 0.9); } ctx.restore(); }
+    const q = t - T.amt1; if (q >= 0 && q < 0.5) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - q / 0.5; ctx.drawImage(tintDot('#fff6d0'), A.x - 420, y - 130, 840, 260); ctx.restore(); ringBurst(ctx, A.x, y, q, { r0: 160, r1: 520, sq: 0.36, dur: 0.45, col: 'rgba(255,240,200,0.9)', rot: 0 }); }
+  });
 }
 
 function xg10_scene(ctx, t) {
@@ -430,47 +448,63 @@ function xg10_scene(ctx, t) {
   const z = 1 + 0.012 * lin(t, 0, T.band) + 0.075 * (after ? Math.exp(-qa * 5) : cke) + pk * 0.012 + (after ? 0.01 * lin(t, B, T.dur) : 0);
   camV2(ctx, after || t > T.charge ? XG10_B.x : CX, after || t > T.charge ? XG10_B.gy - XG10_BASE * XG10_B.r : CY, z); shakeAt(ctx, t, pk * 18 + (t < B ? cke * 7 : 0));
   // 背景
-  ctx.drawImage(xg10_bg(), -60, -40, W + 120, H + 80);
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';   // 慢慢飄的大光斑（合唱後變亮）
-  const bk = 0.5 + 0.5 * lin(t, T.band, T.band + 0.6);
-  for (let i = 0; i < 9; i++) { const bx = (R(i, 911) * W + t * (8 + R(i, 912) * 14)) % (W + 300) - 150, by = 140 + R(i, 913) * 560 + Math.sin(t * 0.6 + i) * 20, br = 60 + R(i, 914) * 110; ctx.globalAlpha = bk * (0.1 + 0.1 * Math.sin(t * 1.3 + i * 2)); ctx.drawImage(tintDot(['#ffd8a0', '#ffb0c4', '#b8dcff'][i % 3]), bx - br, by - br, br * 2, br * 2); }
-  ctx.restore();
-  xg10_snowBg(ctx, t, 1, 0, 70);
-  if (ck > 0 && t < B + 0.2) { ctx.fillStyle = `rgba(4,6,24,${0.6 * eo(ck) * (after ? 1 - qa / 0.2 : 1)})`; ctx.fillRect(-100, -100, W + 200, H + 200); }
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => ctx.drawImage(xg10_bg(), -60, -40, W + 120, H + 80));
+  alertPiece(ctx, 'accent', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';   // 慢慢飄的大光斑（合唱後變亮）
+    const bk = 0.5 + 0.5 * lin(t, T.band, T.band + 0.6);
+    for (let i = 0; i < 9; i++) { const bx = (R(i, 911) * W + t * (8 + R(i, 912) * 14)) % (W + 300) - 150, by = 140 + R(i, 913) * 560 + Math.sin(t * 0.6 + i) * 20, br = 60 + R(i, 914) * 110; ctx.globalAlpha = bk * (0.1 + 0.1 * Math.sin(t * 1.3 + i * 2)); ctx.drawImage(tintDot(['#ffd8a0', '#ffb0c4', '#b8dcff'][i % 3]), bx - br, by - br, br * 2, br * 2); }
+    ctx.restore();
+  });
+  alertPiece(ctx, 'snow', CX, CY, W, H, () => xg10_snowBg(ctx, t, 1, 0, 70));
+  if (ck > 0 && t < B + 0.2) alertPiece(ctx, 'effect', CX, CY, W, H, () => {
+    ctx.fillStyle = `rgba(4,6,24,${0.6 * eo(ck) * (after ? 1 - qa / 0.2 : 1)})`; ctx.fillRect(-100, -100, W + 200, H + 200);
+  });
   // 球後面的光芒（蓄力時出現，高潮後留一層慢慢轉）
   const ra = t < B ? 0.25 * eo(ck) + 0.75 * cke : 0.3 + 0.7 * Math.exp(-qa * 1.6);
-  if (ra > 0) { const rc = xg10_rays(), rs = (t < B ? 0.75 + 0.25 * cke : 1.15 + 0.2 * Math.exp(-qa * 2)) * po.r / 300; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ra; ctx.translate(gcx, gcy); ctx.rotate(t * 0.16); ctx.drawImage(rc, -800 * rs, -800 * rs, 1600 * rs, 1600 * rs); ctx.rotate(-t * 0.37); ctx.globalAlpha = ra * 0.5; ctx.drawImage(rc, -650 * rs, -650 * rs, 1300 * rs, 1300 * rs); ctx.restore(); }
+  if (ra > 0) alertPiece(ctx, 'effect', gcx, gcy, po.r * 3, po.r * 3, () => {
+    const rc = xg10_rays(), rs = (t < B ? 0.75 + 0.25 * cke : 1.15 + 0.2 * Math.exp(-qa * 2)) * po.r / 300; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = ra; ctx.translate(gcx, gcy); ctx.rotate(t * 0.16); ctx.drawImage(rc, -800 * rs, -800 * rs, 1600 * rs, 1600 * rs); ctx.rotate(-t * 0.37); ctx.globalAlpha = ra * 0.5; ctx.drawImage(rc, -650 * rs, -650 * rs, 1300 * rs, 1300 * rs); ctx.restore();
+  });
   if (t < T.hits[0] + 0.5) {   // 開場：天上打下一道光，球順著光掉下來
-    const la = lin(t, 0.02, 0.3) * (1 - lin(t, T.hits[0], T.hits[0] + 0.5)); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = la * 0.55;
-    const lg = ctx.createLinearGradient(po.x - 300, 0, po.x + 300, 0); lg.addColorStop(0, 'rgba(180,215,255,0)'); lg.addColorStop(0.5, 'rgba(210,232,255,0.55)'); lg.addColorStop(1, 'rgba(180,215,255,0)'); ctx.fillStyle = lg;
-    ctx.beginPath(); ctx.moveTo(po.x - 150, -60); ctx.lineTo(po.x + 150, -60); ctx.lineTo(po.x + 330, po.gy); ctx.lineTo(po.x - 330, po.gy); ctx.fill();
-    ctx.globalAlpha = la; ctx.translate(po.x, po.gy); ctx.scale(1, 0.16); ctx.drawImage(tintDot('#e6f2ff'), -420, -420, 840, 840); ctx.restore();
-    if (t > T.fall && t < T.hits[0]) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff2ff');
-      for (let i = 0; i < 26; i++) { const lag = R(i, 941) * 0.25, tt = Math.max(T.fall, t - lag), k = lin(tt, T.fall, T.hits[0]), yy = po.gy - 1180 * (1 - k * k) - XG10_BASE * po.r * R(i, 942) * 1.9, xx = po.x + (R(i, 943) - 0.5) * po.r * 1.7, s = 8 + R(i, 944) * 16; ctx.globalAlpha = 0.8 * (1 - lag / 0.25); ctx.drawImage(dot, xx - s, yy - s, s * 2, s * 2); }
-      ctx.restore(); }
+    alertPiece(ctx, 'intro', po.x, po.gy / 2, 760, po.gy, () => {
+      const la = lin(t, 0.02, 0.3) * (1 - lin(t, T.hits[0], T.hits[0] + 0.5)); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = la * 0.55;
+      const lg = ctx.createLinearGradient(po.x - 300, 0, po.x + 300, 0); lg.addColorStop(0, 'rgba(180,215,255,0)'); lg.addColorStop(0.5, 'rgba(210,232,255,0.55)'); lg.addColorStop(1, 'rgba(180,215,255,0)'); ctx.fillStyle = lg;
+      ctx.beginPath(); ctx.moveTo(po.x - 150, -60); ctx.lineTo(po.x + 150, -60); ctx.lineTo(po.x + 330, po.gy); ctx.lineTo(po.x - 330, po.gy); ctx.fill();
+      ctx.globalAlpha = la; ctx.translate(po.x, po.gy); ctx.scale(1, 0.16); ctx.drawImage(tintDot('#e6f2ff'), -420, -420, 840, 840); ctx.restore();
+      if (t > T.fall && t < T.hits[0]) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff2ff');
+        for (let i = 0; i < 26; i++) { const lag = R(i, 941) * 0.25, tt = Math.max(T.fall, t - lag), k = lin(tt, T.fall, T.hits[0]), yy = po.gy - 1180 * (1 - k * k) - XG10_BASE * po.r * R(i, 942) * 1.9, xx = po.x + (R(i, 943) - 0.5) * po.r * 1.7, s = 8 + R(i, 944) * 16; ctx.globalAlpha = 0.8 * (1 - lag / 0.25); ctx.drawImage(dot, xx - s, yy - s, s * 2, s * 2); }
+        ctx.restore(); }
+    });
   }
   if (t >= T.fall) {
-    xg10_shadow(ctx, po.x, po.gy, po.r, -po.dy, 1);
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + glow * 0.4; ctx.translate(po.x, po.gy + 18); ctx.scale(1, 0.18); ctx.drawImage(tintDot('#cfeeff'), -po.r * 1.4, -po.r * 1.4, po.r * 2.8, po.r * 2.8); ctx.restore();   // 地上的光
-    if (t < T.hits[0] + 0.05) { const v = lin(t, T.fall, T.hits[0]) * (1 - lin(t, T.hits[0], T.hits[0] + 0.05)); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';   // 掉很快：球兩側和上方的速度線
+    alertPiece(ctx, 'effect', gcx, gcy, po.r * 3, po.r * 3, () => {
+      xg10_shadow(ctx, po.x, po.gy, po.r, -po.dy, 1);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + glow * 0.4; ctx.translate(po.x, po.gy + 18); ctx.scale(1, 0.18); ctx.drawImage(tintDot('#cfeeff'), -po.r * 1.4, -po.r * 1.4, po.r * 2.8, po.r * 2.8); ctx.restore();   // 地上的光
+    });
+    if (t < T.hits[0] + 0.05) alertPiece(ctx, 'intro', gcx, gcy, po.r * 2.5, po.r * 3, () => {
+      const v = lin(t, T.fall, T.hits[0]) * (1 - lin(t, T.hits[0], T.hits[0] + 0.05)); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';   // 掉很快：球兩側和上方的速度線
       for (let i = 0; i < 18; i++) { const sx = po.x + (R(i, 951) * 2 - 1) * po.r * 1.15, len = 160 + R(i, 952) * 320, y0 = po.cy - po.r * (0.2 + R(i, 953) * 0.9) - ((t * 2600 + R(i, 954) * 900) % 900); ctx.globalAlpha = v * (0.25 + R(i, 955) * 0.35); ctx.strokeStyle = '#d8ecff'; ctx.lineWidth = 2 + R(i, 956) * 4; ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx, y0 - len); ctx.stroke(); }
-      ctx.restore(); }
+      ctx.restore();
+    });
     xg10_drawGlobe(ctx, t, { ...po, glow, lit: lin(t, T.band, T.band + 1), nk: lin(t, T.name0, T.name1) });
     xg10_puffs(ctx, t, po.x, po.gy, po.r);
   }
   // 蓄力：光被吸進球裡
-  if (ck > 0 && t < B) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#d6f2ff');
+  if (ck > 0 && t < B) alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#d6f2ff');
     ctx.lineCap = 'round';
     for (let i = 0; i < 70; i++) { const q = ((t - T.charge) * (0.8 + R(i, 921) * 0.9) * (1 + ck) + R(i, 922)) % 1, a = R(i, 923) * 6.283, d = po.r * 1.02 + (600 + R(i, 924) * 700) * Math.pow(1 - q, 1.6), d2 = d + 40 + 160 * (1 - q), s = 7 + R(i, 925) * 12, al = Math.sin(q * Math.PI) * Math.min(1, ck * 2.5);
       const ca = Math.cos(a), sa = Math.sin(a) * 0.85; ctx.globalAlpha = al * 0.55; ctx.strokeStyle = '#bfe8ff'; ctx.lineWidth = s * 0.5; ctx.beginPath(); ctx.moveTo(gcx + ca * d, gcy + sa * d); ctx.lineTo(gcx + ca * d2, gcy + sa * d2); ctx.stroke();
       ctx.globalAlpha = al; ctx.drawImage(dot, gcx + ca * d - s, gcy + sa * d - s, s * 2, s * 2); }
-    ctx.restore(); }
+    ctx.restore();
+  });
   // 高潮：衝擊波＋結晶裂紋
   if (after && qa < 0.95) {
     ringBurst(ctx, gcx, gcy, qa, { r0: po.r * 0.9, r1: 1300, sq: 0.8, dur: 0.6, col: 'rgba(210,240,255,0.95)', w: 50, rot: 0 }); ringBurst(ctx, gcx, gcy, qa - 0.12, { r0: po.r, r1: 1000, sq: 0.8, dur: 0.6, col: 'rgba(255,255,255,0.8)', w: 24, rot: 0 });
-    const cr = xg10_crack(), cs2 = po.r / 345 * (0.94 + 0.1 * eo(lin(qa, 0, 0.3))); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - lin(qa, 0.18, 0.9); ctx.translate(gcx, gcy); ctx.rotate(0.3); ctx.beginPath(); ctx.arc(0, 0, mixv(po.r, 1100, eo(lin(qa, 0, 0.16))), 0, 7); ctx.clip(); ctx.drawImage(cr, -800 * cs2, -800 * cs2, 1600 * cs2, 1600 * cs2); ctx.restore();
+    alertPiece(ctx, 'effect', gcx, gcy, po.r * 2, po.r * 2, () => {
+      const cr = xg10_crack(), cs2 = po.r / 345 * (0.94 + 0.1 * eo(lin(qa, 0, 0.3))); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - lin(qa, 0.18, 0.9); ctx.translate(gcx, gcy); ctx.rotate(0.3); ctx.beginPath(); ctx.arc(0, 0, mixv(po.r, 1100, eo(lin(qa, 0, 0.16))), 0, 7); ctx.clip(); ctx.drawImage(cr, -800 * cs2, -800 * cs2, 1600 * cs2, 1600 * cs2); ctx.restore();
+    });
   }
-  xg10_burst(ctx, t, gcx, gcy, false);
+  if (after) alertPiece(ctx, 'confetti', CX, CY, W, H, () => xg10_burst(ctx, t, gcx, gcy, false));
   // 卡片、角色、金額、標題
   xg10_girl(ctx, t, lin(t, T.girl, T.girl + 0.45), pk);
   xg10_cardDraw(ctx, t);
@@ -478,12 +512,12 @@ function xg10_scene(ctx, t) {
   xg10_amtDraw(ctx, t, pk);
   if (t >= T.title) { ringBurst(ctx, XG10_TITLE.x, XG10_TITLE.y, t - T.title, { r1: 1100, sq: 0.4, col: 'rgba(220,240,255,0.9)' }); shardsV2(ctx, XG10_TITLE.x, XG10_TITLE.y, t - T.title, 24, ['#ffffff', '#d6f2ff', '#fff2b0']); }
   heroTitle(ctx, t, XG10_TITLE.x, XG10_TITLE.y, lin(t, T.title, T.title + 0.2), { maxW: XG10_TITLE.maxW, rot: -0.035, pk: pk * 0.6 + 0.04 * Math.sin(t * 2.6), depth: 14, s: 0.9 });
-  xg10_burst(ctx, t, gcx, gcy, true);
-  xg10_snowBg(ctx, t * 1.1 + 3, 0.8, 70, 84);
+  if (after) alertPiece(ctx, 'confetti', CX, CY, W, H, () => xg10_burst(ctx, t, gcx, gcy, true));
+  alertPiece(ctx, 'snow', CX, CY, W, H, () => xg10_snowBg(ctx, t * 1.1 + 3, 0.8, 70, 84));
   ctx.restore();
   // 閃光
-  if (t >= T.hits[0] && t < T.hits[0] + 0.1) flash(ctx, (1 - (t - T.hits[0]) / 0.1) * 0.18, '#eaf4ff');
-  if (after && qa < 0.28) flash(ctx, Math.pow(1 - qa / 0.28, 2) * 0.8, '#eef8ff');
+  if (t >= T.hits[0] && t < T.hits[0] + 0.1) alertPiece(ctx, 'effect', CX, CY, W, H, () => flash(ctx, (1 - (t - T.hits[0]) / 0.1) * 0.18, '#eaf4ff'));
+  if (after && qa < 0.28) alertPiece(ctx, 'effect', CX, CY, W, H, () => flash(ctx, Math.pow(1 - qa / 0.28, 2) * 0.8, '#eef8ff'));
 }
 function xg10_d4(ctx, t) {
   const keep = exitV2.center, po = xg10_pose(Math.min(t, XG10_T.dur - 0.6)); exitV2.center = [po.x, po.cy];
