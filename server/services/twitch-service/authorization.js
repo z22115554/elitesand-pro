@@ -1,7 +1,7 @@
 'use strict';
 
 // Methods keep their original receiver and shared dependency instances.
-const { fetchWithTimeout, log, OAUTH_TOKEN, OAUTH_DEVICE, OAUTH_VALIDATE, OAUTH_REVOKE, HELIX, REQUIRED_SCOPES, fetchOAuth, REDEMPTION_SCOPE, HELIX_TIMEOUT_MS } = require('./shared');
+const { fetchWithTimeout, log, OAUTH_TOKEN, OAUTH_DEVICE, OAUTH_VALIDATE, OAUTH_REVOKE, HELIX, REQUIRED_SCOPES, FOLLOW_SCOPE, fetchOAuth, REDEMPTION_SCOPE, HELIX_TIMEOUT_MS } = require('./shared');
 
 module.exports = {
   hasScope(scope) {
@@ -15,9 +15,11 @@ module.exports = {
   async beginAuthorization() {
     if (!this.configured()) throw new Error('尚未設定 Twitch Client ID');
     if (this.deviceAuthorization) return this.publicDeviceAuthorization();
+    // 取得裝置碼與輪詢必須使用同一組授權，即使期間面板上的開關改變。
+    const scopes = (this.isFollowEnabled() ? [...REQUIRED_SCOPES, FOLLOW_SCOPE] : REQUIRED_SCOPES).join(' ');
     const body = new URLSearchParams({
       client_id: this.config.twitchClientId,
-      scopes: REQUIRED_SCOPES.join(' '),
+      scopes,
     });
     const response = await fetchOAuth(OAUTH_DEVICE, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
@@ -27,6 +29,7 @@ module.exports = {
       throw new Error(`無法開始 Twitch 授權：${data.message || response.status}`);
     }
     this.deviceAuthorization = {
+      scopes,
       deviceCode: data.device_code,
       userCode: data.user_code,
       verificationUri: data.verification_uri,
@@ -55,7 +58,7 @@ module.exports = {
     }
     const body = new URLSearchParams({
       client_id: this.config.twitchClientId,
-      scope: REQUIRED_SCOPES.join(' '),
+      scope: pending.scopes,
       device_code: pending.deviceCode,
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
     });

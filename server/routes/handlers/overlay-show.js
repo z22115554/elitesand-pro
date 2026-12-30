@@ -51,8 +51,12 @@ function buildSimulatedEvent(payload) {
   const count = Math.max(1, Math.min(100000, Math.floor(Number(src.count) || 1)));
   const base = { chatter_user_name: name, chatter_user_login: name.toLowerCase(), chatter_is_anonymous: false };
   switch (src.type) {
+    case 'follow': return { follow: { user_name: name } };
     case 'sub': return { notification: { ...base, notice_type: 'sub', sub: { sub_tier: '1000', is_prime: false } } };
-    case 'resub': return { notification: { ...base, notice_type: 'resub', resub: { cumulative_months: 6, sub_tier: '1000' } } };
+    case 'resub': return { notification: {
+      ...base, notice_type: 'resub', resub: { cumulative_months: Math.max(1, Math.min(1200, Math.floor(Number(src.months) || 6))), sub_tier: '1000' },
+      message: { text: typeof src.message === 'string' ? src.message.slice(0, 400) : '' },
+    } };
     case 'gift':
     case 'gift-anon': {
       const who = src.type === 'gift-anon' ? { chatter_user_name: 'AnAnonymousGifter', chatter_user_login: 'ananonymousgifter', chatter_is_anonymous: true } : base;
@@ -108,8 +112,15 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
     const kind = payload && payload.kind;
     if (kind !== 'postcard' && kind !== 'raid' && kind !== 'alert' && kind !== 'donation') { reply(ack, { ok: false, code: 'OVERLAY_TEST_INVALID', error: '不認得的演出類型' }); return; }
     let options = {};
-    if (kind === 'alert') options = { tier: payload.tier, variant: payload.variant, count: payload.count, name: typeof payload.name === 'string' ? payload.name : '' };
+    if (kind === 'alert') options = {
+      tier: payload.tier, variant: payload.variant, count: payload.count, name: typeof payload.name === 'string' ? payload.name : '',
+      eventType: payload.eventType, months: payload.months, message: typeof payload.message === 'string' ? payload.message.slice(0, 400) : '',
+    };
     if (kind === 'donation') options = donationInput(payload);
+    if (kind === 'alert' && typeof payload.designId === 'string' && payload.designId) {
+      options.designId = payload.designId.slice(0, 100);
+      options.amountText = typeof payload.amountText === 'string' ? payload.amountText.slice(0, 24) : '';
+    }
     if (service.status().hidden) { reply(ack, { ok: false, code: 'OVERLAY_TEST_HIDDEN', error: '緊急隱藏中，解除後才能試播' }); return; }
     const id = service.test(kind, options);
     if (!id) {
@@ -149,7 +160,7 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
       reply(ack, { ...service.handleRaid({ eventId, fromName: event.raid.from_broadcaster_user_name, viewers: event.raid.viewers }), simulated: true });
       return;
     }
-    const support = toSupportEvent(event.notification, eventId);
+    const support = event.follow ? { eventId, type: 'follow', name: event.follow.user_name } : toSupportEvent(event.notification, eventId);
     if (!support) { reply(ack, { ok: false, reason: 'ignored', simulated: true }); return; }
     reply(ack, { ...service.handleSupport(support), simulated: true });
   });

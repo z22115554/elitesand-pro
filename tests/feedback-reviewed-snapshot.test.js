@@ -62,12 +62,26 @@ test('submitting without an active preview asks to generate a new one, not to se
   assert.equal(a.sent.length, 0);
 });
 
+test('only confirmed images from the reviewed snapshot may be submitted', async () => {
+  const a = api(require('../server/services/feedback-report'));
+  const image = 'UklGRj4AAABXRUJQVlA4IDIAAADQAQCdASoEAAQAAUAmJaACdLoB+AADsAD+8JCj/4cp8OU+HKf8OU/9QZ8tD5aH63AAAA==';
+  const form = { schemaVersion: 2, type: 'obs', title: 'Sample image', description: 'Local feedback test',
+    actual: 'Sample result', steps: 'Pick a file', includeDiagnostics: false, attachments: [image] };
+  const preview = await a.request('preview', form);
+  assert.deepEqual(preview.data.attachments, [image]);
+  const payload = { previewId: preview.data.previewId, attachments: ['ignored'] };
+  assert.equal((await a.request('submit', payload)).code, 400);
+  assert.equal(a.sent.length, 0);
+  assert.equal((await a.request('submit', { ...payload, confirmImages: true })).code, 200);
+  assert.deepEqual(a.sent[0].report.attachments, [image]);
+});
+
 test('editing while the preview is in flight does not enable a stale submit', async () => {
   const src = source('public/js/app-feedback.js').replace(/\r/g, '');
   const dom = { previewBtn: {}, submitBtn: {}, previewPanel: { hidden: true } };
   let release, shown = 0;
   const gate = new Promise(resolve => { release = resolve; });
-  const ctx = { dom, readForm: () => ({}), collecting: false, canSubmit: false, previewSpoutDiagnostics: null,
+  const ctx = { dom, images: null, refreshButtons() {}, readForm: () => ({}), collecting: false, canSubmit: false, previewSpoutDiagnostics: null,
     previewPracticeDiagnostics: null, renderCollectingLabel() {}, showFormError() {},
     showPreview() { shown++; dom.previewPanel.hidden = false; },
     attachSpoutDiagnostics: async x => x,

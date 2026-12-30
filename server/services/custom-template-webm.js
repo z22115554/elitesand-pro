@@ -39,7 +39,7 @@ function field(elements, id, required = false) {
   return match;
 }
 
-function isSupportedTemplateWebm(bytes) {
+function isSupportedTemplateWebm(bytes, { maxSide = Infinity } = {}) {
   if (!Buffer.isBuffer(bytes) || !bytes.length) return false;
   let count = 0;
 
@@ -103,7 +103,8 @@ function isSupportedTemplateWebm(bytes) {
     const trackScale = field(track, 0x23314f);
     if (trackScale && decimal(trackScale) !== 1) return false;
     const video = children(field(track, 0xe0, true));
-    if (!uint(field(video, 0xb0, true)) || !uint(field(video, 0xba, true))) return false;
+    const width = uint(field(video, 0xb0, true)), height = uint(field(video, 0xba, true));
+    if (!width || !height || width > maxSide || height > maxSide) return false;
     const defaultField = field(track, 0x23e383);
     const frameDuration = defaultField ? uint(defaultField) : 0;
     let latestStart = -1;

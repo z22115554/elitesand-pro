@@ -50,7 +50,11 @@ const ppl = (n) => LX('ppl', n);
 const isLatinTitle = () => !/[぀-ヿ㐀-鿿가-힯]/.test(CFG.title);   // 英文標題：直書構圖改成整行轉 90 度
 
 // ---------- 句型（覆寫原本寫死中文的版本） ----------
-function nameLine() { return CFG.n ? LX('nameGift', P.name, CFG.n) : LX('nameSub', P.name); }
+function nameLine() {
+  if (window.alertCaption) return window.alertCaption;
+  if (window.alertEvent === 'follow') return P.name;
+  return CFG.n ? LX('nameGift', P.name, CFG.n) : LX('nameSub', P.name);
+}
 const raidLineL = () => LX('raidLine', P.name, CFG.n);
 const _setTierL = window.setTier;
 window.setTier = function (id, v) {

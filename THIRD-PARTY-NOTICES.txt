@@ -10,6 +10,15 @@ Copyright Node.js contributors. Node.js is distributed under the MIT license
 and includes separately licensed third-party components.
 License: https://github.com/nodejs/node/blob/main/LICENSE
 
+JS-Interpreter 6.0.2 and bundled Acorn
+----------------------------------------
+The optional alert code layer uses JS-Interpreter in a dedicated worker.
+Copyright 2013 Neil Fraser, Apache-2.0. Acorn copyright 2012 Marijn
+Haverbeke, MIT. Source https://github.com/aminmarashi/JS-Interpreter
+See public/vendor/js-interpreter.min.js.LICENSE.txt and the license texts
+public/vendor/licenses/js-interpreter-Apache-2.0.txt and
+public/vendor/licenses/js-interpreter-acorn-MIT.txt.
+
 yt-dlp
 ------
 The main yt-dlp project is dedicated under The Unlicense. The standalone

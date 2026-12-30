@@ -134,6 +134,7 @@
     const deviceLink = el('twitch-device-link');
     const deauthorize = el('twitch-deauthorize');
     applyRewardRuntimeStatus(data);
+    applyFollowRuntimeStatus(data);
     updateMainStatus();
     if (!data.configured) {
       if (statusText) statusText.textContent = t('twitch.runtime.notEnabled');
@@ -175,10 +176,35 @@
     }
   }
 
+  function applyFollowRuntimeStatus(data) {
+    const row = el('alert-show-follow-auth');
+    const label = el('alert-show-follow-status');
+    const button = el('alert-show-follow-authorize');
+    if (!row || !label || !button) return;
+    const needsAccess = !data.authorized || !data.followAuthorized;
+    const failed = data.connected && data.subscriptionState === 'ready' && !data.followSubscriptionReady;
+    const reconnecting = !data.connected && data.connectionState === 'reconnecting';
+    row.hidden = !!data.followSubscriptionReady && !data.deviceAuthorization;
+    button.hidden = !data.configured || (!needsAccess && !failed && !reconnecting && !data.deviceAuthorization);
+    if (row.hidden) label.textContent = '';
+    else if (!data.configured) label.textContent = t('twitch.runtime.clientIdMissing');
+    else if (data.deviceAuthorization) label.textContent = t('twitch.runtime.enterCode', { code: data.deviceAuthorization.userCode });
+    else if (reconnecting) label.textContent = t('alertShow.followOffline');
+    else if (needsAccess) label.textContent = t('alertShow.followPermission');
+    else if (failed) label.textContent = t('alertShow.followUnavailable');
+    else label.textContent = t('twitch.connecting');
+  }
+
   function renderRuntimeStatusError(message) {
     const statusText = el('twitch-status');
     if (statusText) statusText.textContent = t('twitch.runtime.readFailed', { message: localizeRuntimeError(message) });
     setStatusChip('twitch-status-connection', t('twitch.runtime.statusReadFailed'), 'off');
+    const follow = el('alert-show-follow-auth');
+    if (follow) {
+      follow.hidden = false;
+      el('alert-show-follow-status').textContent = t('twitch.runtime.statusReadFailed');
+      el('alert-show-follow-authorize').hidden = true;
+    }
   }
 
   async function refreshStatus({ supersedePending = false } = {}) {
@@ -1576,6 +1602,7 @@
         const data = await response.json();
         if (!response.ok || !data.verificationUri || !data.userCode) throw new Error(data.error || '無法開始 Twitch 授權');
         if (el('twitch-device-link')) { el('twitch-device-link').href = data.verificationUri; el('twitch-device-link').hidden = false; }
+        applyFollowRuntimeStatus({ ...lastRuntimeStatus, configured: true, deviceAuthorization: data });
         if (authWindow) { authWindow.location.replace(data.verificationUri); showStatus(t('twitch.auth.opened'), 'info'); }
         else {
           // Electron 殼會拒絕空白彈窗（authWindow 為 null）；直接開驗證頁，殼會用系統瀏覽器外開。
@@ -1604,6 +1631,11 @@
       finally { button.disabled = false; }
     });
     el('twitch-reward-reauthorize')?.addEventListener('click', () => el('twitch-connect')?.click());
+    el('alert-show-follow-authorize')?.addEventListener('click', () => {
+      const deviceLink = el('twitch-device-link');
+      if (deviceLink && !deviceLink.hidden) deviceLink.click();
+      else connect?.click();
+    });
   }
 
   const requestRowSource = new WeakMap();

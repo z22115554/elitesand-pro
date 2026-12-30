@@ -16,9 +16,10 @@ function createFeedbackPreviewStore({ newId, now = Date.now, ttlMs = 15 * 60 * 1
     const timer = setTimeout(() => remove(id), ttlMs);
     timer.unref?.();
     // Keep only fields used by the relay (the free-text draft title is not sent).
-    const { schemaVersion, type, locale, appVersion, issueTitle, issueBody, issueLabels } = report;
+    const { schemaVersion, type, locale, appVersion, issueTitle, issueBody, issueLabels, attachments } = report;
     entries.set(id, { client, expiresAt: now() + ttlMs, timer,
-      report: { schemaVersion, type, locale, appVersion, issueTitle, issueBody, issueLabels: [...issueLabels] } });
+      report: { schemaVersion, type, locale, appVersion, issueTitle, issueBody, issueLabels: [...issueLabels],
+        ...(attachments ? { attachments: Object.freeze([...attachments]) } : {}) } });
     return id;
   }
   function get(client, id) {

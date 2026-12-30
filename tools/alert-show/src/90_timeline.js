@@ -46,6 +46,22 @@ window.draw = function (t) {
   if (P.bg === '1') { lctx.clearRect(0, 0, W, H); lctx.drawImage(cv, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; drawBackdrop(g); g.drawImage(lay, 0, 0); }
   if (P.dither !== '0') dither(t);
 };
+// Keep per-template art scoped to draw(). Global character updates can still arrive between frames.
+window.prepareAlertPortrait = function (img, mascot) {
+  const state = () => [GIRL, GIRL_SIL, GIRL_BW, GIRL_INV, GIRL_CY, GIRL_GD, xg10_defGirl, MASCOT, MASCOT_SIL, MASCOT_FLIP];
+  const use = v => { [GIRL, GIRL_SIL, GIRL_BW, GIRL_INV, GIRL_CY, GIRL_GD, xg10_defGirl, MASCOT, MASCOT_SIL, MASCOT_FLIP] = v; };
+  const original = state();
+  let custom;
+  try {
+    if (img) window.setGirl(img);
+    if (mascot) window.setMascot(mascot);
+    custom = state();
+  } finally { use(original); }
+  return t => {
+    const current = state();
+    try { use(custom); window.draw(t); custom[9] = MASCOT_FLIP; } finally { use(current); }
+  };
+};
 window.setGirl = function (gi) {
   GIRL = trimmed(gi); GIRL_SIL = GIRL;
   GIRL_BW = variant(GIRL, (L) => (L > 0.52 ? 255 : 0));

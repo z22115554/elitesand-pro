@@ -145,7 +145,7 @@ function vSpeech(ctx, t) {
     for (let i = 0; i < 3; i++) { const a = -2.0 + i * 0.35, r0 = 190, r1 = 190 + 60 * eo(ek); ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * r0, hy - 40 + Math.sin(a) * r0); ctx.lineTo(hx + Math.cos(a) * r1, hy - 40 + Math.sin(a) * r1); ctx.stroke(); } ctx.restore(); }
   const bk = lin(t, 0.38, 0.58), bo = lin(t, D - 0.62, D - 0.42);
   if (bk > 0 && bo < 1) {
-    const txt = CFG.n ? LX('speechGift', P.name, CFG.n) : LX('speechSub', P.name), f = "900 52px 'Noto Sans TC'";
+    const txt = window.alertCaption || (window.alertEvent === 'follow' ? P.name + ' · ' + CFG.title : CFG.n ? LX('speechGift', P.name, CFG.n) : LX('speechSub', P.name)), f = "900 52px 'Noto Sans TC'";
     const bw = Math.max(420, textBox(ctx, [[txt, f]], 0, 0, 50)), bh = 150, bxc = Math.min(hx - 260 - bw / 2, W - 60 - bw / 2), byc = hy - 230;
     const bs = eback(bk, 1.8) * (1 - ei(bo));
     ctx.save(); ctx.translate(hx - 170, hy - 140); ctx.scale(bs, bs); ctx.translate(-(hx - 170), -(hy - 140));

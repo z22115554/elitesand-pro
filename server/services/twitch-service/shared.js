@@ -32,6 +32,8 @@ const OAUTH_REVOKE = 'https://id.twitch.tv/oauth2/revoke';
 const HELIX = 'https://api.twitch.tv/helix';
 const EVENTSUB_WS = 'wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30';
 const REQUIRED_SCOPES = Object.freeze(['user:read:chat', 'user:write:chat', 'channel:manage:redemptions']);
+// 只有使用者開啟追隨演出後的連接才加選，舊授權不會被列為缺少必要權限。
+const FOLLOW_SCOPE = 'moderator:read:followers';
 
 async function fetchOAuth(url, options = {}) {
   const controller = new AbortController();
@@ -66,7 +68,11 @@ function toSupportEvent(event, messageId) {
   const name = anonymous ? '' : String(event.chatter_user_name || event.chatter_user_login || '');
   switch (event.notice_type) {
     case 'sub': return { eventId, type: 'sub', name, count: 1 };
-    case 'resub': return { eventId, type: 'resub', name, count: 1 };
+    case 'resub': return {
+      eventId, type: 'resub', name, count: 1,
+      months: Number(event.resub?.cumulative_months) || 0,
+      message: !anonymous && typeof event.message?.text === 'string' ? event.message.text : '',
+    };
     case 'community_sub_gift': return { eventId, type: 'gift', name, count: Math.max(1, Math.floor(Number(event.community_sub_gift && event.community_sub_gift.total) || 1)) };
     case 'sub_gift':
       if (event.sub_gift && event.sub_gift.community_gift_id) return null;
@@ -188,6 +194,7 @@ module.exports = {
   HELIX,
   EVENTSUB_WS,
   REQUIRED_SCOPES,
+  FOLLOW_SCOPE,
   fetchOAuth,
   toSupportEvent,
   REDEMPTION_SCOPE,

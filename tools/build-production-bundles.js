@@ -35,6 +35,7 @@ const SERVER_REQUIRED_PUBLIC_JS = [
   'i18n.js', // 平安夜的 Twitch 獎勵名稱使用面板語系
   'audio-viz-settings.js', // server/routes/handlers/lyrics.js 共用音波背景設定的清理
   'custom-template-schema.js', // server/services/custom-template-*.js 共用客製模板 manifest／設定宣告的驗證
+  'alert-design.js', // 通知模板庫與 /alert-show/stage.html 共用模板格式
   'playback-sequence.js', // server/state/app-state.js、handlers/playback.js 共用尾奏收尾秒數驗證
   'setlist-style-schema.js',
   'song-key-format.js', // server 端（歌單、Twitch !調性）與面板共用調名推導

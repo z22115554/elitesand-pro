@@ -138,6 +138,7 @@ const lyricsUpload = multer({
 router.use(require('./api/system'));
 router.use(require('./api/display-assets'));
 router.use(require('./api/alert-show-assets'));
+router.use('/alert-designs', require('./api/alert-designs'));
 router.use(require('./api/fonts'));
 router.use(require('./api/separation'));
 router.use(require('./api/audio-restore'));

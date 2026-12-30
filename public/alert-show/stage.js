@@ -15,6 +15,13 @@
   var audio = null;
   var current = null; // { id, token }
   var token = 0;
+  var designPlayer = null;
+
+  function clearDesign() {
+    if (designPlayer) designPlayer.stop();
+    designPlayer = null;
+    window.alertEvent = '';
+  }
 
   function post(type, extra) {
     if (window.parent === window) return;
@@ -198,6 +205,7 @@
   function stop(reason) {
     token += 1;
     setTitle('');
+    clearDesign();
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (audio) { try { audio.pause(); } catch (_) { /* 已經停了 */ } audio = null; }
     stopHoldAudio();
@@ -255,14 +263,24 @@
     // 換角色圖是非同步的：等最近一次換圖完成再開演，不會演到一半才換臉。
     window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '') + titleOverride); }).then(function () {
       if (mine !== token) return;
+      window.alertEvent = message.eventType || '';
+      if (message.design && window.AlertDesignPlayer) {
+        designPlayer = window.AlertDesignPlayer.create(Object.assign({}, message, { name: name, volume: volume }),
+          canvas, sfxBase(tier, variant) + '.ogg');
+        if (designPlayer.title) titleOverride = designPlayer.title;
+        return designPlayer.prepare();
+      }
+    }).then(function () {
+      if (mine !== token) return;
       P.n = donation ? 1 : count;
       P.bg = "0";
       setTitle(titleOverride);
       window.setTier(tier, variant);
       window.setLang(lang);
       if (don) window.setDonation(don); else window.setName(name);
-      var duration = Number(window.DUR) || 4;
-      var sound = volume > 0 && !message.muted;
+      var nativeDuration = Number(window.DUR) || 4;
+      var duration = designPlayer ? designPlayer.duration : nativeDuration;
+      var sound = !designPlayer && volume > 0 && !message.muted;
       var plan = sound ? holdPlan(list[variant], duration) : null;
       var ctx = plan ? getAudioContext() : null;
       var base = sfxBase(tier, variant);
@@ -278,6 +296,11 @@
         var worst = 0;
         var lastNow = t0;
         post('started', { id: current.id, tier: tier, variant: variant, duration: duration });
+        if (designPlayer && Number.isFinite(message.frameAt)) {
+          designPlayer.frame(Math.max(0, Math.min(duration - 0.001, message.frameAt)), nativeDuration);
+          post('frame', { id: current.id });
+          return;
+        }
         var loop = function (now) {
           if (mine !== token) return;
           var t = Math.max(0, (now - t0) / 1000);
@@ -287,6 +310,7 @@
           frames += 1;
           if (t >= duration) {
             raf = 0;
+            clearDesign();
             clearCanvas();
             var done = current;
             current = null;
@@ -302,13 +326,17 @@
             post('ended', { id: done ? done.id : '', reason: 'finished', perf: window.__alertStagePerf });
             return;
           }
-          window.draw(t);
+          if (designPlayer) {
+            try { designPlayer.frame(t, nativeDuration); }
+            catch (_) { post('error', { id: current.id, error: 'DESIGN' }); stop('error'); return; }
+          } else window.draw(t);
           raf = requestAnimationFrame(loop);
         };
         raf = requestAnimationFrame(loop);
       });
     }).catch(function (err) {
       if (mine !== token) return;
+      clearDesign();
       clearCanvas();
       post('error', { id: current ? current.id : '', error: String((err && err.message) || err) });
       current = null;
@@ -372,6 +400,9 @@
     var message = event.data;
     if (!message || typeof message !== 'object' || message.target !== 'alert-show-stage') return;
     if (message.type === 'play') { applyFace(message.face); play(message); }
+    else if (message.type === 'layout' && designPlayer && current && message.id === current.id) {
+      designPlayer.reposition(message.key, message.box, message.frameAt);
+    }
     else if (message.type === 'stop') stop('stopped');
     else if (message.type === 'face') applyFace(message.face);
     else if (message.type === 'character') applyCharacter(message.character);

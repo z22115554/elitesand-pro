@@ -10,7 +10,7 @@
  * 三個刻意的決定：
  * 1. **報告內文固定繁體中文**，不跟著介面語言跑；使用者當下的語言另存 locale 欄位。
  *    五語都翻的話維護者會收到看不懂的 issue。
- * 2. **只有文字**。診斷 ZIP 維持「使用者自己下載、需要時才附」，這個模組不碰附件。
+ * 2. 圖片只收面板重編碼的靜態 WebP。診斷 ZIP 不會自動附加。
  * 3. **驗證在這裡也做一次**，即使前端已經擋過；中繼端還會再做第三次。前端驗證只是體驗。
  */
 
@@ -21,6 +21,7 @@ const { redactDiagnosticText, redactValue } = require('../utils/redaction');
 const { tailFile, findRecentLogs, formatEvidenceDuration } = require('./diagnostic-bundle');
 const { LYRIC_TEMPLATES } = require('./telemetry-fields');
 const { SETLIST_LAYOUTS } = require('../state/app-state');
+const { validScreenshots } = require('./feedback-images');
 
 const SCHEMA_VERSION = 1;
 
@@ -332,7 +333,10 @@ function validateReport(input) {
   const errors = [];
 
   const schemaVersion = Number(source.schemaVersion);
-  if (schemaVersion !== SCHEMA_VERSION) errors.push({ field: 'schemaVersion', code: 'UNSUPPORTED_SCHEMA' });
+  if (schemaVersion !== SCHEMA_VERSION && schemaVersion !== 2) errors.push({ field: 'schemaVersion', code: 'UNSUPPORTED_SCHEMA' });
+  if (schemaVersion === 2 ? !validScreenshots(source.attachments) : source.attachments !== undefined) {
+    errors.push({ field: 'attachments', code: 'INVALID_IMAGES' });
+  }
 
   const type = asText(source.type);
   if (!REPORT_TYPES[type]) errors.push({ field: 'type', code: 'INVALID_TYPE' });
@@ -366,7 +370,8 @@ function validateReport(input) {
     ok: errors.length === 0,
     errors,
     value: {
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion,
+      ...(schemaVersion === 2 && !errors.length ? { attachments: [...source.attachments] } : {}),
       type,
       title,
       description,
@@ -679,7 +684,8 @@ function buildReport(input, options = {}) {
   return {
     ok: true,
     report: {
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: value.schemaVersion,
+      ...(value.attachments ? { attachments: value.attachments } : {}),
       type: value.type,
       title: value.title,
       locale: value.locale,

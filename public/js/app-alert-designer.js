@@ -1,0 +1,1009 @@
+/* 自訂通知。草稿只傳給自己的預覽舞台；OBS 試播只傳已儲存的模板識別碼。 */
+(function () {
+  'use strict';
+  const open = document.getElementById('alert-design-open');
+  const D = window.AlertDesign;
+  if (!open || !D) return;
+  const t = key => I18n.t(key.includes('.') ? key : 'alertDesign.' + key);
+  const eventLabels = { sub: 'alertShow.simSub', resub: 'alertShow.simResub', gift: 'alertShow.simGift', follow: 'alertShow.simFollow', raid: 'alertShow.simRaid', donation: 'donation' };
+  const parts = ['faceBox', 'titleBox', 'lineBox'];
+  const images = 'image/png,image/jpeg,image/gif,image/webp';
+  const dialog = document.createElement('dialog');
+  dialog.id = 'alert-designer';
+  dialog.setAttribute('aria-labelledby', 'ad-title');
+  dialog.setAttribute('data-i18n-skip', '');
+  document.body.appendChild(dialog);
+  const el = id => dialog.querySelector('#ad-' + id);
+  const point = key => typeof key === 'number' ? design.layers[key] : design[key];
+  const isCard = () => design.variant === 0 && ['sub', 'g1'].includes(design.tier);
+  const entries = () => [...(isCard() && design.base.visible ? parts : []), 'base'];
+  let data, catalog, design, itemId, selected, tab, settings;
+  let dirty = false, ready = false, playing = false, busy = false, msgId = '', timer, raf;
+  let playhead = 1.5, bg = 'grid', customBg = '#38535c', drag, start, warning;
+  const sample = { name: 'Mika', months: 6, count: 5, viewers: 23, amount: 'NT$ 500', message: '' };
+  const root = '/api/alert-designs';
+  const text = (parent, tag, value, cls) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (value != null) n.textContent = value;
+    parent.appendChild(n);
+    return n;
+  };
+  function button(parent, key, click, primary = false) {
+    const b = text(parent, 'button', t(key), 'btn btn-sm' + (primary ? ' btn-primary' : ' btn-ghost'));
+    b.type = 'button';
+    b.dataset.action = key;
+    b.addEventListener('click', click);
+    return b;
+  }
+  function input(parent, type, value, label) {
+    const n = text(parent, 'input', null, 'input');
+    n.type = type;
+    n.value = value;
+    n.setAttribute('aria-label', label);
+    return n;
+  }
+  function options(select, choices, value) {
+    select.replaceChildren();
+    for (const [id, label] of choices) select.add(new Option(label, id));
+    select.value = value;
+  }
+  function row(parent, key) {
+    const label = text(parent, 'label', '', 'ad-row');
+    text(label, 'span', t(key));
+    return label;
+  }
+  function status(s, error = false) {
+    if (!el('status')) return;
+    el('status').textContent = s;
+    el('status').classList.toggle('ad-error', error);
+  }
+  function ask(key) {
+    return new Promise(resolve => {
+      const d = text(dialog, 'dialog', null, 'ad-confirm');
+      text(d, 'h3', t(key));
+      const r = text(d, 'div', '', 'ad-row');
+      button(r, 'common.close', () => d.close());
+      button(r, 'common.confirm', () => d.close('yes'), true);
+      d.addEventListener('cancel', event => event.stopPropagation());
+      d.onclose = () => { d.remove(); resolve(d.returnValue === 'yes'); };
+      d.showModal();
+    });
+  }
+  async function request(url, method = 'GET', body, binary) {
+    const form = body instanceof FormData;
+    const opts = { method, cache: 'no-store', headers: {} };
+    if (form) opts.body = body;
+    else if (body) {
+      opts.body = JSON.stringify(body);
+      opts.headers['Content-Type'] = 'application/json';
+    }
+    const r = await PinAuth.fetchWithPin(root + url, opts);
+    if (r.ok && binary) return r.blob();
+    const result = await r.json();
+    if (!r.ok) throw new Error(result.code || 'ERROR');
+    return result;
+  }
+  async function work(fn) {
+    if (busy) return;
+    busy = true;
+    el('editor').inert = true;
+    status(t('working'));
+    try { await fn(); }
+    catch (err) {
+      const key = err.message === 'LIMIT_EXCEEDED' ? 'full' :
+        ['BAD_ASSET','BAD_PACKAGE','INVALID_DESIGN','MISSING_ASSET'].includes(err.message) ? 'fileError' : 'error';
+      status(t(key), true);
+    } finally {
+      busy = false;
+      el('editor').inert = false;
+      if (!design) {
+        el('editor').querySelectorAll('input, select, button:not([data-action="common.close"])').forEach(control => { control.disabled = true; });
+      }
+      el('foot-actions').inert = !design;
+    }
+  }
+  function choose(accept, fn) {
+    const file = document.createElement('input');
+    file.type = 'file';
+    file.accept = accept;
+    file.onchange = () => {
+      if (!file.files[0] || !dialog.open) return;
+      const body = new FormData();
+      body.append('file', file.files[0]);
+      work(() => fn(body));
+    };
+    file.click();
+  }
+  function upload(accept, callback) {
+    choose(accept, async body => {
+      const file = await request('/asset', 'POST', body);
+      data = await request('');
+      const ext = file.asset.split('.').pop();
+      if (!accept.split(',').some(kind => kind === '.' + ext || kind.endsWith('/' + (ext === 'jpg' ? 'jpeg' : ext)))) {
+        throw new Error('BAD_ASSET');
+      }
+      callback(file);
+    });
+  }
+  function templateName(v) {
+    const key = (v.tier[0] === 'd' ? 'donation.v.' : 'alertShow.v.') + v.tier + '.' + v.index;
+    const val = t(key);
+    const name = val === key ? v.name : val;
+    return (['r', 'g', 'd'].includes(v.tier[0]) ? v.tier.toUpperCase() + ' · ' : '') + name;
+  }
+  function defaultDesign(event, template) {
+    const v = template || D.choices(event, catalog)[0];
+    return D.normalize({ version: 1, event, variant: v.index, tier: v.tier, duration: v.dur, layers: [] }, catalog);
+  }
+  function load(item, event = 'sub') {
+    itemId = item?.id || '';
+    design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
+    playhead = Math.min(design.duration * 0.53, 3);
+    selected = 'base';
+    tab = 'style';
+    dirty = false;
+    el('name').value = item?.name || (t(eventLabels[design.event]) + ' · ' + templateName(D.choices(design.event, catalog)[0]));
+    refresh();
+  }
+  function loadActive(event) {
+    load(data.items.find(i => i.id === data.active[event]), event);
+  }
+  function showState() {
+    const current = itemId && data.active[design.event] === itemId;
+    el('unbind').hidden = !data.active[design.event];
+    el('trial').disabled = el('export').disabled = !itemId || dirty;
+    el('trial').title = el('export').title = dirty || !itemId ? t('needsSave') : '';
+    el('delete').disabled = !itemId;
+    el('copy').disabled = !itemId;
+    el('badge').textContent = dirty ? t('dirty') : current ? t('active') : '';
+    status(t(current ? 'activeEdit' : 'applyHint'));
+  }
+  function save(apply, copy) {
+    const name = el('name').value.trim();
+    if (!name) { el('name').focus(); return; }
+    if (!design.base.visible && !design.layers.some(l => l.visible) && !design.code.enabled && !design.sound.enabled) {
+      status(t('blank'), true);
+      return;
+    }
+    work(async () => {
+      const id = copy ? '' : itemId;
+      data = await request('', 'POST', {
+        ...(id ? { id } : {}), name: copy ? name.slice(0, 73) + ' (2)' : name,
+        design: D.normalize(design, catalog), apply,
+      });
+      itemId = data.item.id;
+      design = data.item.design;
+      el('name').value = data.item.name;
+      dirty = false;
+      refresh();
+      status(t(apply ? 'active' : 'saved') + ' · ' + data.item.name);
+    });
+  }
+  function setDirty() {
+    dirty = true;
+    showState();
+  }
+  function post(command) {
+    if (ready && dialog.open) el('frame').contentWindow.postMessage({ ...command, target: 'alert-show-stage' }, location.origin);
+  }
+  function testValues() {
+    return {
+      name: sample.name, n: design.event === 'raid' ? sample.viewers : design.event === 'gift' ? sample.count : 0,
+      months: design.event === 'resub' ? sample.months : 0,
+      message: ['resub', 'donation'].includes(design.event) ? sample.message : '',
+      amountText: design.event === 'donation' ? sample.amount : '',
+    };
+  }
+  function trial() {
+    if (!itemId || dirty) return;
+    const values = testValues();
+    SocketClient.sendWithCallback('overlay-show:test', {
+      kind: 'alert', designId: itemId, ...values, count: values.n,
+    }, result => {
+      if (!dialog.open) return;
+      status(t(result?.ok ? 'alertShow.obsTestSent' : result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed'), !result?.ok);
+    });
+  }
+  function cancelPreview() {
+    clearTimeout(timer);
+    cancelAnimationFrame(raf);
+    raf = 0;
+    msgId = '';
+    playing = false;
+  }
+  function preview(play = false) {
+    cancelPreview();
+    if (!design || !dialog.open) return;
+    playing = play;
+    el('play').textContent = t(play ? 'stop' : 'play');
+    el('surface').classList.toggle('is-playing', play);
+    if (!ready) return;
+    warning = false;
+    msgId = 'edit-' + performance.now();
+    if (play) { playhead = 0; updateTime(); }
+    const lang = I18n.current();
+    post({
+      type: 'play', id: msgId, lang, tier: design.tier, variant: design.variant, eventType: design.event,
+      titleOverride: design.event === 'follow' ? t('alertShow.followTitle') : '',
+      design, ...testValues(), volume: (settings?.alerts?.volume ?? 70) / 100,
+      ...(play ? {} : { frameAt: playhead, muted: true }),
+    });
+  }
+  function updateTime() {
+    el('seek').max = design.duration;
+    el('seek').value = playhead;
+    el('clock').textContent = playhead.toFixed(2) + ' / ' + design.duration.toFixed(2) + ' s';
+    el('tracks').style.setProperty('--cursor', (playhead / design.duration * 100) + '%');
+  }
+  function tick(now) {
+    if (!playing) return;
+    playhead = Math.min(design.duration, Math.max(0, (now - start) / 1000));
+    updateTime();
+    if (playhead < design.duration) raf = requestAnimationFrame(tick);
+  }
+  window.addEventListener('message', e => {
+    if (!dialog.open || e.origin !== location.origin || e.source !== el('frame').contentWindow || e.data?.source !== 'alert-show-stage') return;
+    const m = e.data;
+    if (m.type === 'ready') {
+      ready = true;
+      if (settings?.alerts?.character) post({ type: 'character', character: settings.alerts.character });
+      preview();
+      return;
+    }
+    if (!msgId || m.id !== msgId) return;
+    if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
+    if (m.type === 'ended' && playing && m.reason === 'finished') {
+      playhead = Math.min(3, design.duration * 0.53);
+      updateTime();
+      preview();
+    }
+    if (m.type === 'error' || m.type === 'design-warning') {
+      warning = true;
+      status(t(['CSS', 'HTML', 'SCRIPT'].includes(m.error) ? 'codeError' : 'loadError'), true);
+    } else if (m.type === 'frame' && !warning && el('status').classList.contains('ad-error')) showState();
+  });
+  function schedule() {
+    cancelPreview();
+    timer = setTimeout(() => preview(), 85);
+  }
+  function renderSelectors() {
+    el('event').value = design.event;
+    options(el('library'), [['', t('new')], ...data.items.filter(i => i.design.event === design.event)
+      .map(i => [i.id, (data.active[design.event] === i.id ? t('current') + ' · ' : '') + i.name])], itemId);
+    const presets = D.choices(design.event, catalog);
+    options(el('preset'), [['blank', t('newBlank')], ...presets.map(v => [v.tier + ':' + v.index, templateName(v)])],
+      !design.base.visible ? 'blank' : design.tier + ':' + design.variant);
+    el('duration').value = design.duration;
+  }
+  function layerLabel(key) {
+    const l = point(key);
+    if (key === 'base') return t('base');
+    if (typeof key !== 'number') return t(key);
+    return l.type === 'text' ? l.text.slice(0, 32) || t('text') : t(l.type) + ' ' + (key + 1);
+  }
+  function select(key) {
+    selected = key;
+    if (tab !== 'motion') tab = 'style';
+    renderLayers();
+    inspector();
+  }
+  function listKeys() {
+    return [...design.layers.keys()].reverse().concat(entries());
+  }
+  function renderLayers() {
+    const list = el('layers');
+    list.replaceChildren();
+    for (const key of listKeys()) {
+      const l = point(key);
+      const r = text(list, 'div', '', 'ad-layer' + (selected === key ? ' chosen' : '') + (parts.includes(key) ? ' ad-part' : ''));
+      const name = text(r, 'button', layerLabel(key), 'ad-layer-label');
+      name.type = 'button';
+      name.title = name.textContent;
+      name.onclick = () => select(key);
+      const toggle = text(r, 'button', l.visible ? '−' : '+', 'ad-icon');
+      toggle.type = 'button';
+      toggle.title = (l.visible ? t('hide') : t('visible')) + ' · ' + name.textContent;
+      toggle.setAttribute('aria-label', toggle.title);
+      toggle.onclick = () => {
+        l.visible = !l.visible;
+        if (!design.base.visible && parts.includes(selected)) selected = 'base';
+        changed(true);
+      };
+      r.classList.toggle('off', !l.visible);
+    }
+    const editable = typeof selected === 'number';
+    for (const id of ['front','back','clone','remove']) el(id).disabled = !editable;
+    if (editable) {
+      el('front').disabled = selected >= design.layers.length - 1;
+      el('back').disabled = selected <= 0;
+    }
+    bounds();
+    tracks();
+  }
+  function changed(full = false) {
+    setDirty();
+    playhead = Math.min(playhead, design.duration - 0.01);
+    if (full) { renderSelectors(); renderLayers(); inspector(); }
+    else { bounds(); tracks(); }
+    schedule();
+  }
+  function refresh() {
+    renderSelectors();
+    renderLayers();
+    inspector();
+    showState();
+    preview();
+  }
+  function add(l) {
+    if (design.layers.length >= 20) return status(t('limit'), true);
+    selected = design.layers.push(D.layer(l, design.duration)) - 1;
+    tab = 'style';
+    changed(true);
+  }
+  function move(step) {
+    const a = design.layers;
+    const target = selected + step;
+    if (!a[target]) return;
+    [a[selected], a[target]] = [a[target], a[selected]];
+    selected = target;
+    changed(true);
+  }
+
+  // Preview coordinates stay independent of monitor DPI and the iframe's responsive size.
+  function boxOf(key) {
+    const p = point(key);
+    if (!parts.includes(key)) return p;
+    const b = design.base;
+    const scale = design.tier === 'g1' ? 1.15 : 1;
+    const def = defaultDesign(design.event)[key];
+    const dx = (p.x + (scale - 1) * (def.x - 60) - 960) * b.w / 1920;
+    const dy = (p.y + (scale - 1) * (def.y - 860) - 540) * b.h / 1080;
+    const r = b.angle * Math.PI / 180;
+    return {
+      x: b.x + dx * Math.cos(r) - dy * Math.sin(r), y: b.y + dy * Math.cos(r) + dx * Math.sin(r),
+      w: p.w * scale * b.w / 1920, h: p.h * scale * b.h / 1080, angle: p.angle + b.angle,
+      visible: p.visible && b.visible,
+    };
+  }
+  function bounds() {
+    const box = boxOf(selected);
+    const border = el('selection');
+    border.hidden = !box.visible || selected === 'base' && box.w === 1920 && box.h === 1080 && box.x === 960 && box.y === 540;
+    Object.assign(border.style, {
+      width: box.w / 19.2 + '%', height: box.h / 10.8 + '%', left: box.x / 19.2 + '%', top: box.y / 10.8 + '%',
+      transform: 'translate(-50%,-50%) rotate(' + box.angle + 'deg)',
+    });
+  }
+  function onPointer(event) {
+    if (playing || event.button !== 0 || !design) return;
+    const r = el('surface').getBoundingClientRect();
+    const x = (event.clientX - r.left) * 1920 / r.width, y = (event.clientY - r.top) * 1080 / r.height;
+    const sizing = event.target === el('resize');
+    if (!sizing) {
+      const found = listKeys().find(key => {
+        const b = boxOf(key);
+        const a = -b.angle * Math.PI / 180, dx = x - b.x, dy = y - b.y;
+        return b.visible && Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= b.w / 2 &&
+          Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2;
+      });
+      if (found == null) return;
+      select(found);
+    }
+    drag = { r, x: event.clientX, y: event.clientY, initial: { ...point(selected) }, sizing };
+    el('surface').setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+  const bound = (v, min, max) => Math.max(min, Math.min(max, Math.round(v)));
+  function resizeBox(l, key, value, startBox = l) {
+    const w = key === 'w';
+    let next = bound(value, 12, w ? 3840 : 2160);
+    if (l.lock) {
+      const ratio = startBox.w / startBox.h;
+      if (w) { next = Math.min(next, 2160 * ratio); l.h = bound(next / ratio, 12, 2160); }
+      else { next = Math.min(next, 3840 / ratio); l.w = bound(next * ratio, 12, 3840); }
+    }
+    l[key] = Math.round(next);
+  }
+  function onMove(event) {
+    if (!drag) return;
+    const l = point(selected), v = drag.initial;
+    let dx = (event.clientX - drag.x) * 1920 / drag.r.width;
+    let dy = (event.clientY - drag.y) * 1080 / drag.r.height;
+    if (parts.includes(selected)) {
+      const b = design.base, a = -b.angle * Math.PI / 180;
+      const x = dx * Math.cos(a) - dy * Math.sin(a);
+      dy = (dx * Math.sin(a) + dy * Math.cos(a)) * 1080 / b.h;
+      dx = x * 1920 / b.w;
+    }
+    if (drag.sizing) {
+      const a = -l.angle * Math.PI / 180;
+      const w = dx * Math.cos(a) - dy * Math.sin(a), h = dx * Math.sin(a) + dy * Math.cos(a);
+      resizeBox(l, 'w', v.w + 2 * w, v);
+      if (!l.lock) resizeBox(l, 'h', v.h + 2 * h, v);
+    } else {
+      l.x = bound(v.x + dx, 0, 1920);
+      l.y = bound(v.y + dy, 0, 1080);
+      const sx = Math.abs(l.x - 960) < 14, sy = Math.abs(l.y - 540) < 14;
+      if (sx) l.x = 960;
+      if (sy) l.y = 540;
+      el('surface').classList.toggle('snapX', sx);
+      el('surface').classList.toggle('snapY', sy);
+    }
+    syncBoxes();
+    setDirty();
+    bounds();
+    if (!raf) raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (!drag || !msgId) return;
+      const { x, y, w, h } = point(selected);
+      post({ type: 'layout', id: msgId, key: selected, box: { x, y, w, h }, frameAt: playhead });
+    });
+  }
+  function endDrag() {
+    if (!drag) return;
+    drag = null;
+    el('surface').classList.remove('snapX', 'snapY');
+    preview();
+  }
+  function syncBoxes() {
+    for (const key of ['x','y','w','h']) {
+      const control = el('prop-' + key);
+      if (control) control.value = point(selected)[key];
+    }
+  }
+  function tracks() {
+    const container = el('tracks');
+    container.replaceChildren();
+    const keys = ['base'];
+    if (isCard() && design.base.visible) {
+      keys.push(...parts.filter(key => selected === key || design[key].delay || design[key].end ||
+        design[key].enter !== 'none' || design[key].exit !== 'none'));
+    }
+    keys.push(...design.layers.keys(), 'sound');
+    keys.forEach(key => {
+      const item = point(key);
+      const r = text(container, 'div', '', 'ad-track');
+      const isAudio = key === 'sound';
+      const chooseTrack = () => {
+        if (isAudio) { tab = 'audio'; inspector(); }
+        else { tab = 'motion'; select(key); }
+      };
+      const label = text(r, 'button', isAudio ? t('audio') : layerLabel(key));
+      label.type = 'button';
+      label.onclick = chooseTrack;
+      const lane = text(r, 'div', '', 'ad-lane');
+      const bar = text(lane, 'button', '', 'ad-bar');
+      bar.type = 'button';
+      bar.setAttribute('aria-label', label.textContent);
+      bar.classList.toggle('chosen', tab === 'audio' ? isAudio : selected === key);
+      bar.classList.toggle('off', isAudio ? !item.enabled : !item.visible);
+      const pct = time => Math.min(100, 100 * time / design.duration) + '%';
+      bar.style.left = pct(item.delay);
+      bar.style.right = item.end > item.delay ? (100 - parseFloat(pct(item.end))) + '%' : '0';
+      bar.title = item.delay + ' s – ' + (item.end || design.duration) + ' s';
+      lane.onclick = e => {
+        if (e.target === bar) { chooseTrack(); return; }
+        const rect = lane.getBoundingClientRect();
+        seek((e.clientX - rect.left) / rect.width * design.duration);
+      };
+      bar.onpointerdown = e => {
+        if (e.button !== 0) return;
+        const x = e.clientX, delay = item.delay, stop = item.end;
+        const rect = lane.getBoundingClientRect();
+        bar.setPointerCapture(e.pointerId);
+        let moved = false;
+        bar.onpointermove = next => {
+          if (Math.abs(next.clientX - x) < 2) return;
+          moved = true;
+          const max = design.duration - (stop > delay ? stop - delay : 0.05);
+          item.delay = +Math.max(0, Math.min(max, delay + (next.clientX - x) / rect.width * design.duration)).toFixed(2);
+          bar.style.left = pct(item.delay);
+          if (stop > delay) {
+            item.end = +(stop - delay + item.delay).toFixed(2);
+            bar.style.right = (100 - parseFloat(pct(item.end))) + '%';
+          }
+        };
+        bar.onlostpointercapture = () => {
+          bar.onpointermove = null;
+          if (moved) {
+            playhead = Math.min(design.duration - 0.01, item.delay + 0.5);
+            changed(true);
+          }
+        };
+      };
+    });
+    updateTime();
+  }
+  function seek(time) {
+    playhead = Math.max(0, Math.min(design.duration - 0.001, time));
+    updateTime();
+    preview();
+  }
+
+  function inspector() {
+    const pane = el('props');
+    const l = point(selected);
+    const isPart = parts.includes(selected);
+    pane.replaceChildren();
+    el('tabs').querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.action === tab);
+      b.setAttribute('aria-pressed', String(b.dataset.action === tab));
+    });
+    function heading(key) { text(pane, 'h4', t(key)); }
+    function note(key) { text(pane, 'p', t(key), 'ad-note'); }
+    function check(obj, key, title = key, full = false) {
+      const r = row(pane, title);
+      const n = input(r, 'checkbox', '', t(title));
+      n.checked = obj[key];
+      n.onchange = () => { obj[key] = n.checked; changed(full); };
+      return n;
+    }
+    function num(obj, key, min, max, step = 1, parent = pane, label = t(key), slide = true) {
+      const r = text(parent, 'div', '', 'ad-row ad-number');
+      const lab = text(r, 'label', label);
+      const range = slide && input(r, 'range', obj[key], label);
+      const n = input(r, 'number', obj[key], label);
+      n.id = 'ad-prop-' + key;
+      lab.htmlFor = n.id;
+      for (const field of [n, range].filter(Boolean)) {
+        Object.assign(field, { min, max, step });
+        field.oninput = () => {
+          if (field.value === '') return;
+          const v = Math.max(min, Math.min(max, +field.value));
+          if (key === 'w' || key === 'h') { resizeBox(obj, key, v); }
+          else obj[key] = v;
+          if (field === range) n.value = v;
+          else if (range) range.value = v;
+          if (key === 'w' || key === 'h') el('prop-' + (key === 'w' ? 'h' : 'w')).value = obj[key === 'w' ? 'h' : 'w'];
+          if (obj === sample) schedule(); else changed();
+        };
+        field.onchange = () => { n.value = obj[key]; };
+      }
+    }
+    function combo(obj, key, values, labels = values.map(t)) {
+      const select = text(row(pane, key), 'select', '', 'input');
+      options(select, values.map((id, i) => [id, labels[i]]), obj[key]);
+      select.onchange = () => { obj[key] = values[select.selectedIndex]; changed(); };
+    }
+    function color(key) {
+      const n = input(row(pane, key), 'color', l[key], t(key));
+      n.oninput = () => { l[key] = n.value; changed(); };
+    }
+    function stringField(obj, key, len, label = key, multi = false, vars = false) {
+      const r = text(pane, 'div', '', 'ad-field');
+      const lab = text(r, 'label', t(label));
+      const n = multi ? text(r, 'textarea', '', 'input') : input(r, 'text', '', t(label));
+      n.id = 'ad-prop-' + key;
+      n.value = obj[key];
+      n.maxLength = len;
+      lab.htmlFor = n.id;
+      if (vars) {
+        const hints = text(r, 'div', '', 'ad-vars');
+        hints.setAttribute('aria-label', t('vars'));
+        for (const variable of variables()) {
+          const b = button(hints, variable, () => {
+            const tag = '{' + variable + '}';
+            if (n.value.length - n.selectionEnd + n.selectionStart + tag.length > len) return;
+            n.setRangeText(tag, n.selectionStart, n.selectionEnd, 'end');
+            n.focus();
+            n.oninput();
+          });
+          b.title = '{' + variable + '}';
+        }
+      }
+      n.oninput = () => {
+        obj[key] = n.value;
+        if (obj === sample) return schedule();
+        if (key === 'text') renderLayers();
+        changed();
+      };
+      return n;
+    }
+    function assetControl(obj, key, title, accept, mediaKinds) {
+      const r = text(pane, 'div', '', 'ad-media');
+      button(r, title, () => upload(accept, file => {
+        obj[key] = file.asset;
+        if (key === 'asset' && obj !== design.sound) obj.type = file.kind;
+        changed(true);
+      }));
+      const stock = data.media.filter(m => mediaKinds.includes(m.kind));
+      if (stock.length) {
+        const select = text(r, 'select', '', 'input');
+        select.setAttribute('aria-label', t('media'));
+        options(select, [...(obj === l && l.type !== 'text' ? [] : [['', t('original')]]),
+          ...stock.map((m, i) => [m.asset, (i + 1) + ' · ' + m.asset.slice(-5).replace(/^.\./, '.') + ' · ' + formatSize(m.bytes)])], obj[key]);
+        select.onchange = () => {
+          obj[key] = select.value;
+          if (key === 'asset' && obj !== design.sound) obj.type = stock.find(f => f.asset === obj[key]).kind;
+          changed(true);
+        };
+      }
+      const formats = mediaKinds.includes('image') ? 'PNG / JPG / GIF / WebP' + (mediaKinds.includes('video') ? ' / WebM' : '') : accept.replaceAll(',', ' / ');
+      text(pane, 'p', formats + (mediaKinds.includes('font') ? ' · 4 MB' : ' · 12 MB'), 'ad-note');
+    }
+    function variables() {
+      return ['name', ...({ sub: [], follow: [], resub: ['months','message'], gift: ['count'], raid: ['viewers'], donation: ['amount','message'] })[design.event]];
+    }
+    function layout() {
+      heading('layout');
+      const matrix = text(pane, 'div', '', 'ad-matrix');
+      for (const [key, max, label] of [['x',1920,'X'],['y',1080,'Y'],['w',3840,t('width')],['h',2160,t('height')]]) {
+        num(l, key, ['w','h'].includes(key) ? 12 : 0, max, 1, matrix, label, false);
+      }
+      check(l, 'lock');
+      button(pane, 'center', () => { l.x = 960; l.y = 540; changed(true); });
+      num(l, 'angle', -180, 180);
+      num(l, 'opacity', 0, 100);
+    }
+
+    if (tab === 'motion') {
+      if (isPart) note('timingNote');
+      heading('timeline');
+      num(l, 'delay', 0, design.duration, 0.05);
+      num(l, 'end', 0, design.duration, 0.05);
+      note('durationHint');
+      combo(l, 'enter', D.effects);
+      combo(l, 'exit', D.effects);
+      num(l, 'speed', 0.2, 4, 0.1);
+      num(l, 'repeat', 1, 30);
+      check(l, 'loop');
+    } else if (tab === 'audio') {
+      const a = design.sound;
+      check(a, 'enabled', 'enableSound');
+      assetControl(a, 'asset', 'replace', '.mp3,.ogg,.wav', ['audio']);
+      num(a, 'volume', 0, 100);
+      note('audioHint');
+      num(a, 'delay', 0, design.duration, 0.05);
+      num(a, 'fadeIn', 0, 20, 0.1);
+      num(a, 'fadeOut', 0, 20, 0.1);
+    } else if (tab === 'sample') {
+      heading('local');
+      for (const key of variables()) {
+        if (['count', 'months', 'viewers'].includes(key)) num(sample, key, 1, 9999, 1, pane, t(key), false);
+        else stringField(sample, key, key === 'message' ? 140 : key === 'amount' ? 24 : 40, key, key === 'message');
+      }
+      button(pane, 'play', () => preview(true), true);
+    } else if (tab === 'code') {
+      const c = design.code;
+      button(pane, 'editSource', editSource);
+      check(c, 'enabled', 'customCode');
+      note('sandbox');
+      const r = text(pane, 'div', '', 'ad-row');
+      button(r, 'source', () => {
+        Object.assign(c, {
+          enabled: true, html: '<div class="note">{result}</div>',
+          css: '.note { position:absolute; top:12%; width:100%; text-align:center; font:bold 72px sans-serif; color:#ffda82; text-shadow:0 4px 10px #101018; animation:in .45s both; }\n@keyframes in { from { opacity:0; transform:translateY(-32px); } }',
+          js: 'return ' + JSON.stringify(t('sampleText').split('{name}')[0]) + ' + event.name + ' + JSON.stringify(t('sampleText').split('{name}')[1] || '') + ';',
+        });
+        changed(true);
+      });
+      button(r, 'common.reset', () => {
+        design.code = itemId ? { ...data.items.find(i => i.id === itemId).design.code } : defaultDesign(design.event).code;
+        changed(true);
+      });
+      note('syntax');
+      text(pane, 'code', variables().map(key => '{' + key + '}').join(' '), 'ad-help');
+      for (const key of ['html','css','js']) {
+        const f = stringField(c, key, key === 'js' ? 4000 : 8000, 'code', true);
+        f.previousSibling.textContent = key === 'js' ? 'JavaScript · ES5' : key.toUpperCase();
+        f.classList.add('ad-source');
+        f.spellcheck = false;
+      }
+    } else {
+      check(l, 'visible', 'visible', true);
+      if (selected === 'base' || selected === 'faceBox') assetControl(design, 'portrait', 'portrait', images, ['image']);
+      if (selected === 'base' && design.tier !== 'sub' && !isCard()) assetControl(design, 'mascot', 'mascot', images, ['image']);
+      if ((selected === 'base' && !(design.tier === 'sub' && design.variant === 4)) || selected === 'titleBox') {
+        stringField(design, 'title', 16, 'titleBox', false, true).placeholder = t('original');
+      }
+      if (selected === 'lineBox' || (selected === 'base' && (design.tier[0] === 'g' || design.tier === 'sub'))) {
+        stringField(design, 'caption', 160, 'caption', false, true).placeholder = t('original');
+      }
+      if (selected === 'titleBox' || selected === 'lineBox') {
+        button(pane, 'toText', () => {
+          if (design.layers.length >= 20) return status(t('limit'), true);
+          const headline = selected === 'titleBox';
+          const box = boxOf(selected);
+          const value = headline ? design.title || t(eventLabels[design.event]) : design.caption || '{name}';
+          l.visible = false;
+          add({ ...l, ...box, visible: true, type: 'text', text: value, size: Math.round(box.h * 0.8),
+            align: 'left', enter: headline ? 'zoom' : 'fade', exit: 'fade' });
+        });
+      }
+      if (l.type === 'text') {
+        stringField(l, 'text', 500, 'text', true, true);
+        combo(l, 'font', D.fonts, D.fonts);
+        assetControl(l, 'fontAsset', 'fontFile', '.woff2,.ttf', ['font']);
+        num(l, 'size', 8, 320);
+        combo(l, 'weight', [400,500,600,700,800,900], [400,500,600,700,800,900]);
+        color('color');
+        color('accent');
+        num(l, 'nameSize', 50, 200);
+        combo(l, 'align', ['left','center','right']);
+        check(l, 'wrap');
+        layout();
+        num(l, 'outline', 0, 30);
+        color('stroke');
+        num(l, 'shadow', 0, 60);
+        num(l, 'spacing', -10, 60, 0.5);
+        num(l, 'leading', 0.8, 2.5, 0.1);
+      } else {
+        if (l.type) assetControl(l, 'asset', 'replace', images + ',video/webm', ['image','video']);
+        layout();
+      }
+    }
+  }
+  // Edits are limited to a copy of the current template. Only the same event and known local files are accepted.
+  function editSource() {
+    const modal = text(dialog, 'dialog', '', 'ad-confirm ad-collection');
+    const header = text(modal, 'div', '', 'ad-row');
+    text(header, 'h3', t('editSource'));
+    button(header, 'common.close', () => modal.close());
+    const raw = text(modal, 'textarea', '', 'input ad-source');
+    raw.id = 'ad-json';
+    raw.setAttribute('aria-label', t('editSource'));
+    raw.value = JSON.stringify(design, null, 2);
+    raw.maxLength = 130000;
+    raw.spellcheck = false;
+    const actions = text(modal, 'div', '', 'ad-row');
+    button(actions, 'common.reset', () => { raw.value = JSON.stringify(design, null, 2); });
+    const error = text(actions, 'span', '', 'ad-error');
+    button(actions, 'useSource', () => {
+      try {
+        const parsed = D.normalize(JSON.parse(raw.value), catalog);
+        if (parsed.event !== design.event || !D.assets(parsed).every(asset => data.media.some(f => f.asset === asset))) {
+          throw new Error('INVALID_DESIGN');
+        }
+        design = parsed;
+        selected = 'base';
+        modal.close();
+        changed(true);
+      } catch (_) { error.textContent = t('invalidSource'); }
+    }, true);
+    modal.oncancel = e => e.stopPropagation();
+    modal.onclose = () => modal.remove();
+    modal.showModal();
+    raw.focus();
+  }
+  function formatSize(bytes) { return bytes < 1048576 ? Math.ceil(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB'; }
+  function library() {
+    const modal = text(dialog, 'dialog', '', 'ad-confirm ad-collection');
+    const header = text(modal, 'div', '', 'ad-row');
+    text(header, 'h3', t('media'));
+    button(header, 'common.close', () => modal.close());
+    const body = text(modal, 'div', '', 'ad-files');
+    for (const file of data.media) {
+      const card = text(body, 'div', '', 'ad-file');
+      if (file.kind === 'image' || file.kind === 'video') {
+        const media = text(card, file.kind === 'video' ? 'video' : 'img');
+        media.src = '/alert-show/media/' + file.asset;
+        media.muted = true;
+        media.preload = 'metadata';
+      } else text(card, 'strong', file.asset.split('.').pop().toUpperCase());
+      text(card, 'small', formatSize(file.bytes) + ' · ' + file.asset.slice(0, 7));
+      const bar = text(card, 'div', '', 'ad-row');
+      const label = file.kind === 'audio' ? 'audio' : file.kind === 'font' ? 'font' : 'add';
+      const btn = button(bar, label, () => {
+        modal.close();
+        if (file.kind === 'audio') {
+          design.sound.asset = file.asset;
+          design.sound.enabled = true;
+          tab = 'audio';
+          changed(true);
+        } else if (file.kind === 'font') {
+          point(selected).fontAsset = file.asset;
+          tab = 'style';
+          changed(true);
+        } else add({ type: file.kind, asset: file.asset, enter: 'zoom' });
+      });
+      btn.disabled = file.kind === 'font' && point(selected).type !== 'text';
+      if (!file.used && !D.assets(design).includes(file.asset)) {
+        button(bar, 'common.delete', async () => {
+          if (!await ask('removeAsset')) return;
+          modal.close();
+          work(async () => { data = await request('/asset/' + file.asset, 'DELETE'); inspector(); showState(); library(); });
+        });
+      }
+    }
+    button(modal, 'upload', () => {
+      modal.close();
+      upload(images + ',video/webm,.mp3,.ogg,.wav,.woff2,.ttf', () => { inspector(); showState(); library(); });
+    });
+    modal.oncancel = event => event.stopPropagation();
+    modal.onclose = () => modal.remove();
+    modal.showModal();
+  }
+
+  function build() {
+    // Static shell only. Template names, sample data and files are inserted as text.
+    dialog.innerHTML = '<div id="ad-editor">' +
+      '<header class="ad-head"><h2 id="ad-title"></h2><input id="ad-name" class="input" maxlength="80"><span id="ad-badge"></span><div id="ad-actions"></div></header>' +
+      '<div class="ad-grid"><aside class="ad-sidebar" id="ad-left"></aside>' +
+      '<main class="ad-center"><div id="ad-previewbar" class="ad-row"></div>' +
+      '<div id="ad-surface"><iframe id="ad-frame" tabindex="-1" allow="autoplay"></iframe><div id="ad-selection" hidden><i id="ad-resize"></i></div></div>' +
+      '<div id="ad-player" class="ad-row"></div><div id="ad-timebar" class="ad-row"></div><div id="ad-tracks"></div></main>' +
+      '<aside class="ad-sidebar ad-right"><div id="ad-tabs"></div><div id="ad-props"></div></aside></div></div>' +
+      '<footer class="ad-foot"><span id="ad-status" role="status"></span><div id="ad-foot-actions"></div></footer>';
+    el('title').textContent = t('title');
+    el('name').setAttribute('aria-label', t('templateName'));
+    el('name').oninput = setDirty;
+    const act = el('actions');
+    button(act, 'save', () => save(false));
+    button(act, 'saveAs', () => save(false, true)).id = 'ad-copy';
+    button(act, 'apply', () => save(true), true);
+    button(act, 'common.close', close);
+    const foot = el('foot-actions');
+    foot.inert = true;
+    button(foot, 'unassign', () => work(async () => {
+      data = await request('/activate', 'POST', { id: '', event: design.event });
+      renderSelectors();
+      showState();
+    })).id = 'ad-unbind';
+    button(foot, 'alertShow.obsTest', trial).id = 'ad-trial';
+    const left = el('left');
+    function selectField(key, fn) {
+      const lab = text(left, 'label', '', 'ad-field');
+      text(lab, 'span', t(key));
+      const select = text(lab, 'select', '', 'input');
+      select.id = 'ad-' + key;
+      select.onchange = fn;
+      return select;
+    }
+    const events = selectField('event', async () => {
+      const next = events.value;
+      if (dirty && !await ask('discard')) { renderSelectors(); return; }
+      loadActive(next);
+    });
+    options(events, D.events.map(e => [e, t(eventLabels[e])]), 'sub');
+    selectField('library', async () => {
+      const item = data.items.find(i => i.id === el('library').value);
+      if (dirty && !await ask('discard')) { renderSelectors(); return; }
+      load(item, design.event);
+    });
+    const file = text(left, 'div', '', 'ad-actions');
+    button(file, 'import', async () => {
+      if (dirty && !await ask('discard')) return;
+      choose('.esalert', async body => {
+        data = await request('/import', 'POST', body);
+        load(data.item);
+        status(t('imported'));
+      });
+    });
+    button(file, 'export', () => work(async () => {
+      const blob = await request('/' + itemId + '/export', 'GET', null, true);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = el('name').value.replace(/[\\/:*?"<>|]/g, '-') + '.esalert';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 15000);
+      showState();
+    })).id = 'ad-export';
+    button(file, 'common.delete', async () => {
+      if (!await ask('confirmDelete')) return;
+      work(async () => { data = await request('/' + itemId, 'DELETE'); loadActive(design.event); });
+    }).id = 'ad-delete';
+    selectField('preset', () => {
+      const which = el('preset').value;
+      if (which === 'blank') {
+        design.base.visible = false;
+        design.sound.enabled = false;
+        if (!design.layers.length) add({ type: 'text', text: t('sampleText'), enter: 'bounce', exit: 'fade' });
+        else selected = design.layers.length - 1;
+      } else {
+        const variant = D.choices(design.event, catalog).find(v => v.tier + ':' + v.index === which);
+        const previous = design;
+        design = defaultDesign(previous.event, variant);
+        Object.assign(design, { layers: previous.layers, code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
+        if (previous.sound.asset) design.sound = previous.sound;
+        if (!itemId) el('name').value = t(eventLabels[design.event]) + ' · ' + templateName(variant);
+        selected = 'base';
+      }
+      tab = 'style';
+      playhead = Math.min(3, design.duration * 0.53);
+      changed(true);
+    }).title = t('switchBack');
+    const header = text(left, 'div', '', 'ad-row ad-section');
+    text(header, 'h4', t('layers'));
+    button(header, 'media', library);
+    const addBar = text(left, 'div', '', 'ad-actions');
+    button(addBar, 'addText', () => add({ type: 'text', text: t('sampleText'), enter: 'bounce', exit: 'fade' }));
+    button(addBar, 'addImage', () => upload(images + ',video/webm', f => add({ type: f.kind, asset: f.asset, enter: 'zoom', exit: 'fade' }))).title = t('format');
+    text(left, 'div').id = 'ad-layers';
+    const tools = text(left, 'div', '', 'ad-actions ad-tools');
+    button(tools, 'front', () => move(1)).id = 'ad-front';
+    button(tools, 'back', () => move(-1)).id = 'ad-back';
+    button(tools, 'copy', () => {
+      const l = point(selected);
+      add({ ...l, x: Math.min(l.x + 32, 1920), y: Math.min(l.y + 32, 1080) });
+    }).id = 'ad-clone';
+    button(tools, 'common.delete', () => {
+      design.layers.splice(selected, 1);
+      selected = design.layers.length ? design.layers.length - 1 : 'base';
+      changed(true);
+    }).id = 'ad-remove';
+    button(left, 'restore', async () => {
+      if (!await ask('restore')) return;
+      const variant = D.choices(design.event, catalog).find(v => v.tier === design.tier && v.index === design.variant);
+      design = defaultDesign(design.event, variant);
+      selected = 'base';
+      tab = 'style';
+      changed(true);
+    });
+    for (const key of ['style','motion','audio','sample','code']) {
+      button(el('tabs'), key, () => { tab = key; inspector(); tracks(); });
+    }
+    const toolbar = el('previewbar');
+    text(toolbar, 'strong', t('local'));
+    const custom = input(toolbar, 'color', customBg, t('custom'));
+    const backgrounds = text(toolbar, 'select', '', 'input');
+    backgrounds.setAttribute('aria-label', t('background'));
+    options(backgrounds, ['grid','dark','light','custom'].map(id => [id, t(id)]), bg);
+    function setBg() {
+      bg = backgrounds.value;
+      custom.hidden = bg !== 'custom';
+      customBg = custom.value;
+      el('surface').style.backgroundColor = ({ dark: '#121212', light: '#ffffff', custom: customBg })[bg] || '';
+      el('surface').classList.toggle('grid', bg === 'grid');
+    }
+    custom.oninput = backgrounds.onchange = setBg;
+    setBg();
+    const player = el('player');
+    button(player, 'play', () => playing ? seek(playhead) : preview(true)).id = 'ad-play';
+    const seekInput = input(player, 'range', playhead, t('position'));
+    Object.assign(seekInput, { id: 'ad-seek', step: 0.01, min: 0, oninput: () => seek(+seekInput.value) });
+    text(player, 'output').id = 'ad-clock';
+    const timebar = el('timebar');
+    text(timebar, 'h4', t('timeline'));
+    text(timebar, 'small', t('timing'));
+    const label = text(timebar, 'label', t('duration'));
+    label.htmlFor = 'ad-duration';
+    const seconds = input(timebar, 'number', 4, t('duration'));
+    Object.assign(seconds, { min: 1, max: 60, step: 0.1, id: 'ad-duration' });
+    seconds.onchange = () => {
+      design.duration = Math.max(1, Math.min(60, +seconds.value));
+      design = D.normalize(design, catalog);
+      changed(true);
+    };
+    const surface = el('surface');
+    surface.onpointerdown = onPointer;
+    surface.onpointermove = onMove;
+    surface.onlostpointercapture = endDrag;
+    el('frame').title = t('title');
+    el('frame').src = '/alert-show/stage.html?mute=1';
+  }
+
+  async function close() {
+    if (busy || (dirty && !await ask('discard'))) return;
+    cancelPreview();
+    post({ type: 'stop' });
+    ready = false;
+    drag = null;
+    design = null;
+    dialog.close();
+    dialog.replaceChildren();
+    open.focus();
+  }
+  dialog.oncancel = e => { e.preventDefault(); close(); };
+  dialog.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.ctrlKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (design && !busy && !dialog.querySelector('dialog[open]')) save(false);
+    }
+  });
+  open.addEventListener('click', () => {
+    if (dialog.open) return;
+    build();
+    dialog.showModal();
+    SocketClient.sendWithCallback('overlay-show:settings:get', {}, result => {
+      if (!dialog.open || !result?.settings) return;
+      settings = result.settings;
+      post({ type: 'character', character: settings.alerts.character });
+    });
+    work(async () => {
+      [data, catalog] = await Promise.all([request(''), fetch('/alert-show/catalog.json').then(r => r.json())]);
+      loadActive('sub');
+    });
+  });
+})();

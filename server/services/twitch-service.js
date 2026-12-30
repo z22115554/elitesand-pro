@@ -12,6 +12,7 @@ const {
   reconnectDelay,
   log,
   REQUIRED_SCOPES,
+  FOLLOW_SCOPE,
   toSupportEvent,
   REDEMPTION_SCOPE,
   CONNECT_WATCHDOG_MS,
@@ -20,12 +21,14 @@ const {
 const installMethods = require('./twitch-service/install-methods');
 
 class TwitchService {
-  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onPendingStorageFailure, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
+  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, isFollowEnabled = () => false, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onPendingStorageFailure, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
     this.config = config;
     this.onStreamOnline = onStreamOnline;
     this.onStreamOffline = onStreamOffline;
     this.onRaid = typeof onRaid === 'function' ? onRaid : null;
     this.onSupport = typeof onSupport === 'function' ? onSupport : null;
+    this.isFollowEnabled = isFollowEnabled;
+    this.followSubscriptionReady = false;
     this.onSongRequest = onSongRequest;
     this.onSongRequestExpired = onSongRequestExpired;
     this.onSongRequestCanceled = onSongRequestCanceled;
@@ -159,6 +162,8 @@ class TwitchService {
       broadcasterLogin: this.auth && this.auth.userLogin ? this.auth.userLogin : null,
       command: TwitchRequestSettings.getCommand(this.requestSettings, 'request')?.command || this.config.twitchRequestCommand || '!點歌',
       missingScopes: REQUIRED_SCOPES.filter((scope) => !this.hasScope(scope)),
+      followAuthorized: this.hasScope(FOLLOW_SCOPE),
+      followSubscriptionReady: !!this.wsSessionId && this.followSubscriptionReady,
       rewardAuthorized: this.hasScope(REDEMPTION_SCOPE),
       rewardSubscriptionReady: this.rewardSubscriptionReady,
       reward: { ...this.rewardSettings },
@@ -236,6 +241,7 @@ class TwitchService {
     this.wsSessionId = null;
     this.rewardSubscriptionReady = false;
     this.connectionState = 'stopped';
+    this.followSubscriptionReady = false;
     this.subscriptionState = 'idle';
     this.nextRetryAt = 0;
     this.notifyStatusChange();

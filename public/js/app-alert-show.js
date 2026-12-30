@@ -23,6 +23,8 @@
   const STAGE_URL = '/alert-show/stage.html';
 
   const fields = {
+    follow: el('alert-show-follow-enabled'),
+    followSetup: el('alert-show-follow-setup'),
     sub: el('alert-show-sub-enabled'),
     gift: el('alert-show-gift-enabled'),
     volume: el('alert-show-volume'),
@@ -62,6 +64,8 @@
     bgmDuckValue: el('alert-show-bgm-duck-value'),
     simType: el('alert-show-sim-type'),
     simCount: el('alert-show-sim-count'),
+    simMonths: el('alert-show-sim-months'),
+    simMessage: el('alert-show-sim-message'),
     simUnit: el('alert-show-sim-unit'),
     simSend: el('alert-show-sim-send'),
     simResult: el('alert-show-sim-result'),
@@ -105,6 +109,8 @@
     if (!next || !next.alerts) return;
     settings = next;
     if (next.alerts.character && !faceDirty) syncCharacterToStage();
+    if (fields.follow) fields.follow.checked = !!next.alerts.followEnabled;
+    if (fields.followSetup) fields.followSetup.hidden = !next.alerts.followEnabled;
     if (fields.sub) fields.sub.checked = !!next.alerts.subEnabled;
     if (fields.gift) fields.gift.checked = !!next.alerts.giftEnabled;
     if (fields.volume && document.activeElement !== fields.volume) fields.volume.value = next.alerts.volume;
@@ -112,6 +118,7 @@
     if (!modal.hidden) renderTiers();
   }
 
+  fields.follow?.addEventListener('change', () => send({ alerts: { followEnabled: fields.follow.checked } }));
   fields.sub?.addEventListener('change', () => send({ alerts: { subEnabled: fields.sub.checked } }));
   fields.gift?.addEventListener('change', () => send({ alerts: { giftEnabled: fields.gift.checked } }));
   fields.volume?.addEventListener('input', () => { if (fields.volumeValue) fields.volumeValue.textContent = fields.volume.value; });
@@ -194,6 +201,21 @@
 
     const keepFocus = document.activeElement && ui.tiers.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
     ui.tiers.textContent = '';
+    if (activeGroup === 'sub') {
+      const section = node('section', 'alert-tier');
+      const head = node('div', 'alert-tier-head');
+      const title = node('div', 'alert-tier-title');
+      title.appendChild(node('span', 'alert-tier-name', t('alertShow.simFollow')));
+      title.appendChild(node('span', 'alert-tier-range', variantName('sub', 0)));
+      const preview = node('button', 'btn btn-sm btn-ghost', t('alertShow.preview'));
+      preview.type = 'button';
+      preview.dataset.focusKey = 'p-follow-0';
+      preview.setAttribute('aria-label', `${t('alertShow.preview')}：${t('alertShow.simFollow')}`);
+      preview.addEventListener('click', () => previewVariant('sub', 0, 'follow'));
+      head.append(title, preview);
+      section.appendChild(head);
+      ui.tiers.appendChild(section);
+    }
     catalog.tiers.filter((tier) => tier.group === activeGroup).forEach((tier) => {
       const section = node('section', 'alert-tier');
       const head = node('div', 'alert-tier-head');
@@ -263,7 +285,7 @@
       const list = node('ul', 'alert-variants');
       tier.variants.forEach((variant) => {
         const item = node('li', 'alert-variant');
-        if (selected && selected.tier === tier.id && selected.variant === variant.index) item.classList.add('is-selected');
+        if (selected && selected.eventType !== 'follow' && selected.tier === tier.id && selected.variant === variant.index) item.classList.add('is-selected');
         const label = node('label', 'alert-variant-check');
         const box = node('input');
         box.type = 'checkbox';
@@ -339,20 +361,21 @@
     return value || t('alertShow.sampleName');
   }
 
-  function previewVariant(tierId, index) {
-    selected = { tier: tierId, variant: index };
+  function previewVariant(tierId, index, eventType = catalog?.tiers.find((tier) => tier.id === tierId)?.group) {
+    selected = { tier: tierId, variant: index, eventType };
     ui.empty.hidden = true;
     ui.replay.disabled = false;
     ui.obsTest.disabled = obsTestPending;
     const count = tierMin(tierId);
     ui.now.textContent = tierId === 'sub'
-      ? `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)}`
+      ? `${eventType === 'follow' ? t('alertShow.simFollow') : t('alertShow.tier.sub')} · ${variantName(tierId, index)}`
       : `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)} · ${count} ${t(tierId[0] === 'g' ? 'alertShow.unitGift' : 'alertShow.unitRaid')}`;
     ui.tiers.querySelectorAll('.alert-variant.is-selected').forEach((item) => item.classList.remove('is-selected'));
-    ui.tiers.querySelector(`[data-focus-key="p-${tierId}-${index}"]`)?.closest('.alert-variant')?.classList.add('is-selected');
+    if (eventType !== 'follow') ui.tiers.querySelector(`[data-focus-key="p-${tierId}-${index}"]`)?.closest('.alert-variant')?.classList.add('is-selected');
     const command = {
       type: 'play',
       id: `preview-${Date.now()}`,
+      eventType,
       tier: tierId,
       variant: index,
       n: count,
@@ -362,6 +385,7 @@
     };
     const titleOverride = themeTitle(tierId, index);
     if (titleOverride) command.titleOverride = titleOverride;   // 借用聖誕主題的演出：預覽也用實況主填的自訂標題
+    if (eventType === 'follow') command.titleOverride = t('alertShow.followTitle');
     ensureStage();
     if (stageReady) postToStage(command); else pendingPlay = command;
   }
@@ -373,6 +397,7 @@
     ui.obsTest.disabled = true;
     SocketClient.sendWithCallback('overlay-show:test', {
       kind: 'alert', tier: selected.tier, variant: selected.variant, count: tierMin(selected.tier), name: previewName(),
+      eventType: selected.eventType,
     }, (result, transportError) => {
       obsTestPending = false;
       ui.obsTest.disabled = !selected;
@@ -721,6 +746,7 @@
     const type = ui.simType.value;
     const counted = type === 'gift' || type === 'gift-anon' || type === 'raid';
     ui.simCount.closest('[data-sim-count]').hidden = !counted;
+    ui.timing.querySelectorAll('[data-sim-resub]').forEach(field => { field.hidden = type !== 'resub'; });
     ui.simUnit.textContent = t(type === 'raid' ? 'alertShow.unitRaid' : 'alertShow.unitGift');
   }
 
@@ -740,10 +766,13 @@
     });
     input.addEventListener('change', () => send({ alerts: { timing: { [key]: Number(input.value) } } }));
   });
-  ui.simType.addEventListener('change', renderSimUnit);
+  ui.simType.addEventListener('change', () => {
+    ui.simResult.textContent = '';
+    renderSimUnit();
+  });
 
   function simMessage(result) {
-    const tierName = result.tier ? t(`alertShow.tier.${result.tier}`) : '';
+    const tierName = result.eventType === 'follow' ? t('alertShow.simFollow') : (result.tier ? t(`alertShow.tier.${result.tier}`) : '');
     if (result.ok) {
       if (result.waiting) return t('alertShow.simWaiting', { tier: tierName || t('overlayShow.raidTitle') });
       return result.tier ? t('alertShow.simPlayed', { tier: tierName }) : t('alertShow.simCard');
@@ -755,7 +784,12 @@
   ui.simSend.addEventListener('click', () => {
     const name = (ui.name.value || '').trim() || t('alertShow.sampleName');
     ui.simSend.disabled = true;
-    SocketClient.sendWithCallback('overlay-show:simulate', { type: ui.simType.value, count: Number(ui.simCount.value) || 1, name }, (result) => {
+    const event = { type: ui.simType.value, count: Number(ui.simCount.value) || 1, name };
+    if (event.type === 'resub') {
+      event.months = Number(ui.simMonths.value) || 6;
+      event.message = ui.simMessage.value;
+    }
+    SocketClient.sendWithCallback('overlay-show:simulate', event, (result) => {
       ui.simSend.disabled = false;
       ui.simResult.textContent = simMessage(result || {});
     });
@@ -827,7 +861,7 @@
   el('alert-show-preset-std')?.addEventListener('click', () => applyPreset('std'));
   el('alert-show-preset-small')?.addEventListener('click', () => applyPreset('small'));
   ui.name.addEventListener('input', () => { nameTouched = true; });
-  ui.replay.addEventListener('click', () => { if (selected) previewVariant(selected.tier, selected.variant); });
+  ui.replay.addEventListener('click', () => { if (selected) previewVariant(selected.tier, selected.variant, selected.eventType); });
   ui.obsTest.addEventListener('click', testOnObs);
 
   SocketClient.on('overlay-show:settings', render);

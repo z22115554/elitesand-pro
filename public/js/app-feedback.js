@@ -1,8 +1,6 @@
 /* 程式內問題回報 — 面板端。
  *
- * 流程刻意分成兩步：填表 → 預覽 → 送出。預覽的內容由伺服器組出來（不是前端自己拼），
- * 而送出時伺服器會用同一份表單重新組一次，所以「你看到的就是實際送出的」這個承諾
- * 在架構上成立，不是靠前端自律。
+ * 填表 → 預覽 → 送出。伺服器保存已組好的文字及選用圖片，送出時只讀該份預覽。
  *
  * 降級路徑是這個功能的一半價值：中繼沒設定、關閉、離線或被限流時，一律讓使用者
  * 「複製全文」貼到 Discord 或信件。任何情況下都不能讓使用者填完卻沒有出路。
@@ -50,6 +48,19 @@
   let formRevision = 0;
   let submitting = false;
   let collecting = false;
+  const images = window.FeedbackImages?.create({
+    changed() {
+      discardPreview();
+      dom.previewPanel.hidden = true;
+      showFormError(null);
+    },
+    refresh: refreshButtons,
+  });
+
+  function refreshButtons() {
+    dom.previewBtn.disabled = collecting || !!images?.busy();
+    dom.submitBtn.disabled = submitting || (!!images && !images.approved());
+  }
 
   function toast(message, type) {
     if (window.AppShared && window.AppShared.showToast) window.AppShared.showToast(message, type);
@@ -57,7 +68,7 @@
 
   function readForm() {
     return {
-      schemaVersion: 1,
+      ...(images?.fields() || { schemaVersion: 1 }),
       type: dom.type.value,
       title: dom.title.value,
       description: dom.description.value,
@@ -224,6 +235,8 @@
     const message = (formErrors || [])
       .map((error) => {
         if (error.code === 'PREVIEW_FAILED' && error.field == null) return t('feedback.previewFailed');
+        if (error.code === 'INVALID_IMAGES') return t('feedback.imageInvalid');
+        if (error.code === 'IMAGES_UNAVAILABLE') return t('feedback.imagesUnavailable');
         const field = t(FIELD_LABEL_KEYS[error.field] || error.field);
         if (error.code === 'TOO_SHORT' && Number.isInteger(error.minLength) && error.minLength > 1) {
           return t('feedback.errorMinLength', { field, count: error.minLength });
@@ -288,9 +301,12 @@
     formRevision++;
     previewId = null;
     dom.submitBtn.hidden = true;
+    images?.resetReview();
+    if (images?.hasImages()) dom.previewPanel.hidden = true;
   }
 
   async function requestPreview() {
+    if (collecting || images?.busy()) return;
     discardPreview();
     const revision = formRevision;
     dom.previewPanel.hidden = true;
@@ -317,12 +333,17 @@
       }
       previewId = typeof data.previewId === 'string' && data.previewId ? data.previewId : null;
       canSubmit = !!data.canSubmit && !!previewId;
+      if (images && !images.review(data.attachments, canSubmit)) {
+        discardPreview();
+        showFormError([{ field: 'attachments', code: 'IMAGES_UNAVAILABLE' }]);
+        return;
+      }
       showPreview(data.preview, data.byteLength);
     } catch (_) {
       if (revision === formRevision) showFormError(PREVIEW_FAILED_ERROR);
     } finally {
       collecting = false;
-      dom.previewBtn.disabled = false;
+      refreshButtons();
       renderCollectingLabel();
     }
   }
@@ -332,10 +353,12 @@
     NETWORK_ERROR: 'feedback.errorNetwork',
     DISABLED: 'feedback.relayDisabled',
     PAYLOAD_TOO_LARGE: 'feedback.errorTooLarge',
+    ATTACHMENTS_UNAVAILABLE: 'feedback.imagesUnavailable',
+    IMAGE_CONSENT_REQUIRED: 'feedback.imageConsent',
   };
 
   async function submitReport() {
-    if (submitting || dom.previewPanel.hidden || !previewId) return;
+    if (submitting || dom.previewPanel.hidden || !previewId || (images && !images.approved())) return;
     const submittedPreview = previewId;
     submitting = true;
     dom.submitBtn.disabled = true;
@@ -345,12 +368,13 @@
       const response = await PinAuth.fetchWithPin('/api/feedback/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ previewId: submittedPreview }),
+        body: JSON.stringify({ previewId: submittedPreview, ...(images?.hasImages() ? { confirmImages: true } : {}) }),
       });
       const data = await response.json().catch(() => null);
       if (response.ok && data && data.ok) {
         if (previewId === submittedPreview) {
           clearDraft();
+          images?.clear();
           discardPreview();
           setStatus('feedback.submitted', { id: data.reportId });
         } else if (statusState === pendingStatus) {
@@ -358,6 +382,10 @@
           setStatus(null);
         }
         toast(t('feedback.submitted', { id: data.reportId }), 'success');
+        return;
+      }
+      if (previewId !== submittedPreview) {
+        if (statusState === pendingStatus) setStatus(null);
         return;
       }
       const code = (data && data.code) || 'BACKEND_UNAVAILABLE';
@@ -368,10 +396,11 @@
       }
       setStatus([SUBMIT_ERROR_KEYS[code] || 'feedback.errorBackend', 'feedback.fallbackCopy'], null, true);
     } catch (_) {
-      setStatus(['feedback.errorNetwork', 'feedback.fallbackCopy'], null, true);
+      if (previewId === submittedPreview) setStatus(['feedback.errorNetwork', 'feedback.fallbackCopy'], null, true);
+      else if (statusState === pendingStatus) setStatus(null);
     } finally {
       submitting = false;
-      dom.submitBtn.disabled = false;
+      refreshButtons();
     }
   }
 
@@ -392,6 +421,7 @@
   }
 
   function clearForm() {
+    images?.clear();
     FIELDS.forEach((field) => {
       if (dom[field].tagName === 'SELECT') dom[field].selectedIndex = 0;
       else dom[field].value = '';
@@ -433,6 +463,8 @@
   }
   function closeModal() {
     if (!dom.modal) return;
+    if (images?.hasImages()) discardPreview();
+    images?.clear();
     dom.modal.hidden = true;
     if (helpTrigger) {
       const trigger = helpTrigger;
@@ -468,6 +500,7 @@
   // 切換語言時重繪所有動態文字。專案裡每個有動態文字的模組都做同一件事
   // （app-twitch、app-playlist、error-handler…），漏掉的話畫面會一半日文一半中文。
   window.addEventListener('i18n:change', () => {
+    images?.render();
     renderFormError();
     renderStatus();
     renderPreviewSize();
@@ -495,6 +528,9 @@
   // 共用的預填開啟：當機／更新失敗都走同一條路——預填、其餘欄位留給使用者補充，
   // 一律要按預覽才送得出去，絕不因為是「自動偵測到的問題」就跳過確認。
   function openPrefilled({ type, title, actual, includeDiagnostics = true } = {}) {
+    discardPreview();
+    images?.clear();
+    dom.previewPanel.hidden = true;
     if (type) dom.type.value = type;
     syncSuggestionHint();
     if (title && !dom.title.value.trim()) dom.title.value = title;

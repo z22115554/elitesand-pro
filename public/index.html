@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/css/font-picker.css">
   <link rel="stylesheet" href="/css/template-picker.css">
   <link rel="stylesheet" href="/css/custom-templates.css">
+  <link rel="stylesheet" href="/css/alert-designer.css">
   <link rel="stylesheet" href="/css/player-mode.css">
 </head>
 <body data-i18n-auto>
@@ -56,7 +57,7 @@
         <div class="alert-show-list">
           <div class="alert-show-toolbar">
             <div id="alert-show-tabs" class="segmented" role="tablist" aria-label="演出類型" data-i18n-aria-label="alertShow.tabsLabel">
-              <button type="button" role="tab" data-group="sub" data-i18n="alertShow.tabSub">訂閱</button>
+              <button type="button" role="tab" data-group="sub" data-i18n="alertShow.tabSub">追隨與訂閱</button>
               <button type="button" role="tab" data-group="gift" data-i18n="alertShow.tabGift">贈送訂閱</button>
               <button type="button" role="tab" data-group="raid" data-i18n="alertShow.tabRaid">揪團</button>
               <button type="button" role="tab" data-group="donation" data-new-feature="donation-show-tab"><span data-i18n="donation.tab">斗內</span></button>
@@ -221,12 +222,15 @@
               <div class="alert-sim-row">
                 <select id="alert-show-sim-type" class="input" aria-label="事件種類" data-i18n-aria-label="alertShow.simType">
                   <option value="sub" data-i18n="alertShow.simSub">新訂閱</option>
+                  <option value="follow" data-i18n="alertShow.simFollow">新追隨</option>
                   <option value="resub" data-i18n="alertShow.simResub">續訂</option>
                   <option value="gift" data-i18n="alertShow.simGift">贈送訂閱</option>
                   <option value="gift-anon" data-i18n="alertShow.simGiftAnon">匿名贈送訂閱</option>
                   <option value="raid" data-i18n="alertShow.simRaid">揪團</option>
                 </select>
                 <label class="alert-sim-count" data-sim-count><input id="alert-show-sim-count" class="input" type="number" min="1" max="100000" step="1" value="10" inputmode="numeric" aria-label="份數或人數" data-i18n-aria-label="alertShow.simCount"><span id="alert-show-sim-unit"></span></label>
+                <label class="alert-sim-count" data-sim-resub hidden><input id="alert-show-sim-months" class="input" type="number" min="1" max="1200" step="1" value="6" inputmode="numeric"><span data-i18n="alertShow.simMonths">個月</span></label>
+                <input id="alert-show-sim-message" class="input" type="text" data-sim-resub hidden maxlength="140" autocomplete="off" aria-label="續訂留言" placeholder="續訂留言" data-i18n-aria-label="alertShow.simMessage" data-i18n-placeholder="alertShow.simMessage">
                 <button id="alert-show-sim-send" class="btn btn-sm" type="button" data-i18n="alertShow.simSend">送出模擬事件</button>
               </div>
               <p id="alert-show-sim-result" class="alert-show-now alert-sim-result" role="status" aria-live="polite"></p>
@@ -2587,6 +2591,7 @@
                 <p id="overlay-show-title" class="eyebrow m-0 overlay-show-title"><span data-i18n="overlayShow.title">觀眾演出</span><span data-new-badge-slot></span></p>
                 <p class="sub" data-i18n="overlayShow.hint">在選定的 OBS 來源上一次播放一個演出。</p>
               </div>
+              <button id="alert-design-open" class="btn btn-sm" type="button" data-new-feature="alert-designer" data-i18n="alertDesign.title">自訂通知</button>
               <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
             </div>
 
@@ -2613,10 +2618,20 @@
                 <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
                   <div class="overlay-show-group-head">
                     <div>
-                      <div class="label alert-show-label"><span data-i18n="alertShow.title">訂閱與贈訂演出</span><span data-new-badge-slot></span></div>
-                      <div class="sub" data-i18n="alertShow.hint">有人訂閱或贈送訂閱時，在 OBS 播一段演出；送得越多越華麗。需要先連接 Twitch。</div>
+                      <div class="label alert-show-label"><span data-i18n="alertShow.title">追隨、訂閱與贈訂</span><span data-new-badge-slot></span></div>
+                      <div class="sub" data-i18n="alertShow.hint">連接 Twitch 後在 OBS 播出演出。贈訂越多，演出越華麗。</div>
                     </div>
                     <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
+                  </div>
+                  <div class="switch-row" data-new-feature="follow-show">
+                    <label for="alert-show-follow-enabled" class="label alert-show-label"><span data-i18n="alertShow.followEnabled">新追隨時演出</span><span data-new-badge-slot></span></label>
+                    <label class="switch"><input id="alert-show-follow-enabled" type="checkbox" aria-describedby="alert-show-follow-status"><span class="track"></span></label>
+                  </div>
+                  <div id="alert-show-follow-setup" hidden>
+                    <div id="alert-show-follow-auth" class="alert-follow-auth" hidden>
+                      <span id="alert-show-follow-status" class="sub" role="status"></span>
+                      <button type="button" class="btn btn-sm" id="alert-show-follow-authorize" data-i18n="alertShow.followAuthorize">授權追隨通知</button>
+                    </div>
                   </div>
                   <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
                   <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
@@ -5478,6 +5493,16 @@
             <textarea id="feedback-expected" class="input" rows="2" maxlength="2000" data-i18n-placeholder="feedback.expectedPlaceholder" placeholder="你原本期待會發生什麼"></textarea>
           </div>
 
+          <div class="field feedback-image-area" id="feedback-image-area">
+            <div class="inline-row">
+              <input id="feedback-image-files" type="file" multiple accept="image/png,image/jpeg,image/webp" hidden>
+              <button id="feedback-image-add" class="btn btn-sm" type="button" data-new-feature="feedback-attachments" data-i18n="feedback.addImages" aria-describedby="feedback-image-hint">加入圖片</button>
+              <span class="sub" id="feedback-image-hint" data-i18n="feedback.imageHint">可拖放或貼上，最多 3 張 PNG、JPG 或 WebP，每張 12 MB 內。</span>
+            </div>
+            <p class="field-hint" id="feedback-image-state" role="status" aria-live="polite" hidden></p>
+            <div class="feedback-images" id="feedback-images" hidden></div>
+          </div>
+
           <div class="field">
             <label for="feedback-contact" data-i18n="feedback.fieldContact">聯絡方式（選填）</label>
             <input id="feedback-contact" class="input" type="text" maxlength="200" data-i18n-placeholder="feedback.contactPlaceholder" placeholder="Discord 或 Email，沒留就無法回覆你">
@@ -5487,7 +5512,7 @@
           <div class="switch-row">
             <div>
               <div class="label" data-i18n="feedback.includeDiagnostics">附加診斷資訊</div>
-              <div class="sub" data-i18n="feedback.includeDiagnosticsHint">版本、系統、yt-dlp／FFmpeg 狀態、連線觀測與已遮蔽的最近日誌。取消後只送出你填的文字。</div>
+              <div class="sub" data-i18n="feedback.includeDiagnosticsHint">版本、系統、yt-dlp／FFmpeg 狀態、連線觀測與已遮蔽的最近日誌。關閉時仍會附上你選的圖片。</div>
             </div>
             <label class="switch"><input id="feedback-include-diagnostics" type="checkbox" checked><span class="track"></span></label>
           </div>
@@ -5503,15 +5528,23 @@
           <p class="sub diagnostic-description" data-i18n="feedback.previewNotice">以下就是實際會送出的全部內容，沒有其他隱藏欄位。確認沒問題再送出。</p>
           <p id="feedback-preview-size" class="field-hint" role="status" aria-live="polite"></p>
           <pre id="feedback-preview-text" class="feedback-preview-text" tabindex="0"></pre>
+          <div id="feedback-image-review" hidden>
+            <div class="feedback-images" id="feedback-image-preview"></div>
+            <p class="field-hint" id="feedback-image-privacy" data-i18n="feedback.imagePrivacy">圖片已壓縮，未自動遮蔽內容。送出後由開發者在 Cloudflare 私有空間保存 30 天。複製文字不含圖片。</p>
+            <label class="feedback-image-consent">
+              <input type="checkbox" id="feedback-image-consent" aria-describedby="feedback-image-privacy">
+              <span data-i18n="feedback.imageConsent">我已確認圖片沒有敏感資訊，同意一併送出。</span>
+            </label>
+          </div>
           <div class="inline-row mt-10">
             <button id="feedback-submit-btn" class="btn btn-sm btn-primary" type="button" data-i18n="feedback.submitBtn">送出回報</button>
-            <button id="feedback-copy-btn" class="btn btn-sm" type="button" data-i18n="feedback.copyBtn">複製全文</button>
+            <button id="feedback-copy-btn" class="btn btn-sm" type="button" data-i18n="feedback.copyBtn">複製文字</button>
             <button id="feedback-back-btn" class="btn btn-sm btn-ghost" type="button" data-i18n="feedback.backBtn">返回修改</button>
           </div>
           <p id="feedback-status" class="field-hint" role="status" aria-live="polite"></p>
         </div>
 
-        <p class="sub diagnostic-privacy-hint" data-i18n="feedback.privacyHint">回報只在你按下「送出回報」時才會離開這台電腦。內容會先移除 Token、Cookie、PIN、Email 與家目錄路徑，但日誌仍可能提到歌名或影片標題——送出前請看過預覽。</p>
+        <p class="sub diagnostic-privacy-hint" data-i18n="feedback.privacyHint">回報只在你按下「送出回報」時才會離開這台電腦。說明與日誌會先遮蔽敏感文字，仍可能包含歌名或影片標題。聯絡方式和圖片請自行檢查。</p>
       </div>
     </div>
   </div>
@@ -5915,6 +5948,8 @@
   <script src="/js/app-public-requests.js"></script>
   <script src="/js/app-overlay-show.js"></script>
   <script src="/js/app-alert-show.js"></script>
+  <script src="/js/alert-design.js"></script>
+  <script src="/js/app-alert-designer.js"></script>
   <script src="/js/app-donation-show.js"></script>
   <script src="/js/app-playlist.js"></script>
   <script src="/js/playback-sequence.js"></script>
@@ -5939,6 +5974,7 @@
   <script src="/js/app-diagnostics.js"></script>
   <script src="/js/app-settings-backup.js"></script>
   <script src="/js/official-links.js"></script>
+  <script src="/js/feedback-images.js"></script>
   <script src="/js/app-feedback.js"></script>
   <script src="/js/usage-telemetry-settings.js"></script>
   <script src="/js/lyric-offset-sync-settings.js"></script>

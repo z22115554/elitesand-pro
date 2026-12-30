@@ -186,6 +186,7 @@ const SIDE_EFFECT_GET_PREFIXES = [
   '/api/announcements',    // ?force=1 強制抓遠端公告
   '/api/update-check',     // ?force=1 強制外連
   '/api/backup/',          // 換機備份狀態與操作（跨站不可讀寫）
+  '/api/alert-designs',    // 私人通知模板、素材清單與備份匯出
 ];
 const EXPENSIVE_GET_COOLDOWN_MS = 5000;
 const EXPENSIVE_GET_MAX_KEYS = 512;
@@ -653,8 +654,9 @@ app.get('/background/:filename', (req, res) => {
   });
 }
 
-// ─── 訂閱／贈訂／揪團演出：使用者上傳的角色圖（唯讀，不掛 PIN，同 /background 先例）───
-// 種類只收 girl／mascot，檔案路徑由伺服器自己組，不吃網址裡的檔名。
+// 通知模板素材與演出角色圖共用 OBS 來源憑證，唯讀，不掛 PIN。
+app.get('/alert-show/media/:asset', requireMediaAccess, require('./routes/api/alert-designs').sendMedia);
+// 角色種類只收 girl／mascot，檔案路徑由伺服器自己組，不吃網址裡的檔名。
 app.get('/alert-show/custom/:kind', (req, res) => {
   const { findCharacterFile } = require('./routes/api/alert-show-assets');
   const file = findCharacterFile(String(req.params.kind || ''));
@@ -728,6 +730,8 @@ const { TwitchService } = require('./services/twitch-service');
 const { emitOverlayEvent } = require('./routes/handlers/overlay-show');
 let nekolive = null;
 const overlayShow = require('./services/overlay-show').createOverlayShow({
+  designs: require('./services/alert-designs'),
+  getLocale: socketApi.getPanelLocale,
   emit: (event, payload, output) => emitOverlayEvent(io, event, payload, output),
   // 匿名統計（EULA §7.9(b)，2.4.0 起）：真的有訂閱／揪團／斗內排進演出；試播不算
   onRealShow: (kind) => usageTelemetry.recordFeature(kind === 'donation' ? 'donation_show' : 'alert_show'),
@@ -746,6 +750,7 @@ const twitch = new TwitchService({
   onStreamOffline: (event) => socketApi.stopTwitchSession(event),
   onRaid: (event) => overlayShow.handleRaid(event),
   onSupport: (event) => overlayShow.handleSupport(event),
+  isFollowEnabled: () => overlayShow.getSettings().alerts.followEnabled,
   onSongRequest: (request) => socketApi.dispatchTwitchSongRequest(request),
   onSongRequestExpired: (requestId) => socketApi.expireTwitchSongRequest(requestId),
   onSongRequestCanceled: (requestId) => socketApi.cancelTwitchSongRequest(requestId),

@@ -1,0 +1,296 @@
+'use strict';
+
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const express = require('express');
+const AdmZip = require('adm-zip');
+const isolated = require('./helpers/isolated-data').createIsolatedDirs();
+Object.assign(process.env, isolated.env);
+after(isolated.cleanup);
+
+const store = require('../server/services/alert-designs');
+const { sniffFormat } = require('../server/services/alert-media');
+const { requireMediaAccess } = require('../server/middleware/require-media-access');
+const router = require('../server/routes/api/alert-designs');
+const auth = require('../server/services/auth-store');
+const dir = (...parts) => path.join(isolated.env.ELITESAND_DATA_DIR, ...parts);
+const fixture = name => fs.readFileSync(path.join(__dirname, '../public', name));
+const design = (patch = {}) => ({ version: 1, event: 'sub', tier: 'sub', variant: 0, duration: 4, layers: [], ...patch });
+const png = fixture('img/live-stage/guide/obs-tools.png');
+
+test('release build preserves the stage schema and its local interpreter worker', () => {
+  const vm = require('node:vm');
+  const { spawnSync } = require('node:child_process');
+  const { PAGE_BUNDLES, TEMPLATE_IDS } = require('../tools/build-production-bundles');
+  const staging = dir('staging');
+  const web = (...parts) => path.join(staging, 'public', ...parts);
+  fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
+  for (const name of ['js/alert-design.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
+    'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
+    fs.mkdirSync(path.dirname(web(name)), { recursive: true });
+    fs.writeFileSync(web(name), fixture(name));
+  }
+  for (const page of PAGE_BUNDLES) {
+    fs.writeFileSync(web(page.html), page.html === 'index.html' ? '<script src="/js/alert-design.js"></script>' : '');
+  }
+  const build = spawnSync(process.execPath, [require.resolve('../tools/build-production-bundles'), staging],
+    { encoding: 'utf8', timeout: 30000 });
+  assert.equal(build.status, 0, build.stdout + build.stderr);
+  const read = name => fs.readFileSync(web(name), 'utf8');
+  assert.match(read('alert-show/stage.html'), /src="\/js\/alert-design\.js"/);
+  assert.equal(require(web('js/alert-design.js')).normalize(design()).duration, 4);
+  const stage = vm.createContext({});
+  stage.window = stage;
+  vm.runInContext(read('js/alert-design.js'), stage);
+  assert.equal(stage.AlertDesign.normalize(design()).event, 'sub');
+  const script = read('alert-show/design-stage.js').match(/new Worker\(['"]([^'"]+)['"]\)/)[1];
+  let posted;
+  const worker = vm.createContext({ postMessage: x => { posted = x; } });
+  worker.self = worker;
+  worker.importScripts = src => vm.runInContext(read(src), worker);
+  vm.runInContext(read(script), worker);
+  worker.onmessage({ data: { values: { name: '小樹' }, js: 'return event.name;' } });
+  assert.equal(posted.result, '小樹');
+});
+
+test('alert media reads headers, enforces dimensions and excludes unrecognized formats', () => {
+  for (const [name, ext] of [
+    ['assets/typewriter-stickers/sticker-01.gif', 'gif'],
+    ['img/live-stage/studio.jpg', 'jpg'],
+    ['alert-show/assets/girl.webp', 'webp'],
+    ['assets/template-previews/lightboard.webm', 'webm'],
+    ['alert-show/sfx/sub_0.ogg', 'ogg'],
+    ['vendor/practice-cards/art/foil-reveal.mp3', 'mp3'],
+    ['fonts/ibm-plex-sans-latin-400-normal.woff2', 'woff2'],
+    ['assets/fonts/boutique9x9/BoutiqueBitmap9x9_1.93.ttf', 'ttf'],
+  ]) assert.equal(sniffFormat(fixture(name)), ext);
+  assert.equal(sniffFormat(png), 'png');
+  const oversized = Buffer.from(png);
+  oversized.writeUInt32BE(4097, 16);
+  assert.equal(sniffFormat(oversized), null);
+  assert.equal(sniffFormat(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), null);
+  assert.equal(sniffFormat(Buffer.alloc(store.MAX_FILE + 1)), null);
+});
+
+test('event assignment, restart, deletion and copies do not overwrite other channels', () => {
+  const root = dir('中文資料夾');
+  const db = store.createStore(root);
+  const first = db.save({ name: '自己', design: design(), apply: true }).item;
+  const clone = db.save({ name: '副本', design: design({ duration: 9 }) }).item;
+  db.resolveDesign('sub').duration = 10;
+  assert.equal(db.resolveDesign('sub').duration, 4);
+  assert.equal(db.getDesign(clone.id).duration, 9);
+  assert.equal(db.resolveDesign('follow'), null);
+  assert.throws(() => db.activate({ id: first.id, event: 'follow' }), { code: 'INVALID_DESIGN' });
+  db.activate({ id: clone.id, event: 'sub' });
+  db.save({ id: first.id, name: '追隨', design: design({ event: 'follow' }), apply: true });
+  const fresh = store.createStore(root);
+  assert.deepEqual(fresh.list().active, { sub: clone.id, follow: first.id });
+  fresh.activate({ event: 'sub', id: '' });
+  assert.equal(fresh.resolveDesign('sub'), null);
+  fresh.save({ id: first.id, name: '再訂閱', design: design({ event: 'resub' }) });
+  assert.equal(fresh.resolveDesign('follow'), null);
+  fresh.activate({ event: 'resub', id: first.id });
+  fresh.remove(first.id);
+  assert.equal(fresh.getDesign(first.id), null);
+  assert.deepEqual(fresh.list().active, {});
+  assert.throws(() => fresh.save({ id: first.id, name: '已刪除', design: design() }), { code: 'NOT_FOUND' });
+  assert.throws(() => fresh.save({ name: '無效', design: design({ tier: 'wrong' }) }), { code: 'INVALID_DESIGN' });
+  assert.throws(() => fresh.save({ name: '無效', design: design({ portrait: '../outside.png' }) }), { code: 'INVALID_DESIGN' });
+  assert.throws(() => fresh.save({ name: '缺圖', design: design({ portrait: 'f'.repeat(64) + '.jpg' }) }), { code: 'MISSING_ASSET' });
+});
+
+test('a queued or playing alert keeps its media even after a template edit or removal', () => {
+  const db = store.createStore(dir('queue'));
+  const { createOverlayShow } = require('../server/services/overlay-show');
+  const shows = createOverlayShow({
+    designs: db,
+    store: { load: () => ({ alerts: { subEnabled: true } }) },
+    timers: { setTimeout() {}, clearTimeout() {} },
+  });
+  const { asset } = db.upload(png);
+  const { item } = db.save({ name: '排隊', design: design({ portrait: asset }), apply: true });
+  shows.setSongState(true);
+  assert.equal(shows.handleSupport({ eventId: 'first', type: 'sub' }).waiting, true);
+  db.save({ id: item.id, name: '已更新', design: design() });
+  assert.throws(() => db.removeAsset(asset), { code: 'ASSET_IN_USE' });
+  shows.test('alert', { designId: item.id });
+  shows.releaseWaiting();
+  assert.equal(shows.snapshot().queued, 1);
+  db.remove(item.id);
+  assert.throws(() => db.removeAsset(asset), { code: 'ASSET_IN_USE' });
+  shows.skip();
+  assert.throws(() => db.removeAsset(asset), { code: 'ASSET_IN_USE' });
+  shows.skip();
+  assert.deepEqual(db.removeAsset(asset).media, []);
+});
+
+test('backup uses only referenced files, validates content before writing, and disables imported code', async () => {
+  const source = store.createStore(dir('source'));
+  const target = store.createStore(dir('destination'));
+  const { asset } = source.upload(png);
+  assert.equal(source.upload(png).asset, asset);
+  const audio = source.upload(fixture('alert-show/sfx/sub_0.ogg')).asset;
+  const font = source.upload(fixture('fonts/ibm-plex-sans-latin-400-normal.woff2')).asset;
+  const video = source.upload(fixture('assets/template-previews/lightboard.webm')).asset;
+  source.upload(fixture('alert-show/assets/girl.webp'));
+  const { item } = source.save({ name: '禮物', design: design({
+    portrait: asset, sound: { asset: audio },
+    layers: [{ type: 'image', asset }, { type: 'text', text: '{name}', fontAsset: font }, { type: 'video', asset: video }],
+    code: { enabled: true, html: '<b>Hi</b>', js: 'var x = 5;' },
+  }), apply: true });
+  const bytes = await source.exportPackage(item.id);
+  const zip = new AdmZip(bytes);
+  assert.equal(zip.getEntries().length, 5);
+  assert.deepEqual(zip.readFile(asset), png);
+  zip.updateFile(asset, fixture('alert-show/assets/girl.webp'));
+  assert.throws(() => target.importPackage(zip.toBuffer()), { code: 'BAD_PACKAGE' });
+  const missing = new AdmZip(bytes);
+  missing.deleteFile(asset);
+  assert.throws(() => target.importPackage(missing.toBuffer()), { code: 'BAD_PACKAGE' });
+  const extra = new AdmZip(bytes);
+  extra.addFile('other.txt', Buffer.from('extra'));
+  assert.throws(() => target.importPackage(extra.toBuffer()), { code: 'BAD_PACKAGE' });
+  assert.throws(() => target.importPackage(Buffer.from('bad')), { code: 'BAD_PACKAGE' });
+  assert.deepEqual(target.list(), { items: [], active: {}, media: [] });
+  const restored = target.importPackage(bytes);
+  assert.notEqual(restored.item.id, item.id);
+  assert.equal(restored.item.design.code.enabled, false);
+  assert.equal(restored.item.design.code.js, 'var x = 5;');
+  assert.deepEqual(restored.active, {});
+  assert.equal(restored.media.length, 4);
+  assert.ok(restored.media.every(file => file.used));
+  assert.throws(() => target.removeAsset(asset), { code: 'ASSET_IN_USE' });
+  assert.equal(target.remove(restored.item.id).media[0].used, false);
+  assert.equal(target.removeAsset(asset).media.length, 3);
+});
+
+test('corrupt local data falls back to official effects without allowing destructive saves', async () => {
+  const root = dir('broken');
+  const db = store.createStore(root);
+  const { asset } = db.upload(png);
+  const { item } = db.save({ name: '保留', design: design({ portrait: asset }), apply: true });
+  fs.writeFileSync(path.join(root, 'media', asset), Buffer.from('invalid'));
+  assert.equal(db.verifiedMedia(asset), null);
+  await assert.rejects(db.exportPackage(item.id), { code: 'MISSING_ASSET' });
+  const index = path.join(root, 'designs.json');
+  fs.writeFileSync(index, '{broken');
+  const fresh = store.createStore(root);
+  assert.equal(fresh.resolveDesign('sub'), null);
+  assert.throws(() => fresh.save({ name: '覆蓋', design: design() }), { code: 'STORE_UNAVAILABLE' });
+  assert.equal(fs.readFileSync(index, 'utf8'), '{broken');
+});
+
+test('HTTP management requires a PIN, OBS can read media and range requests, ZIP restores a new item', async t => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/alert-designs', router);
+  app.get('/alert-show/media/:asset', requireMediaAccess, router.sendMedia);
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const endpoint = origin + '/api/alert-designs';
+  const headers = { 'X-Pin': '1234' };
+  assert.equal(auth.setPin(headers['X-Pin']).ok, true);
+  const denied = await fetch(endpoint);
+  assert.equal(denied.status, 401);
+  assert.equal((await denied.json()).code, 'PIN_REQUIRED');
+  const sendFile = (url, bytes) => {
+    const form = new FormData();
+    form.set('file', new Blob([bytes]), 'fake.name');
+    return fetch(endpoint + url, { method: 'POST', headers, body: form });
+  };
+  const bad = await sendFile('/asset', Buffer.from('not an image'));
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).code, 'BAD_ASSET');
+  const upload = await sendFile('/asset', png);
+  assert.equal(upload.status, 200);
+  const { asset, kind } = await upload.json();
+  assert.equal(kind, 'image');
+  assert.match(asset, /^[a-f0-9]{64}\.png$/);
+  const media = await fetch(origin + '/alert-show/media/' + asset, { headers: { Range: 'bytes=1-10' } });
+  assert.equal(media.status, 206);
+  assert.equal(media.headers.get('content-type'), 'image/png');
+  assert.equal(media.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await media.arrayBuffer()), png.subarray(1, 11));
+  assert.equal((await fetch(origin + '/alert-show/media/designs.json')).status, 404);
+  const saved = await fetch(endpoint, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '測試', design: design({ portrait: asset }), apply: true }) });
+  const { item, active } = await saved.json();
+  assert.equal(item.id, active.sub);
+  const backup = await fetch(endpoint + '/' + item.id + '/export', { headers });
+  assert.equal(backup.status, 200);
+  assert.match(backup.headers.get('content-disposition'), /template\.esalert/);
+  const restored = await sendFile('/import', await backup.arrayBuffer());
+  assert.equal(restored.status, 200);
+  const copy = await restored.json();
+  assert.equal(copy.items.length, 2);
+  assert.equal(copy.media.length, 1);
+  assert.notEqual(copy.item.id, active.sub);
+  assert.equal(copy.active.sub, active.sub);
+  const rejected = await fetch(endpoint + '/asset/' + asset, { method: 'DELETE', headers });
+  assert.equal(rejected.status, 409);
+  assert.equal((await rejected.json()).code, 'ASSET_IN_USE');
+});
+
+test('six event bindings keep their own design, timing, privacy rules and queued snapshot', () => {
+  const { createOverlayShow } = require('../server/services/overlay-show');
+  const D = require('../public/js/alert-design');
+  const designs = store.createStore(dir('event-bindings'));
+  const plays = [];
+  const svc = createOverlayShow({
+    designs,
+    emit: (event, data) => { if (event === 'overlay-show:play') plays.push(data); },
+    timers: { setTimeout() {}, clearTimeout() {} },
+    store: { load: () => ({
+      alerts: { subEnabled: true, giftEnabled: true, followEnabled: true },
+      raid: { enabled: true, mode: 'card', minViewers: 10 },
+      donations: { enabled: true, showMessage: false, minTwd: 50 },
+    }) },
+  });
+  svc.setHidden(true);
+  const events = ['follow', 'sub', 'resub', 'gift', 'raid', 'donation'];
+  const saved = events.map((event, i) => {
+    const { tier, index: variant } = D.choices(event)[0];
+    return designs.save({ name: event, apply: true, design: design({
+      event, tier, variant, duration: i + 2.5, title: event,
+      titleBox: { delay: 0.4, enter: 'bounce' },
+      layers: [{ type: 'text', text: '{name} {months} {count} {viewers} {amount} {message}' }],
+    }) }).item;
+  });
+  assert.equal(svc.handleRaid({ fromName: 'A', viewers: 9 }).reason, 'below-min');
+  assert.equal(svc.handleDonation({ name: 'B', currency: 'TWD', amount: 1 }).reason, 'below-min');
+  for (const type of events.slice(0, 4)) {
+    assert.ok(svc.handleSupport({ type, name: 'A', count: 50, months: 12, message: '你好' }).waiting, type);
+  }
+  assert.ok(svc.handleRaid({ fromName: 'B', viewers: 41 }).waiting);
+  assert.ok(svc.handleDonation({ name: 'C', amount: 100, currency: 'TWD', message: 'private', anonymous: true }).waiting);
+  designs.save({ ...saved[0], design: { ...saved[0].design, title: 'modified' } });
+  assert.equal(plays.length, 0);
+  svc.setHidden(false);
+  events.forEach((event, i) => {
+    assert.equal(plays.length, i + 1);
+    const { durationMs, payload } = plays[i];
+    assert.equal(durationMs, (i + 2.5) * 1000);
+    assert.equal(payload.eventType, event);
+    assert.equal(payload.design.title, event);
+    assert.equal(payload.design.titleBox.enter, 'bounce');
+    assert.equal(payload.design.titleBox.delay, 0.4);
+    svc.skip();
+  });
+  const expanded = i => D.expand(plays[i].payload.design.layers[0].text, D.values(plays[i].payload));
+  assert.match(expanded(2), /^A 12 .*你好$/);
+  assert.match(expanded(3), /^A 0 50 /);
+  assert.match(expanded(4), /^B 0 41 41 /);
+  assert.equal(plays[5].payload.name, '');
+  assert.equal(plays[5].payload.message, '');
+  assert.match(expanded(5), /100/);
+  assert.equal(svc.snapshot().active, null);
+  designs.activate({ event: 'sub', id: '' });
+  svc.handleSupport({ type: 'sub', name: 'A' });
+  assert.equal(plays.at(-1).payload.design, undefined);
+});

@@ -18,6 +18,7 @@ const config = require('../utils/load-config');
 const { appUserAgent } = require('../utils/app-version');
 const { getInstallId } = require('./install-id');
 const { createLogger } = require('../utils/logger');
+const { validScreenshots } = require('./feedback-images');
 
 const log = createLogger('Feedback');
 
@@ -28,6 +29,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 const ERROR_CODES = Object.freeze([
   'INVALID_REQUEST',
   'UNSUPPORTED_SCHEMA',
+  'ATTACHMENTS_UNAVAILABLE',
   'PAYLOAD_TOO_LARGE',
   'RATE_LIMITED',
   'BACKEND_UNAVAILABLE',
@@ -57,7 +59,15 @@ function newRequestId() {
 async function submitReport(report, requestId, options = {}) {
   if (!isEnabled()) return { ok: false, code: 'DISABLED' };
 
-  const payload = JSON.stringify({
+  const withImages = report.schemaVersion === 2;
+  const endpoint = new URL(config.feedbackEndpoint);
+  if (withImages) {
+    if (!validScreenshots(report.attachments)) return { ok: false, code: 'INVALID_REQUEST' };
+    // 舊中繼不認得這條路徑，絕不在附圖失敗後自動重送純文字。
+    if (!endpoint.pathname.endsWith('/api/v1/reports')) return { ok: false, code: 'ATTACHMENTS_UNAVAILABLE' };
+    endpoint.pathname = endpoint.pathname.replace(/v1\/reports$/, 'v2/reports');
+  } else if (report.attachments !== undefined) return { ok: false, code: 'INVALID_REQUEST' };
+  const fields = {
     schemaVersion: report.schemaVersion,
     requestId,
     installId: getInstallId(),
@@ -67,17 +77,19 @@ async function submitReport(report, requestId, options = {}) {
     issueTitle: report.issueTitle,
     issueBody: report.issueBody,
     issueLabels: report.issueLabels,
-  });
-
-  if (Buffer.byteLength(payload, 'utf8') > MAX_BODY_BYTES) {
+  };
+  const textPayload = JSON.stringify(fields);
+  if (Buffer.byteLength(textPayload, 'utf8') > MAX_BODY_BYTES) {
     return { ok: false, code: 'PAYLOAD_TOO_LARGE' };
   }
+  const payload = withImages ? JSON.stringify({ ...fields, attachments: report.attachments }) : textPayload;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs || TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs || (withImages ? 30000 : TIMEOUT_MS));
   try {
-    const response = await (options.fetchImpl || fetch)(config.feedbackEndpoint, {
+    const response = await (options.fetchImpl || fetch)(endpoint.href, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'User-Agent': appUserAgent('feedback'),
@@ -89,6 +101,10 @@ async function submitReport(report, requestId, options = {}) {
     let data = null;
     try { data = await response.json(); } catch (_) { data = null; }
 
+    if (withImages && (response.status === 404 || data?.error?.code === 'UNSUPPORTED_SCHEMA' ||
+        (response.ok && data?.success && data.imageCount !== report.attachments.length))) {
+      return { ok: false, code: 'ATTACHMENTS_UNAVAILABLE' };
+    }
     if (response.ok && data && data.success && data.reportId) {
       log.info(`問題回報已送出：${data.reportId}`);
       return { ok: true, reportId: data.reportId, warnings: data.warnings || [] };

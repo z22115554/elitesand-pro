@@ -242,6 +242,7 @@ router.post('/feedback/preview', requirePin, async (req, res) => {
     res.json({
       ok: true,
       preview: built.plainText,
+      ...(built.report.attachments ? { attachments: built.report.attachments } : {}),
       byteLength: built.byteLength,
       canSubmit,
       previewId,
@@ -259,6 +260,9 @@ router.post('/feedback/submit', requirePin, async (req, res) => {
     const previewId = req.body?.previewId;
     const report = feedbackPreviews.get(getClientAddress(req), previewId);
     if (!report) return res.status(409).json({ ok: false, code: 'PREVIEW_REQUIRED' });
+    if (report.attachments && req.body?.confirmImages !== true) {
+      return res.status(400).json({ ok: false, code: 'IMAGE_CONSENT_REQUIRED' });
+    }
     // 同一預覽即同一冪等鍵；中繼超時後重試也不會再開一張 issue。
     const requestId = previewId;
     const result = await feedbackClient.submitReport(report, requestId);

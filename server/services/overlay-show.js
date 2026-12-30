@@ -28,6 +28,7 @@ const KIND_ALERT = 'alert';
 const OUTPUTS = Object.freeze(['lyrics', 'standalone']);
 const KIND_DONATION = 'donation';
 const donationTiers = require('./donation-tiers');
+const { catalogs, DEFAULT_LOCALE } = require('../../public/js/i18n');
 
 const CATALOG = require('../../public/alert-show/catalog.json');
 const TIER_BY_ID = new Map(CATALOG.tiers.map((tier) => [tier.id, tier]));
@@ -46,6 +47,7 @@ const DEFAULTS = Object.freeze({
   output: 'lyrics',
   raid: Object.freeze({ enabled: false, minViewers: 1, durationSec: 8, style: 'gold', anchor: 'top-right', mode: 'card' }),
   alerts: Object.freeze({
+    followEnabled: false,
     subEnabled: false,
     giftEnabled: false,
     volume: 70,
@@ -77,6 +79,9 @@ const MAX_QUEUE = 6;
 const MAX_WAITING = 30; // 唱歌時累積的演出上限（一首歌五分鐘內很難超過）
 const MAX_ARMED_POSTCARDS = 100;
 const MAX_SEEN_EVENTS = 200;
+const FOLLOW_USER_COOLDOWN_MS = 5 * 60 * 1000;
+const FOLLOW_BURST_MS = 15000;
+const MAX_FOLLOWS = 3; // 給揪團、訂閱、斗內保留佇列空間
 const TEXT_LIMITS = Object.freeze({ title: 120, artist: 80, name: 40, message: 140, channel: 40 });
 const ALERT_START_SLACK_MS = 1500; // 舞台第一次載入（字型、道具圖）要一點時間，多留一些再接下一個
 
@@ -199,6 +204,7 @@ function normalizeCharacter(input, current) {
 function normalizeAlerts(input, current) {
   const src = input && typeof input === 'object' ? input : {};
   return {
+    followEnabled: typeof src.followEnabled === 'boolean' ? src.followEnabled : !!current.followEnabled,
     subEnabled: typeof src.subEnabled === 'boolean' ? src.subEnabled : !!current.subEnabled,
     giftEnabled: typeof src.giftEnabled === 'boolean' ? src.giftEnabled : !!current.giftEnabled,
     volume: clampInt(src.volume, current.volume, 0, 100),
@@ -292,7 +298,7 @@ function snapHoldSec(sec, step) {
   return Math.round(count * unit * 1000) / 1000;
 }
 
-function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random, donationCatalog = CATALOG.donation, onRealShow = null } = {}) {
+function createOverlayShow({ emit, store = null, timers = globalThis, now = Date.now, onSettingsChange = null, random = Math.random, donationCatalog = CATALOG.donation, onRealShow = null, getLocale = () => DEFAULT_LOCALE, designs = null } = {}) {
   const send = typeof emit === 'function' ? emit : () => {};
   // 匿名統計用：真的事件（不是試播）排進演出時通知一次，kind 是 'alert' 或 'donation'。
   function noteRealShow(kind, result) {
@@ -315,8 +321,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   const armed = new Map();       // entryId -> postcard（尚未演出）
   const shownEntries = new Set(); // 已演過的 entryId，避免暫停再播又演一次
   const seenEvents = [];
+  const recentFollowers = new Map(); // 只在記憶體短暫記住演出過的 Twitch ID，不派送給畫面
   const lastVariant = new Map(); // 等級 -> 上一次演的第幾種（同一級不連續重複）
   const waiting = [];            // 唱歌中先擱著的演出（還沒進佇列）
+  designs?.setPendingDesigns?.(() => [active, ...waiting, ...queue].map(show => show?.payload?.design).filter(Boolean));
   let songPlaying = false;
   let hidden = false;            // 緊急隱藏中
   let releaseTimer = null;
@@ -352,8 +360,18 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   }
 
   function updateSettings(partial, onWriteFailure) {
+    const wasFollowing = settings.alerts.followEnabled;
     settings = normalizeSettings(partial, settings);
     const written = persist();
+    if (wasFollowing && !settings.alerts.followEnabled) {
+      for (const list of [waiting, queue]) {
+        for (let i = list.length - 1; i >= 0; i -= 1) {
+          if (list[i].payload.eventType === 'follow' && !list[i].bypassWait) list.splice(i, 1);
+        }
+      }
+      if (!waiting.length) clearReleaseTimer();
+      emitStatus();
+    }
     if (settings.alerts.timing.singing === 'now' && waiting.length) releaseWaiting(); // 改成「馬上演」：等待中的也不用再等
     if (!written && typeof onWriteFailure === 'function') onWriteFailure();
     return getSettings();
@@ -477,7 +495,32 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     if (activeTimer && typeof activeTimer.unref === 'function') activeTimer.unref();
   }
 
+  // 保留門檻、匿名與留言規則。進入佇列時固定模板版本，等待期間改稿不影響已排入的演出。
+  function applyDesign(show, design) {
+    if (!design) return;
+    const { tier, variant, event, duration } = design;
+    const payload = show.payload;
+    if (show.kind === KIND_RAID) {
+      show.kind = KIND_ALERT;
+      payload.n = payload.viewers;
+      payload.volume = settings.alerts.volume;
+    }
+    delete payload.titleOverride;
+    if (event === 'follow') payload.titleOverride = (catalogs[getLocale()] || catalogs[DEFAULT_LOCALE])['alertShow.followTitle'];
+    Object.assign(payload, { design, tier, variant, eventType: event });
+    show.durationMs = Math.round(duration * 1000);
+    if (show.kind === KIND_DONATION) {
+      show.baseDurationMs = show.durationMs;
+      show.holdSec = 0;
+    }
+  }
+
   function enqueue(show) {
+    if (designs && !show.bypassWait && show.kind !== KIND_POSTCARD) {
+      const p = show.payload;
+      const type = show.kind === KIND_RAID ? 'raid' : p.eventType;
+      applyDesign(show, designs.resolveDesign(type, p.tier, p.variant));
+    }
     // Keep newly arriving shows in the same FIFO while held shows count down.
     // A preview or a request postcard still bypasses this wait.
     if ((hidden || ((songPlaying || releaseTimer !== null) && settings.alerts.timing.singing === 'wait')) && holdsForSong(show)) {
@@ -520,11 +563,15 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return pick;
   }
 
-  function enqueueAlert(tierId, { variant = null, count = 0, name = '', bypassWait = false } = {}) {
+  function enqueueAlert(tierId, { variant = null, count = 0, name = '', bypassWait = false, eventType, months, message } = {}) {
     const tier = TIER_BY_ID.get(tierId);
     if (!tier) return null;
-    const index = Number.isInteger(variant) && tier.variants[variant] ? variant : pickVariant(tierId);
-    const titleOverride = themeTitleFor(tier.variants[index].theme);   // 借用斗內主題的演出（目錄帶 theme）跟著主題的自訂標題
+    const type = tier.id === 'sub' && ['follow', 'resub'].includes(eventType) ? eventType : tier.group;
+    // 追隨沿用滑入卡片，避免隨機抽到寫死訂閱文案的場景。
+    const index = type === 'follow' ? 0 : (Number.isInteger(variant) && tier.variants[variant] ? variant : pickVariant(tierId));
+    const titleOverride = type === 'follow'
+      ? (catalogs[getLocale()] || catalogs[DEFAULT_LOCALE])['alertShow.followTitle']
+      : themeTitleFor(tier.variants[index].theme);
     return enqueue({
       kind: KIND_ALERT,
       bypassWait,
@@ -532,6 +579,8 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       payload: {
         tier: tierId,
         variant: index,
+        eventType: type,
+        ...(type === 'resub' ? { months: clampInt(months, 0, 0, 1200), message: cleanText(message, TEXT_LIMITS.message) } : {}),
         n: tierId === 'sub' ? 0 : clampInt(count, 1, 1, LIMITS.alertCountMax),
         name: cleanText(name, TEXT_LIMITS.name),
         volume: settings.alerts.volume,
@@ -558,9 +607,32 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return simulated(event) ? result : noteRealShow('alert', result);
   }
 
-  function queueSupport({ eventId = '', type = '', name = '', count = 1 } = {}) {
-    if (type !== 'sub' && type !== 'resub' && type !== 'gift') return { ok: false, reason: 'unknown-type' };
+  function queueFollow({ name, userId, eventId }) {
+    if (!settings.alerts.followEnabled) return { ok: false, reason: 'disabled' };
+    const viewer = cleanText(name, TEXT_LIMITS.name);
+    if (!viewer) return { ok: false, reason: 'no-name' };
+    const key = String(userId || viewer.toLowerCase());
+    const at = now();
+    const real = !simulated({ eventId });
+    if (real) {
+      let burst = 0;
+      for (const [id, time] of recentFollowers) {
+        if (at - time >= FOLLOW_USER_COOLDOWN_MS) recentFollowers.delete(id);
+        else if (at - time < FOLLOW_BURST_MS) burst += 1;
+      }
+      if (recentFollowers.has(key)) return { ok: false, reason: 'duplicate' };
+      const pending = [...waiting, ...queue].filter(item => item.payload.eventType === 'follow').length;
+      if (burst >= MAX_FOLLOWS || pending >= MAX_FOLLOWS) return { ok: false, reason: 'rate-limit' };
+    }
+    const id = enqueueAlert('sub', { eventType: 'follow', name: viewer });
+    if (id && real) recentFollowers.set(key, at);
+    return id ? { ok: true, id, tier: 'sub', eventType: 'follow', waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
+  }
+
+  function queueSupport({ eventId = '', type = '', name = '', count = 1, userId, months, message } = {}) {
+    if (!['sub', 'resub', 'gift', 'follow'].includes(type)) return { ok: false, reason: 'unknown-type' };
     if (rememberEvent(String(eventId || ''))) return { ok: false, reason: 'duplicate' };
+    if (type === 'follow') return queueFollow({ name, userId, eventId });
     if (type === 'gift') {
       if (!settings.alerts.giftEnabled) return { ok: false, reason: 'disabled' };
       const total = Math.max(1, Math.floor(Number(count) || 1));
@@ -570,7 +642,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       return id ? { ok: true, id, tier: tierId, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
     }
     if (!settings.alerts.subEnabled) return { ok: false, reason: 'disabled' };
-    const id = enqueueAlert('sub', { name });
+    const id = enqueueAlert('sub', { name, eventType: type, months, message });
     return id ? { ok: true, id, tier: 'sub', waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
@@ -643,6 +715,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       holdSec: donationHoldSec(chosenVariant, cfg.holdExtraSec),
       payload: {
         tier: visualTier,
+        eventType: 'donation',
         level: tierId,
         variant: theme,
         name: event.anonymous ? '' : cleanText(event.name, TEXT_LIMITS.name),
@@ -695,7 +768,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     const id = enqueue({
       kind: KIND_RAID,
       durationMs: settings.raid.durationSec * 1000,
-      payload: { name, viewers: count, style: settings.raid.style },
+      payload: { name, viewers: count, style: settings.raid.style, eventType: 'raid' },
     });
     return id ? { ok: true, id, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
@@ -773,6 +846,23 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   /** 測試演出：不看啟用開關、不看人數門檻，也不進去重表。 */
   function test(kind, options = {}) {
     if (hidden) return null; // 隱藏中看不到，排進去只會在解除時突然演出
+    if (kind === KIND_ALERT && options.designId) {
+      const design = designs?.getDesign(options.designId);
+      if (!design) return null;
+      const donation = design.event === 'donation';
+      const show = {
+        kind: donation ? KIND_DONATION : KIND_ALERT, bypassWait: true,
+        payload: {
+          name: cleanText(options.name, TEXT_LIMITS.name), volume: settings.alerts.volume,
+          n: clampInt(options.count, 1, 1, LIMITS.alertCountMax),
+          months: clampInt(options.months, 0, 0, 1200),
+          message: cleanText(options.message, TEXT_LIMITS.message),
+          amountText: cleanText(options.amountText, 24),
+        },
+      };
+      applyDesign(show, design);
+      return enqueue(show);
+    }
     if (kind === KIND_ALERT) {
       const tier = TIER_BY_ID.get(String(options.tier || ''));
       if (!tier) return null;
@@ -782,6 +872,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       const variant = Number(options.variant);
       return enqueueAlert(tier.id, {
         bypassWait: true, // 試播是主播自己按的，馬上演
+        eventType: options.eventType, months: options.months, message: options.message,
         variant: Number.isInteger(variant) ? variant : null,
         count: clampInt(options.count, fallback, 1, LIMITS.alertCountMax),
         name: options.name == null || options.name === '' ? 'SampleViewer' : options.name,
@@ -792,7 +883,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         const tierId = tierForCount(23, 'r1', RAID_STEPS, settings.alerts.raidMin);
         return enqueueAlert(tierId, { count: 23, name: 'SampleChannel', bypassWait: true });
       }
-      return enqueue({ kind: KIND_RAID, bypassWait: true, durationMs: settings.raid.durationSec * 1000, payload: { name: 'SampleChannel', viewers: 23, style: settings.raid.style } });
+      return enqueue({ kind: KIND_RAID, bypassWait: true, durationMs: settings.raid.durationSec * 1000, payload: { name: 'SampleChannel', viewers: 23, style: settings.raid.style, eventType: 'raid' } });
     }
     if (kind === KIND_DONATION) {
       // 試播：不看總開關與最低金額，馬上演；金額沒填就用該級門檻

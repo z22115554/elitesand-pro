@@ -18,6 +18,7 @@ const fs = require('fs');
 const { dataDir } = require('../../utils/app-paths');
 const { createLogger } = require('../../utils/logger');
 const requirePin = require('../../middleware/require-pin');
+const { sniffImage } = require('../../services/alert-media');
 
 const router = express.Router();
 const log = createLogger('AlertShow');
@@ -32,26 +33,6 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_BYTES, files: 1 },
 });
-
-/** 從檔頭認格式並讀長寬；不是 PNG／WebP 就回 null。 */
-function sniffImage(buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 32) return null;
-  if (buffer.readUInt32BE(0) === 0x89504e47 && buffer.readUInt32BE(4) === 0x0d0a1a0a && buffer.toString('ascii', 12, 16) === 'IHDR') {
-    return { ext: '.png', width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
-  }
-  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
-    const chunk = buffer.toString('ascii', 12, 16);
-    if (chunk === 'VP8X') return { ext: '.webp', width: 1 + buffer.readUIntLE(24, 3), height: 1 + buffer.readUIntLE(27, 3) };
-    if (chunk === 'VP8L' && buffer[20] === 0x2f) {
-      const bits = buffer.readUInt32LE(21);
-      return { ext: '.webp', width: 1 + (bits & 0x3fff), height: 1 + ((bits >> 14) & 0x3fff) };
-    }
-    if (chunk === 'VP8 ' && buffer.length >= 30) {
-      return { ext: '.webp', width: buffer.readUInt16LE(26) & 0x3fff, height: buffer.readUInt16LE(28) & 0x3fff };
-    }
-  }
-  return null;
-}
 
 function filesFor(kind) {
   return EXTS.map((ext) => path.join(CHARACTER_DIR, `${kind}${ext}`));

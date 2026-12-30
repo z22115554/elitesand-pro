@@ -225,13 +225,17 @@
       volume: Math.max(0, Math.min(100, Number(payload.volume))) / 100,
       muted: stageMuted,
     };
-    if (message.kind === 'donation') {   // 斗內：金額字串、留言（舞台只用 canvas 畫字，不會當 HTML）
+    if (payload.design && typeof payload.design === 'object') command.design = payload.design;
+    if (payload.eventType) command.eventType = String(payload.eventType);
+    if (payload.months != null) command.months = Number(payload.months) || 0;
+    if (message.kind === 'donation') {
       command.amountText = String(payload.amountText || '');
       command.message = String(payload.message || '');
       command.anonymous = payload.anonymous === true;
       command.holdSec = payload.holdSec ?? 0;
-    }
+    } else if (payload.message != null) command.message = String(payload.message);
     if (payload.titleOverride) command.titleOverride = String(payload.titleOverride);   // 主題的自訂標題（斗內，或借用聖誕主題的訂閱／贈訂／揪團）
+    if (command.eventType === 'follow') command.titleOverride = t('alertShow.followTitle'); // OBS 可另選語言
     if (host.ready) postToStage(command); else host.pending = command; // 還在載入：載好馬上演
   }
 
@@ -256,7 +260,7 @@
       stageTitles = { ...settings.donations.themeTitles };
       if (stage && stage.ready) postToStage({ type: 'titles', titles: stageTitles });
     }
-    if ((settings.output || 'lyrics') === output && (alerts.subEnabled || alerts.giftEnabled || (raid.enabled && raid.mode === 'show') || (settings.donations && settings.donations.enabled))) ensureStage();
+    if ((settings.output || 'lyrics') === output && (alerts.subEnabled || alerts.giftEnabled || alerts.followEnabled || (raid.enabled && raid.mode === 'show') || (settings.donations && settings.donations.enabled))) ensureStage();
   }
 
   function play(message) {

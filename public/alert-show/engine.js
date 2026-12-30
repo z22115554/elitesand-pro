@@ -549,7 +549,11 @@ function drawBust(ctx, cx, cy, r, t) {
   const bg = ctx.createRadialGradient(cx, cy - r * 0.3, 0, cx, cy, r); bg.addColorStop(0, pal.bg[1]); bg.addColorStop(1, pal.bg[3]);
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = bg; ctx.fill(); ctx.clip();
   speedLines(ctx, cx, cy, 30, r * 0.5, 'rgba(255,255,255,0.35)', Math.floor(t * 20), t * 0.5);
-  if (GIRL) { const fx = FACE.x * GIRL.width, fy = FACE.y * GIRL.height, sz = FACE.s * GIRL.height * 1.9;
+  if (window.alertPortrait) {
+    const portrait = window.alertPortrait;
+    const k = Math.min(2 * r / portrait.width, 2 * r / portrait.height);
+    ctx.drawImage(portrait, cx - portrait.width * k / 2, cy - portrait.height * k / 2, portrait.width * k, portrait.height * k);
+  } else if (GIRL) { const fx = FACE.x * GIRL.width, fy = FACE.y * GIRL.height, sz = FACE.s * GIRL.height * 1.9;
     ctx.drawImage(GIRL, fx - sz / 2, fy - sz * 0.42, sz, sz, cx - r, cy - r, r * 2, r * 2); }
   ctx.restore();
   ctx.save(); ctx.lineWidth = 10; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
@@ -564,7 +568,18 @@ function giftBox(ctx, x, y, s, col) {
   ctx.beginPath(); ctx.ellipse(-16, -34, 16, 10, -0.5, 0, 7); ctx.ellipse(16, -34, 16, 10, 0.5, 0, 7); ctx.fill(); ctx.stroke();
   ctx.restore();
 }
+// Each part keeps its original animation. The editor offsets its resting box in stage pixels.
+function cardPart(ctx, box, x, y, w, h, sc) {
+  if (!box) return;
+  const cx = x - 60, cy = y - 860;
+  ctx.translate(cx + (box.x - x) / sc, cy + (box.y - y) / sc);
+  ctx.rotate(box.angle * Math.PI / 180);
+  ctx.scale(box.w / w, box.h / h);
+  ctx.translate(-cx, -cy);
+  ctx.globalAlpha *= box.opacity / 100;
+}
 function sceneCard(ctx, t) {
+  const parts = window.alertCard || {};
   const big = CFG.n > 0, D = CFG.dur, pal = PAL[CFG.pal];
   const inK = lin(t, 0, 0.42), outK = ei(lin(t, D - 0.45, D - 0.05));
   const sc = big ? 1.15 : 1;
@@ -587,10 +602,10 @@ function sceneCard(ctx, t) {
   ctx.save(); path(); const eg = ctx.createLinearGradient(0, 0, 900, 0); eg.addColorStop(0, pal.edge[0]); eg.addColorStop(1, pal.edge[1]);
   ctx.strokeStyle = eg; ctx.lineWidth = 6; ctx.stroke(); ctx.restore();
   // 頭像（彈出）
-  const bk = lin(t, 0.18, 0.46); if (bk > 0) { ctx.save(); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); drawBust(ctx, 0, 0, 118, t); ctx.restore(); }
+  const bk = lin(t, 0.18, 0.46); if (bk > 0 && parts.faceBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.faceBox, 200, 820, 236, 236, sc); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); drawBust(ctx, 0, 0, 118, t); ctx.restore(); }
   // 標題
   const tk = lin(t, 0.28, 0.5);
-  if (tk > 0) { ctx.save(); ctx.translate(290, -18); const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1; ctx.scale(ts, ts);
+  if (tk > 0 && parts.titleBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.titleBox, 620, 842, 540, 96, sc); ctx.translate(290, -18); const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1; ctx.scale(ts, ts);
     ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; { const _w = ctx.measureText(CFG.title).width; if (_w > 540) ctx.scale(540 / _w, 540 / _w); }
     ctx.strokeStyle = '#0c0820'; ctx.lineWidth = 22; ctx.strokeText(CFG.title, 0, 0);
     ctx.strokeStyle = pal.edge[1]; ctx.lineWidth = 12; ctx.strokeText(CFG.title, 0, 0);
@@ -598,7 +613,7 @@ function sceneCard(ctx, t) {
     ctx.fillStyle = palFill(ctx, -40, 40, t, pal); ctx.fillText(CFG.title, 0, 0); ctx.restore(); }
   // 名字
   const nk = eo(lin(t, 0.45, 0.65));
-  if (nk > 0) { ctx.save(); ctx.globalAlpha = nk; ctx.translate(292 + (1 - nk) * 40, 52);
+  if (nk > 0 && parts.lineBox?.visible !== false) { ctx.save(); ctx.globalAlpha = nk; cardPart(ctx, parts.lineBox, 625, 912, 545, 48, sc); ctx.translate(292 + (1 - nk) * 40, 52);
     ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
     fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left'); ctx.restore(); }
   // 贈禮徽章
@@ -1632,7 +1647,7 @@ function vSpeech(ctx, t) {
     for (let i = 0; i < 3; i++) { const a = -2.0 + i * 0.35, r0 = 190, r1 = 190 + 60 * eo(ek); ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * r0, hy - 40 + Math.sin(a) * r0); ctx.lineTo(hx + Math.cos(a) * r1, hy - 40 + Math.sin(a) * r1); ctx.stroke(); } ctx.restore(); }
   const bk = lin(t, 0.38, 0.58), bo = lin(t, D - 0.62, D - 0.42);
   if (bk > 0 && bo < 1) {
-    const txt = CFG.n ? LX('speechGift', P.name, CFG.n) : LX('speechSub', P.name), f = "900 52px 'Noto Sans TC'";
+    const txt = window.alertCaption || (window.alertEvent === 'follow' ? P.name + ' · ' + CFG.title : CFG.n ? LX('speechGift', P.name, CFG.n) : LX('speechSub', P.name)), f = "900 52px 'Noto Sans TC'";
     const bw = Math.max(420, textBox(ctx, [[txt, f]], 0, 0, 50)), bh = 150, bxc = Math.min(hx - 260 - bw / 2, W - 60 - bw / 2), byc = hy - 230;
     const bs = eback(bk, 1.8) * (1 - ei(bo));
     ctx.save(); ctx.translate(hx - 170, hy - 140); ctx.scale(bs, bs); ctx.translate(-(hx - 170), -(hy - 140));
@@ -5012,7 +5027,11 @@ const ppl = (n) => LX('ppl', n);
 const isLatinTitle = () => !/[぀-ヿ㐀-鿿가-힯]/.test(CFG.title);   // 英文標題：直書構圖改成整行轉 90 度
 
 // ---------- 句型（覆寫原本寫死中文的版本） ----------
-function nameLine() { return CFG.n ? LX('nameGift', P.name, CFG.n) : LX('nameSub', P.name); }
+function nameLine() {
+  if (window.alertCaption) return window.alertCaption;
+  if (window.alertEvent === 'follow') return P.name;
+  return CFG.n ? LX('nameGift', P.name, CFG.n) : LX('nameSub', P.name);
+}
 const raidLineL = () => LX('raidLine', P.name, CFG.n);
 const _setTierL = window.setTier;
 window.setTier = function (id, v) {
@@ -10455,6 +10474,22 @@ window.draw = function (t) {
   else HI[CFG.kind](g, t);
   if (P.bg === '1') { lctx.clearRect(0, 0, W, H); lctx.drawImage(cv, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; drawBackdrop(g); g.drawImage(lay, 0, 0); }
   if (P.dither !== '0') dither(t);
+};
+// Keep per-template art scoped to draw(). Global character updates can still arrive between frames.
+window.prepareAlertPortrait = function (img, mascot) {
+  const state = () => [GIRL, GIRL_SIL, GIRL_BW, GIRL_INV, GIRL_CY, GIRL_GD, xg10_defGirl, MASCOT, MASCOT_SIL, MASCOT_FLIP];
+  const use = v => { [GIRL, GIRL_SIL, GIRL_BW, GIRL_INV, GIRL_CY, GIRL_GD, xg10_defGirl, MASCOT, MASCOT_SIL, MASCOT_FLIP] = v; };
+  const original = state();
+  let custom;
+  try {
+    if (img) window.setGirl(img);
+    if (mascot) window.setMascot(mascot);
+    custom = state();
+  } finally { use(original); }
+  return t => {
+    const current = state();
+    try { use(custom); window.draw(t); custom[9] = MASCOT_FLIP; } finally { use(current); }
+  };
 };
 window.setGirl = function (gi) {
   GIRL = trimmed(gi); GIRL_SIL = GIRL;

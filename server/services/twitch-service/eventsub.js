@@ -1,7 +1,7 @@
 'use strict';
 
 // Methods keep their original receiver and shared dependency instances.
-const { reconnectDelay, websocketCtor, log, EVENTSUB_WS, toSupportEvent, REDEMPTION_SCOPE, CONNECT_WATCHDOG_MS, KEEPALIVE_WATCHDOG_GRACE_MS, DEFAULT_EVENTSUB_KEEPALIVE_SECONDS, MAX_EVENTSUB_KEEPALIVE_SECONDS, toTimestamp } = require('./shared');
+const { reconnectDelay, websocketCtor, log, EVENTSUB_WS, toSupportEvent, FOLLOW_SCOPE, REDEMPTION_SCOPE, CONNECT_WATCHDOG_MS, KEEPALIVE_WATCHDOG_GRACE_MS, DEFAULT_EVENTSUB_KEEPALIVE_SECONDS, MAX_EVENTSUB_KEEPALIVE_SECONDS, toTimestamp } = require('./shared');
 
 module.exports = {
   cancelEventSubHandoff() {
@@ -134,6 +134,12 @@ module.exports = {
 
   handleEventSubRevocation(message, ws) {
     if (this.ws !== ws) return;
+    // 個別選用事件被撤銷時不要中斷聊天室與點歌。必要事件撤銷仍走下方的原有流程。
+    if (message?.payload?.subscription?.type === 'channel.follow') {
+      this.followSubscriptionReady = false;
+      this.notifyStatusChange();
+      return;
+    }
     this.cancelEventSubHandoff();
     const status = String(message?.payload?.subscription?.status || 'revoked').slice(0, 80);
     this.clearConnectionWatchdog();
@@ -261,6 +267,8 @@ module.exports = {
       if (this.wsSessionId) return; // Ignore a duplicate welcome on an established socket.
       this.clearConnectionWatchdog();
       this.wsSessionId = message.payload.session.id;
+      // 正常交接由 completeEventSubHandoff 沿用原訂閱，只有全新 session 需重設。
+      this.followSubscriptionReady = false;
       const advertisedKeepalive = Number(message.payload?.session?.keepalive_timeout_seconds);
       this.eventSubKeepaliveSeconds = Number.isFinite(advertisedKeepalive) && advertisedKeepalive >= 10
         ? Math.min(MAX_EVENTSUB_KEEPALIVE_SECONDS, advertisedKeepalive)
@@ -315,6 +323,20 @@ module.exports = {
             log.warn(`Twitch 忠誠點數狀態更新訂閱未啟用：${err.message}`);
           }
           if (!stillCurrent()) return;
+        }
+        // 開啟後重新連接才有此權限。已授權的 session 維持訂閱，關掉只在本機略過，
+        // 隨時可開回來，不必為了換開關而中斷聊天與點歌。
+        if (this.hasScope(FOLLOW_SCOPE)) {
+          try {
+            await this.createSubscription('channel.follow', {
+              broadcaster_user_id: this.auth.userId, moderator_user_id: this.auth.userId,
+            }, '2');
+            if (!stillCurrent()) return;
+            this.followSubscriptionReady = true;
+          } catch (err) {
+            if (!stillCurrent()) return;
+            log.warn(`Twitch 追隨通知未啟用：${err.message}`);
+          }
         }
         this.subscriptionState = 'ready';
         if (this.rewardSubscriptionReady) {
@@ -384,6 +406,17 @@ module.exports = {
       } catch (err) {
         log.warn(`Twitch 揪團事件處理失敗：${err.message}`);
       }
+    } else if (subscription.type === 'channel.follow') {
+      try {
+        if (!this.isFollowEnabled() || !this.hasScope(FOLLOW_SCOPE)) return;
+        if (!event.user_id || String(event.broadcaster_user_id) !== String(this.auth.userId)) return;
+        this.onSupport?.({
+          type: 'follow', eventId: String(messageId || ''), userId: String(event.user_id),
+          name: String(event.user_name || event.user_login || ''),
+        });
+      } catch (err) {
+        log.warn(`Twitch 追隨事件處理失敗：${err.message}`);
+      }
     } else if (subscription.type === 'channel.chat.notification') {
       try {
         const support = toSupportEvent(event, message.metadata.message_id);
@@ -400,11 +433,11 @@ module.exports = {
     }
   },
 
-  async createSubscription(type, condition) {
+  async createSubscription(type, condition, version = '1') {
     if (!this.wsSessionId) throw new Error('Twitch EventSub WebSocket 尚未建立 session');
     const response = await this.helix('/eventsub/subscriptions', {
       method: 'POST',
-      body: { type, version: '1', condition, transport: { method: 'websocket', session_id: this.wsSessionId } },
+      body: { type, version, condition, transport: { method: 'websocket', session_id: this.wsSessionId } },
     });
     if (!response.ok && response.status !== 409) {
       const data = await response.json().catch(() => ({}));
