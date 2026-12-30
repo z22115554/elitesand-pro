@@ -5,6 +5,10 @@
   const D = window.AlertDesign;
   if (!open || !D) return;
   const t = key => I18n.t(key.includes('.') ? key : 'alertDesign.' + key);
+  const toolLabel = key => t('alertDesign.tool.' + key);
+  const owner = l => l.inside ? design.layers.find(f => f.group === l.inside) : null;
+  const nextGroup = () => Array.from({ length: D.maxLayers }, (_, i) => i + 1)
+    .find(id => !design.layers.some(l => l.group === id));
   const eventLabels = { sub: 'alertShow.simSub', resub: 'alertShow.simResub', gift: 'alertShow.simGift', follow: 'alertShow.simFollow', raid: 'alertShow.simRaid', donation: 'donation' };
   const parts = ['faceBox', 'titleBox', 'lineBox'];
   const words = ['titleBox','lineBox','heading','byline','message','amount','openingTitle','openingCount',
@@ -198,7 +202,8 @@
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
     boxKey = '';
     syncScene();
-    playhead = Math.min(design.duration * 0.53, 3);
+    playhead = restTime();
+    el('now').checked = !design.base.visible && design.layers.length > 12;
     selected = initialSelection();
     tab = 'style';
     dirty = false;
@@ -211,9 +216,15 @@
   function loadActive(event) {
     load(data.items.find(i => i.id === data.active[event]), event);
   }
+  function restTime() {
+    return !design.base.visible && design.layers.length > 12
+      ? +(design.duration * 0.68).toFixed(2) : Math.min(3, design.duration * 0.53);
+  }
   function initialSelection() {
     if (!design.base.visible && design.layers.length) {
-      const index = design.layers.findIndex(l => l.visible && l.type === 'text');
+      const active = l => l.visible && (!l.inside || owner(l)?.visible) && inRange(l);
+      const text = design.layers.findIndex(l => l.type === 'text' && active(l));
+      const index = text < 0 ? design.layers.findIndex(active) : text;
       return index < 0 ? design.layers.length - 1 : index;
     }
     return isCard() && design.lineBox.visible ? 'lineBox' : 'base';
@@ -345,7 +356,9 @@
   }
   function tick(now) {
     if (!playing) return;
+    const before = Math.floor(playhead * 10);
     playhead = Math.min(design.duration, Math.max(0, (now - start) / 1000));
+    if (Math.floor(playhead * 10) !== before && design.layers.length >= 5) filterLayers();
     updateTime();
     if (playhead < design.duration) raf = requestAnimationFrame(tick);
   }
@@ -362,7 +375,8 @@
     if (m.type === 'frame') discover(m);
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
-      playhead = Math.min(3, design.duration * 0.53);
+      playhead = restTime();
+      filterLayers();
       if (tab === 'motion') inspector();
       updateTime();
       preview();
@@ -388,6 +402,8 @@
   }
   function layerLabel(key) {
     const l = point(key);
+    if (typeof key === 'number' && l.label) return l.label;
+    if (l.type === 'effect') return toolLabel(l.effect === 'art' ? l.icon : l.effect) + ' ' + (key + 1);
     if (finalCaption(key)) return t('alertDesign.piece.finalCaption');
     if (design.tier === 'r4' && design.variant < 2 && ['heading','amount','byline'].includes(key)) {
       return t('alertDesign.piece.final' + key);
@@ -408,14 +424,47 @@
       const b = design.base;
       seek(b.delay + anchors()[key].at * ((b.end > b.delay ? b.end : design.duration) - b.delay));
     }
+    if (jump && typeof key === 'number') {
+      const l = point(key), parent = owner(l);
+      const start = Math.max(l.delay, parent?.delay || 0);
+      const end = Math.min(l.end > l.delay ? l.end : design.duration,
+        parent && parent.end > parent.delay ? parent.end : design.duration);
+      if (playhead < start || playhead >= end) seek(start + Math.min(0.7, (end - start) / 2));
+    }
     if (tab !== 'motion') tab = 'style';
     renderLayers();
     inspector();
     el('props').scrollTop = 0;
+    revealSelection();
+  }
+  function revealSelection() {
+    if (typeof selected !== 'number') return;
+    for (const id of ['layers','tracks']) {
+      const list = el(id), row = list.querySelector('[data-custom="' + selected + '"]');
+      if (!row || row.hidden) continue;
+      const view = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+      if (r.top < view.top) list.scrollTop += r.top - view.top;
+      else if (r.bottom > view.bottom) list.scrollTop += r.bottom - view.bottom;
+    }
   }
   function listKeys() {
     const custom = [...design.layers.keys()].reverse();
-    return [...custom.filter(i => !point(i).behind), ...entries(), ...custom.filter(i => point(i).behind)];
+    const top = custom.filter(i => !point(i).inside);
+    const group = i => D.isFrame(point(i)) ? [...custom.filter(j => point(j).inside === point(i).group), i] : [i];
+    return [...top.filter(i => !point(i).behind).flatMap(group), ...entries(), ...top.filter(i => point(i).behind).flatMap(group)];
+  }
+  function inRange(l) {
+    return playhead >= l.delay && (l.end <= l.delay || playhead < l.end) && (!l.inside || inRange(owner(l)));
+  }
+  function filterLayers() {
+    const now = el('now');
+    if (!now) return;
+    now.parentElement.hidden = design.layers.length < 5;
+    for (const r of dialog.querySelectorAll('[data-custom]')) {
+      const key = +r.dataset.custom, active = inRange(point(key));
+      r.hidden = now.checked && design.layers.length >= 5 && !active && selected !== key;
+      r.classList.toggle('ad-inactive', !active);
+    }
   }
   function renderLayers() {
     const list = el('layers');
@@ -424,6 +473,10 @@
       const l = point(key);
       const r = text(list, 'div', '', 'ad-layer' + (selected === key ? ' chosen' : '') + (parts.includes(key) ? ' ad-part' : ''));
       r.dataset.layer = key;
+      if (typeof key === 'number') {
+        r.dataset.custom = key;
+        if (l.inside) r.classList.add('ad-child');
+      }
       if (native(key)) r.classList.add('ad-piece');
       if (native(key) && !visibleBoxes[key]) {
         r.classList.add('ad-inactive');
@@ -434,6 +487,10 @@
       name.type = 'button';
       name.title = name.textContent;
       name.onclick = () => select(key);
+      if (typeof key === 'number' && (l.delay || l.end)) {
+        text(r, 'small', l.delay.toFixed(2) + ' s');
+        name.title += ' · ' + l.delay + ' – ' + (l.end || design.duration) + ' s';
+      }
       if (native(key) && !visibleBoxes[key] && anchors()[key]) {
         text(r, 'small', (anchors()[key].at * design.duration).toFixed(1) + ' s');
       }
@@ -452,8 +509,8 @@
     const editable = typeof selected === 'number';
     for (const id of ['front','back','clone','remove']) el(id).disabled = !editable;
     if (editable) {
-      el('front').disabled = selected >= design.layers.length - 1;
-      el('back').disabled = selected <= 0;
+      el('front').disabled = sibling(1) < 0;
+      el('back').disabled = sibling(-1) < 0;
     }
     bounds();
     tracks();
@@ -472,15 +529,68 @@
     renderSelectors();
     renderLayers();
     inspector();
+    revealSelection();
     showState();
     preview();
   }
   function add(l) {
-    if (design.layers.length >= 20) return status(t('limit'), true);
+    if (design.layers.length >= D.maxLayers) return status(t('limit'), true);
+    if (D.isFrame(l)) l.group = nextGroup();
     selected = design.layers.push(D.layer(l, design.duration)) - 1;
+    allMotion = false;
     tab = 'style';
     changed(true);
     el('props').scrollTop = 0;
+    revealSelection();
+  }
+  function insertMenu() {
+    const menu = el('insert');
+    menu.setAttribute('aria-label', toolLabel('insert'));
+    menu.add(new Option(toolLabel('insert'), ''));
+    for (const [group, choices] of [
+      ['layers', ['text','uploadArt','frame','shape','art','ticker','badge']],
+      ['scenery', ['clouds','ocean','fleet','wave']],
+      ['lighting', ['rays','lines','burst','flash','led']],
+      ['particles', ['confetti','coins','fireworks']],
+    ]) {
+      const section = text(menu, 'optgroup');
+      section.label = group === 'layers' ? t(group) : toolLabel(group);
+      for (const key of choices) section.append(new Option(key === 'text' ? t(key) : toolLabel(key), key));
+    }
+    menu.onchange = () => {
+      const effect = menu.value;
+      menu.value = '';
+      if (!effect) return;
+      if (effect === 'text' || effect === 'uploadArt') {
+        return dialog.querySelector('[data-action="' + (effect === 'text' ? 'addText' : 'addImage') + '"]').click();
+      }
+      const item = { type: 'effect', effect };
+      if (effect === 'ticker' || effect === 'badge') item.text = design.event === 'raid' ? 'RAID' : t(eventLabels[design.event]);
+      add(item);
+    };
+  }
+  function mount(l, mask) {
+    const old = owner(l);
+    if (mask) {
+      l.inside = mask.group;
+      l.x = mask.w / 2; l.y = mask.h / 2;
+      l.delay = mask.delay; l.end = mask.end;
+      if (['rays','lines','burst','flash','led','shape'].includes(l.effect)) {
+        l.w = mask.w; l.h = mask.h;
+      }
+    } else if (old) {
+      l.inside = 0;
+      l.x = bound(old.x + l.x - old.w / 2, 0, 1920);
+      l.y = bound(old.y + l.y - old.h / 2, 0, 1080);
+    }
+  }
+  function sibling(step) {
+    const l = point(selected);
+    for (let i = selected + step; design.layers[i]; i += step) {
+      const other = design.layers[i];
+      if (other.inside === l.inside && (l.inside || l.behind === other.behind)) return i;
+    }
+    return -1;
   }
   function originalText(key) {
     const name = sample.name;
@@ -530,7 +640,7 @@
   }
   function move(step) {
     const a = design.layers;
-    const target = selected + step;
+    const target = sibling(step);
     if (!a[target]) return;
     [a[selected], a[target]] = [a[target], a[selected]];
     selected = target;
@@ -553,6 +663,18 @@
       box.y += offset * Math.sin(box.angle * Math.PI / 180);
       box.w += extra;
       box.h *= Math.max(1, overflow.h / l.h);
+    }
+    const frame = owner(l);
+    if (frame) {
+      const m = D.poseAt(frame, playhead, design.duration);
+      if (!m) return { ...box, visible: false };
+      const angle = m.angle * Math.PI / 180;
+      const x = (box.x - frame.w / 2) * (frame.flipX ? -1 : 1) * m.scale;
+      const y = (box.y - frame.h / 2) * (frame.flipY ? -1 : 1) * m.scale;
+      box.x = m.x + x * Math.cos(angle) - y * Math.sin(angle);
+      box.y = m.y + x * Math.sin(angle) + y * Math.cos(angle);
+      box.w *= m.scale; box.h *= m.scale;
+      box.angle = m.angle + (frame.flipX !== frame.flipY ? -box.angle : box.angle);
     }
     const group = D.poseAt(design.whole, playhead, design.duration);
     if (!group) return { ...box, visible: false };
@@ -593,23 +715,47 @@
   function selectedFrame() {
     return tab === 'motion' && !allMotion && point(selected).frames.find(k => k.at === +playhead.toFixed(2));
   }
+  function hit(key, x, y) {
+    if (native(key) && !visibleBoxes[key]) return false;
+    const l = point(key);
+    if (!l.visible || !inRange(l)) return false;
+    const b = boxOf(key);
+    if (!b.visible || !b.w || !b.h) return false;
+    const a = -b.angle * Math.PI / 180, dx = x - b.x, dy = y - b.y;
+    const u = (dx * Math.cos(a) - dy * Math.sin(a)) * (l.flipX ? -1 : 1);
+    const v = (dx * Math.sin(a) + dy * Math.cos(a)) * (l.flipY ? -1 : 1);
+    if (Math.abs(u) > b.w / 2 || Math.abs(v) > b.h / 2) return false;
+    if (l.inside && !hit(design.layers.indexOf(owner(l)), x, y)) return false;
+    if (D.isFrame(l) || l.effect === 'shape') {
+      if (l.shape === 'scope') return Math.hypot(u, v) <= Math.min(b.w, b.h) / 2;
+      if (l.shape === 'ellipse') return Math.hypot(u / b.w, v / b.h) <= 0.5;
+      if (l.shape === 'slant' || l.shape === 'panel') {
+        const f = v / b.h + 0.5, pct = (u / b.w + 0.5) * 100;
+        return pct >= Math.max(0, -l.slant) + f * l.slant &&
+          pct <= 100 - Math.max(0, l.slantRight) + f * l.slantRight;
+      }
+    }
+    return true;
+  }
+  function pickRank(key) {
+    if (key === 'base') return 4;
+    if (typeof key !== 'number') return 2;
+    const l = point(key);
+    if ((owner(l) || l).behind) return 5;
+    // Decorations cover the stage. Keep them reachable via Alt or their layer rows.
+    if (['led','lines','rays','fireworks','coins','confetti','burst','flash'].includes(l.effect)) return 3;
+    if (D.isFrame(l) || (l.effect === 'shape' && l.w >= 1920 && l.h >= 1080)) return 2;
+    return l.type === 'text' ? 0 : 1;
+  }
   function onPointer(event) {
     if (playing || event.button !== 0 || !design) return;
     const r = el('surface').getBoundingClientRect();
     const x = (event.clientX - r.left) * 1920 / r.width, y = (event.clientY - r.top) * 1080 / r.height;
     const sizing = event.target === el('resize');
     if (!sizing) {
-      const hits = listKeys().filter(key => {
-        if (native(key) && !visibleBoxes[key]) return false;
-        const l = point(key);
-        if (playhead < l.delay || (l.end > l.delay && playhead >= l.end)) return false;
-        const b = boxOf(key);
-        const a = -b.angle * Math.PI / 180, dx = x - b.x, dy = y - b.y;
-        return b.visible && Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= b.w / 2 &&
-          Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2;
-      });
-      const rank = k => typeof k === 'number' ? (point(k).behind ? 3 : 0) : k === 'base' ? 2 : 1;
-      hits.sort((k, v) => rank(k) - rank(v) || (rank(k) === 1 ? boxOf(k).w * boxOf(k).h - boxOf(v).w * boxOf(v).h : 0));
+      const hits = listKeys().filter(key => hit(key, x, y));
+      const rank = pickRank;
+      hits.sort((k, v) => rank(k) - rank(v) || (rank(k) === 2 ? boxOf(k).w * boxOf(k).h - boxOf(v).w * boxOf(v).h : 0));
       const found = event.altKey ? hits[(hits.indexOf(selected) + 1) % hits.length] :
         (hits.includes(selected) && selected !== 'base' && rank(selected) <= rank(hits[0]) && boxOf(selected).w * boxOf(selected).h <= boxOf(hits[0]).w * boxOf(hits[0]).h * 1.05 ? selected : hits[0]);
       if (found == null) return;
@@ -655,6 +801,15 @@
       dy = (dx * Math.sin(a) + dy * Math.cos(a)) * 1080 / b.h;
       dx = x * 1920 / b.w;
     }
+    const frame = owner(l);
+    if (frame) {
+      const m = D.poseAt(frame, playhead, design.duration);
+      if (!m) return;
+      const a = -m.angle * Math.PI / 180;
+      const x = (dx * Math.cos(a) - dy * Math.sin(a)) / m.scale;
+      dy = (dx * Math.sin(a) + dy * Math.cos(a)) / m.scale * (frame.flipY ? -1 : 1);
+      dx = x * (frame.flipX ? -1 : 1);
+    }
     if (drag.frame) {
       const { frame, startFrame } = drag;
       if (drag.sizing) {
@@ -671,13 +826,14 @@
       resizeBox(l, 'w', v.w + 2 * w, v);
       if (!l.lock) resizeBox(l, 'h', v.h + 2 * h, v);
     } else {
-      l.x = bound(v.x + dx, 0, 1920);
-      l.y = bound(v.y + dy, 0, 1080);
-      const sx = Math.abs(l.x - 960) < 14, sy = Math.abs(l.y - 540) < 14;
-      if (sx) l.x = 960;
-      if (sy) l.y = 540;
-      el('surface').classList.toggle('snapX', sx);
-      el('surface').classList.toggle('snapY', sy);
+      l.x = bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
+      l.y = bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
+      const cx = frame ? frame.w / 2 : 960, cy = frame ? frame.h / 2 : 540;
+      const sx = Math.abs(l.x - cx) < 14, sy = Math.abs(l.y - cy) < 14;
+      if (sx) l.x = cx;
+      if (sy) l.y = cy;
+      el('surface').classList.toggle('snapX', sx && !frame);
+      el('surface').classList.toggle('snapY', sy && !frame);
     }
     syncBoxes();
     setDirty();
@@ -709,6 +865,7 @@
     const container = el('tracks');
     container.replaceChildren();
     const keys = allMotion || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
+    if (!design.base.visible && selected !== 'base') keys.pop();
     if (design.base.visible) {
       keys.push(...entries().filter(key => key !== 'base' && (selected === key || point(key).delay || point(key).end ||
         point(key).frames.length || point(key).enter !== 'none' || point(key).exit !== 'none')));
@@ -717,6 +874,7 @@
     keys.forEach(key => {
       const item = point(key);
       const r = text(container, 'div', '', 'ad-track');
+      if (typeof key === 'number') r.dataset.custom = key;
       const isAudio = key === 'sound';
       const chooseTrack = () => {
         if (key === 'whole') { tab = 'motion'; allMotion = true; inspector(); tracks(); }
@@ -805,16 +963,37 @@
         bar.onlostpointercapture = () => {
           bar.onpointermove = null;
           if (moved) {
-            playhead = Math.min(design.duration - 0.01, item.delay + 0.5);
+            // Dragging a bar moves the animation. Editing its start/end fields trims it.
+            const delta = item.delay - delay;
+            const shift = t => +Math.max(0, Math.min(design.duration, t + delta)).toFixed(2);
+            const moveKeys = l => {
+              if (!l.frames?.length) return;
+              const times = new Map();
+              for (const k of l.frames) {
+                if (k.at >= delay) k.at = shift(k.at);
+                times.set(k.at, k);
+              }
+              l.frames = [...times.values()].sort((a,b) => a.at - b.at);
+            };
+            moveKeys(item);
+            if (D.isFrame(item)) for (const child of design.layers) {
+              if (child.inside !== item.group) continue;
+              child.delay = shift(child.delay);
+              if (child.end) child.end = shift(child.end);
+              moveKeys(child);
+            }
+            playhead = Math.min(design.duration - 0.01, item.delay + (stop > delay ? Math.min(0.5, (stop-delay)/2) : 0.5));
             changed(true);
           }
         };
       };
     });
+    filterLayers();
     updateTime();
   }
   function seek(time) {
     playhead = Math.max(0, Math.min(design.duration - 0.001, time));
+    filterLayers();
     if (tab === 'motion') inspector();
     updateTime();
     preview();
@@ -876,6 +1055,7 @@
       const r = row(pane, title);
       const n = input(r, 'checkbox', '', t(title));
       n.checked = obj[key];
+      n.id = 'ad-check-' + key;
       n.onchange = () => { obj[key] = n.checked; changed(full); };
       return n;
     }
@@ -883,7 +1063,9 @@
       const r = text(parent, 'div', '', 'ad-row ad-number');
       const lab = text(r, 'label', label);
       const range = slide && input(r, 'range', obj[key], label);
-      const n = input(r, 'number', obj[key], label);
+      const displayed = () => key === 'end' && !obj.end ? design.duration : obj[key];
+      const n = input(r, 'number', displayed(), label);
+      if (range) range.value = displayed();
       n.id = 'ad-prop-' + key;
       lab.htmlFor = n.id;
       if (obj !== sample) scrub(n);
@@ -894,23 +1076,31 @@
           const v = Math.max(min, Math.min(max, +field.value));
           if (key === 'w' || key === 'h') { resizeBox(obj, key, v); }
           else obj[key] = v;
+          if ((key === 'delay' || key === 'end') && obj === l && typeof selected === 'number' && !inRange(l)) {
+            const end = l.end > l.delay ? l.end : design.duration;
+            playhead = Math.min(end - 0.001, l.delay + Math.min(0.7, (end - l.delay) / 2));
+          }
           if (field === range) n.value = v;
           else if (range) range.value = v;
           if (key === 'w' || key === 'h') el('prop-' + (key === 'w' ? 'h' : 'w')).value = obj[key === 'w' ? 'h' : 'w'];
           if (obj === sample) schedule(); else changed();
         };
-        field.onchange = () => { n.value = obj[key]; };
+        field.onchange = () => {
+          n.value = displayed();
+          if (range) range.value = displayed();
+          if (['delay','end'].includes(key) && obj === l) renderLayers();
+        };
       }
     }
-    function combo(obj, key, values, labels = values.map(t)) {
-      const select = text(row(pane, key), 'select', '', 'input');
+    function combo(obj, key, values, labels = values.map(t), title = key) {
+      const select = text(row(pane, title), 'select', '', 'input');
       select.id = 'ad-prop-' + key;
       options(select, values.map((id, i) => [id, labels[i]]), obj[key]);
       select.onchange = () => { obj[key] = values[select.selectedIndex]; changed(); };
       return select;
     }
-    function color(key, obj = l) {
-      const n = input(row(pane, key), 'color', obj[key], t(key));
+    function color(key, obj = l, title = key) {
+      const n = input(row(pane, title), 'color', obj[key], t(title));
       n.id = 'ad-prop-' + key;
       n.oninput = () => { obj[key] = n.value; changed(); };
     }
@@ -1003,6 +1193,20 @@
         return;
       }
       combo(current, 'curve', ['linear','smooth','hold']);
+      if (target === l && (style || ['ticker','badge'].includes(l.effect))) {
+        const value = stringField(current, 'caption', 160, 'alertDesign.tool.keyText', false, true);
+        value.placeholder = t('original');
+        const update = value.oninput;
+        value.oninput = () => {
+          if (style && !l.type) style.type = 'text';
+          update();
+        };
+      }
+      if (target === l && style) {
+        const face = combo(current, 'face', ['', ...D.finishes], [t('original'), ...D.finishes.map(toolLabel)], 'alertDesign.tool.finish');
+        const apply = face.onchange;
+        face.onchange = () => { if (!l.type) style.type = 'text'; apply(); };
+      }
       colorEffects(target, current);
       const matrix = text(pane, 'div', '', 'ad-matrix');
       for (const [k, min, max] of [['dx',-1920,1920],['dy',-1080,1080],['zoom',1,400],['turn',-720,720]]) {
@@ -1036,6 +1240,7 @@
       n.oninput = () => {
         obj[key] = n.value;
         if (obj === sample) return schedule();
+        if (key === 'label') renderLayers();
         if (key === 'text') {
           obj.originalText = false;
           syncNameOptions(n);
@@ -1048,7 +1253,7 @@
     function assetControl(obj, key, title, accept, mediaKinds) {
       const r = text(pane, 'div', '', 'ad-media');
       button(r, title, () => upload(accept, file => {
-        if (obj === design.sound && !obj.asset) obj.enabled = true;
+        if (obj === design.sound) { obj.source = ''; if (!obj.asset) obj.enabled = true; }
         obj[key] = file.asset;
         if (key === 'asset' && obj !== design.sound) obj.type = file.kind;
         changed(true);
@@ -1060,7 +1265,7 @@
         options(select, [...(obj === l && l.type !== 'text' ? [] : [['', t('original')]]),
           ...stock.map((m, i) => [m.asset, (i + 1) + ' · ' + m.asset.slice(-5).replace(/^.\./, '.') + ' · ' + formatSize(m.bytes)])], obj[key]);
         select.onchange = () => {
-          if (obj === design.sound && !obj.asset && select.value) obj.enabled = true;
+          if (obj === design.sound && select.value) { obj.source = ''; if (!obj.asset) obj.enabled = true; }
           obj[key] = select.value;
           if (key === 'asset' && obj !== design.sound) obj.type = stock.find(f => f.asset === obj[key]).kind;
           changed(true);
@@ -1072,14 +1277,96 @@
     function variables() {
       return ['name', ...({ sub: [], follow: [], resub: ['months','message'], gift: ['count'], raid: ['viewers'], donation: ['amount','message'] })[design.event]];
     }
+    function layerOptions() {
+      const title = stringField(l, 'label', 36, 'alertDesign.tool.label');
+      title.placeholder = layerLabel(selected);
+      const frames = design.layers.filter(D.isFrame);
+      if (!D.isFrame(l) && frames.length) {
+        const parent = combo(l, 'inside', [0, ...frames.map(f => f.group)],
+          [toolLabel('canvas'), ...frames.map(f => layerLabel(design.layers.indexOf(f)))], 'alertDesign.tool.inside');
+        parent.onchange = () => {
+          const target = frames.find(f => f.group === +parent.value);
+          mount(l, target);
+          if (target && !inRange(l)) playhead = target.delay + Math.min(0.65, ((target.end || design.duration) - target.delay) / 2);
+          changed(true);
+        };
+      }
+      const line = text(pane, 'div', '', 'ad-matrix');
+      for (const key of ['delay','end']) {
+        num(l, key, 0, design.duration, 0.01, line, toolLabel(key), false);
+      }
+      el('prop-end').title = t('durationHint');
+    }
+    function effectOptions() {
+      const k = l.effect, prefix = 'alertDesign.tool.';
+      const dial = (key, min, max, step = 1) => num(l, key, min, max, step, pane, toolLabel(key));
+      const swatch = key => color(key, l, prefix + key);
+      heading(prefix + k);
+      if (['frame','shape'].includes(k)) {
+        const shape = combo(l, 'shape', D.shapes, D.shapes.map(toolLabel), prefix + 'geometry');
+        shape.onchange = () => {
+          l.shape = shape.value;
+          if (l.shape === 'panel' && !l.slant && !l.slantRight) l.slantRight = -15;
+          changed(true);
+        };
+        if (['slant','panel'].includes(l.shape)) {
+          num(l, 'slant', -45, 45, 0.1, pane, toolLabel('leftSlope')); dial('slantRight', -45, 45, 0.1);
+        }
+        dial('fillOpacity', 0, 100);
+      }
+      if (['ticker','badge'].includes(k)) {
+        stringField(l, 'text', 180, 'text', true, true);
+        num(l, 'size', 8, 320);
+        check(l, 'multi', prefix + 'multi', true);
+        if (!l.multi) swatch('ink');
+        if (k === 'ticker') {
+          dial('rate', 0.1, 5, 0.1);
+          check(l, 'reverse', prefix + 'reverse');
+        }
+      }
+      if (['frame','shape','ticker','badge'].includes(k)) {
+        swatch('color'); swatch('color2'); swatch('edge');
+        dial('border', 0, 60);
+        return;
+      }
+      if (['art','wave','fleet'].includes(k)) {
+        const icons = l.icon === 'custom' ? ['custom',...D.icons] : D.icons;
+        const pick = combo(l, 'icon', icons, icons.map(toolLabel), prefix + 'icon');
+        pick.onchange = () => {
+          l.icon = pick.value;
+          if (l.icon !== 'custom') l.asset = '';
+          changed(true);
+        };
+        button(pane, 'swapArt', () => upload(images, file => {
+          l.icon = 'custom'; l.asset = file.asset; changed(true);
+        }));
+        if (k === 'art') return;
+        if (l.icon === 'ship') dial('crew', 0, 2);
+      }
+      const counts = { ocean:6, fleet:60, wave:16, clouds:30, rays:96, lines:240, confetti:240,
+        coins:240, fireworks:18, led:240, burst:6 };
+      if (counts[k]) dial('count', k === 'wave' ? 0 : k === 'led' ? 8 : 1, counts[k]);
+      if (k === 'fleet') dial('rows', 1, 6);
+      if (['fleet','wave','burst','flash'].includes(k)) dial('grow', 0, design.duration, 0.01);
+      if (!['burst','flash'].includes(k)) dial('rate', 0.1, 5, 0.1);
+      dial('intensity', 0, 100);
+      if (['rays','lines','confetti','fireworks','led','burst'].includes(k)) {
+        check(l, 'multi', prefix + 'multi', true);
+        if (!l.multi) { swatch('color'); if (k === 'confetti') swatch('color2'); }
+      }
+      if (['ocean','wave'].includes(k)) { swatch('color'); swatch('color2'); }
+      if (k === 'flash') swatch('color');
+    }
     function layout() {
       heading('layout');
       const matrix = text(pane, 'div', '', 'ad-matrix');
+      const parent = owner(l);
       for (const [key, max, label] of [['x',1920,'X'],['y',1080,'Y'],['w',3840,t('width')],['h',2160,t('height')]]) {
-        num(l, key, ['w','h'].includes(key) ? 12 : 0, max, 1, matrix, label, false);
+        const local = parent && (key === 'x' || key === 'y');
+        num(l, key, local ? -max : ['w','h'].includes(key) ? 12 : 0, local ? 2*max : max, 1, matrix, label, false);
       }
       check(l, 'lock');
-      button(pane, 'center', () => { l.x = 960; l.y = 540; changed(true); });
+      button(pane, 'center', () => { l.x = parent ? parent.w / 2 : 960; l.y = parent ? parent.h / 2 : 540; changed(true); });
       num(l, 'angle', -180, 180);
       num(l, 'opacity', 0, 100);
     }
@@ -1135,7 +1422,7 @@
       });
       if (l.type || style) {
         button(bar, 'detach', () => {
-          if (design.layers.length >= 20) return status(t('limit'), true);
+          if (design.layers.length >= D.maxLayers) return status(t('limit'), true);
           const copy = { ...l, ...style, ...sceneBox(key, false), originalText: false, visible: true };
           if (!l.type && style) copy.text = originalText(key);
           remember(key);
@@ -1160,11 +1447,21 @@
       combo(target, 'enter', D.effects);
       combo(target, 'exit', D.effects);
       num(target, 'speed', 0.2, 4, 0.1);
+      num(target, 'shake', 0, 80, 1, pane, toolLabel('shake'));
       num(target, 'repeat', 1, 30);
       check(target, 'loop');
     } else if (tab === 'audio') {
       const a = design.sound;
       check(a, 'enabled', 'enableSound');
+      const stock = D.choices(design.event, catalog);
+      const source = combo(a, 'source', ['', ...stock.map(v => v.tier + ':' + v.index)],
+        [a.asset ? t('replace') : t('original'), ...stock.map(templateName)], 'alertDesign.tool.track');
+      source.onchange = () => {
+        a.source = source.value;
+        a.asset = '';
+        a.enabled = true;
+        changed(true);
+      };
       assetControl(a, 'asset', 'replace', '.mp3,.ogg,.wav', ['audio']);
       num(a, 'volume', 0, 100);
       note('audioHint');
@@ -1211,8 +1508,12 @@
         button(info, 'resetPart', resetPart);
       }
       check(l, 'visible', 'visible', true);
+      if (selected === 'base' && !l.visible) {
+        note('alertDesign.tool.start');
+        return;
+      }
       if (native(selected) && !style) pieceOptions();
-      if (typeof selected === 'number') check(l, 'behind', 'behind', true);
+      if (typeof selected === 'number') layerOptions();
       if (selected === 'faceBox') {
         combo(design.card, 'crop', ['circle','round','square','free'], ['circle','round','square','unframed'].map(t));
         num(design.card, 'border', 0, 20);
@@ -1235,6 +1536,10 @@
         color('accent', style);
         num(style, 'nameSize', 25, 300);
         syncNameOptions(el('prop-text'));
+        combo(style, 'finish', D.finishes, D.finishes.map(toolLabel), 'alertDesign.tool.finish');
+        num(style, 'depth', 0, 40, 1, pane, toolLabel('depth'));
+        num(style, 'rim', 0, 24, 1, pane, toolLabel('rim'));
+        if (['raid','gift','resub'].includes(design.event)) num(style, 'countUp', 0, design.duration, 0.05, pane, toolLabel('countUp'));
         combo(style, 'align', ['left','center','right']);
         check(style, 'wrap');
         check(style, 'autoFit');
@@ -1249,10 +1554,18 @@
         if (native(selected) || isPart) pieceOptions();
       } else {
         colorEffects(l);
-        if (l.type) assetControl(l, 'asset', 'replace', images + ',video/webm', ['image','video']);
+        if (l.type === 'effect') effectOptions();
+        else if (l.type) assetControl(l, 'asset', 'replace', images + ',video/webm', ['image','video']);
+        if (l.effect === 'art' || l.type === 'image' || l.type === 'video') {
+          num(l, 'glow', 0, 28, 1, pane, toolLabel('outline'));
+          check(l, 'glowCycle', 'alertDesign.tool.outlineCycle', true);
+          if (!l.glowCycle) color('glowColor', l, 'alertDesign.tool.edge');
+          else if (!el('prop-period')) num(l, 'period', 0.5, 12, 0.1);
+        }
         layout();
       }
       if (native(selected) || typeof selected === 'number') {
+        if (typeof selected === 'number' && !l.inside) check(l, 'behind', 'behind', true);
         check(l, 'flipX');
         check(l, 'flipY');
         num(l, 'hue', -180, 180);
@@ -1316,6 +1629,7 @@
         modal.close();
         if (file.kind === 'audio') {
           design.sound.asset = file.asset;
+          design.sound.source = '';
           design.sound.enabled = true;
           tab = 'audio';
           changed(true);
@@ -1354,9 +1668,10 @@
       '<main class="ad-center"><div id="ad-previewbar" class="ad-row"></div>' +
       '<div id="ad-surface"><iframe id="ad-frame" tabindex="-1" allow="autoplay"></iframe><div id="ad-selection" hidden><i id="ad-resize"></i></div></div>' +
       '<div id="ad-player" class="ad-row"></div><div id="ad-timebar" class="ad-row"></div><div id="ad-tracks"></div></main>' +
-      '<aside class="ad-sidebar ad-right"><div id="ad-tabs"></div><div id="ad-props"></div></aside></div></div>' +
+      '<aside class="ad-sidebar ad-right"><select id="ad-insert" class="input"></select><div id="ad-tabs"></div><div id="ad-props"></div></aside></div></div>' +
       '<footer class="ad-foot"><span id="ad-status" role="status"></span><div id="ad-foot-actions"></div></footer>';
     el('title').textContent = t('title');
+    insertMenu();
     el('name').setAttribute('aria-label', t('templateName'));
     el('name').oninput = setDirty;
     const act = el('actions');
@@ -1420,8 +1735,7 @@
         design.base.visible = false;
         design.sound.enabled = false;
         if (!itemId) el('name').value = t(eventLabels[design.event]) + ' · ' + t('newBlank');
-        if (!design.layers.length) add({ type: 'text', text: t('sampleText'), enter: 'bounce', exit: 'fade' });
-        else selected = design.layers.length - 1;
+        selected = design.layers.length ? initialSelection() : 'base';
       } else {
         const variant = D.choices(design.event, catalog).find(v => v.tier + ':' + v.index === which);
         const previous = design;
@@ -1441,15 +1755,29 @@
     const addBar = text(left, 'div', '', 'ad-actions');
     button(addBar, 'addText', () => add({ type: 'text', text: t('sampleText'), enter: 'bounce', exit: 'fade' }));
     button(addBar, 'addImage', () => upload(images + ',video/webm', f => add({ type: f.kind, asset: f.asset, enter: 'zoom', exit: 'fade' }))).title = t('format');
+    const now = row(left, 'alertDesign.tool.now');
+    now.classList.add('ad-now');
+    const only = input(now, 'checkbox', '', toolLabel('now'));
+    only.id = 'ad-now'; only.onchange = filterLayers;
     text(left, 'div').id = 'ad-layers';
     const tools = text(left, 'div', '', 'ad-actions ad-tools');
     button(tools, 'front', () => move(1)).id = 'ad-front';
     button(tools, 'back', () => move(-1)).id = 'ad-back';
     button(tools, 'copy', () => {
       const l = point(selected);
+      if (D.isFrame(l)) {
+        const children = design.layers.filter(child => child.inside === l.group);
+        if (design.layers.length + children.length >= D.maxLayers) return status(t('limit'), true);
+        const group = nextGroup();
+        selected = design.layers.push(D.layer({ ...l, group, x: Math.min(1920, l.x + 32), y: Math.min(1080, l.y + 32) }, design.duration)) - 1;
+        for (const child of children) design.layers.push(D.layer({ ...child, inside: group }, design.duration));
+        return changed(true);
+      }
       add({ ...l, x: Math.min(l.x + 32, 1920), y: Math.min(l.y + 32, 1080) });
     }).id = 'ad-clone';
     button(tools, 'common.delete', () => {
+      const l = point(selected);
+      if (D.isFrame(l)) for (const child of design.layers) if (child.inside === l.group) mount(child, null);
       design.layers.splice(selected, 1);
       selected = design.layers.length ? design.layers.length - 1 : 'base';
       changed(true);
@@ -1560,7 +1888,7 @@
     });
     work(async () => {
       [data, catalog] = await Promise.all([request(''), fetch('/alert-show/catalog.json').then(r => r.json())]);
-      if (!data.keyframes) throw new Error('UPDATE_SERVER');
+      if (!data.composition) throw new Error('UPDATE_SERVER');
       loadActive('sub');
     });
   });

@@ -19,107 +19,219 @@
     if (p.hue) list.push('hue-rotate(' + p.hue + 'deg)');
     if (l.brightness != null && l.brightness !== 100) list.push('brightness(' + l.brightness + '%)');
     if (l.saturation != null && l.saturation !== 100) list.push('saturate(' + l.saturation + '%)');
+    if (l.glow && (l.effect !== 'art' || l.icon === 'custom')) {
+      const col = l.glowCycle ? 'hsl(' + Math.round(p.cycle * 360) + ',100%,62%)' : l.glowColor;
+      const r = l.glow / 2;
+      list.push('drop-shadow(' + r + 'px 0 0 ' + col + ')', 'drop-shadow(-' + r + 'px 0 0 ' + col + ')',
+        'drop-shadow(0 0 ' + r + 'px ' + col + ')');
+    }
     return list.join(' ');
   }
-  // A replacement text sprite is laid out once, not measured for every frame of a live alert.
+  const finishes = {
+    gold: [[0, '#fff5ac'], [.18, '#fffef4'], [.43, '#ffd45d'], [.49, '#fff3a7'],
+      [.51, '#d67b13'], [.72, '#ffb429'], [.92, '#ffe875'], [1, '#fff7c0']],
+    ice: [[0, '#a4e9ff'], [.22, '#f3fdff'], [.47, '#fff'], [.51, '#9be7ff'],
+      [.78, '#43b9ff'], [1, '#c2f6ff']],
+    prism: [0, 35, 58, 130, 195, 270, 320].map((h, i) => [i / 6, 'hsl(' + h + ',100%,' + (i === 2 ? 58 : 60) + '%)']),
+  };
+
+  // One canvas per layer. Reflow only when the template changes. Counters reserve space
+  // for their final digits so a new digit never causes a line break or a smaller font.
   function sprite(l, values, text = l.text) {
     const out = document.createElement('canvas');
     const c = out.getContext('2d');
     const family = F.family(l);
-    const tokens = text.split(/(\{name\})/g).flatMap(part => {
-      const name = part === '{name}';
-      const s = name ? values.name : D.expand(part, values);
-      return (l.wrap ? Array.from(s) : s.split(/(\n)/)).map(text => ({ name, text }));
-    });
-    const inset = l.outline / 2 + 1;
-    const width = Math.max(1, l.w - inset * 2);
-    c.letterSpacing = l.spacing + 'px';
-    function measure(size) {
-      const rows = [];
-      function row() { rows.push({ runs: [], width: 0, height: size }); }
-      row();
-      for (const { text, name } of tokens) {
-        if (text === '\n') { row(); continue; }
-        const height = size * (name ? l.nameSize / 100 : 1);
-        const font = F.weight(l) + ' ' + height + 'px ' + family;
-        c.font = font;
-        const advance = c.measureText(text).width;
-        const last = rows.at(-1);
-        if (l.wrap && last.width && last.width + advance > width) row();
-        const line = rows.at(-1);
-        line.runs.push({ text, font, name, advance, height });
-        line.width += advance;
-        line.height = Math.max(line.height, height);
+    const depth = l.depth || 0, dx = depth * 0.65, rim = l.rim || 0;
+    const stroke = l.outline + rim * 2, inset = stroke / 2 + 1;
+    const width = Math.max(1, l.w - inset * 2 - dx);
+    const extent = { w: l.w, h: l.h };
+    let source, layout, previous, attached, counters, x0, y0, rw, rh, pad;
+
+    function typeset(template) {
+      source = template;
+      const pattern = l.countUp > 0 ? /(\{(?:name|viewers|count|months)\})/g : /(\{name\})/g;
+      const tokens = template.split(pattern).flatMap(part => {
+        const name = part === '{name}';
+        const key = l.countUp > 0 && /^\{(viewers|count|months)\}$/.test(part) ? part.slice(1, -1) : '';
+        if (key && Number.isInteger(values[key]) && values[key] > 1) {
+          return [{ key, text: String(values[key]), name: false }];
+        }
+        const s = name ? values.name || '' : D.expand(part, values);
+        return (l.wrap ? Array.from(s) : s.split(/(\n)/)).map(text => ({ name, text }));
+      });
+      c.letterSpacing = l.spacing + 'px';
+      function measure(size) {
+        const rows = [];
+        let digits;
+        function row() { rows.push({ runs: [], width: 0, limit: 0, height: size }); }
+        row();
+        for (const { text, name, key } of tokens) {
+          if (text === '\n') { row(); continue; }
+          const height = size * (name ? l.nameSize / 100 : 1);
+          const font = F.weight(l) + ' ' + height + 'px ' + family;
+          c.font = font;
+          const advance = c.measureText(text).width;
+          if (key && !digits) digits = Array.from('0123456789', ch => c.measureText(ch).width);
+          const limit = key ? Math.max(advance, Math.max(...digits) * text.length) : advance;
+          const last = rows.at(-1);
+          if (l.wrap && last.limit && last.limit + limit > width) row();
+          const line = rows.at(-1);
+          line.runs.push({ text, font, name, advance, height, key, full: advance });
+          line.width += advance;
+          line.limit += limit;
+          line.height = Math.max(line.height, height);
+        }
+        const h = rows.reduce((sum, line) => sum + line.height * l.leading, 0);
+        return { rows, h, digits, fits: h + depth <= l.h - inset * 2 && rows.every(line => line.limit <= width) };
       }
-      const h = rows.reduce((sum, line) => sum + line.height * l.leading, 0);
-      return { rows, h, fits: h <= l.h - inset * 2 && rows.every(line => line.width <= width) };
+      let lo = l.autoFit ? 1 : Math.round(l.size), hi = Math.round(l.size);
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (measure(mid).fits) lo = mid; else hi = mid - 1;
+      }
+      layout = measure(lo);
+      counters = [];
+      for (const line of layout.rows) for (const run of line.runs) {
+        run.bold = F.embolden(l, run.height);
+        if (run.key) counters.push({ line, run });
+      }
+      const total = layout.h + depth + rim * 2;
+      extent.h = Math.max(l.h, total);
+      pad = Math.ceil(inset + l.shadow * 2 + lo * Math.max(1, l.nameSize / 100) * 0.23 + 6);
+      const extra = Math.max(0, ...layout.rows.map(row => row.limit - width));
+      x0 = -pad - (l.align === 'right' ? extra : l.align === 'center' ? extra / 2 : 0);
+      y0 = -pad - Math.max(0, total - l.h) / 2;
+      rw = l.w + extra + pad * 2;
+      rh = extent.h + 2 * pad;
+      const scale = Math.min(1, 3072 / rw, 1536 / rh);
+      const w = Math.ceil(rw * scale), h = Math.ceil(rh * scale);
+      if (out.width !== w) out.width = w;
+      if (out.height !== h) out.height = h;
+      c.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+      c.textBaseline = 'middle';
+      c.lineJoin = 'round';
+      c.letterSpacing = l.spacing + 'px';
+      if (attached) positionCanvas();
+      previous = null;
     }
-    let lo = l.autoFit ? 1 : Math.round(l.size), hi = Math.round(l.size);
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (measure(mid).fits) lo = mid; else hi = mid - 1;
+
+    function positionCanvas() {
+      Object.assign(out.style, { position: 'absolute', left: x0 + 'px', top: y0 + 'px',
+        width: rw + 'px', height: rh + 'px' });
     }
-    const { rows, h } = measure(lo);
-    const pad = Math.ceil(inset + l.shadow * 2 + lo * Math.max(1, l.nameSize / 100) * 0.23 + 6);
-    const extra = Math.max(0, ...rows.map(row => row.width - width));
-    const x0 = -pad - (l.align === 'right' ? extra : l.align === 'center' ? extra / 2 : 0);
-    const y0 = -pad - Math.max(0, h - l.h) / 2;
-    const rw = l.w + extra + pad * 2, rh = Math.max(l.h, h) + 2 * pad;
-    const scale = Math.min(1, 3072 / rw, 1536 / rh);
-    out.width = Math.ceil(rw * scale);
-    out.height = Math.ceil(rh * scale);
-    c.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
-    c.textBaseline = 'middle';
-    c.lineJoin = 'round';
-    c.lineWidth = l.outline;
-    c.strokeStyle = l.stroke;
-    c.letterSpacing = l.spacing + 'px';
-    let previous;
-    function draw(p) {
-      const color = p.fx === 'tint' ? p.tone : p.fx === 'rainbow' ? Math.round(p.cycle * 90) : '';
-      if (previous === color) return;
-      previous = color;
+
+    function updateText(elapsed, changed) {
+      const progress = counters.length ? Math.max(0, Math.min(1, elapsed / l.countUp)) : 0;
+      let vars;
+      for (const { line, run } of counters) {
+        const target = values[run.key], n = 1 + Math.floor((target - 1) * progress);
+        if (run.n !== n) {
+          run.n = n;
+          run.text = String(n);
+          const advance = n === target ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
+          line.width += advance - run.advance;
+          run.advance = advance;
+          changed = true;
+        }
+      }
+      if (!changed) return false;
+      if (counters.length) {
+        vars = { ...values };
+        for (const { run } of counters) vars[run.key] = run.n;
+      }
+      out.textContent = D.expand(source, vars || values);
+      extent.w = l.w + Math.max(0, ...layout.rows.map(row => row.width - width));
+      let y = (l.h - depth - layout.h) / 2;
+      for (const line of layout.rows) {
+        let x = l.align === 'left' ? inset : l.align === 'right' ? l.w - dx - inset - line.width : (l.w - dx - line.width) / 2;
+        for (const run of line.runs) { run.x = x; x += run.advance; }
+        line.cy = y + line.height * l.leading / 2;
+        y += line.height * l.leading;
+      }
+      return true;
+    }
+
+    // Draw each border behind the entire line, including adjacent wrapped glyphs.
+    function edge(offset, width, color) {
+      c.strokeStyle = color;
+      for (const line of layout.rows) for (const run of line.runs) {
+        c.font = run.font;
+        // Synthetic bold extends past the glyph path. Leave the full white rim outside it.
+        c.lineWidth = width + (rim ? run.bold : 0);
+        c.strokeText(run.text, run.x + offset * 0.65, line.cy + offset);
+      }
+      c.shadowColor = 'transparent';
+    }
+
+    function draw(p = {}, base = text) {
+      const template = p.caption || base;
+      const changed = source !== template;
+      if (changed) typeset(template);
+      const color = p.fx === 'tint' ? p.tone || l.tone || l.color : p.fx === 'rainbow' ? Math.round((p.cycle || 0) * 90) : '';
+      const finish = p.face || l.finish;
+      const paintKey = finish + ':' + color;
+      if (!updateText(p.elapsed || 0, changed) && previous === paintKey) return;
+      previous = paintKey;
       c.clearRect(x0, y0, rw + 1, rh + 1);
       let gradient;
-      if (p.fx === 'rainbow') {
+      if (p.fx === 'rainbow' && finish !== 'prism') {
         gradient = c.createLinearGradient(x0 + pad, 0, x0 + rw - pad, 0);
         for (let i = 0; i <= 10; i++) gradient.addColorStop(i / 10, 'hsl(' + (i * 36 + color * 4) + ',96%,67%)');
       }
-      let y = (l.h - h) / 2;
-      for (const line of rows) {
-        let x = l.align === 'left' ? inset : l.align === 'right' ? l.w - inset - line.width : (l.w - line.width) / 2;
-        const cy = y + line.height * l.leading / 2;
+      const stops = !gradient && p.fx !== 'tint' && finishes[finish];
+      const shadow = l.shadow ? 'rgba(0,0,0,.85)' : 'transparent';
+      c.shadowColor = shadow;
+      c.shadowOffsetY = 4;
+      c.shadowBlur = l.shadow;
+      const layered = depth > 0 || rim > 0;
+      if (layered) {
+        const steps = Math.min(16, Math.ceil(depth / Math.max(1, Math.min(4, stroke / 3))));
+        for (let i = steps; i > 0; i--) edge(depth * i / steps, Math.max(2 * depth / steps, stroke), l.stroke);
+        if (l.outline) edge(0, stroke, l.stroke);
+        if (rim) edge(0, rim * 2, '#ffffff');
+      } else {
+        c.lineWidth = l.outline;
+        c.strokeStyle = l.stroke;
+      }
+      for (const line of layout.rows) {
+        const cy = line.cy;
+        let face, lastHeight;
         for (const run of line.runs) {
+          const x = run.x;
           c.font = run.font;
-          c.shadowColor = l.shadow ? 'rgba(0,0,0,.85)' : 'transparent';
-          c.shadowOffsetY = 4;
-          c.shadowBlur = l.shadow;
-          if (l.outline) { c.strokeText(run.text, x, cy); c.shadowColor = 'transparent'; }
-          c.fillStyle = gradient || color || (run.name ? l.accent : l.color);
-          const extraStroke = F.embolden(l, run.height);
-          if (extraStroke) {
-            c.save(); c.strokeStyle = c.fillStyle; c.lineWidth = extraStroke;
+          if (!layered) {
+            c.shadowColor = shadow;
+            if (l.outline) { c.strokeText(run.text, x, cy); c.shadowColor = 'transparent'; }
+          }
+          if (stops && run.height !== lastHeight) {
+            lastHeight = run.height;
+            face = c.createLinearGradient(0, cy - run.height * 0.44, 0, cy + run.height * 0.44);
+            for (const [at, tone] of stops) {
+              face.addColorStop(at, p.fx === 'rainbow' ? 'hsl(' + (at * 320 + color * 4) + ',100%,60%)' : tone);
+            }
+          }
+          c.fillStyle = gradient || face || color || (run.name ? l.accent : l.color);
+          if (run.bold) {
+            c.save(); c.strokeStyle = c.fillStyle; c.lineWidth = run.bold;
             c.strokeText(run.text, x, cy); c.restore(); c.shadowColor = 'transparent';
           }
           c.fillText(run.text, x, cy);
-          x += run.advance;
         }
-        y += line.height * l.leading;
       }
     }
-    function paint(ctx, x, y, w, h, p) {
-      draw(p);
+    function paint(ctx, x, y, w, h, p, base) {
+      draw(p, base);
       const sx = w / l.w, sy = h / l.h;
       ctx.drawImage(out, x - w / 2 + x0 * sx, y - h / 2 + y0 * sy, rw * sx, rh * sy);
     }
-    paint.extent = { w: l.w + extra, h: Math.max(l.h, h) };
-    // Standalone layers use the very same glyphs, outline and gradient as a built-in title.
+    typeset(text);
+    updateText(0, true);
+    paint.extent = extent;
     paint.attach = box => {
-      Object.assign(out.style, { position: 'absolute', left: x0 + 'px', top: y0 + 'px',
-        width: rw + 'px', height: rh + 'px' });
-      out.textContent = D.expand(text, values);
+      attached = true;
+      positionCanvas();
       box.replaceChildren(out);
-      return { draw, extent: paint.extent };
+      return { draw, extent };
     };
     return paint;
   }
@@ -151,15 +263,12 @@
     const art = new Map();
     let time, measuring, boxes, references, labels = {};
     function textArt(part) {
-      let last, draw;
+      let draw;
       return (ctx, x, y, w, h, pos, original) => {
         let text = part.originalText && original ? original : part.text;
         if (original && part.originalText && values.name && !text.includes('{name}')) text = text.replace(values.name, '{name}');
-        if (!draw || text !== last) {
-          last = text;
-          draw = sprite(part, values, text);
-        }
-        draw(ctx, x, y, w, h, pos);
+        if (!draw) draw = sprite(part, values, pos.caption || text);
+        draw(ctx, x, y, w, h, pos, text);
         if (still) art.get(part).extent = draw.extent;
       };
     }

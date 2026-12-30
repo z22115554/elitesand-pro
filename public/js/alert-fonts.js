@@ -127,13 +127,14 @@
       // 純 CSS 系統字型（含 TTC）的字重不在 document.fonts，保留一般與粗體兩個原生檔位。
       info.weight = l.weight >= 700 ? 700 : 400;
     }
-    await document.fonts.load(weight(l) + ' ' + l.size + 'px ' + family(l), D.expand(l.text, values));
+    const glyphs = D.expand([l.text, ...l.frames.map(k => k.caption), l.countUp ? '0123456789' : ''].join(''), values);
+    await document.fonts.load(weight(l) + ' ' + l.size + 'px ' + family(l), glyphs);
   }
 
   // 優先用實際字重。固定字型只有較細的字面時，以同色描邊補足差距，避免瀏覽器重複合成粗體。
   function weight(l) { return resolved.get(l)?.weight || l.weight; }
   function embolden(l, size = l.size) {
-    if (resolved.get(l)?.fixedBold) return Math.max(0, l.weight - 400) * size * 0.00007;
+    if (resolved.get(l)?.fixedBold || (!l.fontAsset && !l.systemFont && l.font === 'Dela Gothic One')) return Math.max(0, l.weight - 400) * size * 0.00007;
     return Math.max(0, l.weight - weight(l)) * size * 0.00012;
   }
   window.AlertFonts = { picker, family, load, weight, embolden };

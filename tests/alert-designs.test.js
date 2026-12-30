@@ -28,7 +28,8 @@ test('release build preserves the stage schema and its local interpreter worker'
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
   for (const name of ['js/alert-design.js', 'js/alert-fonts.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
-    'alert-show/design-pieces.js', 'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
+    'alert-show/design-pieces.js', 'alert-show/design-effects.js', 'alert-show/design-graphics.js',
+    'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
     fs.mkdirSync(path.dirname(web(name)), { recursive: true });
     fs.writeFileSync(web(name), fixture(name));
   }
@@ -119,6 +120,51 @@ test('direct name styles keep the native slot, optional fitting, local font and 
   assert.equal(d.titleBox.systemFontId, '');
   assert.equal(d.titleBox.autoFit, true);
   assert.deepEqual(D.assets(d), [font]);
+});
+
+test('a blank composition round trips its independent layers, frame membership, cues and stock sound', async () => {
+  const D = require('../public/js/alert-design');
+  const db = store.createStore(dir('empty-canvas'));
+  const clip = { type: 'effect', effect: 'frame', group: 4, shape: 'panel', slantRight: -16,
+    delay: 2, end: 4, enter: 'leftIn' };
+  const title = { type: 'text', inside: 4, x: -40, y: 1240, finish: 'ice', countUp: 0.9, depth: 12, rim: 4,
+    text: '{viewers}', frames: [{ at: 2.1, curve: 'hold' },
+      { at: 3, caption: '{name} / {viewers}', face: 'prism', colorFx: 'rainbow' }] };
+  const layers = [title, clip, ...Object.keys(D.tools).filter(k => k !== 'frame').map(effect => ({
+    type: 'effect', effect, inside: 4, label: effect, grow: 1.2,
+  })), ...Array.from({ length: 26 }, () => ({ type: 'text', text: 'v' }))];
+  const input = design({ event: 'raid', tier: 'r1', duration: 9.6,
+    base: { visible: false }, sound: { source: 'r4:0' }, whole: { exit: 'glitch' }, layers });
+  const d = D.normalize(input);
+  const item = db.save({ name: '新分鏡', design: input }).item;
+  const restored = store.createStore(dir('empty-import')).importPackage(await db.exportPackage(item.id)).item.design;
+  assert.deepEqual(restored, d);
+  assert.equal(d.base.visible, false);
+  assert.equal(d.sound.source, 'r4:0');
+  assert.equal(d.code.enabled, false);
+  assert.equal(d.layers[0].y, 1240);
+  assert.equal(d.layers[0].x, -40);
+  assert.equal(D.poseAt(d.layers[1], 1.99, d.duration), null);
+  assert.ok(D.poseAt(d.layers[1], 2.01, d.duration).x < 0);
+  assert.equal(D.poseAt(d.layers[1], 4, d.duration), null);
+  const cue = D.poseAt(d.layers[0], 3.1, d.duration);
+  assert.equal(cue.face, 'prism');
+  assert.equal(D.expand(cue.caption, D.values({ eventType: 'raid', name: 'Rei', n: 510 })), 'Rei / 510');
+  assert.equal(D.poseAt(d.layers[0], 2.9, d.duration).face, 'ice');
+  assert.notEqual(D.poseAt(d.whole, 9.5, d.duration).skew, 0);
+  assert.equal(D.normalize(d).layers[0].inside, 4);
+});
+
+test('compositions reject dangling or ambiguous masks, unrecognised tools, and oversized layer collections', () => {
+  const D = require('../public/js/alert-design');
+  const frame = { type: 'effect', effect: 'frame', group: 1 };
+  for (const layers of [[frame, frame], [{ type: 'text', inside: 1 }],
+    [{ type: 'effect', effect: 'toString' }], [frame, { type: 'effect', effect: 'art', icon: 'custom' }],
+    Array(D.maxLayers + 1).fill({ type: 'text' })]) {
+    assert.throws(() => D.normalize(design({ layers })), /INVALID_DESIGN/);
+  }
+  assert.equal(D.layer({ ...frame, inside: 1 }).inside, 0);
+  assert.equal(D.normalize(design({ sound: { source: '../audio' } })).sound.source, '');
 });
 
 test('keyframes use the same clock when seeking forward and backward, with holds, color and motion', () => {

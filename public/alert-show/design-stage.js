@@ -67,6 +67,12 @@
 
   const positionAt = D.poseAt;
   const filters = window.AlertPieces.filters;
+  function colorFilter(l, pos) {
+    const base = filters(l, pos);
+    if (!pos.tear) return base;
+    // Work on the rendered pixels. Shadows alone disappear inside opaque shots.
+    return base + ' url(#ad-split)' + (pos.skew > 0 ? ' hue-rotate(-12deg)' : '');
+  }
   function pose(el, l, t, duration) {
     const pos = positionAt(l, t, duration);
     el.style.visibility = pos ? 'visible' : 'hidden';
@@ -74,9 +80,10 @@
     const { x, y, scale, alpha } = pos;
     el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + pos.angle + 'deg) scale(' + (l.flipX ? -scale : scale) + ',' + (l.flipY ? -scale : scale) + ')';
     el.style.opacity = String(alpha);
-    el.style.filter = filters(l, pos);
+    if (pos.skew) el.style.transform += ' skewX(' + pos.skew + 'deg)';
+    el.style.filter = colorFilter(l, pos);
     if (l.type === 'text') textLayers.get(el)?.draw(pos);
-    return true;
+    return pos;
   }
 
   function create(message, canvas, defaultSound) {
@@ -94,11 +101,57 @@
       overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none',
     });
     world.id = 'design-stage';
-    let wholeScale = 1, wholeAngle = 0;
-    const resize = () => { world.style.transform = 'translate(-50%, -50%) rotate(' + wholeAngle + 'deg) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ')'; };
+    let wholeScale = 1, wholeAngle = 0, wholeSkew = 0;
+    const resize = () => { world.style.transform = 'translate(-50%, -50%) rotate(' + wholeAngle + 'deg) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ') skewX(' + wholeSkew + 'deg)'; };
     window.addEventListener('resize', resize);
     resize();
-    const cleanup = [], layers = [], animations = [];
+    const cleanup = [], layers = [], animations = [], masks = new Map();
+    const scene = design.layers.filter(l => l.type === 'effect' && l.visible && (l.effect !== 'art' || l.glow));
+    // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
+    const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0);
+    const resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
+    function surface(box) {
+      const sheet = node('canvas', box, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+      sheet.width = sheet.height = 1;
+      return sheet;
+    }
+    function paint(layer, pos) {
+      const { l, sheet, rim, clip, image } = layer;
+      if (!pos) {
+        if (sheet.width > 1) sheet.width = sheet.height = 1;
+        if (rim && rim.width > 1) rim.width = rim.height = 1;
+        return;
+      }
+      const w = Math.ceil(l.w * resolution), h = Math.ceil(l.h * resolution);
+      const dirty = sheet.width !== w || sheet.height !== h;
+      if (l.effect === 'art') {
+        if (l.glowCycle) sheet.style.filter = 'hue-rotate(' + Math.round(pos.cycle * 360) + 'deg)';
+        if (!dirty || !image) return;
+        sheet.width = w;
+        sheet.height = h;
+        window.AlertGraphics.sticker(sheet, l, image);
+        return;
+      }
+      const graphics = ['frame','shape','ticker','badge'].includes(l.effect);
+      if (!dirty && (clip || l.effect === 'shape')) return;
+      function start(target) {
+        if (dirty) { target.width = w; target.height = h; }
+        const ctx = target.getContext('2d');
+        ctx.setTransform(w / l.w, 0, 0, h / l.h, 0, 0);
+        ctx.clearRect(0, 0, l.w, l.h);
+        return ctx;
+      }
+      if (clip) {
+        clip.style.clipPath = window.AlertGraphics.clip(l);
+        window.AlertGraphics.rim(start(rim), l);
+      }
+      const ctx = start(sheet);
+      ctx.save();
+      try {
+        const painter = graphics ? window.AlertGraphics : window.AlertEffects;
+        painter.paint(ctx, l, values, pos.elapsed, pos, image);
+      } finally { ctx.restore(); }
+    }
     let closed = false, draw = window.draw, audio, started = false, portrait = null, nativeDuration;
     const onStop = fn => cleanup.push(fn);
     const fail = error => {
@@ -157,18 +210,33 @@
         audio = new Audio();
         audio.preload = 'auto';
         audio.onerror = () => fail(new Error('MEDIA'));
-        audio.src = sound.asset ? media(sound.asset) : defaultSound;
+        const [tier, ix] = sound.source.split(':');
+        const stock = window.VARS?.[tier]?.[ix] && window.__alertStage?.sfxBase(tier, Number(ix));
+        audio.src = sound.asset ? media(sound.asset) : stock ? stock + '.ogg' : defaultSound;
       }
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       for (const l of [...design.layers, ...native]) {
-        if (!l.visible || !l.type) continue;
+        if (!l.visible || !l.type || (l.inside && !design.layers.some(f => f.visible && f.group === l.inside))) continue;
         const piece = native.includes(l);
         const box = node('div', world, { position: 'absolute', top: 0, left: 0, width: l.w + 'px', height: l.h + 'px', display: 'flex', alignItems: 'center', visibility: 'hidden' });
         const layer = { el: box, l, piece };
         if (piece) box.hidden = true;
-        else if (l.behind) box.style.zIndex = '-1';
+        else if (l.behind && !l.inside) box.style.zIndex = '-1';
         layers.push(layer);
-        if (l.type === 'text') {
+        if (l.type === 'effect') {
+          if (l.effect !== 'art' || (l.glow && l.icon !== 'custom')) layer.sheet = surface(box);
+          if (D.isFrame(l)) {
+            layer.clip = node('div', box, { position: 'absolute', inset: '0', overflow: 'hidden' });
+            layer.rim = surface(box);
+            masks.set(l.group, layer);
+          }
+          if (l.icon && !(l.icon === 'ship' && l.effect !== 'art')) {
+            const img = node('img', l.effect === 'art' ? box : null, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
+            if (layer.sheet && l.effect === 'art') img.style.position = 'relative';
+            const src = l.icon === 'custom' ? media(l.asset) : 'assets/' + l.icon + '.webp';
+            jobs.push(mediaReady(img, src).then(result => { layer.image = result; }));
+          }
+        } else if (l.type === 'text') {
           const ready = F.load(l, values, onStop);
           jobs.push(Promise.race([ready, new Promise(resolve => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
         } else {
@@ -186,6 +254,11 @@
             if (piece && !closed) pieces.set(l, source);
           }).catch(e => { visual.remove(); throw e; }));
         }
+      }
+      // Keep a panel's children in local pixel coordinates, between its fill and its outline.
+      for (const layer of layers) if (layer.l.inside && !layer.piece) {
+        layer.parent = masks.get(layer.l.inside);
+        if (layer.parent) layer.parent.clip.appendChild(layer.el);
       }
       if (code.enabled) {
         jobs.push(scriptResult(values, code.js, onStop).then(result => {
@@ -215,11 +288,20 @@
       const whole = positionAt({ ...design.whole, x: 0, y: 0, opacity: 100, visible: true }, t, duration);
       world.style.opacity = whole ? whole.alpha : 0;
       if (whole) {
+        if (whole.tear) {
+          const split = document.getElementById('ad-split');
+          const beat = Math.floor(t * 36);
+          for (const strip of split.querySelectorAll('feOffset')) {
+            const dx = Number(strip.dataset.dx);
+            strip.setAttribute('dx', dx * whole.tear * (beat % 2 ? -1 : 1));
+            if (strip.dataset.y) strip.setAttribute('y', Number(strip.dataset.y) + 0.055 * Math.sin(beat * 7 + dx * 500));
+          }
+        }
         world.style.left = (50 + whole.x / 19.2) + '%';
         world.style.top = (50 + whole.y / 10.8) + '%';
-        world.style.filter = filters(design.whole, whole);
-        if (wholeScale !== whole.scale || wholeAngle !== whole.angle) {
-          wholeScale = whole.scale; wholeAngle = whole.angle; resize();
+        world.style.filter = colorFilter(design.whole, whole);
+        if (wholeScale !== whole.scale || wholeAngle !== whole.angle || wholeSkew !== whole.skew) {
+          wholeScale = whole.scale; wholeAngle = whole.angle; wholeSkew = whole.skew; resize();
         }
       }
       if (pose(canvas, b, t, duration)) {
@@ -238,7 +320,10 @@
       }
       for (const layer of layers) {
         const { el, l, video } = layer;
-        const visible = layer.piece ? !!positionAt(l, t, duration) : pose(el, l, t, duration);
+        const active = !layer.parent || positionAt(layer.parent.l, t, duration);
+        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el, l, t, duration));
+        if (!active) el.style.visibility = 'hidden';
+        if (layer.sheet) paint(layer, visible);
         if (video && visible && !layer.started) {
           layer.started = true;
           if (still && Number.isFinite(video.duration) && video.duration > 0) {
@@ -256,7 +341,7 @@
         audio.volume = clamp(message.volume * s.volume / 100 * env);
         if (!started) {
           started = true;
-          if (!s.asset && duration > 0) audio.playbackRate = Math.max(0.25, Math.min(4, nativeDuration / duration));
+          if (!s.asset && !s.source && duration > 0) audio.playbackRate = Math.max(0.25, Math.min(4, nativeDuration / duration));
           audio.play().catch(fail);
         }
       }
