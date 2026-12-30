@@ -143,9 +143,11 @@ function portalV2(ctx, t, x, y, r, a = 1) {   // 彩虹隧道（圓形視窗）�
     const bg = ctx.createRadialGradient(x, y, 0, x, y, r); bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.25, '#ffe9a0'); bg.addColorStop(0.6, '#b04aff'); bg.addColorStop(1, '#1a0a50'); ctx.fillStyle = bg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
     ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 16; i++) { const z = ((i / 16) + t * 1.2) % 1, rr = 24 * Math.pow(r / 18, z); ctx.strokeStyle = `hsla(${(i * 40 + t * 200) % 360},100%,65%,${Math.min(1, z * 1.6) * 0.8})`; ctx.lineWidth = 2 + z * 26; ctx.beginPath(); ctx.arc(x + Math.sin(t * 3 + i) * 12 * z, y + Math.cos(t * 2 + i) * 10 * z, rr, 0, 7); ctx.stroke(); }
     ctx.restore();
-    ctx.save(); ctx.globalAlpha *= a; ctx.lineWidth = 30; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); const gg = ctx.createLinearGradient(0, y - r, 0, y + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.lineWidth = 18; ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke();
-    ctx.translate(x, y); ctx.rotate(t * 0.8); ctx.fillStyle = '#fffbe0'; for (let i = 0; i < 12; i++) { const an = i / 12 * Math.PI * 2; ctx.save(); ctx.translate(Math.cos(an) * (r + 6), Math.sin(an) * (r + 6)); ctx.rotate(an); ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 0); ctx.lineTo(0, 16); ctx.lineTo(-10, 0); ctx.fill(); ctx.restore(); }
-    ctx.restore();
+    alertPiece(ctx, 'scopeRim', x, y, r * 2 + 44, r * 2 + 44, () => {
+      ctx.save(); ctx.globalAlpha *= a; ctx.lineWidth = 30; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); const gg = ctx.createLinearGradient(0, y - r, 0, y + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.lineWidth = 18; ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke();
+      ctx.translate(x, y); ctx.rotate(t * 0.8); ctx.fillStyle = '#fffbe0'; for (let i = 0; i < 12; i++) { const an = i / 12 * Math.PI * 2; ctx.save(); ctx.translate(Math.cos(an) * (r + 6), Math.sin(an) * (r + 6)); ctx.rotate(an); ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 0); ctx.lineTo(0, 16); ctx.lineTo(-10, 0); ctx.fill(); ctx.restore(); }
+      ctx.restore();
+    });
   });
 }
 function vRaid4BPre(ctx, t) {
@@ -180,17 +182,17 @@ function vRaid4BPre(ctx, t) {
     if (fu > 0) { const h = 160 + ei(fu) * 2900; shipV2(ctx, CXp - h * 0.06, CYp + h * 0.42, h, t, { crew: 2, ph: 0 }); }   // 旗艦正面衝過來
   }
   ctx.restore();
-  if (!open && lv) wordV2(ctx, ['ピシッ', 'ピシピシ…!?', '来るぞ…!!'][lv - 1], 960, 170, lin(t, T.c[lv - 1], T.c[lv - 1] + 0.12), { s: 0.75 + lv * 0.12, fill: ['#ffffff', '#8fe0ff', '#ffd21a'][lv - 1], stroke: '#0a0420', rot: -0.04, beat: Math.sin(t * 24) * 0.02 * lv });
+  if (!open && lv) wordV2(ctx, ['ピシッ', 'ピシピシ…!?', '来るぞ…!!'][lv - 1], 960, 170, lin(t, T.c[lv - 1], T.c[lv - 1] + 0.12), { piece: 'openingTitle', s: 0.75 + lv * 0.12, fill: ['#ffffff', '#8fe0ff', '#ffd21a'][lv - 1], stroke: '#0a0420', rot: -0.04, beat: Math.sin(t * 24) * 0.02 * lv });
   if (open && t < T.hit) { const colr = t >= T.flag ? rainbowFill(ctx, -70, 70, t) : '#ffd21a';
-    wordV2(ctx, ppl(cnt), 960, 975, 1, { piece: 'amount', pop: false, s: 0.8 + (t >= T.flag ? 0.12 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
-    if (t >= T.flag) wordV2(ctx, '旗艦、突入!!', 960, 150, lin(t, T.flag, T.flag + 0.14), { s: 1.05, fill: '#ff3a4a', stroke: '#ffffff', rot: -0.04, beat: Math.sin(t * 28) * 0.03 }); }
+    wordV2(ctx, ppl(cnt), 960, 975, 1, { piece: 'middleCount', pop: false, s: 0.8 + (t >= T.flag ? 0.12 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
+    if (t >= T.flag) wordV2(ctx, '旗艦、突入!!', 960, 150, lin(t, T.flag, T.flag + 0.14), { piece: 'middleTitle', s: 1.05, fill: '#ff3a4a', stroke: '#ffffff', rot: -0.04, beat: Math.sin(t * 28) * 0.03 }); }
   for (const c of T.c) if (t >= c && t < c + 0.1) v2Flash(ctx, (1 - (t - c) / 0.1) * 0.25, '#fff');
   if (open) v2Flash(ctx, (1 - lin(ol, 0, 0.2)) * 0.75, '#fff');
   if (t >= T.hit) { v2Flash(ctx, lin(t, T.hit, T.hit + 0.08) * 0.95, '#fff'); cracks(ctx, 11, 960, 540, lin(t, T.hit, T.T) * 1.2, '#1a0838', 6); }
 }
 function vRaid4BFin(ctx, m, t) {   // 結尾：漫畫三分格
   finaleV2(ctx, m, t, { style: 'manga', tTitle: 0.62, confettiN: 220, mascot: {},
-    bg: (c) => { rainbowBG2(c, t * 2.2, 960, 500); },
+    separateRays: true, bgC: [960, 500], panelRim: 'panelRim',
     front: (c, mm, tt, pk) => raidSeal(c, tt, 320, 846, lin(mm, 1.45, 1.63), pk) });
 }
 function vRaid4B(ctx, t) { if (!SHIP) return; runV2(ctx, t, { T: RP4.T, cutA: 0.9, exitKind: 'crt', pre: vRaid4BPre, fin: vRaid4BFin }); }

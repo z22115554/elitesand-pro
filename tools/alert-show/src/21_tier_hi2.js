@@ -216,11 +216,11 @@ function pushButton(ctx, x, y, s, press, glow, t) {
   ctx.font = "84px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,240,240,0.9)'; ctx.fillText('PUSH', 0, 70 - hgt * 0.35);
   ctx.restore();
 }
-function mangaPanel(ctx, poly, dx, dy, alpha, draw) {
+function mangaPanel(ctx, poly, dx, dy, alpha, draw, rimKey = 'rim') {
   ctx.save(); ctx.globalAlpha = alpha; ctx.translate(dx, dy);
   const path = () => { ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };
   ctx.save(); path(); ctx.clip(); draw(); ctx.restore();
-  alertPiece(ctx, 'rim', CX, CY, W, H, () => {
+  alertPiece(ctx, rimKey, CX, CY, W, H, () => {
     path(); ctx.lineJoin = 'miter'; ctx.strokeStyle = '#111'; ctx.lineWidth = 22; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 10; ctx.stroke();
   });
   ctx.restore();

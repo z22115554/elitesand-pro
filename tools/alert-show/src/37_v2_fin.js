@@ -66,7 +66,9 @@ function finCount(ctx, m, t, pk, T0, q) {
     wordV2(ctx, txt, x, Y(0.59), 1, { piece: 'amount', pop: false, s, fill: goldFill(ctx), stroke: '#3a1400', rot: -0.04, depth: 14, box: false, font: "150px 'Dela Gothic One'" });
     if (l2 >= 0.3) dbgBoxC(ctx, 'text', 'count', x, Y(0.59), w * s0 * 0.94, 132 * s0, -0.04); }
   const a2 = eo(lin(m, T0 + 0.5, T0 + 0.7));
-  if (a2 > 0) { const fs = Math.round(84 * Math.min(1, av / 900)); ctx.save(); ctx.globalAlpha *= a2; alertPiece(ctx, 'accent', x, Y(0.88) + (1 - a2) * 30, fs * 5.4, fs * 1.2, () => inkText(ctx, LX(raid ? 'lblRaid' : 'lblGift'), x, Y(0.88) + (1 - a2) * 30, fs, '#ffe14a', '#1a0838'));  ctx.restore();
+  if (a2 > 0) { const fs = Math.round(84 * Math.min(1, av / 900)), label = LX(raid ? 'lblRaid' : 'lblGift');
+    window.alertPiecePainter?.label?.('accent', label);
+    ctx.save(); ctx.globalAlpha *= a2; alertPiece(ctx, 'accent', x, Y(0.88) + (1 - a2) * 30, fs * 5.4, fs * 1.2, () => inkText(ctx, label, x, Y(0.88) + (1 - a2) * 30, fs, '#ffe14a', '#1a0838')); ctx.restore();
     if (a2 >= 1) dbgBoxC(ctx, 'text', 'label', x, Y(0.88), fs * 5.4, fs * 1.2, 0); }
   if ((hi || o.mascot) && o.mascot !== false) { const S = Object.assign({ x: o.side === 'L' ? 150 : W - 150, y: sa.bot - 130, h: 240 }, o.mascot); mascotV2(ctx, t, lin(m, T0 + 0.7, T0 + 1.0), S.x, S.y, S.h, o.side !== 'L'); }
 }
@@ -100,14 +102,16 @@ function finManga(ctx, m, t, pk, T0, q) {
     alertPiece(ctx, 'plate', (L0 + ex(top)) / 2, (top + bot) / 2, ex(top) - L0, bot - top, () => {
       if (o.panelBg) o.panelBg(ctx, t); else if (pal.rainbow) rainbowBG2(ctx, t * 2.2, 430, 380); else { ctx.save(); ctx.translate(-40, -30); ctx.scale(1.045, 1.06); palBG(ctx, t, pal, 430, 380); ctx.restore(); }
     });
-    if (GIRL) { const gh = 1750 * (1 + pk * 0.02), [fx, fy] = facePos(0, 0, gh); girlV2(ctx, 440 - fx, top + (bot - top) * 0.34 - fy + Math.sin(t * 2.1) * 6, gh, t, { rot: 0 }); } });
+    if (GIRL) { const gh = 1750 * (1 + pk * 0.02), [fx, fy] = facePos(0, 0, gh); girlV2(ctx, 440 - fx, top + (bot - top) * 0.34 - fy + Math.sin(t * 2.1) * 6, gh, t, { rot: 0 }); }
+  }, o.panelRim);
   if (m >= T0 - 0.02) mangaPanel(ctx, PB, 0, (1 - b) * -700, 1, () => {   // 標題
     const bx = (ex(top) + R0) / 2 + 24, by = (top + mid) / 2 - 4; alertPiece(ctx, 'plate', bx, by, R0 - ex(mid), mid - top + 28, () => { ctx.fillStyle = '#160a3a'; ctx.fillRect(600, -100, 1500, 1300); });
     alertPiece(ctx, 'effect', bx, by, R0 - ex(mid), mid - top + 28, () => {
       speedLines(ctx, bx, by, 60, 300, pal.rainbow ? `hsla(${(t * 300) % 360},100%,70%,0.35)` : 'rgba(255,255,255,0.22)', Math.floor(t * 20), 0, 1);
     });
     if (m >= T0) ringBurst(ctx, bx, by, m - T0, { r1: 900 });
-    heroTitle(ctx, t, bx, by, lin(m, T0, T0 + 0.18), { maxW: R0 - ex(top) - 150, pk, rot: -0.03 }); });
+    heroTitle(ctx, t, bx, by, lin(m, T0, T0 + 0.18), { maxW: R0 - ex(top) - 150, pk, rot: -0.03 });
+  }, o.panelRim);
   if (c > 0) mangaPanel(ctx, PC, (1 - c) * 1300, 0, 1, () => {   // 名字＋份數
     const ms = (hi || o.mascot) && o.mascot !== false, cx = (ex(bot) + R0 - (ms ? 250 : 0)) / 2 + 24, cy = (mid + 40 + bot) / 2 + 4, mw = R0 - ex(bot) - (ms ? 470 : 240), gr = ctx.createLinearGradient(0, mid, 0, bot); gr.addColorStop(0, '#fff6c0'); gr.addColorStop(1, '#ffc21a');
     alertPiece(ctx, 'plate', (ex(bot) + R0) / 2, cy, R0 - ex(bot), bot - mid, () => {
@@ -115,7 +119,8 @@ function finManga(ctx, m, t, pk, T0, q) {
     });
     fitText(ctx, CFG.sub1, cx, cy - 82, mw, "900 62px 'Noto Sans TC'", '#1a0838', null, 0, 'center', 'byline');
     fitText(ctx, CFG.sub2, cx, cy + 36, mw, "900 128px 'Noto Sans TC'", '#ffffff', '#1a0838', 26, 'center', 'amount');
-    if (c >= 1) dbgBoxC(ctx, 'text', 'plate', cx, cy - 10, mw, 250, 0); });
+    if (c >= 1) dbgBoxC(ctx, 'text', 'plate', cx, cy - 10, mw, 250, 0);
+  }, o.panelRim);
   if ((hi || o.medal) && o.medal !== false) { const M = Object.assign({ x: ex(mid + 44) + 6, y: mid + 44, sc: 0.78 }, o.medal); medalV2(ctx, t, M.x, M.y, lin(m, T0 + 0.5, T0 + 0.68), pk, M.sc); }
   if ((hi || o.mascot) && o.mascot !== false) { const S = Object.assign({ x: R0 - 150, y: bot - 128, h: 250 }, o.mascot); mascotV2(ctx, t, lin(m, T0 + 0.7, T0 + 1.0), S.x, S.y, S.h, true); }
 }
@@ -131,7 +136,8 @@ function finaleV2(ctx, m, t, o = {}) {
   const pk = decay(m, hits, 13), bx = o.bgC ? o.bgC[0] : (G.x ?? 960) - 120, by = o.bgC ? o.bgC[1] : 380;
   ctx.save();
   camV2(ctx, o.cam ? o.cam[0] : CX, o.cam ? o.cam[1] : CY, 1.014 + pk * 0.045 + Math.min(m, 5) * 0.005); shakeAt(ctx, t, (2 + pk * 24) * pw);
-  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+  if (o.separateRays) rainbowPiecesV2(ctx, t * 2.2, bx, by);
+  else alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
     if (o.bg) o.bg(ctx, m, t, pk); else if (pal.rainbow) rainbowBG2(ctx, t * 2.2, bx, by); else { ctx.save(); ctx.translate(-30, -20); ctx.scale(1.03, 1.04); palBG(ctx, t, pal, bx, by - 20); ctx.restore(); }
   });
   if (o.back) o.back(ctx, m, t, pk);

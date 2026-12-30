@@ -105,7 +105,10 @@ function fitText(ctx, txt, x, y, maxW, font, fill, stroke, lw, align = 'left', p
   if (piece) {
     const size = Number(font.match(/([\d.]+)px/)?.[1]) || 60;
     if (splitCount) countedByline(ctx, txt, w, size * 1.12, paint);
-    else alertPiece(ctx, piece, align === 'left' ? w / 2 : align === 'right' ? -w / 2 : 0, 0, Math.max(1, w + lw), size * 1.12 + lw, paint);
+    else {
+      window.alertPiecePainter?.label?.(piece, txt);
+      alertPiece(ctx, piece, align === 'left' ? w / 2 : align === 'right' ? -w / 2 : 0, 0, Math.max(1, w + lw), size * 1.12 + lw, paint);
+    }
   } else paint();
   ctx.restore();
 }
@@ -238,6 +241,7 @@ function vRaid3(ctx, t) { if (!SHIP) return; runV2(ctx, t, { T: RD3.T, cutA: 0.7
 const RD4 = { scope: 0.5, steps: [0.95, 1.35, 1.7, 2.0, 2.25], panel: [2.5, 2.85, 3.2], wave: 3.7, T: 4.5 };
 function raidSeal(ctx, t, x, y, k, pk) {   // 金牌「RAID」
   if (k <= 0) return; const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
+  window.alertPiecePainter?.label?.('badge', 'RAID');
   alertPiece(ctx, 'badge', x, y, 388 * s, 140 * s, () => {
     ctx.save(); ctx.translate(x, y); ctx.rotate(0.12 + Math.sin(t * 4) * 0.04); ctx.scale(s, s);
     const gg = ctx.createLinearGradient(0, -70, 0, 70); gg.addColorStop(0, '#fff6c0'); gg.addColorStop(0.5, '#ffb21a'); gg.addColorStop(1, '#a86400');
@@ -270,20 +274,43 @@ function vRaid4Pre(ctx, t) {
         shipV2(ctx, cx + (kk - (nn - 1) / 2) * (r * 1.7 / nn) + (row % 2) * 20, cy + 50 + [70, 22, -6][row], hh * popK(lin(t, T.scope + 0.3 + i * 0.065, T.scope + 0.5 + i * 0.065), 2.2), t, { ph: i * 1.7, flip: true }); }
       seaLayer(ctx, t, cy + 150, { col: SEA_COL[1][0], col2: SEA_COL[1][1], amp: 9, wl: 150, sp: 1.8, lw: 5, band: 30, x0: cx - r, x1: cx + r });
       ctx.restore();
-      ctx.save(); ctx.lineWidth = 34; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke(); ctx.lineWidth = 20; const gg = ctx.createLinearGradient(0, cy - r, 0, cy + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke();
-      ctx.strokeStyle = 'rgba(20,10,40,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx - r + 70, cy); ctx.moveTo(cx + r - 70, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy - r + 70); ctx.moveTo(cx, cy + r - 70); ctx.lineTo(cx, cy + r); ctx.stroke(); ctx.restore(); }
-    if (t < T.scope) wordV2(ctx, '!', 960, 540, lin(t, 0.1, 0.22), { s: 2.4, fill: '#ff3a4a', stroke: '#ffffff', rot: 0, box: false });
+      alertPiece(ctx, 'scopeRim', cx, cy, r * 2 + 54, r * 2 + 54, () => {
+        ctx.save(); ctx.lineWidth = 34; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke(); ctx.lineWidth = 20; const gg = ctx.createLinearGradient(0, cy - r, 0, cy + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke();
+        ctx.strokeStyle = 'rgba(20,10,40,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx - r + 70, cy); ctx.moveTo(cx + r - 70, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy - r + 70); ctx.moveTo(cx, cy + r - 70); ctx.lineTo(cx, cy + r); ctx.stroke(); ctx.restore();
+      });
+    }
+    if (t < T.scope) wordV2(ctx, '!', 960, 540, lin(t, 0.1, 0.22), { piece: 'cue', s: 2.4, fill: '#ff3a4a', stroke: '#ffffff', rot: 0, box: false });
   } else if (t < T.T) {
     // 漫畫三分格：船頭特寫／角色特寫／艦隊名
-    alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
-      rainbowBG2(ctx, t * 2.2, 960, 540); ctx.fillStyle = 'rgba(10,0,40,0.35)'; ctx.fillRect(-80, -80, W + 160, H + 160);
-    });
+    rainbowPiecesV2(ctx, t * 2.2, 960, 540);
+    if (!window.alertPiecePainter?.replaced?.('backdrop')) {
+      alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+        ctx.fillStyle = 'rgba(10,0,40,0.35)'; ctx.fillRect(-80, -80, W + 160, H + 160);
+      });
+    }
     const P1 = [[40, 40], [760, 40], [600, 1040], [40, 1040]], P2 = [[800, 40], [1880, 40], [1880, 560], [716, 560]], P3 = [[708, 610], [1880, 610], [1880, 1040], [640, 1040]];
     const pin = (i) => eo5(lin(t, T.panel[i], T.panel[i] + 0.22));
-    if (t >= T.panel[0]) mangaPanel(ctx, P1, (1 - pin(0)) * -900, 0, 1, () => { alertPiece(ctx, 'plate', 400, CY, 720, 1000, () => { const sk = ctx.createLinearGradient(0, 0, 0, H); sk.addColorStop(0, '#3a8ae8'); sk.addColorStop(1, '#c8f0ff'); ctx.fillStyle = sk; ctx.fillRect(0, 0, 800, H); speedLines(ctx, 380, 620, 40, 300, 'rgba(255,255,255,0.5)', Math.floor(t * 20), 0, 1); });  seaBack(ctx, t, 900); shipV2(ctx, 330 + (t - T.panel[0]) * 40, 930, 900, t, { crew: 2, rot: -0.05 }); seaFront(ctx, t, 930); });
-    if (t >= T.panel[1]) mangaPanel(ctx, P2, 0, (1 - pin(1)) * -700, 1, () => { alertPiece(ctx, 'plate', 1300, 300, 1160, 520, () => { ctx.save(); ctx.translate(-40, -30); ctx.scale(1.045, 1.06); palBG(ctx, t, PAL.gold, 1300, 300); ctx.restore(); });  if (GIRL) { const gh = 2300, [fx, fy] = facePos(0, 0, gh); alertPiece(ctx, 'figure', 1300, 300, 1160, 520, () => drawImg(ctx, GIRL, 1330 - fx, 320 - fy, gh, 0));  } wordV2(ctx, 'えっ!?', 1610, 150, lin(t, T.panel[1] + 0.1, T.panel[1] + 0.22), { s: 0.7, fill: '#ffffff', stroke: '#1a0838', rot: 0.08, box: false }); });
-    if (t >= T.panel[2]) mangaPanel(ctx, P3, (1 - pin(2)) * 1300, 0, 1, () => { alertPiece(ctx, 'plate', 1260, 825, 1240, 430, () => { ctx.fillStyle = '#12084a'; ctx.fillRect(600, 600, 1300, 460); speedLines(ctx, 1280, 830, 50, 260, `hsla(${(t * 300) % 360},100%,70%,0.4)`, Math.floor(t * 20), 0, 1); });
-      fitText(ctx, P.name, 1290, 760, 1000, "150px 'Dela Gothic One', 'Noto Sans TC'", '#ffffff', '#1a0838', 30, 'center', 'byline'); fitText(ctx, LX('fleet'), 1290, 930, 1000, "900 96px 'Noto Sans TC'", '#ffe14a', '#1a0838', 22, 'center', 'accent'); });
+    if (t >= T.panel[0]) mangaPanel(ctx, P1, (1 - pin(0)) * -900, 0, 1, () => {
+      alertPiece(ctx, 'plate', 400, CY, 720, 1000, () => {
+        const sk = ctx.createLinearGradient(0, 0, 0, H); sk.addColorStop(0, '#3a8ae8'); sk.addColorStop(1, '#c8f0ff'); ctx.fillStyle = sk; ctx.fillRect(0, 0, 800, H);
+      });
+      alertPiece(ctx, 'glints', 400, CY, 720, 1000, () => speedLines(ctx, 380, 620, 40, 300, 'rgba(255,255,255,0.5)', Math.floor(t * 20), 0, 1));
+      seaBack(ctx, t, 900); shipV2(ctx, 330 + (t - T.panel[0]) * 40, 930, 900, t, { crew: 2, rot: -0.05 }); seaFront(ctx, t, 930);
+    }, 'panelRim');
+    if (t >= T.panel[1]) mangaPanel(ctx, P2, 0, (1 - pin(1)) * -700, 1, () => {
+      alertPiece(ctx, 'plate', 1300, 300, 1160, 520, () => { ctx.save(); ctx.translate(-40, -30); ctx.scale(1.045, 1.06); palBG(ctx, t, PAL.gold, 1300, 300); ctx.restore(); });
+      if (GIRL) {
+        const gh = 2300, [fx, fy] = facePos(0, 0, gh);
+        alertPiece(ctx, 'figure', 1300, 300, 1160, 520, () => drawImg(ctx, GIRL, 1330 - fx, 320 - fy, gh, 0));
+      }
+      wordV2(ctx, 'えっ!?', 1610, 150, lin(t, T.panel[1] + 0.1, T.panel[1] + 0.22), { piece: 'reaction', s: 0.7, fill: '#ffffff', stroke: '#1a0838', rot: 0.08, box: false });
+    }, 'panelRim');
+    if (t >= T.panel[2]) mangaPanel(ctx, P3, (1 - pin(2)) * 1300, 0, 1, () => {
+      alertPiece(ctx, 'plate', 1260, 825, 1240, 430, () => { ctx.fillStyle = '#12084a'; ctx.fillRect(600, 600, 1300, 460); });
+      alertPiece(ctx, 'glints', 1260, 825, 1240, 430, () => speedLines(ctx, 1280, 830, 50, 260, `hsla(${(t * 300) % 360},100%,70%,0.4)`, Math.floor(t * 20), 0, 1));
+      fitText(ctx, P.name, 1290, 760, 1000, "150px 'Dela Gothic One', 'Noto Sans TC'", '#ffffff', '#1a0838', 30, 'center', 'middleName');
+      fitText(ctx, LX('fleet'), 1290, 930, 1000, "900 96px 'Noto Sans TC'", '#ffe14a', '#1a0838', 22, 'center', 'middleLabel');
+    }, 'panelRim');
     for (const p of T.panel) if (t >= p) ringBurst(ctx, 960, 540, t - p, { r1: 1400, dur: 0.35, w: 20 });
   }
   if (wv > 0) {   // 海嘯由右往左掃過整個畫面（轉 90 度的大浪），船在浪頭上
@@ -301,17 +328,17 @@ function vRaid4Pre(ctx, t) {
     });
   }
   ctx.restore();
-  if (wv > 0.28 && t < T.T) wordV2(ctx, 'ザッパーン!!', 960, 540, lin(wv, 0.28, 0.42), { s: 1.5, big: 3, fill: '#ffffff', stroke: '#0a3a9a', rot: -0.06, beat: Math.sin(t * 30) * 0.03, depth: 12, box: false });
+  if (wv > 0.28 && t < T.T) wordV2(ctx, 'ザッパーン!!', 960, 540, lin(wv, 0.28, 0.42), { piece: 'middleTitle', s: 1.5, big: 3, fill: '#ffffff', stroke: '#0a3a9a', rot: -0.06, beat: Math.sin(t * 30) * 0.03, depth: 12, box: false });
   if (t >= T.scope + 0.3 && t < T.panel[0] + 0.1) {   // 人數一路往上跳，字的顏色跟著升級
     const colr = lv >= 5 ? rainbowFill(ctx, -70, 70, t) : ['#ffffff', '#8fe0ff', '#7dff9a', '#ff5a6a', '#ffd21a'][lv];
-    wordV2(ctx, ppl(cnt), 960, 965, 1, { piece: 'amount', pop: false, s: 0.78 + lv * 0.06 + (lv ? Math.exp(-(t - T.steps[lv - 1]) * 9) * 0.3 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
-    const lab = ['', '船影…?', '艦隊!?', '激アツ!!', '超激アツ!!', '大艦隊!!!'][lv]; if (lv) wordV2(ctx, lab, 960, 110, lin(t, T.steps[lv - 1], T.steps[lv - 1] + 0.12), { s: 0.7 + lv * 0.09, fill: colr, stroke: lv >= 3 ? '#3a0010' : '#0a1450', rot: -0.04, beat: Math.sin(t * 22) * 0.02 * lv, box: false });
+    wordV2(ctx, ppl(cnt), 960, 965, 1, { piece: 'openingCount', pop: false, s: 0.78 + lv * 0.06 + (lv ? Math.exp(-(t - T.steps[lv - 1]) * 9) * 0.3 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
+    const lab = ['', '船影…?', '艦隊!?', '激アツ!!', '超激アツ!!', '大艦隊!!!'][lv]; if (lv) wordV2(ctx, lab, 960, 110, lin(t, T.steps[lv - 1], T.steps[lv - 1] + 0.12), { piece: 'openingTitle', s: 0.7 + lv * 0.09, fill: colr, stroke: lv >= 3 ? '#3a0010' : '#0a1450', rot: -0.04, beat: Math.sin(t * 22) * 0.02 * lv, box: false });
   }
   for (const s of T.steps) if (t >= s && t < s + 0.1) v2Flash(ctx, (1 - (t - s) / 0.1) * 0.22, '#fff');
   if (t >= T.panel[0] && t < T.panel[0] + 0.14) v2Flash(ctx, (1 - (t - T.panel[0]) / 0.14) * 0.6, '#fff');
 }
 function vRaid4Fin(ctx, m, t) {   // 結尾：巨大人數（船錨徽章在角色背後）
-  finaleV2(ctx, m, t, { style: 'count', tGirl: 0.12, tTitle: 0.62, bgC: [500, 400], confettiN: 220, mascot: false,
+  finaleV2(ctx, m, t, { style: 'count', tGirl: 0.12, tTitle: 0.62, separateRays: true, bgC: [500, 400], confettiN: 220, mascot: false,
     back: (c, mm, tt, pk) => {
       alertPiece(c, 'lights', CX, CY, W, H, () => {
         c.save(); c.globalCompositeOperation = 'lighter'; godRays(c, 500, 380, 18, 'rgba(255,255,255,0.2)', tt * 0.4, 2100, 0.4, 16); c.restore();

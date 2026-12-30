@@ -27,13 +27,14 @@ test('release build preserves the stage schema and its local interpreter worker'
   const staging = dir('staging');
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
-  for (const name of ['js/alert-design.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
+  for (const name of ['js/alert-design.js', 'js/alert-fonts.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
     'alert-show/design-pieces.js', 'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
     fs.mkdirSync(path.dirname(web(name)), { recursive: true });
     fs.writeFileSync(web(name), fixture(name));
   }
   for (const page of PAGE_BUNDLES) {
-    fs.writeFileSync(web(page.html), page.html === 'index.html' ? '<script src="/js/alert-design.js"></script>' : '');
+    fs.writeFileSync(web(page.html), page.html === 'index.html'
+      ? ['alert-design','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
   }
   const build = spawnSync(process.execPath, [require.resolve('../tools/build-production-bundles'), staging],
     { encoding: 'utf8', timeout: 30000 });
@@ -44,6 +45,9 @@ test('release build preserves the stage schema and its local interpreter worker'
   const stage = vm.createContext({});
   stage.window = stage;
   vm.runInContext(read('js/alert-design.js'), stage);
+  vm.runInContext(read('js/font-assets.js'), stage);
+  vm.runInContext(read('js/alert-fonts.js'), stage);
+  assert.equal(typeof stage.AlertFonts.family, 'function');
   assert.equal(stage.AlertDesign.normalize(design()).event, 'sub');
   assert.match(read('alert-show/stage.html'), /design-pieces\.js[\s\S]*design-stage\.js/);
   vm.runInContext(read('alert-show/design-pieces.js'), stage);
@@ -89,6 +93,98 @@ test('native artwork, fonts, card style and motion survive save, restart and exp
   assert.deepEqual(D.normalize(design()).pieces, {});
   assert.throws(() => D.normalize(design({ pieces: { unknown: {} } })), /INVALID_DESIGN/);
   assert.throws(() => D.normalize(design({ pieces: { figure: { type: 'image', asset: fontAsset } } })), /INVALID_DESIGN/);
+});
+
+test('direct name styles keep the native slot, optional fitting, local font and uploaded fallback across export', async () => {
+  const D = require('../public/js/alert-design');
+  const db = store.createStore(dir('name-style'));
+  const font = db.upload(fixture('fonts/ibm-plex-sans-latin-400-normal.woff2')).asset;
+  const source = D.normalize(design());
+  assert.equal(source.lineBox.type, undefined);
+  source.lineBox = { ...source.lineBox, type: 'text', text: '{name} joined', size: 164, weight: 600, nameSize: 160,
+    systemFont: 'Fixture Sans', systemFontId: 'f'.repeat(16), fontAsset: font };
+  source.titleBox = { ...source.titleBox, type: 'text', autoFit: true, systemFontId: 'bad/id' };
+  const saved = db.save({ name: '加入', design: source }).item;
+  const d = store.createStore(dir('restore-name')).importPackage(await db.exportPackage(saved.id)).item.design;
+  assert.deepEqual(d.layers, []);
+  assert.equal(d.lineBox.size, 164);
+  assert.equal(d.lineBox.weight, 600);
+  assert.equal(d.lineBox.h, 48);
+  assert.equal(d.lineBox.autoFit, false);
+  assert.equal(d.lineBox.nameSize, 160);
+  assert.equal(D.layer({ ...d.lineBox, nameSize: 300 }).nameSize, 300);
+  assert.equal(D.layer({ ...d.lineBox, nameSize: 25 }).nameSize, 25);
+  assert.equal(d.lineBox.systemFont, 'Fixture Sans');
+  assert.equal(d.lineBox.systemFontId, 'f'.repeat(16));
+  assert.equal(d.titleBox.systemFontId, '');
+  assert.equal(d.titleBox.autoFit, true);
+  assert.deepEqual(D.assets(d), [font]);
+});
+
+test('keyframes use the same clock when seeking forward and backward, with holds, color and motion', () => {
+  const D = require('../public/js/alert-design');
+  const l = D.layer({ type: 'text', x: 64, y: 12, frames: [
+    { at: 3, colorFx: 'rainbow', dx: 20 }, { at: 1, colorFx: 'tint', tone: '#000000' },
+    { at: 2, dx: 100, turn: 40, zoom: 200, alpha: 20, tone: '#ffffff', colorFx: 'tint', curve: 'hold' },
+  ] }, 4);
+  const pos = t => D.poseAt(l,t,4);
+  assert.equal(pos(3.1).fx, 'rainbow');
+  assert.equal(pos(2.9).x, 164);
+  assert.equal(pos(1.5).x, 114);
+  assert.equal(pos(1.5).angle, 20);
+  assert.equal(pos(1.5).alpha, 0.6);
+  assert.equal(pos(1.5).scale, 1.5);
+  assert.equal(pos(1.5).tone, '#808080');
+  assert.equal(pos(4), null);
+  assert.deepEqual(D.normalize(design({ layers: [l] })).layers[0], l);
+  assert.throws(() => D.layer({ type: 'text', frames: Array(D.maxFrames + 1).fill({}) }), /INVALID_DESIGN/);
+});
+
+test('the 48px name slot only shrinks on request and its suffix keeps the base size', async () => {
+  const D = require('../public/js/alert-design');
+  const calls = [];
+  const gradient = { addColorStop() {} };
+  const ctx = {
+    setTransform() {}, clearRect() {}, save() {}, restore() {}, strokeText() {},
+    createLinearGradient: () => gradient,
+    measureText(text) { return { width: text.length * parseFloat(this.font.split(' ')[1]) }; },
+    fillText(text) { if (text) calls.push({ text, size: parseFloat(this.font.split(' ')[1]), color: this.fillStyle }); },
+  };
+  const fonts = Object.assign([{ family: 'Noto Sans TC', style: 'normal', weight: '900' }], { load: async () => {} });
+  const stage = { window: { AlertDesign: D }, document: { fonts, createElement: () => ({ getContext: () => ctx, style: {} }) } };
+  for (const file of ['js/alert-fonts.js', 'alert-show/design-pieces.js']) {
+    require('node:vm').runInNewContext(fixture(file).toString(), stage);
+  }
+  const { AlertFonts: F, AlertPieces: P } = stage.window;
+  const values = { name: 'Mika' };
+  const l = D.layer({ type: 'text', text: '{name} joined', size: 124, nameSize: 175, w: 545, h: 48 });
+  await F.load(l, values);
+  assert.ok(F.embolden(l) > 0);
+  l.weight = 400;
+  assert.equal(F.embolden(l), 0);
+  const sprite = P.sprite(l, values);
+  assert.ok(sprite.extent.w > l.w && sprite.extent.h > l.h);
+  const art = sprite.attach({ replaceChildren() {} });
+  art.draw({ fx: 'rainbow', cycle: 0 });
+  assert.deepEqual(calls.map(c => c.size), [217, 124]);
+  assert.ok(calls.every(c => c.color === gradient));
+  const fit = P.sprite({ ...l, autoFit: true }, values);
+  assert.equal(fit.extent.h, l.h);
+  assert.equal(fit.extent.w, l.w);
+});
+
+test('previous fleet and globe templates migrate once, then each section is independent', () => {
+  const D = require('../public/js/alert-design');
+  const raid = { event: 'raid', tier: 'r4' };
+  const fleet = D.normalize(design({ ...raid, pieces: { heading: { visible: false }, amount: { hue: 60 } } }));
+  assert.equal(fleet.pieces.middleTitle.visible, false);
+  assert.equal(fleet.pieces.openingCount.hue, 60);
+  delete fleet.pieces.middleTitle;
+  assert.equal(D.normalize(fleet).pieces.middleTitle, undefined);
+  const globe = D.normalize(design({ ...raid, variant: 4, pieces: { snow: { x: 222 }, confetti: { visible: false } } }));
+  assert.equal(globe.pieces.globeSnow.x, 222);
+  assert.equal(globe.pieces.flakes.visible, false);
+  assert.equal(globe.pieces.snow.visible, true);
 });
 
 test('editor discovers short intros once, live playback draws once and respects hidden groups', () => {

@@ -686,6 +686,8 @@ function xs8_boom(ctx, t) {   // 高潮：星塵大爆發＋雪花結晶飛散�
       ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
     }
     ctx.restore();
+  });
+  if (q < 3.2) alertPiece(ctx, 'flakes', CX, CY, W, H, () => {
     const cr = xs8_crystal();
     for (let i = 0; i < 26; i++) {
       const life = 1.8 + R(i, 1041) * 1.4; if (q > life) continue;

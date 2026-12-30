@@ -7,6 +7,9 @@
   const t = key => I18n.t(key.includes('.') ? key : 'alertDesign.' + key);
   const eventLabels = { sub: 'alertShow.simSub', resub: 'alertShow.simResub', gift: 'alertShow.simGift', follow: 'alertShow.simFollow', raid: 'alertShow.simRaid', donation: 'donation' };
   const parts = ['faceBox', 'titleBox', 'lineBox'];
+  const words = ['titleBox','lineBox','heading','byline','message','amount','openingTitle','openingCount',
+    'middleTitle','middleCount','middleName','middleLabel','reaction','cue'];
+  let labels = {}, extents = {};
   const images = 'image/png,image/jpeg,image/gif,image/webp';
   const dialog = document.createElement('dialog');
   dialog.id = 'alert-designer';
@@ -15,6 +18,8 @@
   document.body.appendChild(dialog);
   const el = id => dialog.querySelector('#ad-' + id);
   const native = key => D.pieceKeys.includes(key);
+  const finalCaption = key => key === 'accent' && design.tier === 'r4' && design.variant === 0;
+  const textPart = key => words.includes(key) || finalCaption(key);
   const catalogBoxes = new Map();
   let visibleBoxes = {}, boxKey = '', defaults = {};
   const sceneKey = () => design.tier + ':' + design.variant;
@@ -28,6 +33,8 @@
     if (boxKey === sceneKey()) return;
     boxKey = sceneKey();
     visibleBoxes = {};
+    labels = {};
+    extents = {};
     defaults = {};
   }
   function discover(m) {
@@ -37,6 +44,13 @@
     const at = playhead / design.duration;
     const prev = Object.keys(visibleBoxes).join();
     visibleBoxes = m.boxes;
+    Object.assign(labels, m.labels);
+    extents = m.extents || {};
+    const field = el('prop-text');
+    if (field && !point(selected).type && textPart(selected) && field !== document.activeElement) {
+      field.value = originalText(selected);
+      syncNameOptions(field);
+    }
     for (const [key, box] of Object.entries({ ...m.boxes, ...m.references })) {
       if (native(key) && !refs[key]) refs[key] = { at, ...box };
     }
@@ -45,8 +59,17 @@
     else if (!drag) bounds();
   }
   const isCard = () => design.variant === 0 && ['sub', 'g1'].includes(design.tier);
-  const entries = () => design.base.visible ?
-    [...(isCard() ? parts : []), ...D.pieceKeys.filter(k => anchors()[k] || design.pieces[k]), 'base'] : ['base'];
+  const fleetOrder = ['openingTitle','openingCount','middleTitle','middleName','middleLabel','middleCount',
+    'reaction','cue','heading','byline','amount','accent','vehicle','scopeRim','panelRim','rays','glints'];
+  const snowOrder = ['heading','byline','amount','flakes','snow','globeSnow','lights','confetti','globe'];
+  function entries() {
+    if (!design.base.visible) return ['base'];
+    const refs = anchors();
+    const order = design.tier === 'r4' && design.variant < 2 ? fleetOrder :
+      refs.flakes || refs.globeSnow ? snowOrder : [];
+    const keys = new Set([...order, ...D.pieceKeys]);
+    return [...(isCard() ? parts : []), ...[...keys].filter(k => refs[k] || design.pieces[k]), 'base'];
+  }
   let data, catalog, design, itemId, selected, tab, settings;
   let dirty = false, ready = false, playing = false, busy = false, msgId = '', timer, raf;
   let playhead = 1.5, bg = 'grid', customBg = '#38535c', drag, start, warning;
@@ -176,7 +199,7 @@
     boxKey = '';
     syncScene();
     playhead = Math.min(design.duration * 0.53, 3);
-    selected = 'base';
+    selected = initialSelection();
     tab = 'style';
     dirty = false;
     el('name').value = item?.name || (t(eventLabels[design.event]) + ' · ' + templateName(D.choices(design.event, catalog)[0]));
@@ -187,6 +210,13 @@
   }
   function loadActive(event) {
     load(data.items.find(i => i.id === data.active[event]), event);
+  }
+  function initialSelection() {
+    if (!design.base.visible && design.layers.length) {
+      const index = design.layers.findIndex(l => l.visible && l.type === 'text');
+      return index < 0 ? design.layers.length - 1 : index;
+    }
+    return isCard() && design.lineBox.visible ? 'lineBox' : 'base';
   }
   function showState() {
     el('undo').disabled = !undo.length;
@@ -237,7 +267,7 @@
     defaults = {};
     syncScene();
     if (!listKeys().includes(selected)) selected = 'base';
-    playhead = Math.min(playhead, design.duration - 0.01);
+    playhead = Math.min(playhead, design.duration - 0.001);
     dirty = checkpoint !== saved;
     lastField = null;
     refresh();
@@ -282,6 +312,7 @@
   }
   function cancelPreview() {
     clearTimeout(timer);
+    timer = null;
     cancelAnimationFrame(raf);
     raf = 0;
     msgId = '';
@@ -332,6 +363,7 @@
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
       playhead = Math.min(3, design.duration * 0.53);
+      if (tab === 'motion') inspector();
       updateTime();
       preview();
     }
@@ -341,8 +373,9 @@
     } else if (m.type === 'frame' && !warning && el('status').classList.contains('ad-error')) showState();
   });
   function schedule() {
+    if (timer) return;
     cancelPreview();
-    timer = setTimeout(() => preview(), 85);
+    timer = setTimeout(() => preview(), 65);
   }
   function renderSelectors() {
     el('event').value = design.event;
@@ -355,6 +388,14 @@
   }
   function layerLabel(key) {
     const l = point(key);
+    if (finalCaption(key)) return t('alertDesign.piece.finalCaption');
+    if (design.tier === 'r4' && design.variant < 2 && ['heading','amount','byline'].includes(key)) {
+      return t('alertDesign.piece.final' + key);
+    }
+    const theme = design.variant - (design.tier[0] === 'd' ? 8 : design.tier[0] === 'r' ? 2 : 5);
+    if (theme === 2 && key === 'lights') return t('alertDesign.piece.globeLights');
+    if (theme === 2 && key === 'confetti') return t('alertDesign.piece.burst');
+    if (theme >= 0 && key === 'snow') return t('alertDesign.piece.dots');
     if (native(key)) return t('alertDesign.piece.' + key);
     if (key === 'base') return t('base');
     if (typeof key !== 'number') return t(key);
@@ -421,7 +462,7 @@
     syncScene();
     remember(selected);
     setDirty();
-    playhead = Math.min(playhead, design.duration - 0.01);
+    playhead = Math.min(playhead, design.duration - 0.001);
     if (full) { renderSelectors(); renderLayers(); inspector(); }
     else { bounds(); tracks(); }
     schedule();
@@ -441,6 +482,47 @@
     changed(true);
     el('props').scrollTop = 0;
   }
+  function originalText(key) {
+    const name = sample.name;
+    if (key === 'lineBox' && design.caption) return design.caption;
+    if (key === 'titleBox' && design.title) return design.title;
+    if (['amount','middleCount','openingCount'].includes(key)) {
+      if (design.event === 'donation') return '{amount}';
+      if (design.event === 'raid') return '{viewers}';
+      return design.event === 'resub' ? '{months}' : '{count}';
+    }
+    if (key === 'message') return '{message}';
+    if (key === 'middleName') return '{name}';
+    if (labels[key]) return name ? labels[key].replace(name, '{name}') : labels[key];
+    if (['lineBox','byline'].includes(key)) return design.caption || '{name}';
+    return design.title || (design.event === 'follow' ? t('alertShow.followTitle') : t(eventLabels[design.event]));
+  }
+  function syncNameOptions(field) {
+    for (const key of ['accent','nameSize']) {
+      const row = el('prop-' + key)?.closest('.ad-row');
+      if (row) row.hidden = !field.value.includes('{name}');
+    }
+  }
+  // Until a text control changes, the original painter retains all its lettering and motion.
+  function textSettings(key, l) {
+    if (l.type === 'text') return l;
+    if (l.type || !textPart(key)) return null;
+    const card = parts.includes(key);
+    const value = D.layer({ type: 'text', text: originalText(key), originalText: !(key === 'lineBox' && design.caption || key === 'titleBox' && design.title),
+      size: key === 'lineBox' ? 40 : key === 'titleBox' ? 84 : Math.min(160, Math.round(l.h * 0.72)),
+      align: card ? 'left' : 'center', wrap: key === 'message', outline: key === 'lineBox' ? 0 : 5,
+      shadow: key === 'lineBox' ? 0 : 6, accent: '#ffffff' });
+    for (const prop of Object.keys(l)) delete value[prop];
+    return new Proxy(value, {
+      set(obj, prop, v) {
+        if (!l.type && prop !== 'text') obj.text = originalText(key);
+        obj[prop] = v;
+        if (!l.type) Object.assign(l, obj);
+        l[prop] = v;
+        return true;
+      },
+    });
+  }
   function replaceArt(key, file) {
     design.pieces[key] = D.piece({ ...point(key), type: file.kind, asset: file.asset, visible: true }, design.duration);
     tab = 'style';
@@ -456,10 +538,34 @@
   }
 
   // Preview coordinates stay independent of monitor DPI and the iframe's responsive size.
-  function boxOf(key) {
-    const p = point(key);
+  function shownBox(l) {
+    const p = D.poseAt(l, playhead, design.duration);
+    return p ? { ...l, x: p.x, y: p.y, angle: p.angle, w: l.w * p.scale, h: l.h * p.scale } : { ...l, visible: false };
+  }
+  function boxOf(key, includeOverflow = true) {
+    const box = sceneBox(key);
+    const l = point(key);
+    const overflow = includeOverflow && l.type === 'text' && !l.autoFit && extents[key];
+    if (overflow) {
+      const extra = Math.max(0, overflow.w / l.w - 1) * box.w;
+      const offset = (l.align === 'left' ? 1 : l.align === 'right' ? -1 : 0) * extra / 2;
+      box.x += offset * Math.cos(box.angle * Math.PI / 180);
+      box.y += offset * Math.sin(box.angle * Math.PI / 180);
+      box.w += extra;
+      box.h *= Math.max(1, overflow.h / l.h);
+    }
+    const group = D.poseAt(design.whole, playhead, design.duration);
+    if (!group) return { ...box, visible: false };
+    const a = group.angle * Math.PI / 180;
+    const x = (box.x - 960) * group.scale, y = (box.y - 540) * group.scale;
+    return { ...box, x: 960 + group.x + x * Math.cos(a) - y * Math.sin(a),
+      y: 540 + group.y + x * Math.sin(a) + y * Math.cos(a), angle: box.angle + group.angle,
+      w: box.w * group.scale, h: box.h * group.scale };
+  }
+  function sceneBox(key, includeMotion = true) {
+    const p = includeMotion ? shownBox(point(key)) : point(key);
     if (!parts.includes(key) && !native(key)) return p;
-    const b = design.base;
+    const b = shownBox(design.base);
     const ref = p.ref, box = visibleBoxes[key] || ref;
     const scale = !ref && design.tier === 'g1' ? 1.15 : 1;
     const def = ref || defaultDesign(design.event)[key];
@@ -484,6 +590,9 @@
       transform: 'translate(-50%,-50%) rotate(' + box.angle + 'deg)',
     });
   }
+  function selectedFrame() {
+    return tab === 'motion' && !allMotion && point(selected).frames.find(k => k.at === +playhead.toFixed(2));
+  }
   function onPointer(event) {
     if (playing || event.button !== 0 || !design) return;
     const r = el('surface').getBoundingClientRect();
@@ -507,6 +616,14 @@
       select(found, false);
     }
     drag = { r, x: event.clientX, y: event.clientY, initial: { ...point(selected) }, sizing };
+    const frame = selectedFrame();
+    if (frame) {
+      drag.frame = frame;
+      drag.startFrame = { ...frame };
+      const box = boxOf(selected);
+      drag.radius = (u, v) => Math.hypot(u - box.x, v - box.y);
+      drag.startRadius = Math.max(1, drag.radius(x, y));
+    }
     el('surface').focus({ preventScroll: true });
     el('surface').setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -526,15 +643,29 @@
     if (!drag) return;
     remember(selected);
     const l = point(selected), v = drag.initial;
-    let dx = (event.clientX - drag.x) * 1920 / drag.r.width;
-    let dy = (event.clientY - drag.y) * 1080 / drag.r.height;
+    const group = D.poseAt(design.whole, playhead, design.duration) || { scale: 1, angle: 0 };
+    const angle = -group.angle * Math.PI / 180;
+    const mx = (event.clientX - drag.x) * 1920 / drag.r.width / group.scale;
+    const my = (event.clientY - drag.y) * 1080 / drag.r.height / group.scale;
+    let dx = mx * Math.cos(angle) - my * Math.sin(angle);
+    let dy = mx * Math.sin(angle) + my * Math.cos(angle);
     if (parts.includes(selected) || native(selected)) {
-      const b = design.base, a = -b.angle * Math.PI / 180;
+      const b = shownBox(design.base), a = -b.angle * Math.PI / 180;
       const x = dx * Math.cos(a) - dy * Math.sin(a);
       dy = (dx * Math.sin(a) + dy * Math.cos(a)) * 1080 / b.h;
       dx = x * 1920 / b.w;
     }
-    if (drag.sizing) {
+    if (drag.frame) {
+      const { frame, startFrame } = drag;
+      if (drag.sizing) {
+        const x = (event.clientX - drag.r.left) * 1920 / drag.r.width;
+        const y = (event.clientY - drag.r.top) * 1080 / drag.r.height;
+        frame.zoom = bound(startFrame.zoom * drag.radius(x, y) / drag.startRadius, 1, 400);
+      } else {
+        frame.dx = bound(startFrame.dx + dx, -1920, 1920);
+        frame.dy = bound(startFrame.dy + dy, -1080, 1080);
+      }
+    } else if (drag.sizing) {
       const a = -l.angle * Math.PI / 180;
       const w = dx * Math.cos(a) - dy * Math.sin(a), h = dx * Math.sin(a) + dy * Math.cos(a);
       resizeBox(l, 'w', v.w + 2 * w, v);
@@ -555,7 +686,8 @@
       raf = 0;
       if (!drag || !msgId) return;
       const { x, y, w, h } = point(selected);
-      post({ type: 'layout', id: msgId, key: selected, ref: point(selected).ref, box: { x, y, w, h }, frameAt: playhead });
+      post({ type: 'layout', id: msgId, key: selected, ref: point(selected).ref,
+        box: { x, y, w, h, frame: drag.frame }, frameAt: playhead });
     });
   }
   function endDrag() {
@@ -567,18 +699,19 @@
     preview();
   }
   function syncBoxes() {
-    for (const key of ['x','y','w','h']) {
+    const frame = selectedFrame();
+    for (const key of frame ? ['dx','dy','zoom'] : ['x','y','w','h']) {
       const control = el('prop-' + key);
-      if (control) control.value = point(selected)[key];
+      if (control) control.value = (frame || point(selected))[key];
     }
   }
   function tracks() {
     const container = el('tracks');
     container.replaceChildren();
-    const keys = allMotion || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
+    const keys = allMotion || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
     if (design.base.visible) {
       keys.push(...entries().filter(key => key !== 'base' && (selected === key || point(key).delay || point(key).end ||
-        point(key).enter !== 'none' || point(key).exit !== 'none')));
+        point(key).frames.length || point(key).enter !== 'none' || point(key).exit !== 'none')));
     }
     keys.push(...design.layers.keys(), 'sound');
     keys.forEach(key => {
@@ -604,10 +737,53 @@
       bar.style.right = item.end > item.delay ? (100 - parseFloat(pct(item.end))) + '%' : '0';
       bar.title = item.delay + ' s – ' + (item.end || design.duration) + ' s';
       lane.onclick = e => {
-        if (e.target === bar) { chooseTrack(); return; }
         const rect = lane.getBoundingClientRect();
+        if (e.target === bar) {
+          chooseTrack();
+          if (!e.detail) return;
+        }
         seek((e.clientX - rect.left) / rect.width * design.duration);
       };
+      for (const k of item.frames || []) {
+        const dot = text(lane, 'button', '', 'ad-key');
+        dot.type = 'button';
+        dot.title = label.textContent + ' · ' + k.at.toFixed(2) + ' s';
+        dot.setAttribute('aria-label', dot.title);
+        dot.style.left = pct(k.at);
+        dot.onclick = event => {
+          event.stopPropagation();
+          chooseTrack();
+          seek(k.at);
+        };
+        dot.onpointerdown = e => {
+          if (e.button !== 0 || !e.isPrimary) return;
+          const i = item.frames.indexOf(k);
+          const min = i ? item.frames[i - 1].at + 0.01 : 0;
+          const max = item.frames[i + 1] ? item.frames[i + 1].at - 0.01 : design.duration;
+          const width = lane.getBoundingClientRect().width;
+          const origin = k.at;
+          let at = origin;
+          dot.setPointerCapture(e.pointerId);
+          dot.onpointermove = move => {
+            const dx = move.clientX - e.clientX;
+            if (at === origin && Math.abs(dx) < 3) return;
+            at = +Math.min(max, Math.max(min, origin + dx / width * design.duration)).toFixed(2);
+            dot.style.left = pct(at);
+            dot.dataset.time = at.toFixed(2);
+          };
+          dot.onlostpointercapture = () => {
+            dot.onpointermove = null;
+            delete dot.dataset.time;
+            if (at === origin) return;
+            k.at = playhead = at;
+            tab = 'motion';
+            allMotion = key === 'whole';
+            if (!allMotion) selected = key;
+            changed(true);
+          };
+          dot.onpointercancel = () => { at = origin; dot.style.left = pct(at); };
+        };
+      }
       bar.onpointerdown = e => {
         if (e.button !== 0) return;
         const x = e.clientX, delay = item.delay, stop = item.end;
@@ -639,13 +815,55 @@
   }
   function seek(time) {
     playhead = Math.max(0, Math.min(design.duration - 0.001, time));
+    if (tab === 'motion') inspector();
     updateTime();
     preview();
+  }
+  function scrub(field) {
+    field.classList.add('ad-scrub');
+    field.title = t('scrub');
+    field.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !e.isPrimary || field.disabled) return;
+      const start = Number(field.value), x = e.clientX;
+      let moved = false;
+      const move = event => {
+        const dx = event.clientX - x;
+        if (!moved && Math.abs(dx) < 4) return;
+        if (!moved) {
+          moved = true;
+          field.focus({ preventScroll: true });
+          field.classList.add('dragging');
+          field.setPointerCapture(event.pointerId);
+          lastField = null;
+        }
+        event.preventDefault();
+        const step = Number(field.step) || 1;
+        const units = Math.round(dx * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1));
+        field.value = +Math.min(+field.max, Math.max(+field.min, start + step * units)).toFixed(3);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
+        window.removeEventListener('blur', stop);
+        if (moved) {
+          lastField = null;
+          field.classList.remove('dragging');
+          field.blur();
+        }
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', stop);
+      window.addEventListener('pointercancel', stop);
+      window.addEventListener('blur', stop);
+    });
   }
 
   function inspector() {
     const pane = el('props');
     const l = point(selected);
+    const style = textSettings(selected, l);
     const isPart = parts.includes(selected);
     pane.replaceChildren();
     el('tabs').querySelectorAll('button').forEach(b => {
@@ -668,6 +886,7 @@
       const n = input(r, 'number', obj[key], label);
       n.id = 'ad-prop-' + key;
       lab.htmlFor = n.id;
+      if (obj !== sample) scrub(n);
       for (const field of [n, range].filter(Boolean)) {
         Object.assign(field, { min, max, step });
         field.oninput = () => {
@@ -685,13 +904,112 @@
     }
     function combo(obj, key, values, labels = values.map(t)) {
       const select = text(row(pane, key), 'select', '', 'input');
+      select.id = 'ad-prop-' + key;
       options(select, values.map((id, i) => [id, labels[i]]), obj[key]);
       select.onchange = () => { obj[key] = values[select.selectedIndex]; changed(); };
+      return select;
     }
     function color(key, obj = l) {
       const n = input(row(pane, key), 'color', obj[key], t(key));
       n.id = 'ad-prop-' + key;
       n.oninput = () => { obj[key] = n.value; changed(); };
+    }
+    function colorEffects(target, key = target) {
+      if (key === target && target.frames.length) {
+        button(pane, 'editKeys', () => { tab = 'motion'; allMotion = false; inspector(); tracks(); pane.scrollTop = 0; });
+        return;
+      }
+      const select = combo(key, 'colorFx', D.colorFx);
+      select.onchange = () => {
+        key.colorFx = select.value;
+        if (target === l && style && !l.type && ['rainbow','tint'].includes(key.colorFx)) style.type = 'text';
+        changed(true);
+      };
+      if (key.colorFx === 'tint') color('tone', key);
+      if (['cycle','rainbow','pulse'].includes(key.colorFx)) num(target, 'period', 0.5, 12, 0.1);
+    }
+    function keyControls(target) {
+      let at = +playhead.toFixed(2);
+      const list = target.frames;
+      let current = list.find(k => k.at === at);
+      const presets = text(row(pane, 'keyPreset'), 'select', '', 'input');
+      presets.id = 'ad-fx-preset';
+      options(presets, ['choosePreset','fleetColors','popIn','slideThrough', ...(list.length ? ['clearKeys'] : [])].map(k => [k,t(k)]), 'choosePreset');
+      presets.onchange = () => {
+        if (presets.value === 'choosePreset') return;
+        const nativeRange = design.tier === 'r4' && design.variant < 2 && target === l && {
+          openingTitle: design.variant ? [0.55,1.73] : [0.95,2.58], openingCount: [0.8,2.58],
+          middleTitle: design.variant ? [3.50,4.14] : [4.01,4.49], middleCount: [1.75,4.14],
+          middleLabel: [3.25,4.48], middleName: [3.25,4.48],
+          heading: [design.variant ? 4.5 : 5.12,8.6], amount: [design.variant ? 4.6 : 5.24,8.6],
+          byline: [design.variant ? 4.65 : 5.4,8.6], accent: design.variant ? null : [5.62,8.6],
+        }[selected];
+        const scale = design.duration / (design.variant ? 9.4 : 9.6);
+        const start = Math.max(target.delay, nativeRange ? nativeRange[0] * scale : 0);
+        const end = Math.min(target.end > target.delay ? target.end : design.duration, nativeRange ? nativeRange[1] * scale : design.duration);
+        const frame = (fraction, v) => D.keyframe({ at: start + (end - start) * fraction, curve: 'smooth', ...v }, design.duration);
+        if (presets.value === 'clearKeys') target.frames = [];
+        else if (presets.value === 'fleetColors') {
+          if (target === l && style && !l.type) style.type = 'text';
+          target.frames = ['#70dfff','#52ef90','#ff5260','#ffe458','#fff098'].map((tone, i) =>
+            frame([0,0.24,0.44,0.62,0.78][i], { colorFx: i === 4 ? 'rainbow' : 'tint', tone, curve: 'hold' }));
+        } else if (presets.value === 'popIn') {
+          target.frames = [frame(0, { zoom: 40, alpha: 0 }), frame(0.16, { zoom: 125 }), frame(0.28, {})];
+        } else {
+          target.frames = [frame(0, { dx: -420, alpha: 0 }), frame(0.22, {}), frame(0.8, {}), frame(1, { dx: 420, alpha: 0 })];
+        }
+        if (target.frames.length) playhead = target.frames[1].at;
+        changed(true);
+      };
+      const top = text(pane, 'div', '', 'ad-row ad-key-head');
+      text(top, 'strong', t('keyframes'));
+      const time = input(top, 'number', at, t('cursor'));
+      Object.assign(time, { id: 'ad-at', step: 0.01, min: 0, max: design.duration });
+      time.onchange = () => { if (time.value !== '') seek(+time.value); };
+      const toggle = button(top, current ? 'deleteFrame' : 'addFrame', () => {
+        playhead = at;
+        if (current) list.splice(list.indexOf(current), 1);
+        else {
+          const k = D.keyframe({ ...(D.frameAt(target, at) || target), at }, design.duration);
+          if (!list.length && at > 0) list.push({ ...k, at: 0, curve: 'hold' });
+          list.push(k);
+          list.sort((a,b) => a.at - b.at);
+        }
+        changed(true);
+      });
+      toggle.disabled = !current && list.length >= D.maxFrames;
+      // A click after typing must reach this button before blur rebuilds the inspector.
+      toggle.onpointerdown = e => { if (document.activeElement === time) e.preventDefault(); };
+      time.oninput = () => {
+        if (!time.value) return;
+        at = +Math.min(design.duration, Math.max(0, +time.value)).toFixed(2);
+        current = list.find(k => k.at === at);
+        toggle.dataset.action = current ? 'deleteFrame' : 'addFrame';
+        toggle.textContent = t(toggle.dataset.action);
+        toggle.disabled = !current && list.length >= D.maxFrames;
+      };
+      if (list.length) {
+        const keys = text(pane, 'div', '', 'ad-vars ad-key-list');
+        for (const k of list) {
+          const b = text(keys, 'button', k.at.toFixed(2), 'btn btn-sm btn-ghost');
+          b.type = 'button';
+          b.classList.toggle('ad-key-current', k === current);
+          b.onclick = () => seek(k.at);
+        }
+      }
+      if (!current) {
+        note('keyHint');
+        if (!list.length) colorEffects(target);
+        return;
+      }
+      combo(current, 'curve', ['linear','smooth','hold']);
+      colorEffects(target, current);
+      const matrix = text(pane, 'div', '', 'ad-matrix');
+      for (const [k, min, max] of [['dx',-1920,1920],['dy',-1080,1080],['zoom',1,400],['turn',-720,720]]) {
+        num(current, k, min, max, 1, matrix, t(k), false);
+      }
+      num(current, 'alpha', 0, 100);
+      num(current, 'shift', -720, 720);
     }
     function stringField(obj, key, len, label = key, multi = false, vars = false) {
       const r = text(pane, 'div', '', 'ad-field');
@@ -718,7 +1036,11 @@
       n.oninput = () => {
         obj[key] = n.value;
         if (obj === sample) return schedule();
-        if (key === 'text') renderLayers();
+        if (key === 'text') {
+          obj.originalText = false;
+          syncNameOptions(n);
+          renderLayers();
+        }
         changed();
       };
       return n;
@@ -726,6 +1048,7 @@
     function assetControl(obj, key, title, accept, mediaKinds) {
       const r = text(pane, 'div', '', 'ad-media');
       button(r, title, () => upload(accept, file => {
+        if (obj === design.sound && !obj.asset) obj.enabled = true;
         obj[key] = file.asset;
         if (key === 'asset' && obj !== design.sound) obj.type = file.kind;
         changed(true);
@@ -737,6 +1060,7 @@
         options(select, [...(obj === l && l.type !== 'text' ? [] : [['', t('original')]]),
           ...stock.map((m, i) => [m.asset, (i + 1) + ' · ' + m.asset.slice(-5).replace(/^.\./, '.') + ' · ' + formatSize(m.bytes)])], obj[key]);
         select.onchange = () => {
+          if (obj === design.sound && !obj.asset && select.value) obj.enabled = true;
           obj[key] = select.value;
           if (key === 'asset' && obj !== design.sound) obj.type = stock.find(f => f.asset === obj[key]).kind;
           changed(true);
@@ -797,10 +1121,10 @@
     function pieceOptions() {
       const key = selected;
       const bar = text(pane, 'div', '', 'ad-actions ad-swap');
-      if (!l.type || l.type === 'text') {
+      if (native(key) && (!l.type || l.type === 'text')) {
         button(bar, 'swapArt', () => upload(images + ',video/webm', f => replaceArt(key, f)));
       }
-      if (l.type !== 'text') button(bar, 'swapText', () => {
+      if (!style) button(bar, 'swapText', () => {
         const credit = design.event === 'donation' ? '{amount}' : design.event === 'raid' ? '{viewers}' :
           design.event === 'resub' ? '{months}' : design.event === 'gift' ? '{count}' : '{name}';
         const value = { heading: design.title || t(eventLabels[design.event]), byline: design.caption || '{name}',
@@ -809,10 +1133,12 @@
           size: Math.round(l.h * 0.73), wrap: key === 'message' }, design.duration);
         changed(true);
       });
-      if (l.type) {
+      if (l.type || style) {
         button(bar, 'detach', () => {
           if (design.layers.length >= 20) return status(t('limit'), true);
-          const copy = { ...l, ...boxOf(key), visible: true };
+          const copy = { ...l, ...style, ...sceneBox(key, false), originalText: false, visible: true };
+          if (!l.type && style) copy.text = originalText(key);
+          remember(key);
           l.visible = false;
           add(copy);
         }).title = t('detachHint');
@@ -826,6 +1152,8 @@
       if (!allMotion && (isPart || native(selected))) note('timingNote');
       const target = allMotion ? design.whole : l;
       text(pane, 'h4', allMotion ? t('whole') : layerLabel(selected));
+      keyControls(target);
+      heading('motion');
       num(target, 'delay', 0, design.duration, 0.05);
       num(target, 'end', 0, design.duration, 0.05);
       note('durationHint');
@@ -883,7 +1211,7 @@
         button(info, 'resetPart', resetPart);
       }
       check(l, 'visible', 'visible', true);
-      if (native(selected)) pieceOptions();
+      if (native(selected) && !style) pieceOptions();
       if (typeof selected === 'number') check(l, 'behind', 'behind', true);
       if (selected === 'faceBox') {
         combo(design.card, 'crop', ['circle','round','square','free'], ['circle','round','square','unframed'].map(t));
@@ -892,41 +1220,35 @@
       if (isCard() && ['plate','rim'].includes(selected)) cardOptions();
       if (selected === 'base' || selected === 'faceBox') assetControl(design, 'portrait', 'portrait', images, ['image']);
       if (selected === 'base' && design.tier !== 'sub' && !isCard()) assetControl(design, 'mascot', 'mascot', images, ['image']);
-      if ((selected === 'base' && !(design.tier === 'sub' && design.variant === 4)) || selected === 'titleBox') {
+      if (selected === 'base' && !design.titleBox.type && !(design.tier === 'sub' && design.variant === 4)) {
         stringField(design, 'title', 16, 'titleBox', false, true).placeholder = t('original');
       }
-      if (selected === 'lineBox' || (selected === 'base' && (design.tier[0] === 'g' || design.tier === 'sub'))) {
+      if (selected === 'base' && !design.lineBox.type && (design.tier[0] === 'g' || design.tier === 'sub')) {
         stringField(design, 'caption', 160, 'caption', false, true).placeholder = t('original');
       }
-      if (selected === 'titleBox' || selected === 'lineBox') {
-        button(pane, 'toText', () => {
-          if (design.layers.length >= 20) return status(t('limit'), true);
-          const headline = selected === 'titleBox';
-          const box = boxOf(selected);
-          const value = headline ? design.title || t(eventLabels[design.event]) : design.caption || '{name}';
-          l.visible = false;
-          add({ ...l, ...box, visible: true, type: 'text', text: value, size: Math.round(box.h * 0.8),
-            align: 'left', enter: headline ? 'zoom' : 'fade', exit: 'fade' });
-        });
-      }
-      if (l.type === 'text') {
-        stringField(l, 'text', 500, 'text', true, true);
-        combo(l, 'font', D.fonts, D.fonts);
-        assetControl(l, 'fontAsset', 'fontFile', '.woff2,.ttf', ['font']);
-        num(l, 'size', 8, 320);
-        combo(l, 'weight', [400,500,600,700,800,900], [400,500,600,700,800,900]);
-        color('color');
-        color('accent');
-        num(l, 'nameSize', 50, 200);
-        combo(l, 'align', ['left','center','right']);
-        check(l, 'wrap');
+      if (style) {
+        stringField(style, 'text', 500, 'text', true, true).placeholder = t('original');
+        window.AlertFonts.picker(pane, style, changed, t('font'), t('fontFile'));
+        num(style, 'size', 8, 320);
+        combo(style, 'weight', [400,500,600,700,800,900], [400,500,600,700,800,900]);
+        color('color', style);
+        color('accent', style);
+        num(style, 'nameSize', 25, 300);
+        syncNameOptions(el('prop-text'));
+        combo(style, 'align', ['left','center','right']);
+        check(style, 'wrap');
+        check(style, 'autoFit');
+        colorEffects(l);
         layout();
-        num(l, 'outline', 0, 30);
-        color('stroke');
-        num(l, 'shadow', 0, 60);
-        num(l, 'spacing', -10, 60, 0.5);
-        num(l, 'leading', 0.8, 2.5, 0.1);
+        num(style, 'outline', 0, 30);
+        color('stroke', style);
+        num(style, 'shadow', 0, 60);
+        num(style, 'spacing', -10, 60, 0.5);
+        num(style, 'leading', 0.8, 2.5, 0.1);
+        assetControl(style, 'fontAsset', 'fontFile', '.woff2,.ttf', ['font']);
+        if (native(selected) || isPart) pieceOptions();
       } else {
+        colorEffects(l);
         if (l.type) assetControl(l, 'asset', 'replace', images + ',video/webm', ['image','video']);
         layout();
       }
@@ -1097,6 +1419,7 @@
       if (which === 'blank') {
         design.base.visible = false;
         design.sound.enabled = false;
+        if (!itemId) el('name').value = t(eventLabels[design.event]) + ' · ' + t('newBlank');
         if (!design.layers.length) add({ type: 'text', text: t('sampleText'), enter: 'bounce', exit: 'fade' });
         else selected = design.layers.length - 1;
       } else {
@@ -1106,7 +1429,7 @@
         Object.assign(design, { layers: previous.layers, code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
         if (previous.sound.asset) design.sound = previous.sound;
         if (!itemId) el('name').value = t(eventLabels[design.event]) + ' · ' + templateName(variant);
-        selected = 'base';
+        selected = initialSelection();
       }
       tab = 'style';
       playhead = Math.min(3, design.duration * 0.53);
@@ -1215,8 +1538,13 @@
       e.preventDefault();
       const l = point(selected);
       const step = e.shiftKey ? 10 : 1;
-      if (key === 'arrowleft' || key === 'arrowright') l.x = bound(l.x + (key === 'arrowleft' ? -step : step), 0, 1920);
-      else l.y = bound(l.y + (key === 'arrowup' ? -step : step), 0, 1080);
+      const frame = selectedFrame();
+      const horizontal = key === 'arrowleft' || key === 'arrowright';
+      const axis = (frame ? 'd' : '') + (horizontal ? 'x' : 'y');
+      const limit = horizontal ? 1920 : 1080;
+      const delta = key === 'arrowleft' || key === 'arrowup' ? -step : step;
+      const target = frame || l;
+      target[axis] = bound(target[axis] + delta, frame ? -limit : 0, limit);
       syncBoxes();
       changed();
     }
@@ -1232,7 +1560,7 @@
     });
     work(async () => {
       [data, catalog] = await Promise.all([request(''), fetch('/alert-show/catalog.json').then(r => r.json())]);
-      if (!data.pieceEditing) throw new Error('UPDATE_SERVER');
+      if (!data.keyframes) throw new Error('UPDATE_SERVER');
       loadActive('sub');
     });
   });

@@ -76,7 +76,7 @@ function xg10t_globe(ctx, t, o) {
       XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
       ctx.restore();
     });
-    alertPiece(ctx, 'snow', 0, 0, r * 2, r * 2, () => {
+    alertPiece(ctx, 'globeSnow', 0, 0, r * 2, r * 2, () => {
       xg10t_snow(ctx, t, r, o.p, o.E);
       const sa = sstep(clamp(o.p - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(o.E * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪：一片白
     });
@@ -126,7 +126,7 @@ function xg10t_puffs(ctx, t, x, gy, r, hits) {   // 落地時噴起來的雪
 function xg10t_flakes(ctx, t, t0, cx, cy, o) {   // 從球裡噴出來的雪花：先往外，之後慢慢往下飄。o: n, d0, d1, s0, s1, up（只往上半邊）, life, layer（1 只畫小的、2 只畫大的模糊雪花）
   const q = t - t0; if (q < 0) return; const life = o.life ?? 1e9, fade = clamp((life - q) / 0.6);
   if (fade <= 0) return;
-  alertPiece(ctx, 'snow', cx, cy, o.d1 * 2.4, o.d1 * 2, () => {
+  alertPiece(ctx, 'flakes', cx, cy, o.d1 * 2.4, o.d1 * 2, () => {
     for (let i = 0; i < o.n; i++) {
       const big = i % 5 === 0; if ((o.layer === 1 && big) || (o.layer === 2 && !big)) continue;
       const a = o.up ? -Math.PI * (0.06 + 0.88 * R(i, 881)) : R(i, 881) * Math.PI * 2, D = o.d0 + R(i, 882) * (o.d1 - o.d0), out = D * (1 - Math.exp(-q * 3.2)), sp = 30 + R(i, 883) * 60;

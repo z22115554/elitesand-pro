@@ -58,60 +58,24 @@
     world.appendChild(frame);
   }
 
+  const F = window.AlertFonts;
+  const textLayers = new WeakMap();
   function textLayer(box, l, values) {
-    const content = node('div', box, {
-      width: '100%', whiteSpace: l.wrap ? 'pre-wrap' : 'pre', overflowWrap: 'anywhere',
-      fontFamily: l.fontAsset ? 'design-' + l.fontAsset.slice(0, 16) : l.font,
-      lineHeight: String(l.leading), textAlign: l.align, letterSpacing: l.spacing + 'px', fontWeight: l.weight,
-      color: l.color, webkitTextStroke: l.outline + 'px ' + l.stroke, paintOrder: 'stroke fill',
-      textShadow: l.shadow ? '0 4px ' + l.shadow + 'px rgba(0,0,0,0.85)' : 'none',
-    });
-    l.text.split(/(\{name\})/g).forEach(part => {
-      if (part === '{name}') {
-        node('span', content, { color: l.accent, fontSize: l.nameSize + '%' }).textContent = values.name;
-      } else content.appendChild(document.createTextNode(D.expand(part, values)));
-    });
-    let min = 1, max = Math.round(l.size);
-    while (min < max) {
-      const mid = Math.ceil((min + max) / 2);
-      content.style.fontSize = mid + 'px';
-      if (content.scrollWidth <= l.w + 1 && content.scrollHeight <= l.h + 1) min = mid;
-      else max = mid - 1;
-    }
-    content.style.fontSize = min + 'px';
-    if (content.scrollWidth > l.w || content.scrollHeight > l.h) {
-      content.style.transformOrigin = l.align + ' center';
-      content.style.transform = 'scale(' + Math.min(1, l.w / content.scrollWidth, l.h / content.scrollHeight) + ')';
-    }
+    const art = window.AlertPieces.sprite(l, values);
+    textLayers.set(box, art.attach(box));
   }
 
-  function positionAt(l, t, duration) {
-    const until = l.end > l.delay ? l.end : duration;
-    if (!l.visible || t < l.delay || t >= until) return null;
-    let x = l.x, y = l.y, scale = 1, alpha = l.opacity / 100;
-    function effect(kind, k, sign) {
-      if (kind === 'none') return;
-      const q = 1 - k;
-      alpha *= clamp(k * (kind === 'fade' ? 1 : 2.5));
-      if (kind === 'slide') x -= sign * 450 * q * q;
-      if (kind === 'rise') y += sign * 200 * q * q;
-      if (kind === 'zoom') scale *= 0.38 + 0.62 * k;
-      if (kind === 'bounce') scale *= Math.max(0.01, 1 - Math.cos(10 * k) * q * q);
-      if (kind === 'float') y += Math.sin(k * 2 * Math.PI) * 26;
-    }
-    const phase = (t - l.delay) * l.speed / (l.enter === 'float' ? 1.5 : 0.5);
-    const k = l.loop || phase < l.repeat ? phase % 1 : 1;
-    effect(l.enter, k, 1);
-    effect(l.exit, clamp((until - t) * l.speed / 0.45), -1);
-    return { x, y, scale, alpha };
-  }
+  const positionAt = D.poseAt;
+  const filters = window.AlertPieces.filters;
   function pose(el, l, t, duration) {
     const pos = positionAt(l, t, duration);
     el.style.visibility = pos ? 'visible' : 'hidden';
     if (!pos) return false;
     const { x, y, scale, alpha } = pos;
-    el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + l.angle + 'deg) scale(' + (l.flipX ? -scale : scale) + ',' + (l.flipY ? -scale : scale) + ')';
+    el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + pos.angle + 'deg) scale(' + (l.flipX ? -scale : scale) + ',' + (l.flipY ? -scale : scale) + ')';
     el.style.opacity = String(alpha);
+    el.style.filter = filters(l, pos);
+    if (l.type === 'text') textLayers.get(el)?.draw(pos);
     return true;
   }
 
@@ -130,8 +94,8 @@
       overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none',
     });
     world.id = 'design-stage';
-    let wholeScale = 1;
-    const resize = () => { world.style.transform = 'translate(-50%, -50%) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ')'; };
+    let wholeScale = 1, wholeAngle = 0;
+    const resize = () => { world.style.transform = 'translate(-50%, -50%) rotate(' + wholeAngle + 'deg) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ')'; };
     window.addEventListener('resize', resize);
     resize();
     const cleanup = [], layers = [], animations = [];
@@ -181,7 +145,6 @@
     }
     async function prepare() {
       const jobs = [];
-      const faces = new Map();
       const { code, sound } = design;
       let mascot;
       if (design.base.visible) {
@@ -196,32 +159,18 @@
         audio.onerror = () => fail(new Error('MEDIA'));
         audio.src = sound.asset ? media(sound.asset) : defaultSound;
       }
-      const native = Object.values(design.pieces);
+      const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       for (const l of [...design.layers, ...native]) {
         if (!l.visible || !l.type) continue;
         const piece = native.includes(l);
         const box = node('div', world, { position: 'absolute', top: 0, left: 0, width: l.w + 'px', height: l.h + 'px', display: 'flex', alignItems: 'center', visibility: 'hidden' });
         const layer = { el: box, l, piece };
         if (piece) box.hidden = true;
-        else {
-          if (l.behind) box.style.zIndex = '-1';
-          if (l.hue || l.saturation !== 100 || l.brightness !== 100) {
-            box.style.filter = 'hue-rotate(' + l.hue + 'deg) saturate(' + l.saturation + '%) brightness(' + l.brightness + '%)';
-          }
-        }
+        else if (l.behind) box.style.zIndex = '-1';
         layers.push(layer);
         if (l.type === 'text') {
-          if (l.fontAsset && !faces.has(l.fontAsset)) {
-            const font = new FontFace('design-' + l.fontAsset.slice(0, 16), 'url("' + media(l.fontAsset) + '")');
-            faces.set(l.fontAsset, font);
-            const ready = font.load().then(() => {
-              if (!closed) { document.fonts.add(font); onStop(() => document.fonts.delete(font)); }
-            });
-            jobs.push(Promise.race([ready, new Promise(resolve => setTimeout(resolve, 1400))]));
-          } else if (!l.fontAsset) {
-            const ready = document.fonts.load(l.weight + ' ' + l.size + 'px "' + l.font + '"', D.expand(l.text, values));
-            jobs.push(Promise.race([ready, new Promise(resolve => setTimeout(resolve, 400))]));
-          }
+          const ready = F.load(l, values, onStop);
+          jobs.push(Promise.race([ready, new Promise(resolve => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
         } else {
           const visual = node(l.type === 'video' ? 'video' : 'img', box, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
           if (l.type === 'video') {
@@ -268,7 +217,10 @@
       if (whole) {
         world.style.left = (50 + whole.x / 19.2) + '%';
         world.style.top = (50 + whole.y / 10.8) + '%';
-        if (wholeScale !== whole.scale) { wholeScale = whole.scale; resize(); }
+        world.style.filter = filters(design.whole, whole);
+        if (wholeScale !== whole.scale || wholeAngle !== whole.angle) {
+          wholeScale = whole.scale; wholeAngle = whole.angle; resize();
+        }
       }
       if (pose(canvas, b, t, duration)) {
         for (const animation of animations) animation.tick(t);
@@ -276,7 +228,7 @@
           for (const key of ['faceBox', 'titleBox', 'lineBox']) {
             const l = design[key], pos = positionAt(l, t, duration);
             window.alertCard[key] = pos ? {
-              x: pos.x, y: pos.y, angle: l.angle, w: l.w * pos.scale, h: l.h * pos.scale, opacity: pos.alpha * 100,
+              x: pos.x, y: pos.y, angle: pos.angle, pos, filter: filters(l, pos), paint: pieces.card(l), w: l.w * pos.scale, h: l.h * pos.scale, opacity: pos.alpha * 100,
             } : { visible: false };
           }
         }
@@ -320,12 +272,17 @@
       if (!item || ![box.x, box.y, box.w, box.h, t].every(Number.isFinite)) return;
       const resized = item.w !== box.w || item.h !== box.h;
       Object.assign(item, { x: box.x, y: box.y, w: box.w, h: box.h });
+      const frameKey = box.frame && item.frames.find(k => k.at === box.frame.at);
+      if (frameKey && [box.frame.dx, box.frame.dy, box.frame.zoom].every(Number.isFinite)) {
+        const { dx, dy, zoom } = box.frame;
+        Object.assign(frameKey, { dx, dy, zoom });
+      }
       if (resized) {
         const el = key === 'base' ? canvas : layers.find(layer => layer.l === item)?.el;
         if (el) {
           Object.assign(el.style, { width: item.w + 'px', height: item.h + 'px' });
           if (item.type === 'text') {
-            if (item.ref) pieces.text(item); else { el.replaceChildren(); textLayer(el, item, values); }
+            if (item.ref || key === 'titleBox' || key === 'lineBox') pieces.text(item); else { el.replaceChildren(); textLayer(el, item, values); }
           }
         }
       }
@@ -345,7 +302,19 @@
       world.remove();
       window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
     }
-    return { prepare, frame, reposition, stop, info: pieces.info, duration: design.duration, title: D.expand(design.title, values) };
+    function info() {
+      const extents = {};
+      for (const [key, l] of Object.entries({ ...design.pieces, titleBox: design.titleBox, lineBox: design.lineBox })) {
+        const size = pieces.extent(l);
+        if (size) extents[key] = size;
+      }
+      for (const { l, el, piece } of layers) {
+        const art = !piece && textLayers.get(el);
+        if (art) extents[design.layers.indexOf(l)] = art.extent;
+      }
+      return { ...pieces.info(), extents };
+    }
+    return { prepare, frame, reposition, stop, info, duration: design.duration, title: D.expand(design.title, values) };
   }
   window.AlertDesignPlayer = { create };
 })();

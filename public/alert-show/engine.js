@@ -606,6 +606,7 @@ function giftBox(ctx, x, y, s, col) {
 // Each part keeps its original animation. The editor offsets its resting box in stage pixels.
 function cardPart(ctx, box, x, y, w, h, sc) {
   if (!box) return;
+  if (box.filter) ctx.filter = box.filter;
   const cx = x - 60, cy = y - 860;
   ctx.translate(cx + (box.x - x) / sc, cy + (box.y - y) / sc);
   ctx.rotate(box.angle * Math.PI / 180);
@@ -617,6 +618,11 @@ function sceneCard(ctx, t) {
   const parts = window.alertCard || {};
   const style = window.alertCardStyle?.custom ? window.alertCardStyle : null;
   const big = CFG.n > 0, D = CFG.dur, pal = PAL[CFG.pal];
+  if (window.alertPiecePainter?.label) {
+    window.alertPiecePainter.label('titleBox', CFG.title);
+    window.alertPiecePainter.label('lineBox', window.alertEvent === 'follow' ? '{name}' :
+      big ? LX('nameGift', '{name}', '{count}') : LX('nameSub', '{name}'));
+  }
   const inK = lin(t, 0, 0.42), outK = ei(lin(t, D - 0.45, D - 0.05));
   const sc = big ? 1.15 : 1;
   const x0 = 60 + (1 - eback(inK, 1.2)) * -1100 - outK * 1100, y0 = 860;
@@ -659,16 +665,26 @@ function sceneCard(ctx, t) {
   // 標題
   const tk = lin(t, 0.28, 0.5);
   if (tk > 0 && parts.titleBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.titleBox, 620, 842, 540, 96, sc); ctx.translate(290, -18); const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1; ctx.scale(ts, ts);
+    if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
+    else {
     ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; { const _w = ctx.measureText(CFG.title).width; if (_w > 540) ctx.scale(540 / _w, 540 / _w); }
     ctx.strokeStyle = '#0c0820'; ctx.lineWidth = 22; ctx.strokeText(CFG.title, 0, 0);
     ctx.strokeStyle = pal.edge[1]; ctx.lineWidth = 12; ctx.strokeText(CFG.title, 0, 0);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.strokeText(CFG.title, 0, 0);
-    ctx.fillStyle = palFill(ctx, -40, 40, t, pal); ctx.fillText(CFG.title, 0, 0); ctx.restore(); }
+    ctx.fillStyle = palFill(ctx, -40, 40, t, pal); ctx.fillText(CFG.title, 0, 0); }
+    ctx.restore(); }
   // 名字
   const nk = eo(lin(t, 0.45, 0.65));
   if (nk > 0 && parts.lineBox?.visible !== false) { ctx.save(); ctx.globalAlpha = nk; cardPart(ctx, parts.lineBox, 625, 912, 545, 48, sc); ctx.translate(292 + (1 - nk) * 40, 52);
-    ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
-    fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left'); ctx.restore(); }
+    if (parts.lineBox?.paint) {
+      const line = window.alertEvent === 'follow' ? '{name}' :
+        CFG.n ? LX('nameGift', '{name}', CFG.n) : LX('nameSub', '{name}');
+      parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
+    } else {
+      ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+      fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left');
+    }
+    ctx.restore(); }
   // 贈禮徽章
   if (big) { const gk = lin(t, 0.5, 0.75); if (gk > 0) { const s = eback(gk, 2.4) * (1 + Math.sin(t * 12) * 0.04); alertPiece(ctx, 'gift', 840, -98, 90, 90, () => giftBox(ctx, 840, -98, s, '#ff5a8c'));
     alertPiece(ctx, 'amount', 902, -80, 115, 60, () => {
@@ -1418,11 +1434,11 @@ function pushButton(ctx, x, y, s, press, glow, t) {
   ctx.font = "84px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,240,240,0.9)'; ctx.fillText('PUSH', 0, 70 - hgt * 0.35);
   ctx.restore();
 }
-function mangaPanel(ctx, poly, dx, dy, alpha, draw) {
+function mangaPanel(ctx, poly, dx, dy, alpha, draw, rimKey = 'rim') {
   ctx.save(); ctx.globalAlpha = alpha; ctx.translate(dx, dy);
   const path = () => { ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };
   ctx.save(); path(); ctx.clip(); draw(); ctx.restore();
-  alertPiece(ctx, 'rim', CX, CY, W, H, () => {
+  alertPiece(ctx, rimKey, CX, CY, W, H, () => {
     path(); ctx.lineJoin = 'miter'; ctx.strokeStyle = '#111'; ctx.lineWidth = 22; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 10; ctx.stroke();
   });
   ctx.restore();
@@ -5081,7 +5097,10 @@ function fitText(ctx, txt, x, y, maxW, font, fill, stroke, lw, align = 'left', p
   if (piece) {
     const size = Number(font.match(/([\d.]+)px/)?.[1]) || 60;
     if (splitCount) countedByline(ctx, txt, w, size * 1.12, paint);
-    else alertPiece(ctx, piece, align === 'left' ? w / 2 : align === 'right' ? -w / 2 : 0, 0, Math.max(1, w + lw), size * 1.12 + lw, paint);
+    else {
+      window.alertPiecePainter?.label?.(piece, txt);
+      alertPiece(ctx, piece, align === 'left' ? w / 2 : align === 'right' ? -w / 2 : 0, 0, Math.max(1, w + lw), size * 1.12 + lw, paint);
+    }
   } else paint();
   ctx.restore();
 }
@@ -5214,6 +5233,7 @@ function vRaid3(ctx, t) { if (!SHIP) return; runV2(ctx, t, { T: RD3.T, cutA: 0.7
 const RD4 = { scope: 0.5, steps: [0.95, 1.35, 1.7, 2.0, 2.25], panel: [2.5, 2.85, 3.2], wave: 3.7, T: 4.5 };
 function raidSeal(ctx, t, x, y, k, pk) {   // 金牌「RAID」
   if (k <= 0) return; const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
+  window.alertPiecePainter?.label?.('badge', 'RAID');
   alertPiece(ctx, 'badge', x, y, 388 * s, 140 * s, () => {
     ctx.save(); ctx.translate(x, y); ctx.rotate(0.12 + Math.sin(t * 4) * 0.04); ctx.scale(s, s);
     const gg = ctx.createLinearGradient(0, -70, 0, 70); gg.addColorStop(0, '#fff6c0'); gg.addColorStop(0.5, '#ffb21a'); gg.addColorStop(1, '#a86400');
@@ -5246,20 +5266,43 @@ function vRaid4Pre(ctx, t) {
         shipV2(ctx, cx + (kk - (nn - 1) / 2) * (r * 1.7 / nn) + (row % 2) * 20, cy + 50 + [70, 22, -6][row], hh * popK(lin(t, T.scope + 0.3 + i * 0.065, T.scope + 0.5 + i * 0.065), 2.2), t, { ph: i * 1.7, flip: true }); }
       seaLayer(ctx, t, cy + 150, { col: SEA_COL[1][0], col2: SEA_COL[1][1], amp: 9, wl: 150, sp: 1.8, lw: 5, band: 30, x0: cx - r, x1: cx + r });
       ctx.restore();
-      ctx.save(); ctx.lineWidth = 34; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke(); ctx.lineWidth = 20; const gg = ctx.createLinearGradient(0, cy - r, 0, cy + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke();
-      ctx.strokeStyle = 'rgba(20,10,40,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx - r + 70, cy); ctx.moveTo(cx + r - 70, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy - r + 70); ctx.moveTo(cx, cy + r - 70); ctx.lineTo(cx, cy + r); ctx.stroke(); ctx.restore(); }
-    if (t < T.scope) wordV2(ctx, '!', 960, 540, lin(t, 0.1, 0.22), { s: 2.4, fill: '#ff3a4a', stroke: '#ffffff', rot: 0, box: false });
+      alertPiece(ctx, 'scopeRim', cx, cy, r * 2 + 54, r * 2 + 54, () => {
+        ctx.save(); ctx.lineWidth = 34; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke(); ctx.lineWidth = 20; const gg = ctx.createLinearGradient(0, cy - r, 0, cy + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 7); ctx.stroke();
+        ctx.strokeStyle = 'rgba(20,10,40,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx - r + 70, cy); ctx.moveTo(cx + r - 70, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy - r + 70); ctx.moveTo(cx, cy + r - 70); ctx.lineTo(cx, cy + r); ctx.stroke(); ctx.restore();
+      });
+    }
+    if (t < T.scope) wordV2(ctx, '!', 960, 540, lin(t, 0.1, 0.22), { piece: 'cue', s: 2.4, fill: '#ff3a4a', stroke: '#ffffff', rot: 0, box: false });
   } else if (t < T.T) {
     // 漫畫三分格：船頭特寫／角色特寫／艦隊名
-    alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
-      rainbowBG2(ctx, t * 2.2, 960, 540); ctx.fillStyle = 'rgba(10,0,40,0.35)'; ctx.fillRect(-80, -80, W + 160, H + 160);
-    });
+    rainbowPiecesV2(ctx, t * 2.2, 960, 540);
+    if (!window.alertPiecePainter?.replaced?.('backdrop')) {
+      alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+        ctx.fillStyle = 'rgba(10,0,40,0.35)'; ctx.fillRect(-80, -80, W + 160, H + 160);
+      });
+    }
     const P1 = [[40, 40], [760, 40], [600, 1040], [40, 1040]], P2 = [[800, 40], [1880, 40], [1880, 560], [716, 560]], P3 = [[708, 610], [1880, 610], [1880, 1040], [640, 1040]];
     const pin = (i) => eo5(lin(t, T.panel[i], T.panel[i] + 0.22));
-    if (t >= T.panel[0]) mangaPanel(ctx, P1, (1 - pin(0)) * -900, 0, 1, () => { alertPiece(ctx, 'plate', 400, CY, 720, 1000, () => { const sk = ctx.createLinearGradient(0, 0, 0, H); sk.addColorStop(0, '#3a8ae8'); sk.addColorStop(1, '#c8f0ff'); ctx.fillStyle = sk; ctx.fillRect(0, 0, 800, H); speedLines(ctx, 380, 620, 40, 300, 'rgba(255,255,255,0.5)', Math.floor(t * 20), 0, 1); });  seaBack(ctx, t, 900); shipV2(ctx, 330 + (t - T.panel[0]) * 40, 930, 900, t, { crew: 2, rot: -0.05 }); seaFront(ctx, t, 930); });
-    if (t >= T.panel[1]) mangaPanel(ctx, P2, 0, (1 - pin(1)) * -700, 1, () => { alertPiece(ctx, 'plate', 1300, 300, 1160, 520, () => { ctx.save(); ctx.translate(-40, -30); ctx.scale(1.045, 1.06); palBG(ctx, t, PAL.gold, 1300, 300); ctx.restore(); });  if (GIRL) { const gh = 2300, [fx, fy] = facePos(0, 0, gh); alertPiece(ctx, 'figure', 1300, 300, 1160, 520, () => drawImg(ctx, GIRL, 1330 - fx, 320 - fy, gh, 0));  } wordV2(ctx, 'えっ!?', 1610, 150, lin(t, T.panel[1] + 0.1, T.panel[1] + 0.22), { s: 0.7, fill: '#ffffff', stroke: '#1a0838', rot: 0.08, box: false }); });
-    if (t >= T.panel[2]) mangaPanel(ctx, P3, (1 - pin(2)) * 1300, 0, 1, () => { alertPiece(ctx, 'plate', 1260, 825, 1240, 430, () => { ctx.fillStyle = '#12084a'; ctx.fillRect(600, 600, 1300, 460); speedLines(ctx, 1280, 830, 50, 260, `hsla(${(t * 300) % 360},100%,70%,0.4)`, Math.floor(t * 20), 0, 1); });
-      fitText(ctx, P.name, 1290, 760, 1000, "150px 'Dela Gothic One', 'Noto Sans TC'", '#ffffff', '#1a0838', 30, 'center', 'byline'); fitText(ctx, LX('fleet'), 1290, 930, 1000, "900 96px 'Noto Sans TC'", '#ffe14a', '#1a0838', 22, 'center', 'accent'); });
+    if (t >= T.panel[0]) mangaPanel(ctx, P1, (1 - pin(0)) * -900, 0, 1, () => {
+      alertPiece(ctx, 'plate', 400, CY, 720, 1000, () => {
+        const sk = ctx.createLinearGradient(0, 0, 0, H); sk.addColorStop(0, '#3a8ae8'); sk.addColorStop(1, '#c8f0ff'); ctx.fillStyle = sk; ctx.fillRect(0, 0, 800, H);
+      });
+      alertPiece(ctx, 'glints', 400, CY, 720, 1000, () => speedLines(ctx, 380, 620, 40, 300, 'rgba(255,255,255,0.5)', Math.floor(t * 20), 0, 1));
+      seaBack(ctx, t, 900); shipV2(ctx, 330 + (t - T.panel[0]) * 40, 930, 900, t, { crew: 2, rot: -0.05 }); seaFront(ctx, t, 930);
+    }, 'panelRim');
+    if (t >= T.panel[1]) mangaPanel(ctx, P2, 0, (1 - pin(1)) * -700, 1, () => {
+      alertPiece(ctx, 'plate', 1300, 300, 1160, 520, () => { ctx.save(); ctx.translate(-40, -30); ctx.scale(1.045, 1.06); palBG(ctx, t, PAL.gold, 1300, 300); ctx.restore(); });
+      if (GIRL) {
+        const gh = 2300, [fx, fy] = facePos(0, 0, gh);
+        alertPiece(ctx, 'figure', 1300, 300, 1160, 520, () => drawImg(ctx, GIRL, 1330 - fx, 320 - fy, gh, 0));
+      }
+      wordV2(ctx, 'えっ!?', 1610, 150, lin(t, T.panel[1] + 0.1, T.panel[1] + 0.22), { piece: 'reaction', s: 0.7, fill: '#ffffff', stroke: '#1a0838', rot: 0.08, box: false });
+    }, 'panelRim');
+    if (t >= T.panel[2]) mangaPanel(ctx, P3, (1 - pin(2)) * 1300, 0, 1, () => {
+      alertPiece(ctx, 'plate', 1260, 825, 1240, 430, () => { ctx.fillStyle = '#12084a'; ctx.fillRect(600, 600, 1300, 460); });
+      alertPiece(ctx, 'glints', 1260, 825, 1240, 430, () => speedLines(ctx, 1280, 830, 50, 260, `hsla(${(t * 300) % 360},100%,70%,0.4)`, Math.floor(t * 20), 0, 1));
+      fitText(ctx, P.name, 1290, 760, 1000, "150px 'Dela Gothic One', 'Noto Sans TC'", '#ffffff', '#1a0838', 30, 'center', 'middleName');
+      fitText(ctx, LX('fleet'), 1290, 930, 1000, "900 96px 'Noto Sans TC'", '#ffe14a', '#1a0838', 22, 'center', 'middleLabel');
+    }, 'panelRim');
     for (const p of T.panel) if (t >= p) ringBurst(ctx, 960, 540, t - p, { r1: 1400, dur: 0.35, w: 20 });
   }
   if (wv > 0) {   // 海嘯由右往左掃過整個畫面（轉 90 度的大浪），船在浪頭上
@@ -5277,17 +5320,17 @@ function vRaid4Pre(ctx, t) {
     });
   }
   ctx.restore();
-  if (wv > 0.28 && t < T.T) wordV2(ctx, 'ザッパーン!!', 960, 540, lin(wv, 0.28, 0.42), { s: 1.5, big: 3, fill: '#ffffff', stroke: '#0a3a9a', rot: -0.06, beat: Math.sin(t * 30) * 0.03, depth: 12, box: false });
+  if (wv > 0.28 && t < T.T) wordV2(ctx, 'ザッパーン!!', 960, 540, lin(wv, 0.28, 0.42), { piece: 'middleTitle', s: 1.5, big: 3, fill: '#ffffff', stroke: '#0a3a9a', rot: -0.06, beat: Math.sin(t * 30) * 0.03, depth: 12, box: false });
   if (t >= T.scope + 0.3 && t < T.panel[0] + 0.1) {   // 人數一路往上跳，字的顏色跟著升級
     const colr = lv >= 5 ? rainbowFill(ctx, -70, 70, t) : ['#ffffff', '#8fe0ff', '#7dff9a', '#ff5a6a', '#ffd21a'][lv];
-    wordV2(ctx, ppl(cnt), 960, 965, 1, { piece: 'amount', pop: false, s: 0.78 + lv * 0.06 + (lv ? Math.exp(-(t - T.steps[lv - 1]) * 9) * 0.3 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
-    const lab = ['', '船影…?', '艦隊!?', '激アツ!!', '超激アツ!!', '大艦隊!!!'][lv]; if (lv) wordV2(ctx, lab, 960, 110, lin(t, T.steps[lv - 1], T.steps[lv - 1] + 0.12), { s: 0.7 + lv * 0.09, fill: colr, stroke: lv >= 3 ? '#3a0010' : '#0a1450', rot: -0.04, beat: Math.sin(t * 22) * 0.02 * lv, box: false });
+    wordV2(ctx, ppl(cnt), 960, 965, 1, { piece: 'openingCount', pop: false, s: 0.78 + lv * 0.06 + (lv ? Math.exp(-(t - T.steps[lv - 1]) * 9) * 0.3 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
+    const lab = ['', '船影…?', '艦隊!?', '激アツ!!', '超激アツ!!', '大艦隊!!!'][lv]; if (lv) wordV2(ctx, lab, 960, 110, lin(t, T.steps[lv - 1], T.steps[lv - 1] + 0.12), { piece: 'openingTitle', s: 0.7 + lv * 0.09, fill: colr, stroke: lv >= 3 ? '#3a0010' : '#0a1450', rot: -0.04, beat: Math.sin(t * 22) * 0.02 * lv, box: false });
   }
   for (const s of T.steps) if (t >= s && t < s + 0.1) v2Flash(ctx, (1 - (t - s) / 0.1) * 0.22, '#fff');
   if (t >= T.panel[0] && t < T.panel[0] + 0.14) v2Flash(ctx, (1 - (t - T.panel[0]) / 0.14) * 0.6, '#fff');
 }
 function vRaid4Fin(ctx, m, t) {   // 結尾：巨大人數（船錨徽章在角色背後）
-  finaleV2(ctx, m, t, { style: 'count', tGirl: 0.12, tTitle: 0.62, bgC: [500, 400], confettiN: 220, mascot: false,
+  finaleV2(ctx, m, t, { style: 'count', tGirl: 0.12, tTitle: 0.62, separateRays: true, bgC: [500, 400], confettiN: 220, mascot: false,
     back: (c, mm, tt, pk) => {
       alertPiece(c, 'lights', CX, CY, W, H, () => {
         c.save(); c.globalCompositeOperation = 'lighter'; godRays(c, 500, 380, 18, 'rgba(255,255,255,0.2)', tt * 0.4, 2100, 0.4, 16); c.restore();
@@ -5374,7 +5417,9 @@ function finCount(ctx, m, t, pk, T0, q) {
     wordV2(ctx, txt, x, Y(0.59), 1, { piece: 'amount', pop: false, s, fill: goldFill(ctx), stroke: '#3a1400', rot: -0.04, depth: 14, box: false, font: "150px 'Dela Gothic One'" });
     if (l2 >= 0.3) dbgBoxC(ctx, 'text', 'count', x, Y(0.59), w * s0 * 0.94, 132 * s0, -0.04); }
   const a2 = eo(lin(m, T0 + 0.5, T0 + 0.7));
-  if (a2 > 0) { const fs = Math.round(84 * Math.min(1, av / 900)); ctx.save(); ctx.globalAlpha *= a2; alertPiece(ctx, 'accent', x, Y(0.88) + (1 - a2) * 30, fs * 5.4, fs * 1.2, () => inkText(ctx, LX(raid ? 'lblRaid' : 'lblGift'), x, Y(0.88) + (1 - a2) * 30, fs, '#ffe14a', '#1a0838'));  ctx.restore();
+  if (a2 > 0) { const fs = Math.round(84 * Math.min(1, av / 900)), label = LX(raid ? 'lblRaid' : 'lblGift');
+    window.alertPiecePainter?.label?.('accent', label);
+    ctx.save(); ctx.globalAlpha *= a2; alertPiece(ctx, 'accent', x, Y(0.88) + (1 - a2) * 30, fs * 5.4, fs * 1.2, () => inkText(ctx, label, x, Y(0.88) + (1 - a2) * 30, fs, '#ffe14a', '#1a0838')); ctx.restore();
     if (a2 >= 1) dbgBoxC(ctx, 'text', 'label', x, Y(0.88), fs * 5.4, fs * 1.2, 0); }
   if ((hi || o.mascot) && o.mascot !== false) { const S = Object.assign({ x: o.side === 'L' ? 150 : W - 150, y: sa.bot - 130, h: 240 }, o.mascot); mascotV2(ctx, t, lin(m, T0 + 0.7, T0 + 1.0), S.x, S.y, S.h, o.side !== 'L'); }
 }
@@ -5408,14 +5453,16 @@ function finManga(ctx, m, t, pk, T0, q) {
     alertPiece(ctx, 'plate', (L0 + ex(top)) / 2, (top + bot) / 2, ex(top) - L0, bot - top, () => {
       if (o.panelBg) o.panelBg(ctx, t); else if (pal.rainbow) rainbowBG2(ctx, t * 2.2, 430, 380); else { ctx.save(); ctx.translate(-40, -30); ctx.scale(1.045, 1.06); palBG(ctx, t, pal, 430, 380); ctx.restore(); }
     });
-    if (GIRL) { const gh = 1750 * (1 + pk * 0.02), [fx, fy] = facePos(0, 0, gh); girlV2(ctx, 440 - fx, top + (bot - top) * 0.34 - fy + Math.sin(t * 2.1) * 6, gh, t, { rot: 0 }); } });
+    if (GIRL) { const gh = 1750 * (1 + pk * 0.02), [fx, fy] = facePos(0, 0, gh); girlV2(ctx, 440 - fx, top + (bot - top) * 0.34 - fy + Math.sin(t * 2.1) * 6, gh, t, { rot: 0 }); }
+  }, o.panelRim);
   if (m >= T0 - 0.02) mangaPanel(ctx, PB, 0, (1 - b) * -700, 1, () => {   // 標題
     const bx = (ex(top) + R0) / 2 + 24, by = (top + mid) / 2 - 4; alertPiece(ctx, 'plate', bx, by, R0 - ex(mid), mid - top + 28, () => { ctx.fillStyle = '#160a3a'; ctx.fillRect(600, -100, 1500, 1300); });
     alertPiece(ctx, 'effect', bx, by, R0 - ex(mid), mid - top + 28, () => {
       speedLines(ctx, bx, by, 60, 300, pal.rainbow ? `hsla(${(t * 300) % 360},100%,70%,0.35)` : 'rgba(255,255,255,0.22)', Math.floor(t * 20), 0, 1);
     });
     if (m >= T0) ringBurst(ctx, bx, by, m - T0, { r1: 900 });
-    heroTitle(ctx, t, bx, by, lin(m, T0, T0 + 0.18), { maxW: R0 - ex(top) - 150, pk, rot: -0.03 }); });
+    heroTitle(ctx, t, bx, by, lin(m, T0, T0 + 0.18), { maxW: R0 - ex(top) - 150, pk, rot: -0.03 });
+  }, o.panelRim);
   if (c > 0) mangaPanel(ctx, PC, (1 - c) * 1300, 0, 1, () => {   // 名字＋份數
     const ms = (hi || o.mascot) && o.mascot !== false, cx = (ex(bot) + R0 - (ms ? 250 : 0)) / 2 + 24, cy = (mid + 40 + bot) / 2 + 4, mw = R0 - ex(bot) - (ms ? 470 : 240), gr = ctx.createLinearGradient(0, mid, 0, bot); gr.addColorStop(0, '#fff6c0'); gr.addColorStop(1, '#ffc21a');
     alertPiece(ctx, 'plate', (ex(bot) + R0) / 2, cy, R0 - ex(bot), bot - mid, () => {
@@ -5423,7 +5470,8 @@ function finManga(ctx, m, t, pk, T0, q) {
     });
     fitText(ctx, CFG.sub1, cx, cy - 82, mw, "900 62px 'Noto Sans TC'", '#1a0838', null, 0, 'center', 'byline');
     fitText(ctx, CFG.sub2, cx, cy + 36, mw, "900 128px 'Noto Sans TC'", '#ffffff', '#1a0838', 26, 'center', 'amount');
-    if (c >= 1) dbgBoxC(ctx, 'text', 'plate', cx, cy - 10, mw, 250, 0); });
+    if (c >= 1) dbgBoxC(ctx, 'text', 'plate', cx, cy - 10, mw, 250, 0);
+  }, o.panelRim);
   if ((hi || o.medal) && o.medal !== false) { const M = Object.assign({ x: ex(mid + 44) + 6, y: mid + 44, sc: 0.78 }, o.medal); medalV2(ctx, t, M.x, M.y, lin(m, T0 + 0.5, T0 + 0.68), pk, M.sc); }
   if ((hi || o.mascot) && o.mascot !== false) { const S = Object.assign({ x: R0 - 150, y: bot - 128, h: 250 }, o.mascot); mascotV2(ctx, t, lin(m, T0 + 0.7, T0 + 1.0), S.x, S.y, S.h, true); }
 }
@@ -5439,7 +5487,8 @@ function finaleV2(ctx, m, t, o = {}) {
   const pk = decay(m, hits, 13), bx = o.bgC ? o.bgC[0] : (G.x ?? 960) - 120, by = o.bgC ? o.bgC[1] : 380;
   ctx.save();
   camV2(ctx, o.cam ? o.cam[0] : CX, o.cam ? o.cam[1] : CY, 1.014 + pk * 0.045 + Math.min(m, 5) * 0.005); shakeAt(ctx, t, (2 + pk * 24) * pw);
-  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
+  if (o.separateRays) rainbowPiecesV2(ctx, t * 2.2, bx, by);
+  else alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
     if (o.bg) o.bg(ctx, m, t, pk); else if (pal.rainbow) rainbowBG2(ctx, t * 2.2, bx, by); else { ctx.save(); ctx.translate(-30, -20); ctx.scale(1.03, 1.04); palBG(ctx, t, pal, bx, by - 20); ctx.restore(); }
   });
   if (o.back) o.back(ctx, m, t, pk);
@@ -5625,9 +5674,11 @@ function portalV2(ctx, t, x, y, r, a = 1) {   // 彩虹隧道（圓形視窗）�
     const bg = ctx.createRadialGradient(x, y, 0, x, y, r); bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.25, '#ffe9a0'); bg.addColorStop(0.6, '#b04aff'); bg.addColorStop(1, '#1a0a50'); ctx.fillStyle = bg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
     ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 16; i++) { const z = ((i / 16) + t * 1.2) % 1, rr = 24 * Math.pow(r / 18, z); ctx.strokeStyle = `hsla(${(i * 40 + t * 200) % 360},100%,65%,${Math.min(1, z * 1.6) * 0.8})`; ctx.lineWidth = 2 + z * 26; ctx.beginPath(); ctx.arc(x + Math.sin(t * 3 + i) * 12 * z, y + Math.cos(t * 2 + i) * 10 * z, rr, 0, 7); ctx.stroke(); }
     ctx.restore();
-    ctx.save(); ctx.globalAlpha *= a; ctx.lineWidth = 30; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); const gg = ctx.createLinearGradient(0, y - r, 0, y + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.lineWidth = 18; ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke();
-    ctx.translate(x, y); ctx.rotate(t * 0.8); ctx.fillStyle = '#fffbe0'; for (let i = 0; i < 12; i++) { const an = i / 12 * Math.PI * 2; ctx.save(); ctx.translate(Math.cos(an) * (r + 6), Math.sin(an) * (r + 6)); ctx.rotate(an); ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 0); ctx.lineTo(0, 16); ctx.lineTo(-10, 0); ctx.fill(); ctx.restore(); }
-    ctx.restore();
+    alertPiece(ctx, 'scopeRim', x, y, r * 2 + 44, r * 2 + 44, () => {
+      ctx.save(); ctx.globalAlpha *= a; ctx.lineWidth = 30; ctx.strokeStyle = '#2b1a3a'; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); const gg = ctx.createLinearGradient(0, y - r, 0, y + r); gg.addColorStop(0, '#fff2a0'); gg.addColorStop(1, '#c87a00'); ctx.lineWidth = 18; ctx.strokeStyle = gg; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke();
+      ctx.translate(x, y); ctx.rotate(t * 0.8); ctx.fillStyle = '#fffbe0'; for (let i = 0; i < 12; i++) { const an = i / 12 * Math.PI * 2; ctx.save(); ctx.translate(Math.cos(an) * (r + 6), Math.sin(an) * (r + 6)); ctx.rotate(an); ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 0); ctx.lineTo(0, 16); ctx.lineTo(-10, 0); ctx.fill(); ctx.restore(); }
+      ctx.restore();
+    });
   });
 }
 function vRaid4BPre(ctx, t) {
@@ -5662,17 +5713,17 @@ function vRaid4BPre(ctx, t) {
     if (fu > 0) { const h = 160 + ei(fu) * 2900; shipV2(ctx, CXp - h * 0.06, CYp + h * 0.42, h, t, { crew: 2, ph: 0 }); }   // 旗艦正面衝過來
   }
   ctx.restore();
-  if (!open && lv) wordV2(ctx, ['ピシッ', 'ピシピシ…!?', '来るぞ…!!'][lv - 1], 960, 170, lin(t, T.c[lv - 1], T.c[lv - 1] + 0.12), { s: 0.75 + lv * 0.12, fill: ['#ffffff', '#8fe0ff', '#ffd21a'][lv - 1], stroke: '#0a0420', rot: -0.04, beat: Math.sin(t * 24) * 0.02 * lv });
+  if (!open && lv) wordV2(ctx, ['ピシッ', 'ピシピシ…!?', '来るぞ…!!'][lv - 1], 960, 170, lin(t, T.c[lv - 1], T.c[lv - 1] + 0.12), { piece: 'openingTitle', s: 0.75 + lv * 0.12, fill: ['#ffffff', '#8fe0ff', '#ffd21a'][lv - 1], stroke: '#0a0420', rot: -0.04, beat: Math.sin(t * 24) * 0.02 * lv });
   if (open && t < T.hit) { const colr = t >= T.flag ? rainbowFill(ctx, -70, 70, t) : '#ffd21a';
-    wordV2(ctx, ppl(cnt), 960, 975, 1, { piece: 'amount', pop: false, s: 0.8 + (t >= T.flag ? 0.12 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
-    if (t >= T.flag) wordV2(ctx, '旗艦、突入!!', 960, 150, lin(t, T.flag, T.flag + 0.14), { s: 1.05, fill: '#ff3a4a', stroke: '#ffffff', rot: -0.04, beat: Math.sin(t * 28) * 0.03 }); }
+    wordV2(ctx, ppl(cnt), 960, 975, 1, { piece: 'middleCount', pop: false, s: 0.8 + (t >= T.flag ? 0.12 : 0), fill: colr, stroke: '#0a0420', rot: -0.03, box: false });
+    if (t >= T.flag) wordV2(ctx, '旗艦、突入!!', 960, 150, lin(t, T.flag, T.flag + 0.14), { piece: 'middleTitle', s: 1.05, fill: '#ff3a4a', stroke: '#ffffff', rot: -0.04, beat: Math.sin(t * 28) * 0.03 }); }
   for (const c of T.c) if (t >= c && t < c + 0.1) v2Flash(ctx, (1 - (t - c) / 0.1) * 0.25, '#fff');
   if (open) v2Flash(ctx, (1 - lin(ol, 0, 0.2)) * 0.75, '#fff');
   if (t >= T.hit) { v2Flash(ctx, lin(t, T.hit, T.hit + 0.08) * 0.95, '#fff'); cracks(ctx, 11, 960, 540, lin(t, T.hit, T.T) * 1.2, '#1a0838', 6); }
 }
 function vRaid4BFin(ctx, m, t) {   // 結尾：漫畫三分格
   finaleV2(ctx, m, t, { style: 'manga', tTitle: 0.62, confettiN: 220, mascot: {},
-    bg: (c) => { rainbowBG2(c, t * 2.2, 960, 500); },
+    separateRays: true, bgC: [960, 500], panelRim: 'panelRim',
     front: (c, mm, tt, pk) => raidSeal(c, tt, 320, 846, lin(mm, 1.45, 1.63), pk) });
 }
 function vRaid4B(ctx, t) { if (!SHIP) return; runV2(ctx, t, { T: RP4.T, cutA: 0.9, exitKind: 'crt', pre: vRaid4BPre, fin: vRaid4BFin }); }
@@ -5836,12 +5887,12 @@ function titleFace(ctx, t, x, y, s, rot) {   // 字面：漸層、上半高光�
 }
 function titleText(ctx, t, x, y, s, rot) {   // 覆寫：外框用快取的圖
   title3D(ctx, t, x, y, s, rot, 0, null);
-
 }
 function title3D(ctx, t, x, y, s, rot, depth, col) {   // 覆寫：立體厚度＋外框是一張圖
   s *= titleFit(x);
   const w = (titleW(CFG.title) + 64 + depth * 1.4) * Math.abs(s), h = (242 + depth * 2.2) * Math.abs(s);
   const c = Math.abs(Math.cos(rot)), r = Math.abs(Math.sin(rot));
+  window.alertPiecePainter?.label?.('heading', CFG.title);
   alertPiece(ctx, 'heading', x, y, Math.max(1, w * c + h * r), Math.max(1, w * r + h * c), () => {
     titleLayerDraw(ctx, x, y, s, rot, depth, col); titleFace(ctx, t, x, y, s, rot);
   });
@@ -5892,7 +5943,9 @@ function wordV2(ctx, txt, x, y, k, o = {}) {   // 覆寫：演出中的大字與
     for (let i = depth; i >= 1; i--) { c.strokeStyle = stroke; c.lineWidth = 40; c.strokeText(txt, i * 1.3, i * 2); }
     c.strokeStyle = stroke; c.lineWidth = 40; c.strokeText(txt, 0, 0); c.strokeStyle = '#fff'; c.lineWidth = 12; c.strokeText(txt, 0, 0);
   };
-  alertPiece(ctx, o.piece || 'heading', 0, 0, tw + 50, 190 + depth * 2, () => {
+  const key = o.piece || 'heading';
+  window.alertPiecePainter?.label?.(key, txt);
+  alertPiece(ctx, key, 0, 0, tw + 50, 190 + depth * 2, () => {
     const K = Math.min(3, Math.max(1, (o.s ?? 1) * fit)) * 1.1;   /* 依停下來時的大小決定解析度，放大的數字才不會糊 */
     const L = tw * K < 3600 ? strokeLayer(['w', txt, font, depth, stroke, K.toFixed(2)].join('|'), tw + 190, 380, K, strokes) : null;
     if (L) strokeLayerDraw(ctx, L); else strokes(ctx);
@@ -5906,10 +5959,12 @@ function wordV2(ctx, txt, x, y, k, o = {}) {   // 覆寫：演出中的大字與
 // 彩虹放射背景：原本 36 道光芒每一道各自套一次 blur(18px)，等於每格整張畫面模糊 36 次。
 // 改成光芒先畫在一張圖上，整張只模糊一次再疊上去（光芒之間有空隙，合併後再模糊，看起來一樣）。
 let _raysCanvas = null;
-function rainbowBG2(ctx, t, cx = 560, cy = 470) {
+function rainbowBaseV2(ctx, cx, cy) {
   const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, 1700);
   bg.addColorStop(0, '#fffbe0'); bg.addColorStop(0.12, '#ffe14a'); bg.addColorStop(0.35, '#ff5aa5'); bg.addColorStop(0.62, '#7a3cff'); bg.addColorStop(1, '#10073a');
   ctx.fillStyle = bg; ctx.fillRect(-80, -80, W + 160, H + 160);
+}
+function rainbowRaysV2(ctx, t, cx, cy, editing = false) {
   const cw = ctx.canvas.width, ch = ctx.canvas.height;
   if (!_raysCanvas || _raysCanvas.width !== cw || _raysCanvas.height !== ch) _raysCanvas = mk(cw, ch);
   const x = _raysCanvas.getContext('2d');
@@ -5917,8 +5972,23 @@ function rainbowBG2(ctx, t, cx = 560, cy = 470) {
   const n = 36, rot = t * 0.35;
   for (let i = 0; i < n; i++) { x.fillStyle = `hsla(${(i * 360 / n + t * 120) % 360},100%,62%,${i % 2 ? 0.75 : 0.3})`; const a0 = rot + i / n * Math.PI * 2, a1 = a0 + Math.PI / n;
     x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a0) * 3200, cy + Math.sin(a0) * 3200); x.lineTo(cx + Math.cos(a1) * 3200, cy + Math.sin(a1) * 3200); x.fill(); }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.filter = 'blur(18px)'; ctx.drawImage(_raysCanvas, 0, 0); ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay';
+  ctx.filter = editing && ctx.filter !== 'none' ? ctx.filter + ' blur(18px)' : 'blur(18px)';
+  ctx.drawImage(_raysCanvas, 0, 0); ctx.restore();
+}
+function rainbowLinesV2(ctx, t, cx, cy) {
   speedLines(ctx, cx, cy, 90, 520, 'rgba(255,255,255,0.55)', Math.floor(t * 30), 0, 0.7);
+}
+function rainbowBG2(ctx, t, cx = 560, cy = 470) {
+  rainbowBaseV2(ctx, cx, cy);
+  rainbowRaysV2(ctx, t, cx, cy);
+  rainbowLinesV2(ctx, t, cx, cy);
+}
+// Opt in only on the visible scene. Board and prop textures must remain unedited.
+function rainbowPiecesV2(ctx, t, cx, cy) {
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => rainbowBaseV2(ctx, cx, cy));
+  alertPiece(ctx, 'rays', CX, CY, W, H, () => rainbowRaysV2(ctx, t, cx, cy, true));
+  alertPiece(ctx, 'glints', CX, CY, W, H, () => rainbowLinesV2(ctx, t, cx, cy));
 }
 
 // 觀眾的螢光棒：原本每一根都套一次 blur(4px)（一排三十幾根），改成每種顏色先畫好一張模糊過的小圖再貼。
@@ -8368,6 +8438,8 @@ function xs8_boom(ctx, t) {   // 高潮：星塵大爆發＋雪花結晶飛散�
       ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
     }
     ctx.restore();
+  });
+  if (q < 3.2) alertPiece(ctx, 'flakes', CX, CY, W, H, () => {
     const cr = xs8_crystal();
     for (let i = 0; i < 26; i++) {
       const life = 1.8 + R(i, 1041) * 1.4; if (q > life) continue;
@@ -9303,7 +9375,7 @@ function xg10_drawGlobe(ctx, t, o) {   // 畫整顆球（含底座）。o: x, gy
       XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
       ctx.restore();
     });
-    alertPiece(ctx, 'snow', 0, 0, r * 2, r * 2, () => {
+    alertPiece(ctx, 'globeSnow', 0, 0, r * 2, r * 2, () => {
       xg10_innerSnow(ctx, t, r);
       const sa = sstep(clamp(xg10_storm(t) - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(xg10_E(t) * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪時球裡一片白
     });
@@ -9363,17 +9435,23 @@ function xg10_puffs(ctx, t, x, gy, r) {   // 落地時噴起來的雪
 }
 function xg10_burst(ctx, t, cx, cy, front) {   // 6.40 衝出球外的雪花：先往外噴，之後一直往下飄（到底再回到上面）
   const q = t - XG10_T.boom; if (q < 0) return;
-  for (let i = 0; i < 64; i++) {
-    const big = i % 5 === 0; if (front !== (i % 7 === 3)) continue;
-    const a = R(i, 881) * Math.PI * 2, D = 300 + R(i, 882) * 1200, out = D * (1 - Math.exp(-q * 3.2)), sp = 45 + R(i, 883) * 70;
-    let x = cx + Math.cos(a) * out * 1.25 + Math.sin(q * 0.9 + i) * 30 * Math.min(1, q), y = cy + Math.sin(a) * out * 0.85 + Math.max(0, q - 0.4) * sp;
-    if (y > H + 120) y = ((y - H - 120) % (H + 240)) - 120;
-    const s = (big ? 120 + R(i, 884) * 80 : 30 + R(i, 885) * 64) * (0.4 + 0.6 * eo(Math.min(1, q * 3))), v = big ? 3 : i % 3;
-    ctx.save(); ctx.globalAlpha = (big ? 0.55 : 0.92) * Math.min(1, q * 6); ctx.translate(x, y); ctx.rotate(R(i, 886) * 6 + q * (R(i, 887) - 0.5) * 2.4); ctx.drawImage(xg10_flake(v), -s / 2, -s / 2, s, s); ctx.restore();
-  }
-  if (q < 1.4) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff4ff');   // 細碎的光粒
+  // Keep both depth passes in their original order. The crystals keep falling after the sparks fade.
+  alertPiece(ctx, 'flakes', CX, CY, W, H, () => {
+    for (let i = 0; i < 64; i++) {
+      const big = i % 5 === 0; if (front !== (i % 7 === 3)) continue;
+      const a = R(i, 881) * Math.PI * 2, D = 300 + R(i, 882) * 1200, out = D * (1 - Math.exp(-q * 3.2)), sp = 45 + R(i, 883) * 70;
+      let x = cx + Math.cos(a) * out * 1.25 + Math.sin(q * 0.9 + i) * 30 * Math.min(1, q), y = cy + Math.sin(a) * out * 0.85 + Math.max(0, q - 0.4) * sp;
+      if (y > H + 120) y = ((y - H - 120) % (H + 240)) - 120;
+      const s = (big ? 120 + R(i, 884) * 80 : 30 + R(i, 885) * 64) * (0.4 + 0.6 * eo(Math.min(1, q * 3))), v = big ? 3 : i % 3;
+      ctx.save(); ctx.globalAlpha = (big ? 0.55 : 0.92) * Math.min(1, q * 6); ctx.translate(x, y); ctx.rotate(R(i, 886) * 6 + q * (R(i, 887) - 0.5) * 2.4); ctx.drawImage(xg10_flake(v), -s / 2, -s / 2, s, s); ctx.restore();
+    }
+  });
+  // At 60% of the 13 s show the sparks have faded. Avoid measuring a zero-alpha frame after rounding.
+  if (q < 1.4 - 1e-9) alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff4ff');
     for (let i = 0; i < 110; i++) { const a = R(i, 891) * 6.283, v = 500 + R(i, 892) * 1500, d = v * (1 - Math.exp(-q * 2.6)) / 2.6, s = (6 + R(i, 893) * 14) * (1 - q / 1.4); ctx.globalAlpha = 1 - q / 1.4; ctx.drawImage(dot, cx + Math.cos(a) * d - s, cy + Math.sin(a) * d * 0.8 + q * q * 80 - s, s * 2, s * 2); }
-    ctx.restore(); }
+    ctx.restore();
+  });
 }
 function xg10_girl(ctx, t, k, pk) {
   const por = xg10_portrait(); if (!por || k <= 0) return;
@@ -9472,7 +9550,7 @@ function xg10_scene(ctx, t) {
       const cr = xg10_crack(), cs2 = po.r / 345 * (0.94 + 0.1 * eo(lin(qa, 0, 0.3))); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - lin(qa, 0.18, 0.9); ctx.translate(gcx, gcy); ctx.rotate(0.3); ctx.beginPath(); ctx.arc(0, 0, mixv(po.r, 1100, eo(lin(qa, 0, 0.16))), 0, 7); ctx.clip(); ctx.drawImage(cr, -800 * cs2, -800 * cs2, 1600 * cs2, 1600 * cs2); ctx.restore();
     });
   }
-  if (after) alertPiece(ctx, 'confetti', CX, CY, W, H, () => xg10_burst(ctx, t, gcx, gcy, false));
+  if (after) xg10_burst(ctx, t, gcx, gcy, false);
   // 卡片、角色、金額、標題
   xg10_girl(ctx, t, lin(t, T.girl, T.girl + 0.45), pk);
   xg10_cardDraw(ctx, t);
@@ -9480,7 +9558,7 @@ function xg10_scene(ctx, t) {
   xg10_amtDraw(ctx, t, pk);
   if (t >= T.title) { ringBurst(ctx, XG10_TITLE.x, XG10_TITLE.y, t - T.title, { r1: 1100, sq: 0.4, col: 'rgba(220,240,255,0.9)' }); shardsV2(ctx, XG10_TITLE.x, XG10_TITLE.y, t - T.title, 24, ['#ffffff', '#d6f2ff', '#fff2b0']); }
   heroTitle(ctx, t, XG10_TITLE.x, XG10_TITLE.y, lin(t, T.title, T.title + 0.2), { maxW: XG10_TITLE.maxW, rot: -0.035, pk: pk * 0.6 + 0.04 * Math.sin(t * 2.6), depth: 14, s: 0.9 });
-  if (after) alertPiece(ctx, 'confetti', CX, CY, W, H, () => xg10_burst(ctx, t, gcx, gcy, true));
+  if (after) xg10_burst(ctx, t, gcx, gcy, true);
   alertPiece(ctx, 'snow', CX, CY, W, H, () => xg10_snowBg(ctx, t * 1.1 + 3, 0.8, 70, 84));
   ctx.restore();
   // 閃光
@@ -10060,7 +10138,7 @@ function v2Xs8tD2(ctx, t) {
   if (S) { xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d2raw, te), 0.2, 1.75, { n: 50, life: 0.7, a: 0.6 }); xs8t_teamAt(ctx, S, 1); }
   xs8t_tag(ctx, t, 330, 666, lin(t, T.done + 0.1, T.done + 0.3), { px: 50, maxW: 420 });
   xs8t_amount(ctx, t, 1400, B.y - B.h / 2 + 4, T.amt, { s: 0.5, maxW: 430, gw: 640, gh: 180, ring: 380, shards: 24, depth: 7, beat: bk * 0.03 });
-  if (t >= T.amt && t <= T.amt + 1.4) alertPiece(ctx, 'effect', 1400, B.y - B.h / 2 + 4, 560, 240, () => {
+  if (t >= T.amt && t <= T.amt + 1.4) alertPiece(ctx, 'flakes', 1400, B.y - B.h / 2 + 4, 560, 240, () => {
     ctx.save(); const q = t - T.amt, cr = xs8t_crystal(); for (let i = 0; i < 10; i++) { const a = R(i, 1351) * 6.283, v = 300 + R(i, 1352) * 400, k = (1 - Math.exp(-q * 3)) / 3, s = (20 + R(i, 1353) * 22) * (1 - q / 1.6); ctx.globalAlpha = Math.pow(1 - q / 1.4, 1.2); ctx.save(); ctx.translate(1400 + Math.cos(a) * v * k * 1.4, B.y - B.h / 2 + Math.sin(a) * v * k * 0.7 + q * q * 60); ctx.rotate(q * 3 * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore(); } ctx.restore();
   });
   ctx.restore();
@@ -10244,6 +10322,8 @@ function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the c
       ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
     }
     ctx.restore();
+  });
+  if (q < 2.8) alertPiece(ctx, 'flakes', CX, CY, W, H, () => {
     const cr = xs8t_crystal();
     for (let i = 0; i < 14; i++) {
       const life = 1.6 + R(i, 1041) * 1.2; if (q > life) continue;
@@ -10969,7 +11049,7 @@ function xg10t_globe(ctx, t, o) {
       XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
       ctx.restore();
     });
-    alertPiece(ctx, 'snow', 0, 0, r * 2, r * 2, () => {
+    alertPiece(ctx, 'globeSnow', 0, 0, r * 2, r * 2, () => {
       xg10t_snow(ctx, t, r, o.p, o.E);
       const sa = sstep(clamp(o.p - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(o.E * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪：一片白
     });
@@ -11019,7 +11099,7 @@ function xg10t_puffs(ctx, t, x, gy, r, hits) {   // 落地時噴起來的雪
 function xg10t_flakes(ctx, t, t0, cx, cy, o) {   // 從球裡噴出來的雪花：先往外，之後慢慢往下飄。o: n, d0, d1, s0, s1, up（只往上半邊）, life, layer（1 只畫小的、2 只畫大的模糊雪花）
   const q = t - t0; if (q < 0) return; const life = o.life ?? 1e9, fade = clamp((life - q) / 0.6);
   if (fade <= 0) return;
-  alertPiece(ctx, 'snow', cx, cy, o.d1 * 2.4, o.d1 * 2, () => {
+  alertPiece(ctx, 'flakes', cx, cy, o.d1 * 2.4, o.d1 * 2, () => {
     for (let i = 0; i < o.n; i++) {
       const big = i % 5 === 0; if ((o.layer === 1 && big) || (o.layer === 2 && !big)) continue;
       const a = o.up ? -Math.PI * (0.06 + 0.88 * R(i, 881)) : R(i, 881) * Math.PI * 2, D = o.d0 + R(i, 882) * (o.d1 - o.d0), out = D * (1 - Math.exp(-q * 3.2)), sp = 30 + R(i, 883) * 60;

@@ -335,7 +335,7 @@ function xg10_drawGlobe(ctx, t, o) {   // 畫整顆球（含底座）。o: x, gy
       XG10_LIGHTS.forEach(([lx, ly], i) => { const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * (1.6 + R(i, 861) * 2.2) + i)); ctx.globalAlpha = tw * lights; ctx.drawImage(tintDot(['#ffd98a', '#ff9aa8', '#fff4d0', '#a8e4ff'][i % 4]), lx - 13, ly - 13 + 4, 26, 26); });
       ctx.restore();
     });
-    alertPiece(ctx, 'snow', 0, 0, r * 2, r * 2, () => {
+    alertPiece(ctx, 'globeSnow', 0, 0, r * 2, r * 2, () => {
       xg10_innerSnow(ctx, t, r);
       const sa = sstep(clamp(xg10_storm(t) - 0.15)); if (sa > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * sa; ctx.rotate(xg10_E(t) * 0.8); ctx.drawImage(glowDot(), -r * 0.9, -r * 0.75, r * 1.8, r * 1.5); ctx.restore(); }   // 大風雪時球裡一片白
     });
@@ -395,17 +395,23 @@ function xg10_puffs(ctx, t, x, gy, r) {   // 落地時噴起來的雪
 }
 function xg10_burst(ctx, t, cx, cy, front) {   // 6.40 衝出球外的雪花：先往外噴，之後一直往下飄（到底再回到上面）
   const q = t - XG10_T.boom; if (q < 0) return;
-  for (let i = 0; i < 64; i++) {
-    const big = i % 5 === 0; if (front !== (i % 7 === 3)) continue;
-    const a = R(i, 881) * Math.PI * 2, D = 300 + R(i, 882) * 1200, out = D * (1 - Math.exp(-q * 3.2)), sp = 45 + R(i, 883) * 70;
-    let x = cx + Math.cos(a) * out * 1.25 + Math.sin(q * 0.9 + i) * 30 * Math.min(1, q), y = cy + Math.sin(a) * out * 0.85 + Math.max(0, q - 0.4) * sp;
-    if (y > H + 120) y = ((y - H - 120) % (H + 240)) - 120;
-    const s = (big ? 120 + R(i, 884) * 80 : 30 + R(i, 885) * 64) * (0.4 + 0.6 * eo(Math.min(1, q * 3))), v = big ? 3 : i % 3;
-    ctx.save(); ctx.globalAlpha = (big ? 0.55 : 0.92) * Math.min(1, q * 6); ctx.translate(x, y); ctx.rotate(R(i, 886) * 6 + q * (R(i, 887) - 0.5) * 2.4); ctx.drawImage(xg10_flake(v), -s / 2, -s / 2, s, s); ctx.restore();
-  }
-  if (q < 1.4) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff4ff');   // 細碎的光粒
+  // Keep both depth passes in their original order. The crystals keep falling after the sparks fade.
+  alertPiece(ctx, 'flakes', CX, CY, W, H, () => {
+    for (let i = 0; i < 64; i++) {
+      const big = i % 5 === 0; if (front !== (i % 7 === 3)) continue;
+      const a = R(i, 881) * Math.PI * 2, D = 300 + R(i, 882) * 1200, out = D * (1 - Math.exp(-q * 3.2)), sp = 45 + R(i, 883) * 70;
+      let x = cx + Math.cos(a) * out * 1.25 + Math.sin(q * 0.9 + i) * 30 * Math.min(1, q), y = cy + Math.sin(a) * out * 0.85 + Math.max(0, q - 0.4) * sp;
+      if (y > H + 120) y = ((y - H - 120) % (H + 240)) - 120;
+      const s = (big ? 120 + R(i, 884) * 80 : 30 + R(i, 885) * 64) * (0.4 + 0.6 * eo(Math.min(1, q * 3))), v = big ? 3 : i % 3;
+      ctx.save(); ctx.globalAlpha = (big ? 0.55 : 0.92) * Math.min(1, q * 6); ctx.translate(x, y); ctx.rotate(R(i, 886) * 6 + q * (R(i, 887) - 0.5) * 2.4); ctx.drawImage(xg10_flake(v), -s / 2, -s / 2, s, s); ctx.restore();
+    }
+  });
+  // At 60% of the 13 s show the sparks have faded. Avoid measuring a zero-alpha frame after rounding.
+  if (q < 1.4 - 1e-9) alertPiece(ctx, 'confetti', CX, CY, W, H, () => {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const dot = tintDot('#dff4ff');
     for (let i = 0; i < 110; i++) { const a = R(i, 891) * 6.283, v = 500 + R(i, 892) * 1500, d = v * (1 - Math.exp(-q * 2.6)) / 2.6, s = (6 + R(i, 893) * 14) * (1 - q / 1.4); ctx.globalAlpha = 1 - q / 1.4; ctx.drawImage(dot, cx + Math.cos(a) * d - s, cy + Math.sin(a) * d * 0.8 + q * q * 80 - s, s * 2, s * 2); }
-    ctx.restore(); }
+    ctx.restore();
+  });
 }
 function xg10_girl(ctx, t, k, pk) {
   const por = xg10_portrait(); if (!por || k <= 0) return;
@@ -504,7 +510,7 @@ function xg10_scene(ctx, t) {
       const cr = xg10_crack(), cs2 = po.r / 345 * (0.94 + 0.1 * eo(lin(qa, 0, 0.3))); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - lin(qa, 0.18, 0.9); ctx.translate(gcx, gcy); ctx.rotate(0.3); ctx.beginPath(); ctx.arc(0, 0, mixv(po.r, 1100, eo(lin(qa, 0, 0.16))), 0, 7); ctx.clip(); ctx.drawImage(cr, -800 * cs2, -800 * cs2, 1600 * cs2, 1600 * cs2); ctx.restore();
     });
   }
-  if (after) alertPiece(ctx, 'confetti', CX, CY, W, H, () => xg10_burst(ctx, t, gcx, gcy, false));
+  if (after) xg10_burst(ctx, t, gcx, gcy, false);
   // 卡片、角色、金額、標題
   xg10_girl(ctx, t, lin(t, T.girl, T.girl + 0.45), pk);
   xg10_cardDraw(ctx, t);
@@ -512,7 +518,7 @@ function xg10_scene(ctx, t) {
   xg10_amtDraw(ctx, t, pk);
   if (t >= T.title) { ringBurst(ctx, XG10_TITLE.x, XG10_TITLE.y, t - T.title, { r1: 1100, sq: 0.4, col: 'rgba(220,240,255,0.9)' }); shardsV2(ctx, XG10_TITLE.x, XG10_TITLE.y, t - T.title, 24, ['#ffffff', '#d6f2ff', '#fff2b0']); }
   heroTitle(ctx, t, XG10_TITLE.x, XG10_TITLE.y, lin(t, T.title, T.title + 0.2), { maxW: XG10_TITLE.maxW, rot: -0.035, pk: pk * 0.6 + 0.04 * Math.sin(t * 2.6), depth: 14, s: 0.9 });
-  if (after) alertPiece(ctx, 'confetti', CX, CY, W, H, () => xg10_burst(ctx, t, gcx, gcy, true));
+  if (after) xg10_burst(ctx, t, gcx, gcy, true);
   alertPiece(ctx, 'snow', CX, CY, W, H, () => xg10_snowBg(ctx, t * 1.1 + 3, 0.8, 70, 84));
   ctx.restore();
   // 閃光

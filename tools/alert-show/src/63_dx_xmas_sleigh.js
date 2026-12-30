@@ -566,7 +566,7 @@ function v2Xs8tD2(ctx, t) {
   if (S) { xs8t_dust(ctx, t, (te) => xs8t_aim(xs8t_d2raw, te), 0.2, 1.75, { n: 50, life: 0.7, a: 0.6 }); xs8t_teamAt(ctx, S, 1); }
   xs8t_tag(ctx, t, 330, 666, lin(t, T.done + 0.1, T.done + 0.3), { px: 50, maxW: 420 });
   xs8t_amount(ctx, t, 1400, B.y - B.h / 2 + 4, T.amt, { s: 0.5, maxW: 430, gw: 640, gh: 180, ring: 380, shards: 24, depth: 7, beat: bk * 0.03 });
-  if (t >= T.amt && t <= T.amt + 1.4) alertPiece(ctx, 'effect', 1400, B.y - B.h / 2 + 4, 560, 240, () => {
+  if (t >= T.amt && t <= T.amt + 1.4) alertPiece(ctx, 'flakes', 1400, B.y - B.h / 2 + 4, 560, 240, () => {
     ctx.save(); const q = t - T.amt, cr = xs8t_crystal(); for (let i = 0; i < 10; i++) { const a = R(i, 1351) * 6.283, v = 300 + R(i, 1352) * 400, k = (1 - Math.exp(-q * 3)) / 3, s = (20 + R(i, 1353) * 22) * (1 - q / 1.6); ctx.globalAlpha = Math.pow(1 - q / 1.4, 1.2); ctx.save(); ctx.translate(1400 + Math.cos(a) * v * k * 1.4, B.y - B.h / 2 + Math.sin(a) * v * k * 0.7 + q * q * 60); ctx.rotate(q * 3 * (i % 2 ? 1 : -1)); ctx.drawImage(cr, -s / 2, -s / 2, s, s); ctx.restore(); } ctx.restore();
   });
   ctx.restore();
@@ -750,6 +750,8 @@ function xs8t_d3boom(ctx, t) {   // climax: stardust burst, snow crystals, the c
       ctx.globalAlpha = al; ctx.drawImage(tintDot(['#ffe6a0', '#ffffff', '#cfe3ff', '#ffc070'][i % 4]), x - s, y - s, s * 2, s * 2);
     }
     ctx.restore();
+  });
+  if (q < 2.8) alertPiece(ctx, 'flakes', CX, CY, W, H, () => {
     const cr = xs8t_crystal();
     for (let i = 0; i < 14; i++) {
       const life = 1.6 + R(i, 1041) * 1.2; if (q > life) continue;

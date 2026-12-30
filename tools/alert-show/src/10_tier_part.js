@@ -127,6 +127,7 @@ function giftBox(ctx, x, y, s, col) {
 // Each part keeps its original animation. The editor offsets its resting box in stage pixels.
 function cardPart(ctx, box, x, y, w, h, sc) {
   if (!box) return;
+  if (box.filter) ctx.filter = box.filter;
   const cx = x - 60, cy = y - 860;
   ctx.translate(cx + (box.x - x) / sc, cy + (box.y - y) / sc);
   ctx.rotate(box.angle * Math.PI / 180);
@@ -138,6 +139,11 @@ function sceneCard(ctx, t) {
   const parts = window.alertCard || {};
   const style = window.alertCardStyle?.custom ? window.alertCardStyle : null;
   const big = CFG.n > 0, D = CFG.dur, pal = PAL[CFG.pal];
+  if (window.alertPiecePainter?.label) {
+    window.alertPiecePainter.label('titleBox', CFG.title);
+    window.alertPiecePainter.label('lineBox', window.alertEvent === 'follow' ? '{name}' :
+      big ? LX('nameGift', '{name}', '{count}') : LX('nameSub', '{name}'));
+  }
   const inK = lin(t, 0, 0.42), outK = ei(lin(t, D - 0.45, D - 0.05));
   const sc = big ? 1.15 : 1;
   const x0 = 60 + (1 - eback(inK, 1.2)) * -1100 - outK * 1100, y0 = 860;
@@ -180,16 +186,26 @@ function sceneCard(ctx, t) {
   // 標題
   const tk = lin(t, 0.28, 0.5);
   if (tk > 0 && parts.titleBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.titleBox, 620, 842, 540, 96, sc); ctx.translate(290, -18); const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1; ctx.scale(ts, ts);
+    if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
+    else {
     ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; { const _w = ctx.measureText(CFG.title).width; if (_w > 540) ctx.scale(540 / _w, 540 / _w); }
     ctx.strokeStyle = '#0c0820'; ctx.lineWidth = 22; ctx.strokeText(CFG.title, 0, 0);
     ctx.strokeStyle = pal.edge[1]; ctx.lineWidth = 12; ctx.strokeText(CFG.title, 0, 0);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.strokeText(CFG.title, 0, 0);
-    ctx.fillStyle = palFill(ctx, -40, 40, t, pal); ctx.fillText(CFG.title, 0, 0); ctx.restore(); }
+    ctx.fillStyle = palFill(ctx, -40, 40, t, pal); ctx.fillText(CFG.title, 0, 0); }
+    ctx.restore(); }
   // 名字
   const nk = eo(lin(t, 0.45, 0.65));
   if (nk > 0 && parts.lineBox?.visible !== false) { ctx.save(); ctx.globalAlpha = nk; cardPart(ctx, parts.lineBox, 625, 912, 545, 48, sc); ctx.translate(292 + (1 - nk) * 40, 52);
-    ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
-    fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left'); ctx.restore(); }
+    if (parts.lineBox?.paint) {
+      const line = window.alertEvent === 'follow' ? '{name}' :
+        CFG.n ? LX('nameGift', '{name}', CFG.n) : LX('nameSub', '{name}');
+      parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
+    } else {
+      ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+      fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left');
+    }
+    ctx.restore(); }
   // 贈禮徽章
   if (big) { const gk = lin(t, 0.5, 0.75); if (gk > 0) { const s = eback(gk, 2.4) * (1 + Math.sin(t * 12) * 0.04); alertPiece(ctx, 'gift', 840, -98, 90, 90, () => giftBox(ctx, 840, -98, s, '#ff5a8c'));
     alertPiece(ctx, 'amount', 902, -80, 115, 60, () => {

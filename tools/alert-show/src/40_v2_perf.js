@@ -38,12 +38,12 @@ function titleFace(ctx, t, x, y, s, rot) {   // 字面：漸層、上半高光�
 }
 function titleText(ctx, t, x, y, s, rot) {   // 覆寫：外框用快取的圖
   title3D(ctx, t, x, y, s, rot, 0, null);
-
 }
 function title3D(ctx, t, x, y, s, rot, depth, col) {   // 覆寫：立體厚度＋外框是一張圖
   s *= titleFit(x);
   const w = (titleW(CFG.title) + 64 + depth * 1.4) * Math.abs(s), h = (242 + depth * 2.2) * Math.abs(s);
   const c = Math.abs(Math.cos(rot)), r = Math.abs(Math.sin(rot));
+  window.alertPiecePainter?.label?.('heading', CFG.title);
   alertPiece(ctx, 'heading', x, y, Math.max(1, w * c + h * r), Math.max(1, w * r + h * c), () => {
     titleLayerDraw(ctx, x, y, s, rot, depth, col); titleFace(ctx, t, x, y, s, rot);
   });
@@ -94,7 +94,9 @@ function wordV2(ctx, txt, x, y, k, o = {}) {   // 覆寫：演出中的大字與
     for (let i = depth; i >= 1; i--) { c.strokeStyle = stroke; c.lineWidth = 40; c.strokeText(txt, i * 1.3, i * 2); }
     c.strokeStyle = stroke; c.lineWidth = 40; c.strokeText(txt, 0, 0); c.strokeStyle = '#fff'; c.lineWidth = 12; c.strokeText(txt, 0, 0);
   };
-  alertPiece(ctx, o.piece || 'heading', 0, 0, tw + 50, 190 + depth * 2, () => {
+  const key = o.piece || 'heading';
+  window.alertPiecePainter?.label?.(key, txt);
+  alertPiece(ctx, key, 0, 0, tw + 50, 190 + depth * 2, () => {
     const K = Math.min(3, Math.max(1, (o.s ?? 1) * fit)) * 1.1;   /* 依停下來時的大小決定解析度，放大的數字才不會糊 */
     const L = tw * K < 3600 ? strokeLayer(['w', txt, font, depth, stroke, K.toFixed(2)].join('|'), tw + 190, 380, K, strokes) : null;
     if (L) strokeLayerDraw(ctx, L); else strokes(ctx);
@@ -108,10 +110,12 @@ function wordV2(ctx, txt, x, y, k, o = {}) {   // 覆寫：演出中的大字與
 // 彩虹放射背景：原本 36 道光芒每一道各自套一次 blur(18px)，等於每格整張畫面模糊 36 次。
 // 改成光芒先畫在一張圖上，整張只模糊一次再疊上去（光芒之間有空隙，合併後再模糊，看起來一樣）。
 let _raysCanvas = null;
-function rainbowBG2(ctx, t, cx = 560, cy = 470) {
+function rainbowBaseV2(ctx, cx, cy) {
   const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, 1700);
   bg.addColorStop(0, '#fffbe0'); bg.addColorStop(0.12, '#ffe14a'); bg.addColorStop(0.35, '#ff5aa5'); bg.addColorStop(0.62, '#7a3cff'); bg.addColorStop(1, '#10073a');
   ctx.fillStyle = bg; ctx.fillRect(-80, -80, W + 160, H + 160);
+}
+function rainbowRaysV2(ctx, t, cx, cy, editing = false) {
   const cw = ctx.canvas.width, ch = ctx.canvas.height;
   if (!_raysCanvas || _raysCanvas.width !== cw || _raysCanvas.height !== ch) _raysCanvas = mk(cw, ch);
   const x = _raysCanvas.getContext('2d');
@@ -119,8 +123,23 @@ function rainbowBG2(ctx, t, cx = 560, cy = 470) {
   const n = 36, rot = t * 0.35;
   for (let i = 0; i < n; i++) { x.fillStyle = `hsla(${(i * 360 / n + t * 120) % 360},100%,62%,${i % 2 ? 0.75 : 0.3})`; const a0 = rot + i / n * Math.PI * 2, a1 = a0 + Math.PI / n;
     x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a0) * 3200, cy + Math.sin(a0) * 3200); x.lineTo(cx + Math.cos(a1) * 3200, cy + Math.sin(a1) * 3200); x.fill(); }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.filter = 'blur(18px)'; ctx.drawImage(_raysCanvas, 0, 0); ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay';
+  ctx.filter = editing && ctx.filter !== 'none' ? ctx.filter + ' blur(18px)' : 'blur(18px)';
+  ctx.drawImage(_raysCanvas, 0, 0); ctx.restore();
+}
+function rainbowLinesV2(ctx, t, cx, cy) {
   speedLines(ctx, cx, cy, 90, 520, 'rgba(255,255,255,0.55)', Math.floor(t * 30), 0, 0.7);
+}
+function rainbowBG2(ctx, t, cx = 560, cy = 470) {
+  rainbowBaseV2(ctx, cx, cy);
+  rainbowRaysV2(ctx, t, cx, cy);
+  rainbowLinesV2(ctx, t, cx, cy);
+}
+// Opt in only on the visible scene. Board and prop textures must remain unedited.
+function rainbowPiecesV2(ctx, t, cx, cy) {
+  alertPiece(ctx, 'backdrop', CX, CY, W, H, () => rainbowBaseV2(ctx, cx, cy));
+  alertPiece(ctx, 'rays', CX, CY, W, H, () => rainbowRaysV2(ctx, t, cx, cy, true));
+  alertPiece(ctx, 'glints', CX, CY, W, H, () => rainbowLinesV2(ctx, t, cx, cy));
 }
 
 // 觀眾的螢光棒：原本每一根都套一次 blur(4px)（一排三十幾根），改成每種顏色先畫好一張模糊過的小圖再貼。
