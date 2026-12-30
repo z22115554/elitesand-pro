@@ -71,15 +71,45 @@
     const base = filters(l, pos);
     if (!pos.tear) return base;
     // Work on the rendered pixels. Shadows alone disappear inside opaque shots.
+    if (pos.smear) return base + ' url(#ad-smear)';
     return base + ' url(#ad-split)' + (pos.skew > 0 ? ' hue-rotate(-12deg)' : '');
   }
-  function pose(el, l, t, duration) {
-    const pos = positionAt(l, t, duration);
+  // A single, bounded scan-line filter is shared while the transition runs.
+  function smear(t) {
+    let filter = document.getElementById('ad-smear');
+    if (!filter) {
+      const source=document.getElementById('ad-split');
+      filter=source.cloneNode(true);
+      filter.id='ad-smear';
+      const merge=filter.querySelector('feMerge');
+      for (const tag of filter.querySelectorAll('feOffset[data-y],feMergeNode:not(:first-child)')) tag.remove();
+      for (let i=0;i<23;i++){
+        const slice=document.createElementNS(filter.namespaceURI,'feOffset');
+        slice.setAttribute('in','rgb');
+        slice.setAttribute('height',String(.007+((i*29)%19)*.0018));
+        slice.setAttribute('result','line'+i);
+        filter.insertBefore(slice,merge);
+        const combine=document.createElementNS(filter.namespaceURI,'feMergeNode');
+        combine.setAttribute('in','line'+i);merge.append(combine);
+      }
+      source.after(filter);
+    }
+    const beat=Math.floor(t*50);
+    let i=0;
+    for (const band of filter.querySelectorAll('feOffset[result]')) {
+      band.setAttribute('y',String((i+.4+.4*Math.sin(beat*7+i*17))/23));
+      band.setAttribute('dx',String(.17*Math.sin(beat*17+i*3.1)));
+      i++;
+    }
+  }
+  function pose(el, l, t, duration, cues) {
+    const pos = positionAt(l, t, duration, cues);
     el.style.visibility = pos ? 'visible' : 'hidden';
     if (!pos) return false;
     const { x, y, scale, alpha } = pos;
     el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + pos.angle + 'deg) scale(' + (l.flipX ? -scale : scale) + ',' + (l.flipY ? -scale : scale) + ')';
     el.style.opacity = String(alpha);
+    if (pos.smear) smear(t);
     if (pos.skew) el.style.transform += ' skewX(' + pos.skew + 'deg)';
     el.style.filter = colorFilter(l, pos);
     if (l.type === 'text') textLayers.get(el)?.draw(pos);
@@ -94,6 +124,7 @@
         ? ({ 'zh-TW': '匿名', en: 'Anonymous', ja: '匿名', ko: '익명', 'zh-CN': '匿名' }[message.lang] || 'Anonymous')
         : ({ 'zh-TW': '觀眾', en: 'Viewer', ja: '視聴者', ko: '시청자', 'zh-CN': '观众' }[message.lang] || 'Viewer');
     }
+    const cues = D.resolveCues(design, values);
     const still = typeof message.frameAt === 'number';
     const pieces = window.AlertPieces.create(design, values, positionAt, still);
     const world = node('div', document.body, {
@@ -101,6 +132,7 @@
       overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none',
     });
     world.id = 'design-stage';
+    const light = node('div', world, { position:'absolute', inset:'-50%', zIndex:1, opacity:0, visibility:'hidden' });
     let wholeScale = 1, wholeAngle = 0, wholeSkew = 0;
     const resize = () => { world.style.transform = 'translate(-50%, -50%) rotate(' + wholeAngle + 'deg) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ') skewX(' + wholeSkew + 'deg)'; };
     window.addEventListener('resize', resize);
@@ -132,7 +164,7 @@
         window.AlertGraphics.sticker(sheet, l, image);
         return;
       }
-      const graphics = ['frame','shape','ticker','badge'].includes(l.effect);
+      const graphics = D.isFrame(l) || ['shape','ticker','badge'].includes(l.effect);
       if (!dirty && (clip || l.effect === 'shape')) return;
       function start(target) {
         if (dirty) { target.width = w; target.height = h; }
@@ -142,6 +174,7 @@
         return ctx;
       }
       if (clip) {
+        clip.style.overflow = l.shape === 'none' ? 'visible' : 'hidden';
         clip.style.clipPath = window.AlertGraphics.clip(l);
         window.AlertGraphics.rim(start(rim), l);
       }
@@ -216,21 +249,25 @@
       }
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       for (const l of [...design.layers, ...native]) {
-        if (!l.visible || !l.type || (l.inside && !design.layers.some(f => f.visible && f.group === l.inside))) continue;
+        if (!l.visible || !l.type) continue;
+        let parent = l;
+        while (parent.inside && parent.visible) parent = design.layers.find(f => f.group === parent.inside);
+        if (!parent.visible) continue;
         const piece = native.includes(l);
         const box = node('div', world, { position: 'absolute', top: 0, left: 0, width: l.w + 'px', height: l.h + 'px', display: 'flex', alignItems: 'center', visibility: 'hidden' });
         const layer = { el: box, l, piece };
+        if (l.particles?.blend==='add') box.style.mixBlendMode='plus-lighter';
         if (piece) box.hidden = true;
         else if (l.behind && !l.inside) box.style.zIndex = '-1';
         layers.push(layer);
         if (l.type === 'effect') {
-          if (l.effect !== 'art' || (l.glow && l.icon !== 'custom')) layer.sheet = surface(box);
+          if ((!D.isFrame(l) || l.shape !== 'none') && (l.effect !== 'art' || (l.glow && l.icon !== 'custom'))) layer.sheet = surface(box);
           if (D.isFrame(l)) {
-            layer.clip = node('div', box, { position: 'absolute', inset: '0', overflow: 'hidden' });
-            layer.rim = surface(box);
+            layer.clip = node('div', box, { position: 'absolute', inset: '0', overflow: l.shape === 'none' ? 'visible' : 'hidden' });
+            if (layer.sheet) layer.rim = surface(box);
             masks.set(l.group, layer);
           }
-          if (l.icon && !(l.icon === 'ship' && l.effect !== 'art')) {
+          if (l.icon && !(l.icon === 'ship' && ['fleet','wave'].includes(l.effect))) {
             const img = node('img', l.effect === 'art' ? box : null, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
             if (layer.sheet && l.effect === 'art') img.style.position = 'relative';
             const src = l.icon === 'custom' ? media(l.asset) : 'assets/' + l.icon + '.webp';
@@ -273,6 +310,16 @@
       for (const { el, l, piece } of layers) if (l.type === 'text') {
         if (piece) pieces.text(l); else textLayer(el, l, values);
       }
+      for (const layer of layers) {
+        const { l, el } = layer;
+        if (!layer.piece && l.stack?.length) {
+          layer.stack = window.AlertStack.create(el,l);
+          layer.sample = time => positionAt(l,time,design.duration,cues);
+          onStop(() => layer.stack.stop());
+        }
+        layer.parents = [];
+        for (let parent = layer.parent; parent; parent = parent.parent) layer.parents.push(parent.l);
+      }
       window.alertPortrait = portrait;
       window.alertCard = {};
       window.alertCardStyle = design.card;
@@ -285,10 +332,16 @@
       if (closed) return;
       nativeDuration = original;
       const b = design.base, duration = design.duration;
-      const whole = positionAt({ ...design.whole, x: 0, y: 0, opacity: 100, visible: true }, t, duration);
+      const whole = D.wholeAt(design,t,cues);
+      light.style.visibility = whole?.flash > 0 ? 'visible' : 'hidden';
+      if (whole?.flash > 0) {
+        light.style.backgroundColor = whole.flashColor;
+        light.style.opacity = whole.flash / 100;
+      }
       world.style.opacity = whole ? whole.alpha : 0;
       if (whole) {
-        if (whole.tear) {
+        if (whole.smear) smear(t);
+        else if (whole.tear) {
           const split = document.getElementById('ad-split');
           const beat = Math.floor(t * 36);
           for (const strip of split.querySelectorAll('feOffset')) {
@@ -320,17 +373,23 @@
       }
       for (const layer of layers) {
         const { el, l, video } = layer;
-        const active = !layer.parent || positionAt(layer.parent.l, t, duration);
-        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el, l, t, duration));
+        const active = layer.parents.every(p => positionAt(p,t,duration,cues));
+        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el,l,t,duration,cues));
         if (!active) el.style.visibility = 'hidden';
         if (layer.sheet) paint(layer, visible);
-        if (video && visible && !layer.started) {
+        if (layer.stack) layer.stack.update(visible || null,t,layer.sample);
+        if (video && visible && (!layer.started || layer.restartAt !== visible.restartAt)) {
           layer.started = true;
-          if (still && Number.isFinite(video.duration) && video.duration > 0) {
-            video.currentTime = ((t - l.delay) * l.speed) % video.duration;
+          layer.restartAt = visible.restartAt;
+          if ((still || visible.restartAt != null) && Number.isFinite(video.duration) && video.duration > 0) {
+            video.currentTime = (visible.elapsed * l.speed) % video.duration;
             if (layer.piece) video.onseeked = () => { video.onseeked = null; if (!closed) frame(t, original); };
-          } else if (!still) video.play().catch(fail);
-        } else if (video && !visible && !video.paused) video.pause();
+          }
+          if (!still) video.play().catch(fail);
+        } else if (video && !visible && layer.started) {
+          layer.started = false;
+          if (!video.paused) video.pause();
+        }
       }
       world.style.visibility = 'visible';
       if (audio && t >= design.sound.delay) {

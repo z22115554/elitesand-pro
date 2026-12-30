@@ -2,7 +2,33 @@
 (function () {
   'use strict';
   const open = document.getElementById('alert-design-open');
-  const D = window.AlertDesign;
+  const D = window.AlertDesign, G = window.AlertGeometry;
+  const pro = key => 'alertDesign.edit.' + key;
+  let resolved = [];
+  function updateSignals() {
+    resolved = D.resolveCues(design, D.values({ ...testValues(), eventType:design.event }));
+  }
+  function chain(l) {
+    const parents = [];
+    for (let parent = owner(l); parent; parent = owner(parent)) parents.push(parent);
+    return parents;
+  }
+  function canContain(parent, layer) {
+    if (!D.isFrame(parent) || parent === layer) return false;
+    const ancestors = chain(parent);
+    if (ancestors.includes(layer)) return false;
+    if (!D.isFrame(layer)) return ancestors.length < 8;
+    return design.layers.every(child => {
+      const lineage = chain(child);
+      return lineage.includes(layer) ? ancestors.length + lineage.indexOf(layer) + 2 <= 8 : ancestors.length < 8;
+    });
+  }
+  function layerPose(l) { return D.poseAt(l,playhead,design.duration,resolved); }
+  function scenePose() { return D.wholeAt(design,playhead,resolved); }
+  function parentPose(l) {
+    const p = layerPose(l);
+    return p && { ...p, w:l.w, h:l.h, flipX:l.flipX, flipY:l.flipY };
+  }
   if (!open || !D) return;
   const t = key => I18n.t(key.includes('.') ? key : 'alertDesign.' + key);
   const toolLabel = key => t('alertDesign.tool.' + key);
@@ -198,6 +224,7 @@
   }
   function load(item, event = 'sub') {
     allMotion = false;
+    window.AlertControls.reset();
     itemId = item?.id || '';
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
     boxKey = '';
@@ -425,13 +452,12 @@
       seek(b.delay + anchors()[key].at * ((b.end > b.delay ? b.end : design.duration) - b.delay));
     }
     if (jump && typeof key === 'number') {
-      const l = point(key), parent = owner(l);
-      const start = Math.max(l.delay, parent?.delay || 0);
-      const end = Math.min(l.end > l.delay ? l.end : design.duration,
-        parent && parent.end > parent.delay ? parent.end : design.duration);
+      const l = point(key), family = [l,...chain(l)];
+      const start = Math.max(...family.map(v=>v.delay));
+      const end = Math.min(...family.map(v=>v.end>v.delay?v.end:design.duration));
       if (playhead < start || playhead >= end) seek(start + Math.min(0.7, (end - start) / 2));
     }
-    if (tab !== 'motion') tab = 'style';
+    if (tab !== 'motion' && tab !== 'stack') tab = 'style';
     renderLayers();
     inspector();
     el('props').scrollTop = 0;
@@ -450,7 +476,7 @@
   function listKeys() {
     const custom = [...design.layers.keys()].reverse();
     const top = custom.filter(i => !point(i).inside);
-    const group = i => D.isFrame(point(i)) ? [...custom.filter(j => point(j).inside === point(i).group), i] : [i];
+    const group = i => D.isFrame(point(i)) ? [...custom.filter(j => point(j).inside === point(i).group).flatMap(group), i] : [i];
     return [...top.filter(i => !point(i).behind).flatMap(group), ...entries(), ...top.filter(i => point(i).behind).flatMap(group)];
   }
   function inRange(l) {
@@ -475,7 +501,10 @@
       r.dataset.layer = key;
       if (typeof key === 'number') {
         r.dataset.custom = key;
-        if (l.inside) r.classList.add('ad-child');
+        if (l.inside) {
+          r.classList.add('ad-child');
+          r.style.setProperty('--ad-depth',chain(l).length);
+        }
       }
       if (native(key)) r.classList.add('ad-piece');
       if (native(key) && !visibleBoxes[key]) {
@@ -516,6 +545,7 @@
     tracks();
   }
   function changed(full = false) {
+    updateSignals();
     syncScene();
     remember(selected);
     setDirty();
@@ -525,6 +555,7 @@
     schedule();
   }
   function refresh() {
+    updateSignals();
     syncScene();
     renderSelectors();
     renderLayers();
@@ -536,6 +567,7 @@
   function add(l) {
     if (design.layers.length >= D.maxLayers) return status(t('limit'), true);
     if (D.isFrame(l)) l.group = nextGroup();
+    if (l.uid) delete l.uid;
     selected = design.layers.push(D.layer(l, design.duration)) - 1;
     allMotion = false;
     tab = 'style';
@@ -548,14 +580,15 @@
     menu.setAttribute('aria-label', toolLabel('insert'));
     menu.add(new Option(toolLabel('insert'), ''));
     for (const [group, choices] of [
-      ['layers', ['text','uploadArt','frame','shape','art','ticker','badge']],
+      ['layers', ['text','uploadArt','group','frame','shape','art','ticker','badge']],
       ['scenery', ['clouds','ocean','fleet','wave']],
       ['lighting', ['rays','lines','burst','flash','led']],
-      ['particles', ['confetti','coins','fireworks']],
+      ['particles', ['particles','confetti','coins','fireworks']],
     ]) {
       const section = text(menu, 'optgroup');
       section.label = group === 'layers' ? t(group) : toolLabel(group);
-      for (const key of choices) section.append(new Option(key === 'text' ? t(key) : toolLabel(key), key));
+      for (const key of choices) section.append(new Option(key === 'text' ? t(key) :
+        key === 'particles' ? t(pro('emitter')) : toolLabel(key), key));
     }
     menu.onchange = () => {
       const effect = menu.value;
@@ -569,19 +602,24 @@
       add(item);
     };
   }
-  function mount(l, mask) {
-    const old = owner(l);
-    if (mask) {
-      l.inside = mask.group;
-      l.x = mask.w / 2; l.y = mask.h / 2;
-      l.delay = mask.delay; l.end = mask.end;
-      if (['rays','lines','burst','flash','led','shape'].includes(l.effect)) {
-        l.w = mask.w; l.h = mask.h;
-      }
-    } else if (old) {
-      l.inside = 0;
-      l.x = bound(old.x + l.x - old.w / 2, 0, 1920);
-      l.y = bound(old.y + l.y - old.h / 2, 0, 1080);
+  function mount(l, mask, keep = false) {
+    if (owner(l) === mask || (mask && !canContain(mask,l))) return;
+    if (!mask || keep || mask.effect === 'group') {
+      // Preserve the current pivot through all parent rotations and scales.
+      const pose = frame => parentPose(frame) || { ...frame,scale:frame.groupScale/100 };
+      let center = { ...l };
+      for (const frame of chain(l)) center = G.world(center,pose(frame));
+      if (mask) for (const frame of [...chain(mask).reverse(),mask]) center = G.inverse(center.x,center.y,pose(frame));
+      l.inside = mask?.group || 0;
+      l.x = bound(center.x,mask ? -1920 : 0,mask ? 3840 : 1920);
+      l.y = bound(center.y,mask ? -1080 : 0,mask ? 2160 : 1080);
+      return;
+    }
+    l.inside = mask.group;
+    l.x = mask.w / 2; l.y = mask.h / 2;
+    l.delay = mask.delay; l.end = mask.end;
+    if (['rays','lines','burst','flash','led','shape','particles'].includes(l.effect)) {
+      l.w = mask.w; l.h = mask.h;
     }
   }
   function sibling(step) {
@@ -649,11 +687,11 @@
 
   // Preview coordinates stay independent of monitor DPI and the iframe's responsive size.
   function shownBox(l) {
-    const p = D.poseAt(l, playhead, design.duration);
+    const p = layerPose(l);
     return p ? { ...l, x: p.x, y: p.y, angle: p.angle, w: l.w * p.scale, h: l.h * p.scale } : { ...l, visible: false };
   }
   function boxOf(key, includeOverflow = true) {
-    const box = sceneBox(key);
+    let box = sceneBox(key);
     const l = point(key);
     const overflow = includeOverflow && l.type === 'text' && !l.autoFit && extents[key];
     if (overflow) {
@@ -664,19 +702,12 @@
       box.w += extra;
       box.h *= Math.max(1, overflow.h / l.h);
     }
-    const frame = owner(l);
-    if (frame) {
-      const m = D.poseAt(frame, playhead, design.duration);
-      if (!m) return { ...box, visible: false };
-      const angle = m.angle * Math.PI / 180;
-      const x = (box.x - frame.w / 2) * (frame.flipX ? -1 : 1) * m.scale;
-      const y = (box.y - frame.h / 2) * (frame.flipY ? -1 : 1) * m.scale;
-      box.x = m.x + x * Math.cos(angle) - y * Math.sin(angle);
-      box.y = m.y + x * Math.sin(angle) + y * Math.cos(angle);
-      box.w *= m.scale; box.h *= m.scale;
-      box.angle = m.angle + (frame.flipX !== frame.flipY ? -box.angle : box.angle);
+    for (const frame of chain(l)) {
+      const parent = parentPose(frame);
+      if (!parent) return { ...box, visible:false };
+      box = G.world(box,parent);
     }
-    const group = D.poseAt(design.whole, playhead, design.duration);
+    const group = scenePose();
     if (!group) return { ...box, visible: false };
     const a = group.angle * Math.PI / 180;
     const x = (box.x - 960) * group.scale, y = (box.y - 540) * group.scale;
@@ -722,20 +753,14 @@
     const b = boxOf(key);
     if (!b.visible || !b.w || !b.h) return false;
     const a = -b.angle * Math.PI / 180, dx = x - b.x, dy = y - b.y;
-    const u = (dx * Math.cos(a) - dy * Math.sin(a)) * (l.flipX ? -1 : 1);
-    const v = (dx * Math.sin(a) + dy * Math.cos(a)) * (l.flipY ? -1 : 1);
-    if (Math.abs(u) > b.w / 2 || Math.abs(v) > b.h / 2) return false;
-    if (l.inside && !hit(design.layers.indexOf(owner(l)), x, y)) return false;
-    if (D.isFrame(l) || l.effect === 'shape') {
-      if (l.shape === 'scope') return Math.hypot(u, v) <= Math.min(b.w, b.h) / 2;
-      if (l.shape === 'ellipse') return Math.hypot(u / b.w, v / b.h) <= 0.5;
-      if (l.shape === 'slant' || l.shape === 'panel') {
-        const f = v / b.h + 0.5, pct = (u / b.w + 0.5) * 100;
-        return pct >= Math.max(0, -l.slant) + f * l.slant &&
-          pct <= 100 - Math.max(0, l.slantRight) + f * l.slantRight;
-      }
+    const u = (dx * Math.cos(a) - dy * Math.sin(a)) * (b.flipX ? -1 : 1);
+    const v = (dx * Math.sin(a) + dy * Math.cos(a)) * (b.flipY ? -1 : 1);
+    for (const frame of chain(l)) {
+      if (frame.shape !== 'none' && !hit(design.layers.indexOf(frame), x, y)) return false;
+      if (frame.shape !== 'none') break;
     }
-    return true;
+    if (D.isFrame(l) || l.effect === 'shape') return G.contains({ ...l, w:b.w, h:b.h },u,v);
+    return Math.abs(u) <= b.w/2 && Math.abs(v) <= b.h/2;
   }
   function pickRank(key) {
     if (key === 'base') return 4;
@@ -789,7 +814,7 @@
     if (!drag) return;
     remember(selected);
     const l = point(selected), v = drag.initial;
-    const group = D.poseAt(design.whole, playhead, design.duration) || { scale: 1, angle: 0 };
+    const group = scenePose() || { scale: 1, angle: 0 };
     const angle = -group.angle * Math.PI / 180;
     const mx = (event.clientX - drag.x) * 1920 / drag.r.width / group.scale;
     const my = (event.clientY - drag.y) * 1080 / drag.r.height / group.scale;
@@ -802,13 +827,11 @@
       dx = x * 1920 / b.w;
     }
     const frame = owner(l);
-    if (frame) {
-      const m = D.poseAt(frame, playhead, design.duration);
-      if (!m) return;
-      const a = -m.angle * Math.PI / 180;
-      const x = (dx * Math.cos(a) - dy * Math.sin(a)) / m.scale;
-      dy = (dx * Math.sin(a) + dy * Math.cos(a)) / m.scale * (frame.flipY ? -1 : 1);
-      dx = x * (frame.flipX ? -1 : 1);
+    for (const ancestor of chain(l).reverse()) {
+      const parent = parentPose(ancestor);
+      if (!parent) return;
+      const offset = G.vector(dx,dy,parent);
+      dx = offset.x; dy = offset.y;
     }
     if (drag.frame) {
       const { frame, startFrame } = drag;
@@ -864,31 +887,34 @@
   function tracks() {
     const container = el('tracks');
     container.replaceChildren();
-    const keys = allMotion || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
+    const keys = allMotion===true || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
     if (!design.base.visible && selected !== 'base') keys.pop();
     if (design.base.visible) {
       keys.push(...entries().filter(key => key !== 'base' && (selected === key || point(key).delay || point(key).end ||
         point(key).frames.length || point(key).enter !== 'none' || point(key).exit !== 'none')));
     }
+    if (design.camera.frames.length || allMotion==='camera') keys.unshift('camera');
+    if (design.cues.length || allMotion==='cues') keys.unshift('cues');
     keys.push(...design.layers.keys(), 'sound');
     keys.forEach(key => {
-      const item = point(key);
+      const special = key==='camera' || key==='cues';
+      const item = key==='cues'?{delay:0,frames:resolved}:point(key);
       const r = text(container, 'div', '', 'ad-track');
       if (typeof key === 'number') r.dataset.custom = key;
       const isAudio = key === 'sound';
       const chooseTrack = () => {
-        if (key === 'whole') { tab = 'motion'; allMotion = true; inspector(); tracks(); }
+        if (key === 'whole'||special) { tab = 'motion'; allMotion = special?key:true; inspector(); tracks(); }
         else if (isAudio) { tab = 'audio'; inspector(); }
         else { tab = 'motion'; select(key); }
       };
-      const label = text(r, 'button', isAudio ? t('audio') : layerLabel(key));
+      const label = text(r, 'button', isAudio ? t('audio') : special ? t(pro(key)) : layerLabel(key));
       label.type = 'button';
       label.onclick = chooseTrack;
       const lane = text(r, 'div', '', 'ad-lane');
       const bar = text(lane, 'button', '', 'ad-bar');
       bar.type = 'button';
       bar.setAttribute('aria-label', label.textContent);
-      bar.classList.toggle('chosen', tab === 'audio' ? isAudio : (tab === 'motion' && allMotion ? key === 'whole' : selected === key));
+      bar.classList.toggle('chosen', tab === 'audio' ? isAudio : (tab === 'motion' && allMotion ? key === (allMotion===true?'whole':allMotion) : selected === key));
       bar.classList.toggle('off', isAudio ? !item.enabled : item.visible === false);
       const pct = time => Math.min(100, 100 * time / design.duration) + '%';
       bar.style.left = pct(item.delay);
@@ -910,11 +936,13 @@
         dot.style.left = pct(k.at);
         dot.onclick = event => {
           event.stopPropagation();
+          if(key==='cues') window.AlertControls.selectCue(design.cues.indexOf(k.item));
           chooseTrack();
           seek(k.at);
         };
         dot.onpointerdown = e => {
           if (e.button !== 0 || !e.isPrimary) return;
+          if(key==='cues' && k.trigger!=='time') return;
           const i = item.frames.indexOf(k);
           const min = i ? item.frames[i - 1].at + 0.01 : 0;
           const max = item.frames[i + 1] ? item.frames[i + 1].at - 0.01 : design.duration;
@@ -933,15 +961,20 @@
             dot.onpointermove = null;
             delete dot.dataset.time;
             if (at === origin) return;
+            if (key==='cues'){
+              k.item.at=at;
+              window.AlertControls.selectCue(design.cues.indexOf(k.item));
+            }
             k.at = playhead = at;
             tab = 'motion';
-            allMotion = key === 'whole';
+            allMotion = special ? key : key === 'whole';
             if (!allMotion) selected = key;
             changed(true);
           };
           dot.onpointercancel = () => { at = origin; dot.style.left = pct(at); };
         };
       }
+      if(special) return;
       bar.onpointerdown = e => {
         if (e.button !== 0) return;
         const x = e.clientX, delay = item.delay, stop = item.end;
@@ -977,7 +1010,7 @@
             };
             moveKeys(item);
             if (D.isFrame(item)) for (const child of design.layers) {
-              if (child.inside !== item.group) continue;
+              if (!chain(child).includes(item)) continue;
               child.delay = shift(child.delay);
               if (child.end) child.end = shift(child.end);
               moveKeys(child);
@@ -1044,6 +1077,9 @@
     const l = point(selected);
     const style = textSettings(selected, l);
     const isPart = parts.includes(selected);
+    const extra = window.AlertControls.inspector({pane,l,selected,design,playhead,style,toolLabel,t,input,options,row,check,button,num,combo,color,
+      text,stringField,changed,seek,scrub,upload,accept:images,layerName:layerLabel,mount,canContain,
+      label:()=>layerLabel(selected),setTime:n=>{playhead=n;},resolve:()=>resolved,redraw:inspector});
     pane.replaceChildren();
     el('tabs').querySelectorAll('button').forEach(b => {
       b.classList.toggle('active', b.dataset.action === tab);
@@ -1083,7 +1119,7 @@
           if (field === range) n.value = v;
           else if (range) range.value = v;
           if (key === 'w' || key === 'h') el('prop-' + (key === 'w' ? 'h' : 'w')).value = obj[key === 'w' ? 'h' : 'w'];
-          if (obj === sample) schedule(); else changed();
+          if (obj === sample) { updateSignals(); tracks(); schedule(); } else changed();
         };
         field.onchange = () => {
           n.value = displayed();
@@ -1116,13 +1152,15 @@
         changed(true);
       };
       if (key.colorFx === 'tint') color('tone', key);
-      if (['cycle','rainbow','pulse'].includes(key.colorFx)) num(target, 'period', 0.5, 12, 0.1);
+      if (['cycle','rainbow','pulse'].includes(key.colorFx) && !el('prop-period')) num(target, 'period', 0.5, 12, 0.1);
     }
     function keyControls(target) {
       let at = +playhead.toFixed(2);
       const list = target.frames;
       let current = list.find(k => k.at === at);
+      const camera = target===design.camera;
       const presets = text(row(pane, 'keyPreset'), 'select', '', 'input');
+      if(camera) presets.parentElement.hidden=true;
       presets.id = 'ad-fx-preset';
       options(presets, ['choosePreset','fleetColors','popIn','slideThrough', ...(list.length ? ['clearKeys'] : [])].map(k => [k,t(k)]), 'choosePreset');
       presets.onchange = () => {
@@ -1160,7 +1198,8 @@
         playhead = at;
         if (current) list.splice(list.indexOf(current), 1);
         else {
-          const k = D.keyframe({ ...(D.frameAt(target, at) || target), at }, design.duration);
+          const k = D.keyframe({ ...(D.frameAt(target, at) || target), at,
+            ...(camera?{camera:true,kick:0,push:0,flash:0}:{}) }, design.duration);
           if (!list.length && at > 0) list.push({ ...k, at: 0, curve: 'hold' });
           list.push(k);
           list.sort((a,b) => a.at - b.at);
@@ -1189,10 +1228,22 @@
       }
       if (!current) {
         note('keyHint');
-        if (!list.length) colorEffects(target);
+        if (!list.length && !camera) colorEffects(target);
         return;
       }
-      combo(current, 'curve', ['linear','smooth','hold']);
+      extra.curve(current);
+      if(camera) return extra.camera(current);
+      if(target===l && style?.countUp>0){
+        const r=row(pane,pro('keyCount')), enabled=input(r,'checkbox','',t(pro('keyCount')));
+        enabled.id='ad-check-counter';
+        enabled.checked=Number.isFinite(current.counter);
+        enabled.onchange=()=>{
+          if(enabled.checked) current.counter=+Math.max(0,Math.min(100,(current.at-l.delay)/style.countUp*100)).toFixed(2);
+          else delete current.counter;
+          changed(true);
+        };
+        if(enabled.checked) extra.dial(current,'counter',0,100,.1);
+      }
       if (target === l && (style || ['ticker','badge'].includes(l.effect))) {
         const value = stringField(current, 'caption', 160, 'alertDesign.tool.keyText', false, true);
         value.placeholder = t('original');
@@ -1239,7 +1290,7 @@
       }
       n.oninput = () => {
         obj[key] = n.value;
-        if (obj === sample) return schedule();
+        if (obj === sample) { updateSignals(); return schedule(); }
         if (key === 'label') renderLayers();
         if (key === 'text') {
           obj.originalText = false;
@@ -1280,8 +1331,8 @@
     function layerOptions() {
       const title = stringField(l, 'label', 36, 'alertDesign.tool.label');
       title.placeholder = layerLabel(selected);
-      const frames = design.layers.filter(D.isFrame);
-      if (!D.isFrame(l) && frames.length) {
+      const frames = design.layers.filter(f=>canContain(f,l));
+      if (frames.length) {
         const parent = combo(l, 'inside', [0, ...frames.map(f => f.group)],
           [toolLabel('canvas'), ...frames.map(f => layerLabel(design.layers.indexOf(f)))], 'alertDesign.tool.inside');
         parent.onchange = () => {
@@ -1302,13 +1353,18 @@
       const dial = (key, min, max, step = 1) => num(l, key, min, max, step, pane, toolLabel(key));
       const swatch = key => color(key, l, prefix + key);
       heading(prefix + k);
-      if (['frame','shape'].includes(k)) {
+      if (k === 'particles') return extra.particleControls();
+      if (['frame','group','shape'].includes(k)) {
+        if (D.isFrame(l)) extra.members();
         const shape = combo(l, 'shape', D.shapes, D.shapes.map(toolLabel), prefix + 'geometry');
         shape.onchange = () => {
           l.shape = shape.value;
+          if(l.shape==='poly') l.points=D.polygon(l.points);
           if (l.shape === 'panel' && !l.slant && !l.slantRight) l.slantRight = -15;
           changed(true);
         };
+        if(l.shape==='none') return;
+        if(l.shape==='poly') extra.polygon();
         if (['slant','panel'].includes(l.shape)) {
           num(l, 'slant', -45, 45, 0.1, pane, toolLabel('leftSlope')); dial('slantRight', -45, 45, 0.1);
         }
@@ -1324,7 +1380,7 @@
           check(l, 'reverse', prefix + 'reverse');
         }
       }
-      if (['frame','shape','ticker','badge'].includes(k)) {
+      if (['frame','group','shape','ticker','badge'].includes(k)) {
         swatch('color'); swatch('color2'); swatch('edge');
         dial('border', 0, 60);
         return;
@@ -1346,7 +1402,12 @@
       const counts = { ocean:6, fleet:60, wave:16, clouds:30, rays:96, lines:240, confetti:240,
         coins:240, fireworks:18, led:240, burst:6 };
       if (counts[k]) dial('count', k === 'wave' ? 0 : k === 'led' ? 8 : 1, counts[k]);
-      if (k === 'fleet') dial('rows', 1, 6);
+      if (k === 'fleet') {
+        dial('rows', 1, 6);
+        extra.menu(l,'order',['default','near','far']);
+        extra.curve(l,'curveGrow','curveGrow');
+      }
+      if(k==='rays') for(const key of ['softness','focusX','focusY']) extra.dial(l,key,0,100);
       if (['fleet','wave','burst','flash'].includes(k)) dial('grow', 0, design.duration, 0.01);
       if (!['burst','flash'].includes(k)) dial('rate', 0.1, 5, 0.1);
       dial('intensity', 0, 100);
@@ -1431,11 +1492,16 @@
         }).title = t('detachHint');
       }
     }
+    if (tab === 'stack') return extra.stack();
     if (tab === 'motion') {
       const scope = text(pane, 'div', '', 'ad-actions ad-motion-mode');
-      for (const [id, all] of [['onePart', false], ['whole', true]]) {
-        button(scope, id, () => { allMotion = all; inspector(); tracks(); }, allMotion === all);
+      for (const [id, all] of [['onePart', false], ['whole', true], [pro('camera'),'camera'], [pro('cues'),'cues']]) {
+        const b = button(scope, id, () => { allMotion = all; inspector(); tracks(); pane.scrollTop=0; }, allMotion === all);
+        if(typeof all==='string') b.dataset.action=all;
       }
+      if (allMotion === 'cues') return extra.cues();
+      if (allMotion === 'camera') return keyControls(design.camera);
+      if (!allMotion && typeof selected==='number') extra.links();
       if (!allMotion && (isPart || native(selected))) note('timingNote');
       const target = allMotion ? design.whole : l;
       text(pane, 'h4', allMotion ? t('whole') : layerLabel(selected));
@@ -1539,7 +1605,10 @@
         combo(style, 'finish', D.finishes, D.finishes.map(toolLabel), 'alertDesign.tool.finish');
         num(style, 'depth', 0, 40, 1, pane, toolLabel('depth'));
         num(style, 'rim', 0, 24, 1, pane, toolLabel('rim'));
-        if (['raid','gift','resub'].includes(design.event)) num(style, 'countUp', 0, design.duration, 0.05, pane, toolLabel('countUp'));
+        if (['raid','gift','resub'].includes(design.event)){
+          num(style,'countUp',0,design.duration,.01,pane,toolLabel('countUp'));
+          extra.curve(style,'countCurve','countCurve');
+        }
         combo(style, 'align', ['left','center','right']);
         check(style, 'wrap');
         check(style, 'autoFit');
@@ -1766,18 +1835,24 @@
     button(tools, 'copy', () => {
       const l = point(selected);
       if (D.isFrame(l)) {
-        const children = design.layers.filter(child => child.inside === l.group);
+        const children = design.layers.filter(child => chain(child).includes(l));
         if (design.layers.length + children.length >= D.maxLayers) return status(t('limit'), true);
-        const group = nextGroup();
-        selected = design.layers.push(D.layer({ ...l, group, x: Math.min(1920, l.x + 32), y: Math.min(1080, l.y + 32) }, design.duration)) - 1;
-        for (const child of children) design.layers.push(D.layer({ ...child, inside: group }, design.duration));
+        const ids = new Map();
+        const spare = Array.from({length:D.maxLayers},(_,i)=>i+1).filter(id=>!design.layers.some(v=>v.group===id));
+        for (const child of [l,...children].filter(D.isFrame)) ids.set(child.group,spare.shift());
+        selected = design.layers.length;
+        for (const child of [l,...children]) {
+          const copy = D.layer({ ...child, group:ids.get(child.group), inside:ids.get(child.inside) || child.inside, uid:0 },design.duration);
+          if (child === l) { copy.x += 32; copy.y += 32; }
+          design.layers.push(copy);
+        }
         return changed(true);
       }
       add({ ...l, x: Math.min(l.x + 32, 1920), y: Math.min(l.y + 32, 1080) });
     }).id = 'ad-clone';
     button(tools, 'common.delete', () => {
       const l = point(selected);
-      if (D.isFrame(l)) for (const child of design.layers) if (child.inside === l.group) mount(child, null);
+      if (D.isFrame(l)) for (const child of design.layers) if (child.inside === l.group) mount(child, owner(l),true);
       design.layers.splice(selected, 1);
       selected = design.layers.length ? design.layers.length - 1 : 'base';
       changed(true);
@@ -1790,8 +1865,9 @@
       tab = 'style';
       changed(true);
     });
-    for (const key of ['style','motion','audio','sample','code']) {
-      button(el('tabs'), key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
+    for (const key of ['style','motion','stack','audio','sample','code']) {
+      const b=button(el('tabs'), key==='stack'?pro(key):key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
+      b.dataset.action=key;
     }
     const toolbar = el('previewbar');
     text(toolbar, 'strong', t('local'));
@@ -1888,7 +1964,7 @@
     });
     work(async () => {
       [data, catalog] = await Promise.all([request(''), fetch('/alert-show/catalog.json').then(r => r.json())]);
-      if (!data.composition) throw new Error('UPDATE_SERVER');
+      if (!data.animationTools) throw new Error('UPDATE_SERVER');
       loadActive('sub');
     });
   });

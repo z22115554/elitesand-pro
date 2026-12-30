@@ -1,30 +1,15 @@
 /* 空白通知可獨立加入的圖形。舞台負責位置、動畫與整體透明度。 */
 (function () {
   'use strict';
-  const D = window.AlertDesign;
+  const D = window.AlertDesign, G = window.AlertGeometry;
   const TAU = 2 * Math.PI;
-
-  // 兩側分別以寬度百分比表示「下端 x 減上端 x」。端點留在圖層內，裁切與描邊共用座標。
-  function corners(l) {
-    const a = l.slant || 0, b = l.slantRight || 0;
-    return [[Math.max(0, -a), 0], [100 - Math.max(0, b), 0],
-      [100 + Math.min(0, b), 100], [Math.max(0, a), 100]];
-  }
-  function clip(l) {
-    if (l.shape === 'ellipse') return 'ellipse(50% 50% at 50% 50%)';
-    if (l.shape === 'scope') return 'circle(closest-side at 50% 50%)';
-    if (l.shape === 'panel' || l.shape === 'slant') {
-      return 'polygon(' + corners(l).map(([x, y]) => x + '% ' + y + '%').join(', ') + ')';
-    }
-    return 'inset(0)';
-  }
 
   function outline(l) {
     const path = new Path2D(), x = l.w / 2, y = l.h / 2;
     if (l.shape === 'ellipse') path.ellipse(x, y, x, y, 0, 0, TAU);
     else if (l.shape === 'scope') path.arc(x, y, Math.min(x, y), 0, TAU);
-    else if (l.shape === 'panel' || l.shape === 'slant') {
-      corners(l).forEach(([a, b], i) => {
+    else if (l.shape === 'panel' || l.shape === 'slant' || l.shape === 'poly') {
+      G.points(l).forEach(([a, b], i) => {
         if (i) path.lineTo(l.w * a / 100, l.h * b / 100);
         else path.moveTo(l.w * a / 100, l.h * b / 100);
       });
@@ -47,12 +32,13 @@
   }
 
   // 由外輪廓往內描，斜邊的框寬與垂直邊一致。畫在子圖上方，不需額外預留框外空間。
-  function rim(ctx, l, path = outline(l)) {
+  function rim(ctx, l, path) {
     const b = Math.min(l.border, l.w / 2, l.h / 2);
-    if (!b) return;
+    if (!b || l.shape === 'none') return;
+    path ||= outline(l);
     ctx.save();
     clipBounds(ctx, l);
-    ctx.clip(path);
+    ctx.clip(path, l.shape === 'poly' ? 'evenodd' : 'nonzero');
     ctx.lineJoin = 'miter';
     function stroke(width, color) {
       ctx.lineWidth = 2 * width;
@@ -190,6 +176,8 @@
   }
 
   function paint(ctx, l, values, t, p) {
+    const container = l.effect === 'frame' || l.effect === 'group';
+    if (l.shape === 'none' && (container || l.effect === 'shape')) return;
     ctx.save();
     clipBounds(ctx, l);
     if (l.effect === 'ticker' || l.effect === 'badge') {
@@ -201,11 +189,11 @@
       ctx.save();
       ctx.globalAlpha *= l.fillOpacity / 100;
       ctx.fillStyle = vertical(ctx, l.h, l.color, l.color2);
-      ctx.fill(path);
+      ctx.fill(path, l.shape === 'poly' ? 'evenodd' : 'nonzero');
       ctx.restore();
-      if (l.effect !== 'frame') rim(ctx, l, path);
+      if (!container) rim(ctx, l, path);
     }
     ctx.restore();
   }
-  window.AlertGraphics = { paint, rim, clip, sticker };
+  window.AlertGraphics = { paint, rim, clip: G.clip, sticker };
 })();

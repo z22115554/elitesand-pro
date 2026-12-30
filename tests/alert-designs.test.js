@@ -27,7 +27,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   const staging = dir('staging');
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
-  for (const name of ['js/alert-design.js', 'js/alert-fonts.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
+  for (const name of ['js/alert-design.js', 'js/alert-geometry.js', 'js/alert-fonts.js', 'alert-show/design-stack.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
     'alert-show/design-pieces.js', 'alert-show/design-effects.js', 'alert-show/design-graphics.js',
     'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
     fs.mkdirSync(path.dirname(web(name)), { recursive: true });
@@ -35,7 +35,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   }
   for (const page of PAGE_BUNDLES) {
     fs.writeFileSync(web(page.html), page.html === 'index.html'
-      ? ['alert-design','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
+      ? ['alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
   }
   const build = spawnSync(process.execPath, [require.resolve('../tools/build-production-bundles'), staging],
     { encoding: 'utf8', timeout: 30000 });
@@ -46,6 +46,10 @@ test('release build preserves the stage schema and its local interpreter worker'
   const stage = vm.createContext({});
   stage.window = stage;
   vm.runInContext(read('js/alert-design.js'), stage);
+  vm.runInContext(read('js/alert-geometry.js'), stage);
+  vm.runInContext(read('alert-show/design-stack.js'), stage);
+  assert.equal(typeof stage.AlertGeometry.world, 'function');
+  assert.equal(typeof stage.AlertStack.create, 'function');
   vm.runInContext(read('js/font-assets.js'), stage);
   vm.runInContext(read('js/alert-fonts.js'), stage);
   assert.equal(typeof stage.AlertFonts.family, 'function');
@@ -184,6 +188,131 @@ test('keyframes use the same clock when seeking forward and backward, with holds
   assert.equal(pos(4), null);
   assert.deepEqual(D.normalize(design({ layers: [l] })).layers[0], l);
   assert.throws(() => D.layer({ type: 'text', frames: Array(D.maxFrames + 1).fill({}) }), /INVALID_DESIGN/);
+});
+
+test('custom curves map elapsed time to the same progress for position and counter', () => {
+  const D = require('../public/js/alert-design');
+  const layer = D.layer({ type: 'text', frames: [
+    { at: 0, curve: 'bezier', handles: [0, 0, 0, 1], counter: 0 },
+    { at: 2, dx: 160, counter: 100 },
+  ] });
+  // For these handles, the midpoint of the cubic has x = 1/8 and y = 1/2.
+  const frame = D.frameAt(layer, 0.25);
+  assert.ok(Math.abs(frame.dx - 80) < 0.01);
+  assert.ok(Math.abs(frame.counter - 50) < 0.01);
+  assert.deepEqual(D.bezier([-1, -3, 2, 4]), [0, -2, 1, 3]);
+  assert.equal(D.ease('in', 0.5), 0.125);
+  assert.equal(D.ease('out', 0.5), 0.875);
+});
+
+test('time and value cues restart only their linked track and can be replayed after seeking', () => {
+  const D = require('../public/js/alert-design');
+  const d = D.normalize(design({ event: 'gift', tier: 'g1', layers: [
+    { type: 'text', link: { track: 2, restart: true, lettering: true } },
+    { type: 'text', uid: 17, text: '{count}', delay: 1, countUp: 2, countCurve: 'in' },
+    { type: 'effect', effect: 'burst', link: { track: 4, restart: true } },
+  ], cues: [
+    { track: 2, trigger: 'value', source: 17, value: 11, caption: '{count}!', colorFx: 'tint', tone: '#123456', pop: 30 },
+    { track: 4, trigger: 'value', source: 17, value: 82 },
+    { track: 2, at: 1, caption: 'start' }, { track: 3, at: 1.75 },
+  ] }));
+  const values = D.values({ eventType: 'gift', n: 81 });
+  const cues = D.resolveCues(d, values);
+  // Counting from 1 to 81, the cubic reaches 11 halfway through the two-second count.
+  assert.deepEqual(cues.map(c => c.at), [1, 1.75, 2]);
+  const seek = t => D.poseAt(d.layers[0], t, d.duration, cues);
+  const hit = seek(2);
+  assert.equal(hit.elapsed, 0);
+  assert.equal(hit.restartAt, 2);
+  assert.equal(seek(1.75).restartAt, 1);
+  assert.equal(seek(2.4).restartAt, 2);
+  assert.equal(hit.scale, 1.3);
+  assert.equal(hit.tone, '#123456');
+  assert.equal(D.expand(hit.caption, values), '81!');
+  assert.equal(seek(1.75).caption, 'start');
+  assert.equal(seek(1.75).elapsed, 0.75);
+  assert.equal(seek(0.99), null);
+  assert.deepEqual(seek(2), hit);
+  assert.equal(D.poseAt(d.layers[2], 3, d.duration, cues), null);
+  assert.deepEqual(D.resolveCues(d, { count: 10 }).map(c => c.at), [1, 1.75]);
+});
+
+test('percentage triggers use the first crossing, including a peak between samples', () => {
+  const D = require('../public/js/alert-design');
+  const d = D.normalize(design({ duration: 6, layers: [
+    { type: 'text', uid: 8, text: '{months}', countUp: 2, frames: [
+      { at: 0, counter: 0 }, { at: 1.01, counter: 100 }, { at: 2, counter: 0 },
+    ] },
+  ], cues: [50, 100].map(value => ({ source: 8, trigger: 'percent', value })) }));
+  const times = () => D.resolveCues(d, { months: 6 }).map(c => c.at);
+  assert.deepEqual(times(), [0.505, 1.01]);
+  d.layers[0].end = 1.01;
+  assert.deepEqual(times(), [0.505]);
+});
+
+test('camera keyframes combine with whole-scene motion and transient cue impacts', () => {
+  const D = require('../public/js/alert-design');
+  const d = D.normalize(design({
+    whole: { frames: [{ at: 0, dx: -10, turn: -5 }] },
+    camera: { frames: [{ at: 0 }, { at: 1, dx: 40, turn: 10, zoom: 150, push: 30,
+      flash: 80, flashColor: '#ffaa00', life: 0.5 }] },
+    cues: [{ at: 1, push: 20, flash: 60, life: 0.5 }],
+  }));
+  const cues = D.resolveCues(d, {});
+  const hit = D.wholeAt(d, 1, cues);
+  assert.deepEqual([hit.x, hit.angle, hit.scale, hit.flash, hit.flashColor], [30, 5, 2, 80, '#ffaa00']);
+  const later = D.wholeAt(d, 1.5, cues);
+  assert.deepEqual([later.scale, later.flash], [1.5, 0]);
+  assert.equal(D.wholeAt(d, 0.5, cues).x, 10);
+  assert.deepEqual(D.wholeAt(d, 1, cues), hit);
+});
+
+test('nested groups transform child bounds, preserve polygon holes and reject cycles', () => {
+  const D = require('../public/js/alert-design');
+  const G = require('../public/js/alert-geometry');
+  const group = { type: 'effect', effect: 'group', group: 1, x: 640, y: 360, w: 400, h: 200,
+    angle: 90, flipX: true, groupScale: 200, frames: [{ at: 0, zoom: 75 }] };
+  const mask = { type: 'effect', effect: 'frame', group: 2, inside: 1, x: 120, y: 60, w: 80, h: 60,
+    angle: 30, flipY: true, shape: 'poly', points: [[50,0],[79,100],[0,39],[100,39],[21,100]] };
+  const d = D.normalize(design({ layers: [group, mask, { type: 'text', inside: 2 }] }));
+  const [outer, inner] = d.layers;
+  const parent = { ...outer, ...D.poseAt(outer, 0, d.duration) };
+  const box = G.world(inner, parent);
+  assert.deepEqual([box.x, box.y, box.w, box.h, box.angle, box.flipX, box.flipY], [700, 480, 120, 90, 60, true, true]);
+  const local = G.inverse(box.x, box.y, parent);
+  assert.ok(Math.hypot(local.x - inner.x, local.y - inner.y) < 1e-9);
+  const shift = G.vector(-15, -30, parent);
+  assert.ok(Math.hypot(shift.x - 20, shift.y - 10) < 1e-9);
+  assert.equal(G.clip(outer), 'none');
+  assert.match(G.clip(inner), /^polygon\(evenodd,/);
+  assert.equal(G.contains(inner, 0, 0), false);
+  assert.equal(G.contains(inner, 0, -25), true);
+  assert.throws(() => D.normalize(design({ layers: [{ ...group, inside: 2 }, mask] })), /INVALID_DESIGN/);
+  assert.throws(() => D.layer({ ...mask, points: [[0, 0], [50, 100]] }), /INVALID_DESIGN/);
+});
+
+test('ordered effects and custom particle images survive a template library round trip', async () => {
+  const D = require('../public/js/alert-design');
+  const db = store.createStore(dir('particles'));
+  const { asset } = db.upload(png);
+  const layer = { type: 'effect', effect: 'particles', icon: 'custom', asset,
+    particles: { kind: 'image', mode: 'burst', seed: 73, sizeEnd: 0, wind: -125, blend: 'add' },
+    stack: [{ kind: 'glow', amount: 12 }, { kind: 'trail', copies: 50 }, { kind: 'hue', enabled: false }],
+  };
+  const input = design({ layers: [layer] });
+  const { item } = db.save({ name: '星屑', design: input });
+  const imported = store.createStore(dir('restore-particles')).importPackage(await db.exportPackage(item.id));
+  const restored = imported.item.design;
+  assert.deepEqual(restored, D.normalize(input));
+  assert.deepEqual(D.assets(restored), [asset]);
+  const [fx] = restored.layers;
+  assert.deepEqual(fx.stack.map(s => s.kind), ['glow', 'trail', 'hue']);
+  assert.equal(fx.stack[1].copies, 8);
+  assert.equal(fx.stack[2].enabled, false);
+  assert.deepEqual([fx.particles.seed, fx.particles.sizeEnd, fx.particles.wind, fx.particles.blend], [73, 0, -125, 'add']);
+  for (const stack of [[{ kind: 'invalid' }], Array(2).fill({ kind: 'trail' }), Array(7).fill({ kind: 'blur' })]) {
+    assert.throws(() => D.layer({ ...layer, stack }), /INVALID_DESIGN/);
+  }
 });
 
 test('the 48px name slot only shrinks on request and its suffix keeps the base size', async () => {

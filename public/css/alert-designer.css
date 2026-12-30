@@ -182,3 +182,17 @@
   #ad-actions { width:100%; gap:4px; }
   #ad-tabs { position:sticky; top:0; background:var(--bg-surface); z-index:2; }
 }
+
+#alert-designer #ad-tabs button { font-size:12px; padding:9px 3px; min-width:0; overflow-wrap:anywhere; }
+#alert-designer #ad-layers .ad-child .ad-layer-label { padding-left:calc(10px + var(--ad-depth,1)*8px); }
+#ad-props .ad-actions.ad-motion-mode { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ad-graph { display:block; width:100%; height:auto; margin-bottom:12px; background:var(--bg-base); border-radius:4px; cursor:crosshair; touch-action:none; }
+.ad-members { margin-bottom:12px; overflow-wrap:anywhere; }
+.ad-members summary { cursor:pointer; padding:6px 0; color:var(--text-dim); }
+.ad-member { display:flex; gap:8px; padding:5px 0; cursor:pointer; align-items:center; }
+.ad-member span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ad-stack-list { display:flex; gap:5px; flex-wrap:wrap; margin:12px 0 8px; }
+#alert-designer #ad-stack-add { width:100%; }
+#ad-props .ad-polybar > select { width:auto; min-width:0; flex:1; }
+#ad-props .ad-polybar > button { padding-inline:7px; }
+#ad-props .ad-key-list button { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }

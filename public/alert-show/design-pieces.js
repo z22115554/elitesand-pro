@@ -120,8 +120,14 @@
         width: rw + 'px', height: rh + 'px' });
     }
 
-    function updateText(elapsed, changed) {
-      const progress = counters.length ? Math.max(0, Math.min(1, elapsed / l.countUp)) : 0;
+    function updateText(p, changed) {
+      let progress = 0;
+      if (counters.length) {
+        // A keyed percentage already includes the interpolation of the keyframe.
+        const keyed = Number.isFinite(p.counter);
+        const k = Math.max(0, Math.min(1, keyed ? p.counter / 100 : (p.elapsed || 0) / l.countUp));
+        progress = keyed || !l.countCurve || l.countCurve === 'linear' ? k : Math.max(0, Math.min(1, D.ease(l.countCurve, k)));
+      }
       let vars;
       for (const { line, run } of counters) {
         const target = values[run.key], n = 1 + Math.floor((target - 1) * progress);
@@ -170,7 +176,7 @@
       const color = p.fx === 'tint' ? p.tone || l.tone || l.color : p.fx === 'rainbow' ? Math.round((p.cycle || 0) * 90) : '';
       const finish = p.face || l.finish;
       const paintKey = finish + ':' + color;
-      if (!updateText(p.elapsed || 0, changed) && previous === paintKey) return;
+      if (!updateText(p, changed) && previous === paintKey) return;
       previous = paintKey;
       c.clearRect(x0, y0, rw + 1, rh + 1);
       let gradient;
@@ -225,7 +231,7 @@
       ctx.drawImage(out, x - w / 2 + x0 * sx, y - h / 2 + y0 * sy, rw * sx, rh * sy);
     }
     typeset(text);
-    updateText(0, true);
+    updateText({}, true);
     paint.extent = extent;
     paint.attach = box => {
       attached = true;

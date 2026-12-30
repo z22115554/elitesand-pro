@@ -53,7 +53,7 @@ function receive(limit, badFile) {
 
 const router = express.Router();
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-router.get('/', requirePin, handle(() => ({ ...store.list(), pieceEditing: true, keyframes: true, composition: true })));
+router.get('/', requirePin, handle(() => ({ ...store.list(), pieceEditing: true, keyframes: true, composition: true, animationTools: true })));
 router.post('/', requirePin, handle(req => store.save(req.body)));
 router.post('/activate', requirePin, handle(req => store.activate(req.body)));
 router.delete('/:id', requirePin, handle(req => store.remove(req.params.id)));

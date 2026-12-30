@@ -6,13 +6,15 @@
 })(function (catalog) {
   'use strict';
   const events = ['sub', 'resub', 'gift', 'follow', 'raid', 'donation'];
-  const effects = ['none', 'fade', 'slide', 'bounce', 'zoom', 'float', 'rise', 'leftIn', 'rightIn', 'topIn', 'slam', 'glitch'];
+  const effects = ['none', 'fade', 'slide', 'bounce', 'zoom', 'float', 'rise', 'leftIn', 'rightIn', 'topIn', 'slam', 'glitch', 'smear'];
   const maxLayers = 64;
   const icons = ['girl','mascot','ship','anchor','gift_body','lamp','rocket','crest','fin_arch','xmas10_cflake','xmas10_star','xmas10_tree'];
-  const shapes = ['rect','ellipse','scope','panel','slant'];
+  const shapes = ['rect','ellipse','scope','panel','slant','poly','none'];
   const finishes = ['plain','gold','ice','prism'];
   // Independent drawing tools. Sizes are in stage pixels, times are local to the layer.
   const tools = {
+    particles: { count: 60, color: '#ffdd6a', color2: '#fd3268' },
+    group: { w:1920, h:1080, shape:'none', fillOpacity:0, border:0, edge:'#ffffff', color:'#262136', color2:'#151126' },
     frame: { w: 850, h: 850, shape: 'scope', border: 34, edge: '#2b1a3a', color: '#3a8ae8', color2: '#c8f0ff' },
     shape: { w: 900, h: 128, shape: 'slant', slant: -4, slantRight: -4, border: 5,
       edge: '#ffe14a', color: '#251353', color2: '#120836' },
@@ -58,6 +60,91 @@
       visible: v.visible !== false, lock: v.lock !== false,
     };
   }
+  const curves = ['linear','smooth','hold','in','out','inOut','back','bounce','bezier'];
+  const bezier = p => [0.25, 0.1, 0.25, 1].map((fallback, i) =>
+    i % 2 ? num(p?.[i], -2, 3, fallback) : num(p?.[i], 0, 1, fallback));
+  const stackKinds = ['outline','glow','shadow','trail','blur','brightness','saturate','hue','split'];
+  const particleKinds = ['disc','ring','star','spark','square','heart','image'];
+  function ease(curve, t, handles) {
+    if (t <= 0 || t >= 1) return t <= 0 ? 0 : 1;
+    switch (curve) {
+      case 'smooth': return t*t*(3-2*t);
+      case 'hold': return 0;
+      case 'in': return t*t*t;
+      case 'out': return 1 - (1-t)**3;
+      case 'inOut': return t < 0.5 ? 4*t*t*t : 1 - 4*(1-t)**3;
+      case 'back': return 1 + (t - 1)**2 * (2.70158*(t - 1) + 1.70158);
+      case 'bounce': {
+        let k = t * 2.75;
+        if (k < 1) return k*k;
+        if (k < 2) return (k-1.5)**2 + 0.75;
+        if (k < 2.5) return (k-2.25)**2 + 0.9375;
+        return (k-2.625)**2 + 0.984375;
+      }
+      case 'bezier': {
+        const [x1,y1,x2,y2] = handles || bezier();
+        const cubic = (u, a, b) => 3*u*(1-u)*((1-u)*a+u*b) + u*u*u;
+        let low = 0, high = 1;
+        for (let j=0; j<16; j++) {
+          const mid = (low+high)/2;
+          if (cubic(mid,x1,x2) < t) low = mid; else high = mid;
+        }
+        return cubic((low+high)/2,y1,y2);
+      }
+      default: return t;
+    }
+  }
+  function particles(v = {}) {
+    check(obj(v));
+    return {
+      kind: pick(v.kind, particleKinds), mode: pick(v.mode, ['continuous','burst']),
+      originX: num(v.originX,0,100,50), originY: num(v.originY,0,100,80),
+      spreadX: num(v.spreadX,0,100,12), spreadY: num(v.spreadY,0,100,0),
+      direction: num(v.direction,-360,360,-90), cone: num(v.cone,0,360,70),
+      velocity: num(v.velocity,0,3600,880), vary: num(v.vary,0,100,36),
+      gravity: num(v.gravity,-4000,4000,960), wind: num(v.wind,-4000,4000,0),
+      size: num(v.size,1,480,44), sizeEnd: num(v.sizeEnd,0,480,6),
+      life: num(v.life,0.05,30,1.6), spin: num(v.spin,-1440,1440,160),
+      fade: num(v.fade,0,100,32), seed: Math.round(num(v.seed,1,9999,29)),
+      interval: num(v.interval,0,30,0), blend: pick(v.blend,['normal','add']),
+    };
+  }
+  function effectSlot(v) {
+    check(obj(v) && stackKinds.includes(v.kind));
+    const kind = v.kind, normal = { outline:5, glow:16, shadow:6, trail:1, blur:4, brightness:120, saturate:160, hue:30, split:12 };
+    return {
+      kind, enabled: v.enabled !== false, color: color(v.color, kind === 'shadow' ? '#150a26' : kind === 'outline' ? '#ffffff' : '#ffb82e'),
+      cycle: v.cycle === true, amount: num(v.amount,0,400,normal[kind]), opacity: num(v.opacity,0,100,kind === 'trail' ? 42 : 100),
+      dx: num(v.dx,-600,600,kind === 'shadow' ? 8 : 0), dy: num(v.dy,-600,600,kind === 'shadow' ? 12 : 0),
+      copies: Math.round(num(v.copies,1,8,4)), spacing: num(v.spacing,0.01,0.5,0.05),
+      delay: num(v.delay,0,60,0), end: num(v.end,0,60,0),
+    };
+  }
+  function impact(v) {
+    return { kick:num(v.kick,0,180,0), push:num(v.push,-60,180,0), flash:num(v.flash,0,100,0),
+      life:num(v.life,0.04,6,0.3), flashColor:color(v.flashColor,'#ffffff') };
+  }
+  function cue(v,duration) {
+    check(obj(v));
+    return { at: num(v.at,0,duration,0), track:Math.round(num(v.track,1,8,1)),
+      label:str(v.label,36), trigger:pick(v.trigger,['time','value','percent']),
+      source:Math.round(num(v.source,0,99999,0)), value:num(v.value,0,9999999,50),
+      colorFx:pick(v.colorFx,colorFx), tone:color(v.tone,'#ffbb44'), face:pick(v.face,finishes,''),
+      caption:str(v.caption,160), pop:num(v.pop,-90,300,20), ...impact(v) };
+  }
+  function link(v) {
+    check(obj(v));
+    return { track:Math.round(num(v.track,0,8,0)), lettering:v.lettering === true, paint:v.paint !== false,
+      bounce:v.bounce !== false, restart:v.restart === true };
+  }
+  function polygon(points) {
+    if (points == null) return [[10,5],[98,0],[90,95],[0,100]];
+    check(Array.isArray(points) && points.length >= 3 && points.length <= 20);
+    return points.map(p => {
+      check(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+      return p.map(n => num(n,0,100,0));
+    });
+  }
   function keyframe(v, duration) {
     check(obj(v));
     return {
@@ -66,7 +153,9 @@
       zoom: num(v.zoom, 1, 400, 100), turn: num(v.turn, -720, 720, 0),
       alpha: num(v.alpha, 0, 100, 100), shift: num(v.shift, -720, 720, 0),
       colorFx: pick(v.colorFx, colorFx), tone: color(v.tone, '#ffc762'),
-      curve: pick(v.curve, ['linear', 'smooth', 'hold']),
+      curve: pick(v.curve, curves), ...(v.curve === 'bezier' ? { handles: bezier(v.handles) } : {}),
+      ...(Number.isFinite(v.counter) ? { counter: num(v.counter,0,100,0) } : {}),
+      ...(v.camera ? { camera:true, ...impact(v), shake:num(v.shake,0,80,0), frequency:num(v.frequency,1,60,28) } : {}),
       caption: str(v.caption, 160), face: pick(v.face, finishes, ''),
     };
   }
@@ -81,21 +170,26 @@
     }
     if (!b || a === b || a.curve === 'hold' || a.at === t) return a;
     const s = (t - a.at) / (b.at - a.at);
-    const k = a.curve === 'smooth' ? s * s * (3 - 2 * s) : s;
+    const k = ease(a.curve, s, a.handles);
     const v = { ...a };
     for (const key of ['dx','dy','zoom','turn','alpha','shift']) v[key] += (b[key] - a[key]) * k;
+    for (const key of ['shake','frequency','counter']) {
+      if (Number.isFinite(a[key]) && Number.isFinite(b[key])) v[key] += (b[key]-a[key])*k;
+    }
+    v.zoom = Math.max(1, v.zoom);
+    v.alpha = num(v.alpha,0,100,100);
     if (a.tone !== b.tone) {
       v.tone = '#' + [1,3,5].map(i => {
         const low = parseInt(a.tone.slice(i, i + 2), 16);
         const high = parseInt(b.tone.slice(i, i + 2), 16);
-        return Math.round(low + (high - low) * k).toString(16).padStart(2, '0');
+        return Math.round(low + (high - low) * num(k,0,1,0)).toString(16).padStart(2, '0');
       }).join('');
     }
     return v;
   }
-  function motion(v, duration) {
+  function motion(v, duration, camera = false) {
     check(v.frames == null || (Array.isArray(v.frames) && v.frames.length <= maxFrames));
-    const frames = (v.frames || []).map(k => keyframe(k, duration)).sort((a,b) => a.at - b.at);
+    const frames = (v.frames || []).map(k => keyframe(camera && obj(k) ? { ...k, camera:true } : k, duration)).sort((a,b) => a.at - b.at);
     return {
       frames: frames.filter((k, i) => k.at !== frames[i + 1]?.at), colorFx: pick(v.colorFx, colorFx),
       tone: color(v.tone, '#ffc762'), period: num(v.period, 0.5, 12, 2),
@@ -105,14 +199,110 @@
       speed: num(v.speed, 0.2, 4, 1), repeat: Math.round(num(v.repeat, 1, 30, 1)), loop: v.loop === true,
     };
   }
-  function poseAt(l, t, duration) {
+  // Resolve once for the current event, including thresholds that a smaller event never reaches.
+  function resolveCues(design, values) {
+    const result = [];
+    for (const c of design.cues || []) {
+      let at = c.at;
+      if (c.trigger !== 'time') {
+        const layer = design.layers.find(l => l.uid && l.uid === c.source);
+        if (!layer?.countUp || !layer.visible) continue;
+        const ancestors = [];
+        let root=layer;
+        while(root.inside){
+          root=design.layers.find(l=>l.group===root.inside);
+          ancestors.push(root);
+        }
+        if (ancestors.some(v=>!v.visible)) continue;
+        const parentStart=Math.max(0,...ancestors.map(v=>v.delay));
+        // A replayed counter starts its first run at the first upstream clock cue.
+        const restart = l=>l.link?.restart && l.link.track;
+        const first = l=>restart(l) ? Math.min(...design.cues.filter(v=>v.trigger==='time' &&
+          v.at>=l.delay && v.track===l.link.track).map(v=>v.at)) : l.delay;
+        const origin=first(layer);
+        const key = layer.text?.match(/\{(viewers|count|months)\}/)?.[1];
+        const total = values[key];
+        if (c.trigger === 'value' && (!total || c.value > total)) continue;
+        const fraction = c.trigger === 'percent' ? c.value/100 : total === 1 ? 0 : (Math.ceil(c.value)-1)/(total-1);
+        if (fraction > 1) continue;
+        const stop = Math.min(design.duration,...[layer,...ancestors].map(l=>l.end>l.delay?l.end:design.duration));
+        const earliest = Math.max(origin,parentStart,...ancestors.map(first));
+        if (earliest>=stop) continue;
+        const reached = time => {
+          const pct = frameAt(layer,time)?.counter;
+          const k = Number.isFinite(pct) ? pct/100 : ease(layer.countCurve,(time-origin)/layer.countUp);
+          return k >= fraction - 1e-10;
+        };
+        // Locate the first crossing even if the animation overshoots or reverses.
+        const end = layer.frames.some(k=>Number.isFinite(k.counter)) ? stop : Math.max(earliest,Math.min(stop,origin+layer.countUp));
+        let left = earliest, right = left;
+        const stops = layer.frames.map(k=>k.at).filter(t=>t>left && t<end);
+        stops.push(end);
+        for (const stopAt of stops) {
+          const start = right;
+          const steps = layer.frames.length ? 48 : 120;
+          for (let i=1; i<=steps && !reached(right); i++) {
+            left = right;
+            right = i===steps ? stopAt : start + (stopAt-start)*i/steps;
+          }
+          if (reached(right)) break;
+        }
+        if (!reached(right)) continue;
+        for (let j=0; j<22; j++) {
+          const mid = (left+right)/2;
+          if (reached(mid)) right = mid; else left = mid;
+        }
+        at = Math.round(right * 1e6) / 1e6;
+        if (at >= stop) continue;
+      }
+      result.push({ ...c, at, item:c });
+    }
+    return result.sort((a,b)=>a.at-b.at);
+  }
+  function pulse(c,t) {
+    const age = t - c.at;
+    return age < 0 || age >= c.life ? 0 : (1-age/c.life)**3;
+  }
+  function wholeAt(design, t, cues = []) {
+    const p = poseAt(design.whole,t,design.duration);
+    if (!p) return null;
+    const camera = design.camera, f = camera && frameAt(camera,t);
+    let amplitude = f?.shake || 0, push = 0, flash = 0;
+    const hit = c => {
+      const q = pulse(c,t);
+      if (!q) return;
+      push += c.push*q;
+      amplitude += c.kick*q;
+      if (c.flash*q > flash) { flash = c.flash*q; p.flashColor = c.flashColor; }
+    };
+    for (const c of cues) hit(c);
+    for (const c of camera?.frames || []) hit(c);
+    p.flash = flash;
+    const beat = Math.floor(t*(f?.frequency || 30));
+    p.scale *= Math.max(0.01, ((f?.zoom || 100)+push)/100);
+    p.x += (f?.dx || 0) + Math.sin(beat*17.73) * amplitude;
+    p.y += (f?.dy || 0) + Math.sin(beat*28.38) * amplitude * 0.72;
+    p.angle += f?.turn || 0;
+    return p;
+  }
+  function poseAt(l, t, duration, cues = []) {
     const until = l.end > l.delay ? l.end : duration;
     if (l.visible === false || t < l.delay || t >= until) return null;
     const f = frameAt(l, t);
     let x = (l.x || 0) + (f?.dx || 0), y = (l.y || 0) + (f?.dy || 0);
-    let scale = (f?.zoom ?? 100) / 100, alpha = (l.opacity ?? 100) * (f?.alpha ?? 100) / 10000;
-    const elapsed = t - l.delay;
-    let skew = 0, tear = 0;
+    let scale = (f?.zoom ?? 100) * (l.groupScale ?? 100) / 10000, alpha = (l.opacity ?? 100) * (f?.alpha ?? 100) / 10000;
+    let signal;
+    const sync = l.link;
+    if (sync?.track) {
+      for (const c of cues) {
+        if (c.at > t) break;
+        if (c.track === sync.track && c.at >= l.delay) signal = c;
+      }
+      if (sync.restart && !signal) return null;
+      if (signal && sync.bounce) scale *= 1 + signal.pop * pulse(signal,t) / 100;
+    }
+    const elapsed = t - (signal && sync.restart ? signal.at : l.delay);
+    let skew = 0, tear = 0, smear = false;
     if (l.shake) {
       const beat = Math.floor(elapsed * 30);
       x += Math.sin(beat * 27.3) * l.shake;
@@ -131,6 +321,12 @@
       if (kind === 'rightIn') x += 2080 * q ** 4;
       if (kind === 'topIn') y -= 1280 * q ** 4;
       if (kind === 'slam') scale *= 1 + 2 * q * q * Math.cos(6 * k);
+      if (kind === 'smear' && q>0) {
+        smear = true;
+        tear = Math.max(tear,q);
+        scale *= 1+q*q*.34;
+        x += Math.sin(Math.floor(t*60)*19)*q*68;
+      }
       if (kind === 'glitch') {
         const beat = Math.floor(t * 36);
         tear = Math.max(tear, q);
@@ -139,19 +335,22 @@
         scale *= 1 + q * 0.22;
       }
     }
-    const phase = (t - l.delay) * l.speed / (l.enter === 'float' ? 1.5 : 0.5);
+    const phase = elapsed * l.speed / (l.enter === 'float' ? 1.5 : 0.5);
     effect(l.enter, l.loop || phase < l.repeat ? phase % 1 : 1, 1);
     effect(l.exit, Math.min(1, (until - t) * l.speed / 0.45), -1);
-    const fx = f?.colorFx ?? l.colorFx, cycle = (t - l.delay) / l.period % 1;
+    const paint = signal && sync.paint ? signal : null;
+    const fx = paint?.colorFx ?? f?.colorFx ?? l.colorFx, cycle = elapsed / l.period % 1;
     if (fx === 'pulse') alpha *= 0.7 + Math.cos(cycle * 2 * Math.PI) * 0.3;
     return { x, y, scale, alpha, angle: (l.angle || 0) + (f?.turn || 0),
-      elapsed, caption: f?.caption || '', face: f?.face || l.finish, skew, tear, fx, tone: f?.tone || l.tone, cycle, hue: (l.hue || 0) + (f?.shift || 0) };
+      elapsed, restartAt: sync?.restart ? signal.at : null,
+      caption: (signal && sync.lettering && signal.caption) || f?.caption || '',
+      face: paint?.face || f?.face || l.finish, counter: f?.counter, skew, tear, smear, fx, tone: paint?.tone || f?.tone || l.tone, cycle, hue: (l.hue || 0) + (f?.shift || 0) };
   }
   function tint(v) {
     return { hue: num(v.hue, -180, 180, 0), saturation: num(v.saturation, 0, 250, 100),
       brightness: num(v.brightness, 0, 200, 100) };
   }
-  function isFrame(l) { return l?.type === 'effect' && l.effect === 'frame'; }
+  function isFrame(l) { return l?.type === 'effect' && (l.effect === 'frame' || l.effect === 'group'); }
   function layer(v, duration = 60) {
     check(obj(v) && ['text', 'image', 'video','effect'].includes(v.type));
     const text = v.type === 'text';
@@ -168,14 +367,29 @@
       out.glowColor = color(v.glowColor, '#ffcc45');
       out.glowCycle = v.glowCycle === true;
     }
-    out.inside = isFrame(v) ? 0 : Math.round(num(v.inside, 0, maxLayers, 0));
+    if (v.stack != null) {
+      check(Array.isArray(v.stack) && v.stack.length <= 6);
+      out.stack = v.stack.map(effectSlot);
+      check(out.stack.filter(s => s.kind === 'trail').length <= 1);
+    }
+    if (v.link) out.link = link(v.link);
+    if (v.uid) out.uid = Math.round(num(v.uid,1,99999,1));
+    out.inside = Math.round(num(v.inside, 0, maxLayers, 0));
+    if (isFrame(v) && out.inside === Math.round(num(v.group,1,maxLayers,1))) out.inside = 0;
     if (out.inside) {
       out.x = num(v.x, -1920, 3840, out.x);
       out.y = num(v.y, -1080, 2160, out.y);
     }
     if (tool) {
-      const art = ['art','fleet','wave'].includes(v.effect);
-      const icon = art ? pick(v.icon, [...icons, 'custom'], tools[v.effect].icon) : '';
+      if (isFrame(v)) out.groupScale = num(v.groupScale,1,400,100);
+      if (v.effect === 'particles') out.particles = particles(v.particles);
+      if (v.effect === 'rays') Object.assign(out, { softness:num(v.softness,0,100,0),
+        focusX:num(v.focusX,0,100,50), focusY:num(v.focusY,0,100,50) });
+      if (v.effect === 'fleet') Object.assign(out, { order:pick(v.order,['default','near','far']),
+        curveGrow:pick(v.curveGrow,curves,'linear') });
+      if (v.shape === 'poly') out.points = polygon(v.points);
+      const art = ['art','fleet','wave'].includes(v.effect) || out.particles?.kind === 'image';
+      const icon = art ? pick(v.icon, [...icons, 'custom'], tools[v.effect].icon || 'xmas10_star') : '';
       const file = icon === 'custom' ? asset(v.asset, 'image') : '';
       check(icon !== 'custom' || !!file);
       return Object.assign(out, {
@@ -199,7 +413,7 @@
     return Object.assign(out, {
       text: str(v.text, 500), font: pick(v.font, fonts), fontAsset: asset(v.fontAsset, 'font'),
       finish: pick(v.finish, finishes), depth: num(v.depth, 0, 40, 0), rim: num(v.rim, 0, 24, 0),
-      countUp: num(v.countUp, 0, 60, 0),
+      countUp: num(v.countUp, 0, 60, 0), countCurve: pick(v.countCurve,curves,'linear'),
       autoFit: v.autoFit === true, originalText: v.originalText === true,
       systemFont: str(v.systemFont, 256), systemFontId: typeof v.systemFontId === 'string' && /^[A-Za-z0-9_-]{16,32}$/.test(v.systemFontId) ? v.systemFontId : '',
       size: num(v.size, 8, 320, 78), weight: pick(v.weight, [100, 200, 300, 400, 500, 600, 700, 800, 900], 900),
@@ -213,7 +427,7 @@
     check(obj(v) && v.type !== 'effect');
     const r = layout(v.ref || v, 360, 200);
     const { x, y, w, h } = r;
-    const p = v.type ? layer(v, duration) : { ...layout(v, w, h, x, y), ...motion(v, duration),
+    const p = v.type ? layer({ ...v, inside:0 }, duration) : { ...layout(v, w, h, x, y), ...motion(v, duration),
       flipX: v.flipX === true, flipY: v.flipY === true, ...tint(v) };
     return { ...p, ref: { x, y, w, h } };
   }
@@ -235,6 +449,17 @@
     const layers = input.layers.map(v => layer(v, duration));
     const groups = layers.filter(isFrame).map(l => l.group);
     check(groups.length === new Set(groups).size && layers.every(l => !l.inside || groups.includes(l.inside)));
+    const uids = layers.map(l => l.uid).filter(Boolean);
+    check(new Set(uids).size === uids.length);
+    for (const l of layers) {
+      let node = l, depth = 0;
+      while (node.inside) {
+        check(++depth <= 8);
+        node = layers.find(f => f.group === node.inside);
+      }
+    }
+    check(input.cues == null || (Array.isArray(input.cues) && input.cues.length <= 64));
+    const camera = motion(input.camera || {},duration,true);
     const b = input.base || {}, a = input.sound || {}, c = input.code || {};
     const card = input.card || {};
     const pieces = {};
@@ -267,14 +492,14 @@
       }
     }
     const part = (key, x, y, w, h) => key !== 'faceBox' && input[key]?.type === 'text'
-      ? layer(input[key], duration) : ({
+      ? layer({ ...input[key], inside:0 }, duration) : ({
       ...layout(input[key] || {}, w, h, x, y),
       ...motion(input[key] || {}, duration),
     });
     return {
       version: 1, splitParts: true, event, tier, variant, duration,
       base: { ...layout(b, 1920, 1080), ...motion(b, duration) },
-      pieces, whole: motion(input.whole || {}, duration),
+      pieces, whole: motion(input.whole || {}, duration), camera, cues:(input.cues || []).map(v => cue(v,duration)),
       card: {
         custom: card.custom === true, top: color(card.top, '#22184a'), bottom: color(card.bottom, '#0c0820'),
         edge: color(card.edge, '#ffffff'), highlight: color(card.highlight, '#77dfff'),
@@ -309,5 +534,6 @@
     return text.replace(/\{([a-z]+)\}/g, (all, key) => Object.hasOwn(values, key) ? String(values[key]) : all);
   }
   return { normalize, choices, layer, piece, pieceKeys, assets, values, expand, events, effects, fonts, vars,
+    curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
     keyframe, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

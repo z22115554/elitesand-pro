@@ -39,7 +39,8 @@
   // The bundled ship has deck coordinates for crew. Other artwork keeps
   // its own aspect ratio, with no assumptions about a waterline or a deck.
   function sprite(l, image) {
-    const native = (!l.icon || l.icon === 'ship') && typeof SHIP !== 'undefined' && SHIP;
+    const useShip = l.effect === 'particles' ? l.icon === 'ship' && !image : !l.icon || l.icon === 'ship';
+    const native = useShip && typeof SHIP !== 'undefined' && SHIP;
     const img = native || image;
     if (!img || img.complete === false) return null;
     const w = img.naturalWidth ?? img.videoWidth ?? img.width;
@@ -94,29 +95,47 @@
     if (!art) return;
     const n = count(l, 18, 60), rows = clamp(Math.round(l.rows ?? 3), 1, Math.min(n, 6));
     const grow = l.grow ?? 1.6;
-    const ramp = Math.min(grow * 0.35, 0.18);
+    const fade = l.order === 'near' || l.order === 'far';
+    const ramp = fade ? Math.min(grow * 0.35, Math.max(0.2, grow * 1.6 / n)) : Math.min(grow * 0.35, 0.18);
+    const k = grow > 0 ? clamp(t / grow) : 1;
+    const clock = grow && l.curveGrow && l.curveGrow !== 'linear'
+      ? grow * clamp(window.AlertDesign?.ease?.(l.curveGrow, k) ?? k) : t;
     // Distribute extra seats to the back rows. Reserve every seat from frame
     // one so that existing ships never jump when the next ship appears.
-    const near = Math.min(l.h / (1.04 + 0.5 * (rows - 1)), l.w * rows / (n * art.aspect) * (rows > 1 ? 1.24 : 0.95));
-    const y0 = rows === 1 ? l.h / 2 : near * 0.31 + l.h * 0.02;
-    const y1 = l.h * 0.97 - near / 2;
+    let near = Math.min(l.h / (1.04 + 0.5 * (rows - 1)), l.w * rows / (n * art.aspect) * (rows > 1 ? 1.24 : 0.95));
+    const layout = [];
     let left = n;
     for (let row = 0; row < rows; row++) {
       const z = rows === 1 ? 1 : row / (rows - 1);
       const weight = 1.8 - z * 0.8;
       const seats = clamp(Math.round(left * weight * 2 / ((1 + weight) * (rows - row))), 1, left - (rows - row - 1));
       left -= seats;
-      const cell = l.w / seats, size = Math.min(near * (0.56 + z * 0.44), cell * 0.97 / art.aspect);
+      const cell = l.w / seats, depth = fade ? 0.48 + z * 0.52 : 0.56 + z * 0.44;
+      if (fade) near = Math.min(near, cell * 0.97 / (art.aspect * depth));
+      layout.push({ z, seats, left, cell, depth });
+    }
+    const y0 = rows === 1 ? l.h / 2 : near * 0.31 + l.h * 0.02;
+    const y1 = l.h * 0.97 - near / 2;
+    const alpha = ctx.globalAlpha;
+    for (const { z, seats, left, cell, depth } of layout) {
+      const size = Math.min(near * depth, cell * 0.97 / art.aspect);
       const y = y0 + (y1 - y0) * z;
-      const front = row === rows - 1;
-      const boat = front ? crewArt(ctx, art, time, size, seats) : art;
+      const front = z === 1;
+      let boat = front ? crewArt(ctx, art, time, size, seats) : art;
+      if (fade && seats > 1 && (!front || !art.crew)) {
+        const img = smallImage(ctx, art, size * Math.max(1, art.aspect));
+        if (img !== art.img) boat = { img, aspect: art.aspect };
+      }
       for (let i = 0; i < seats; i++) {
-        const d = i * 2 + 1 - seats;
-        const index = left + Math.abs(d) - (d < 0 ? 1 : 0);
-        const start = (grow - ramp) * index / Math.max(1, n - 1);
-        if (grow && index && t <= start) continue;
-        const progress = grow && index ? clamp((t - start) / ramp) : 1;
-        const h = size * eback(progress, 1.6);
+        // Keep paint order and motion independent of the reveal direction.
+        const d = i * 2 + 1 - seats, rank = Math.abs(d) - (d < 0 ? 1 : 0);
+        const index = left + rank;
+        const place = l.order === 'far' ? n - left - seats + rank : index;
+        const start = (grow - ramp) * place / Math.max(1, n - 1);
+        if (grow && place && clock <= start) continue;
+        const progress = grow && place ? clamp((clock - start) / ramp) : 1;
+        if (fade) ctx.globalAlpha = alpha * progress;
+        const h = size * (fade ? 0.76 + 0.24 * eo(progress) : eback(progress, 1.6));
         const drift = Math.sin(time * 1.3 + index) * Math.min(cell * 0.013, h * 0.04) * power;
         floatArt(ctx, boat, cell * (i + 0.5) + drift, y + (size - h) * 0.43, h, time, index * 1.79, power, front);
       }
@@ -182,13 +201,34 @@
   // Cache the soft angular falloff instead of blurring a full stage every frame.
   // The atlas is independent of layer size, clock and canvas position.
   const wheels = new Map();
-  function wheel(n) {
-    if (wheels.has(n)) return wheels.get(n);
+  function wheel(n, softness, color) {
+    const key = n + ':' + softness + ':' + color;
+    if (wheels.has(key)) return wheels.get(key);
     const tile = document.createElement('canvas');
     tile.width = tile.height = 768;
-    const c = tile.getContext('2d'), g = c.createConicGradient(0, 384, 384);
+    const c = tile.getContext('2d');
+    const shift = softness ? (color ? -0.25 : -0.21) * tau / n : 0;
+    const g = c.createConicGradient(shift, 384, 384);
     for (let i = 0; i < n; i++) {
       const hue = i * 360 / n;
+      if (softness) {
+        const opacity = color ? 1 : i % 2 ? 0.93 : 0.57;
+        const edge = color ? 0.25 + 0.25 * softness : 0.34 + 0.16 * softness;
+        const core = (color ? 0.25 : 0.14) * (1 - softness);
+        const band = (x, alpha) => {
+          const value = opacity * alpha;
+          const col = color ? color + Math.round(value * 255).toString(16).padStart(2, '0')
+            : 'hsla(' + hue + ',100%,62%,' + value + ')';
+          g.addColorStop((i + 0.5 + x) / n, col);
+        };
+        // Sample a smooth edge on each side of the shaft.
+        for (let j = 4; j >= -4; j--) {
+          const u = Math.abs(j) / 4;
+          band((j >= 0 ? -1 : 1) * (core + (edge - core) * u), 1 - u * u * (3 - 2 * u));
+          if (j === 0 && core) band(core, 1);
+        }
+        continue;
+      }
       const clear = 'hsla(' + hue + ',100%,62%,0)';
       const fill = 'hsla(' + hue + ',100%,62%,' + (i % 2 ? 0.93 : 0.57) + ')';
       g.addColorStop(i / n, clear);
@@ -198,29 +238,197 @@
     }
     c.fillStyle = g;
     c.fillRect(0, 0, 768, 768);
+    if (softness) {
+      const glow = c.createRadialGradient(384, 384, 0, 384, 384, 360);
+      glow.addColorStop(0, color || '#fff9d8');
+      glow.addColorStop(0.28, color ? color + '40' : '#fffffd40');
+      glow.addColorStop(1, 'transparent');
+      c.globalAlpha = softness * 0.87;
+      c.fillStyle = glow;
+      c.fillRect(0, 0, 768, 768);
+    }
     if (wheels.size >= 4) wheels.delete(wheels.keys().next().value);
-    wheels.set(n, tile);
+    wheels.set(key, tile);
     return tile;
   }
 
+  let softLight;
   function rays(ctx, l, time, power) {
+    // Diffuse light needs no high-frequency detail. Composite at preview
+    // resolution before upscaling, leaving the sharp-beam path unchanged.
+    if (l.softness > 0 && l.multi && Math.abs(ctx.getTransform().a) > 0.65) {
+      if (!softLight) {
+        softLight = document.createElement('canvas');
+        softLight.width = W / 2;
+        softLight.height = H / 2;
+      }
+      const c = softLight.getContext('2d');
+      c.clearRect(0, 0, softLight.width, softLight.height);
+      c.save();
+      c.scale(0.5, 0.5);
+      beams(c, l, time, power);
+      c.restore();
+      ctx.drawImage(softLight, 0, 0, W, H);
+    } else beams(ctx, l, time, power);
+  }
+
+  function beams(ctx, l, time, power) {
     const n = count(l, 36, 96), angle = time * 0.73;
+    const cx = W * (l.focusX ?? 50) / 100, cy = H * (l.focusY ?? 50) / 100;
+    const reach = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));
+    const color = l.multi === false ? l.color || '#ffe14a' : '';
+    const softness = clamp((l.softness ?? 0) / 100);
     ctx.globalAlpha *= power;
-    if (l.multi === false) {
-      godRays(ctx, CX, CY, n, l.color || '#ffe14a', angle, 1200, 0.5, 0);
+    if (color && !softness) {
+      // A single 180-degree beam cannot be drawn as a triangle.
+      if (n === 1) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, reach + 1, angle, angle + Math.PI);
+        ctx.fill();
+      } else {
+        const length = Math.max(1200, (reach + 1) / Math.cos(Math.PI / (n * 2)));
+        godRays(ctx, cx, cy, n, color, angle, length, 0.5, 0);
+      }
       return;
     }
-    rainbowBaseV2(ctx, CX, CY);
-    ctx.translate(CX, CY);
+    if (!color) {
+      rainbowBaseV2(ctx, cx, cy);
+      ctx.globalCompositeOperation = 'overlay';
+    }
+    const radius = Math.max(1120, reach + 16);
+    ctx.translate(cx, cy);
     ctx.rotate(angle);
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.drawImage(wheel(n), -1120, -1120, 2240, 2240);
+    ctx.drawImage(wheel(n, softness, color), -radius, -radius, radius * 2, radius * 2);
   }
 
   function lines(ctx, l, time, power) {
     const col = l.multi ? rainbow(0, 1, time) : l.color || '#ffffff';
     ctx.globalAlpha *= power;
     speedLines(ctx, CX, CY, count(l, 90, 240), 500, col, Math.floor(time * 24), 0, 0.4 + power * 0.65);
+  }
+
+  // Unit paths share a centre and a one-pixel diameter before scaling.
+  const marks = new Map();
+  function mark(kind) {
+    if (marks.has(kind)) return marks.get(kind);
+    const path = new Path2D();
+    if (kind === 'heart') {
+      path.moveTo(0, 0.47);
+      path.bezierCurveTo(-0.16, 0.31, -0.50, 0.10, -0.50, -0.18);
+      path.bezierCurveTo(-0.50, -0.51, -0.14, -0.55, 0, -0.32);
+      path.bezierCurveTo(0.14, -0.55, 0.50, -0.51, 0.50, -0.18);
+      path.bezierCurveTo(0.50, 0.10, 0.16, 0.31, 0, 0.47);
+    } else if (kind === 'star' || kind === 'spark') {
+      const points = kind === 'star' ? 10 : 8;
+      for (let i = 0; i < points; i++) {
+        const a = i * tau / points - Math.PI / 2;
+        const r = i % 2 ? (kind === 'star' ? 0.23 : 0.086) : 0.5;
+        path.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      path.closePath();
+    } else if (kind === 'square') {
+      path.rect(-0.5, -0.5, 1, 1);
+    } else {
+      path.arc(0, 0, 0.5, 0, tau);
+      if (kind === 'ring') {
+        path.moveTo(0.36, 0);
+        path.arc(0, 0, 0.36, 0, tau, true);
+      }
+    }
+    marks.set(kind, path);
+    return path;
+  }
+
+  // Downsample a large still once per target size. Never snapshot live frames.
+  const thumbnails = new WeakMap();
+  function smallImage(ctx, art, size) {
+    const image = art.img;
+    if (!art.native && !image.naturalWidth) return image;
+    const m = ctx.getTransform();
+    const scale = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+    const pixels = 2 ** Math.ceil(Math.log2(Math.max(32, size * scale * 1.2)));
+    const longest = Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height);
+    if (pixels > 512 || longest <= pixels) return image;
+    let sizes = thumbnails.get(image);
+    if (!sizes || sizes.src !== image.currentSrc) {
+      sizes = { src: image.currentSrc };
+      thumbnails.set(image, sizes);
+    }
+    if (sizes[pixels]) return sizes[pixels];
+    const tile = document.createElement('canvas');
+    tile.width = Math.max(1, Math.round(pixels * Math.min(1, art.aspect)));
+    tile.height = Math.max(1, Math.round(pixels / Math.max(1, art.aspect)));
+    const c = tile.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(image, 0, 0, tile.width, tile.height);
+    sizes[pixels] = tile;
+    return tile;
+  }
+
+  function particles(ctx, l, time, power, image) {
+    const a = l.particles;
+    if (!a || !power) return;
+    const burst = a.mode === 'burst', n = count(l, 60, 240);
+    const life = a.life, interval = burst && a.interval > 0 ? Math.max(a.interval, 0.0001) : 0;
+    // Each index has a permanent birth time and random channels. Only visit
+    // births that can still be alive, regardless of how far playback seeks.
+    let first = 0, end = n, stride = 1;
+    if (!burst) {
+      end = Math.floor(time * n / life + 1e-9) + 1;
+      first = Math.max(0, end - n);
+    } else if (interval) {
+      first = n * Math.max(0, Math.floor((time - life) / interval + 1e-9) + 1);
+      end = n * (Math.floor(time / interval + 1e-9) + 1);
+      // At extreme overlap, sample a stable subset of the repeated volleys.
+      // Always emit the complete initial burst, even for sub-frame intervals.
+      stride = Math.ceil(Math.ceil(life / interval) * n / 480);
+      if (first > n) first = n + Math.ceil((first - n) / stride) * stride;
+    } else if (time >= life) return;
+    if (first >= end) return;
+
+    const seed = a.seed, vary = a.vary / 100, fade = a.fade / 100;
+    const ox = l.w * a.originX / 100, oy = l.h * a.originY / 100;
+    const sx = l.w * a.spreadX / 100, sy = l.h * a.spreadY / 100;
+    const alpha = ctx.globalAlpha * power;
+    const from = parseInt((l.color || '#ffdd6a').slice(1), 16), to = parseInt((l.color2 || '#fd3268').slice(1), 16);
+    let path, tile, dw, dh;
+    if (a.kind === 'image') {
+      const art = sprite(l, image);
+      if (!art) return;
+      tile = smallImage(ctx, art, Math.max(a.size, a.sizeEnd) * (1 + vary));
+      dw = Math.min(1, art.aspect);
+      dh = 1 / Math.max(1, art.aspect);
+    } else path = mark(a.kind);
+    if (a.blend === 'add') ctx.globalCompositeOperation = 'lighter';
+    for (let i = first; i < end; i += i < n ? 1 : stride) {
+      const born = burst ? Math.floor(i / n) * interval : i * life / n;
+      const age = Math.max(0, time - born), q = age / life;
+      const angle = (a.direction + (R(i, seed) - 0.5) * a.cone) * Math.PI / 180;
+      const distance = a.velocity * age * (1 + (2 * R(i, seed + 1) - 1) * vary);
+      const x = ox + (R(i, seed + 2) - 0.5) * sx + Math.cos(angle) * distance + a.wind * age * age / 2;
+      const y = oy + (R(i, seed + 3) - 0.5) * sy + Math.sin(angle) * distance + a.gravity * age * age / 2;
+      const size = (a.size + (a.sizeEnd - a.size) * q) * (1 + (2 * R(i, seed + 4) - 1) * vary);
+      if (size < 0.01 || x < -size || x > l.w + size || y < -size || y > l.h + size) continue;
+      ctx.save();
+      ctx.globalAlpha = alpha * (fade ? clamp((1 - q) / fade) : 1);
+      ctx.translate(x, y);
+      if (a.spin) ctx.rotate(a.spin * age * Math.PI / 180);
+      if (tile) {
+        ctx.drawImage(tile, -size * dw / 2, -size * dh / 2, size * dw, size * dh);
+      } else {
+        if (l.multi) ctx.fillStyle = rainbow(R(i, seed + 5), 1, age);
+        else {
+          const r = Math.round((from >> 16) * (1 - q) + (to >> 16) * q);
+          const g = Math.round((from >> 8 & 255) * (1 - q) + (to >> 8 & 255) * q);
+          const b = Math.round((from & 255) * (1 - q) + (to & 255) * q);
+          ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+        }
+        ctx.scale(size, size);
+        ctx.fill(path);
+      }
+      ctx.restore();
+    }
   }
 
   function shower(ctx, l, time, power) {
@@ -334,6 +542,7 @@
         case 'wave': return wave(ctx, l, time, power, t, image);
         case 'clouds': return clouds(ctx, l, time, power);
         case 'led': return led(ctx, l, time, power);
+        case 'particles': return particles(ctx, l, time, power, image);
       }
       if (power <= 0) return;
       ctx.scale(l.w / W, l.h / H);
