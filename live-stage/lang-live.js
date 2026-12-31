@@ -2,6 +2,7 @@
 // Live connections, avatar framing and eye tracking. VTS plugin IDs,
 // source names and executable paths match the names in the host app.
 window.StageLocale.add({
+  "無法啟動 WebGL 2。請確認這台 Mac 支援硬體加速，再重開導播台。": ["WebGL 2 could not start. Check hardware acceleration on this Mac and reopen the switcher.","WebGL 2 を起動できません。この Mac のハードウェアアクセラレーションを確認し、スイッチャーを開き直してください。","WebGL 2를 시작할 수 없습니다. Mac의 하드웨어 가속을 확인하고 스위처를 다시 여세요.","无法启动 WebGL 2。请确认这台 Mac 支持硬件加速，再重新打开导播台。"],
   "已有接收端。請在 OBS 預覽確認畫面。": ["A client is connected. Check OBS Preview.","受信先が接続されました。OBS のプレビューで確認してください。","수신 앱이 연결되었습니다. OBS 미리보기에서 확인하세요.","已有接收端。请在 OBS 预览确认画面。"],
   "Syphon 輸出已停止，請改用純舞台視窗。": ["Syphon output stopped. Use the clean stage window.","Syphon 出力が停止しました。ステージ専用ウィンドウを使ってください。","Syphon 출력이 멈췄습니다. 무대 전용 창을 사용하세요.","Syphon 输出已停止，请改用纯舞台窗口。"],
   "這台 Mac 無法使用 Metal，請改用「開啟純舞台視窗」。": ["Metal is unavailable on this Mac. Choose Open clean stage window.","この Mac では Metal が使えません。ステージ専用ウィンドウを開いてください。","이 Mac에서 Metal을 사용할 수 없습니다. 무대 전용 창을 여세요.","这台 Mac 无法使用 Metal，请改用“开启纯舞台窗口”。"],

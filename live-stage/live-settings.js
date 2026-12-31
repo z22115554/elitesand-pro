@@ -108,7 +108,8 @@
    const {native,busy,error,vts={},obs={}}=state;
    const pending=inFlight||busy;
    const framing=state.framing;
-   const issue=obs.outputRequested&&obs.outputIssue;
+   const blocked=mac&&!window.ready&&document.documentElement.dataset.webglBlocked==='1';
+   const issue=blocked?'無法啟動 WebGL 2。請確認這台 Mac 支援硬體加速，再重開導播台。':obs.outputRequested&&obs.outputIssue;
    const sending=!!obs.output,starting=!!obs.outputRequested&&!sending;
    if(welcoming){
      put('liveWelcome',issue||(sending?'舞台已送出。請在 OBS 預覽確認畫面。':
@@ -134,7 +135,7 @@
    by('vtsRememberRow').hidden=!window.StageHost?.active||!joined&&!remembersInput();
    by('vtsRemember').checked=remembersInput();
    by('trialSend').hidden=sending;
-   lock('trialSend','startOutput',starting||sending);
+   lock('trialSend','startOutput',blocked||starting||sending);
    put('trialSend',issue?'輸出已中斷':starting?'正在啟動…':'開始輸出舞台');
    put('obsOutputHelp',issue||(mac?(sending&&obs.receiving?'已有接收端。請在 OBS 預覽確認畫面。':
      '在 OBS 新增「Syphon Client」，選擇 Elitesand Live Stage。'):
@@ -143,7 +144,7 @@
      '透過 Spout2 將舞台送到 OBS。'+(obs.connected?'目前只連上場景控制。':'只傳畫面可略過下方場景控制。')));
    const captureOn=!!obs.captureWindow;
    if(by('captureWindowBtn')){
-     lock('captureWindowBtn',captureOn?'closeCaptureWindow':'openCaptureWindow');
+     lock('captureWindowBtn',captureOn?'closeCaptureWindow':'openCaptureWindow',blocked&&!captureOn);
      put('captureWindowBtn',captureOn?'關閉純舞台視窗':'開啟純舞台視窗');
      put('captureOutputHelp',mac?'也可在 OBS 用 macOS 螢幕擷取選擇純舞台視窗。':
        captureOn?'純舞台視窗已開啟。在 OBS 新增「視窗擷取」選擇「聲嶼 Live Stage · 純舞台輸出」（請勿最小化）。':

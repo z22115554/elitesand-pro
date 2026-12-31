@@ -33,7 +33,14 @@ static NSDictionary *selectSource(NSArray *servers, NSString *wanted) {
   for (NSDictionary *server in servers) {
     NSString *name = text(server[SyphonServerDescriptionNameKey]);
     NSString *app = text(server[SyphonServerDescriptionAppNameKey]);
-    if ([app.lowercaseString containsString:@"elitesand"] || [name.lowercaseString hasPrefix:@"elitesand"]) continue;
+    if ([app.lowercaseString containsString:@"elitesand"] || [name.lowercaseString hasPrefix:@"elitesand"]) {
+#ifdef STAGE_TEST
+      // Only the second, out-of-process CI monitor may watch the program.
+      if (![wanted isEqualToString:@"Elitesand Live Stage"] || ![name isEqualToString:wanted]) continue;
+#else
+      continue;
+#endif
+    }
     if (!text(server[SyphonServerDescriptionUUIDKey]).length) continue;
     int score = 0;
     if (wanted.length) score = [name isEqualToString:wanted] ? 3 : 0;

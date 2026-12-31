@@ -39,17 +39,25 @@ function build(dir) {
     fs.copyFileSync(path.join(repo, 'License.txt'), path.join(dir,'Syphon-LICENSE.txt'));
     const compile = (file, test = false) => run('xcrun', ['clang++', '-std=c++17', '-fobjc-arc', '-O3',
       '-arch', arch, '-mmacosx-version-min=12.0', '-bundle', '-undefined', 'dynamic_lookup',
-      '-I', headers, '-F', dir, '-Wl,-rpath,' + (test ? dir : '@loader_path'),
+      '-I', headers, '-F', dir, ...(test ? ['-Wl,-rpath,' + dir] : []), '-Wl,-rpath,@loader_path',
       ...['Syphon','Foundation','Cocoa','Metal','IOSurface','CoreVideo'].flatMap(f => ['-framework', f]),
       ...(test ? ['-DSTAGE_TEST=1'] : []), path.join(__dirname, 'sender.mm'), '-o', file], {env});
     const addon = path.join(dir, 'stage_syphon.node');
     compile(addon);
     run('codesign', ['--force', '--sign', '-', '--timestamp=none', fw]);
     run('codesign', ['--force', '--sign', '-', '--timestamp=none', addon]);
+    // The external test client is never put in the application tree or DMG.
+    const keep = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP;
     const probe = path.join(tmp, 'probe.node');
     compile(probe, true);
     run('codesign', ['--force', '--sign', '-', '--timestamp=none', probe]);
     run(process.execPath, [path.join(__dirname,'check.js'), addon, probe], { timeout: 90000 });
+    if (keep) {
+      const client = path.join(keep,'syphon-client');
+      fs.mkdirSync(client,{recursive:true});
+      run('ditto', [fw, path.join(client,'Syphon.framework')]);
+      fs.copyFileSync(probe,path.join(client,'probe.node'));
+    }
   } finally {
     fs.rmSync(tmp, {recursive:true, force:true});
   }

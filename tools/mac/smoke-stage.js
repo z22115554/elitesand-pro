@@ -13,16 +13,21 @@ const {chromium} = require('playwright');
 async function main(app, proof) {
   assert(process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true');
   fs.mkdirSync(proof, {recursive:true});
-  const addon = require(path.resolve(app,'Contents/Resources/tools/syphon/stage_syphon.node'));
-  const metal = addon.supported();
+  const probe = require(path.join(process.env.RUNNER_TEMP,'syphon-client','probe.node'));
+  const metal = probe.supported();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'es-stage-'));
   const listener = net.createServer();
   listener.listen(0,'127.0.0.1');
   await once(listener,'listening');
   const port = listener.address().port;
   await new Promise(ok=>listener.close(ok));
+  // The GitHub Intel virtual display reports Metal but is on Chromium's
+  // WebGL2 denylist. Use the Metal backend here only, never in the app.
+  const intelVM=metal && process.arch==='x64';
+  if(intelVM)console.log('::warning::Intel VM uses a CI-only WebGL2 override for ANGLE Metal.');
   const child = spawn(path.resolve(app,'Contents/MacOS/Elitesand Pro'),[
     '--elitesand-live-stage','--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,
+    ...(intelVM?['--use-angle=metal','--ignore-gpu-blocklist']:[]),
     '--user-data-dir='+dir, ...(!metal?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]),
   ],{stdio:['ignore','ignore','inherit','ipc'], env:{...process.env,HOME:dir,ELITESAND_SHELL_USER_DATA_DIR:dir}});
   const exit = once(child,'exit');
@@ -49,12 +54,14 @@ async function main(app, proof) {
     page = browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().startsWith('http://127.0.0.1:17420/index.html'));
     assert(page,'Packaged stage desk not found');
     page.setDefaultTimeout(90000);
-    await page.waitForFunction(()=>window.ready && window.StageControls?.getState().native);
+    await page.waitForFunction(()=>(window.ready && window.StageControls?.getState().native) || document.documentElement.dataset.webglBlocked);
+    assert(await page.evaluate(()=>!!window.ready),'No WebGL 2 context for the stage');
     assert.equal(await page.evaluate(()=>window.StageGpu.platform),'darwin');
     if(metal){
       const e = await page.evaluate(async()=> (await window.StageControls.startOutput()).error);
       assert(!e,e);
       await page.waitForFunction(()=>window.StageControls.getState().obs.output);
+      console.log('Packaged desk has started the Syphon program');
     } else {
       console.log('::warning::This runner can test the stage window but has no Metal GPU for Syphon.');
     }
@@ -113,7 +120,7 @@ async function main(app, proof) {
         rendererRafFps:+(1000*(frames.length-1)/(frames.at(-1)-frames[0])).toFixed(1),
         p95Ms:Math.round(gaps[Math.floor(gaps.length*0.95)]),metalOutput:window.StageControls.getState().obs.output};
     });
-    Object.assign(result,delivery,{renderStats:renderStats.slice(-4)});
+    Object.assign(result,delivery,{intelVM,renderStats:renderStats.slice(-4)});
     console.log('Stage renderer (not OBS)',JSON.stringify({metal,...result}));
     fs.writeFileSync(path.join(proof,'stage.json'),JSON.stringify({metal,...result},null,2));
     const image=await page.evaluate(()=>{
@@ -129,6 +136,15 @@ async function main(app, proof) {
     assert.equal(result.height,1080);
     if(metal) assert(result.metalOutput);
     await page.evaluate(()=>window.StageControls.closeCaptureWindow());
+    if(metal){
+      const monitor=require('./syphon/monitor');
+      result.program=await monitor.program(probe);
+      console.log('Syphon program client',JSON.stringify(result.program));
+      if(result.program.syphonFps<30 || result.program.maxGapMs>100)
+        console.log('::warning::Stage timing needs hardware review on this runner.');
+      result.avatar=await monitor.avatar(probe,page);
+      fs.writeFileSync(path.join(proof,'stage.json'),JSON.stringify({metal,...result},null,2));
+    }
     console.log('Packaged Live Stage and capture window passed');
   } finally {
     clearTimeout(timer);

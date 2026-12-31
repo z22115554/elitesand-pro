@@ -134,6 +134,14 @@ for (const platform of ['darwin', 'win32']) {
     if (mac) {
       assert.doesNotMatch(panel, /Spout|Windows|角色畫質|固定角色|影格同步/);
       assert.doesNotMatch(await page.evaluate(() => JSON.stringify(window.StageHandbook)), /Spout/);
+      await page.evaluate(() => {
+        document.documentElement.dataset.webglBlocked='1'; window.ready=false;
+        window.dispatchEvent(new Event('stage-ready'));
+      });
+      assert.match(await page.innerText('#obsOutputHelp'), /WebGL 2/);
+      assert.ok(await page.isDisabled('#trialSend'));
+      assert.ok(await page.isDisabled('#captureWindowBtn'));
+      await page.evaluate(() => { window.ready=true; window.dispatchEvent(new Event('stage-ready')); });
     }
     await page.click('#captureWindowBtn');
     assert.match(await page.innerText('#captureWindowBtn'), /關閉/);

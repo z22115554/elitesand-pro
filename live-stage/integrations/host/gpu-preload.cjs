@@ -29,6 +29,11 @@ if(location.origin==='http://127.0.0.1:17420'&&['/index.html','/obs.html'].inclu
       if(e.target?.id==='stage')ipcRenderer.send('stage-diagnostic',type==='webglcontextlost'?'surface-lost':'surface-restored',{});
     },true);
   }
+  if(typeof process!=='undefined'&&process.platform==='darwin'){
+    document.addEventListener('webglcontextcreationerror',event=>{
+      if(event.target?.id==='stage')document.documentElement.dataset.webglBlocked='1';
+    },true);
+  }
   window.addEventListener('stage-surface-replaced',()=>report('surface-replaced'));
   window.addEventListener('error',e=>ipcRenderer.send('stage-diagnostic','renderer-error',
     {reason:e.target===window?'uncaught':'resource',line:e.lineno}),true);
