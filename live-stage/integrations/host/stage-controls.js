@@ -43,7 +43,7 @@
     generation++;
     update({busy:true,error:''});
     try{return update({...await host(key,arg),busy:false})}
-    catch{return update({busy:false,error:'操作未完成，請檢查 GPU 導播台。'})}
+    catch{return update({busy:false,error:window.StageLocale?.isMac?'無法完成操作，請確認本機直播服務後重試。':'操作未完成，請檢查 GPU 導播台。'})}
   }
   async function launchGpu(){
     if(native||current.busy)return getState();

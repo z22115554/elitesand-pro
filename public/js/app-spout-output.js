@@ -7,6 +7,7 @@
   const api = shell?.spout;
   const card = document.getElementById('spout-output-card');
   if (!api || !card) return;
+  const syphon = shell.platform === 'darwin';
 
   const fields = {
     senderName: document.getElementById('spout-sender-name'),
@@ -20,12 +21,28 @@
     senderName: document.getElementById('spout-back-sender-name'),
   };
   const backGrid = document.getElementById('spout-back-grid');
+  const setlist = syphon && {
+    enabled: document.getElementById('syphon-setlist-enabled'),
+    senderName: document.getElementById('syphon-setlist-sender-name'),
+    grid: document.getElementById('syphon-setlist-grid'),
+    status: document.getElementById('syphon-setlist-status'),
+  };
+  const layerFields = Object.values(backFields);
+  if (syphon) {
+    layerFields.push(setlist.enabled, setlist.senderName);
+    document.getElementById('syphon-setlist-row').hidden = false;
+    card.querySelector('.spout-gpu-field').hidden = true;
+    document.getElementById('spout-gpu-note').hidden = true;
+    card.querySelector('[data-new-feature="spout-back"]')?.removeAttribute('data-new-feature');
+    card.dataset.newFeature = 'syphon-output';
+    document.getElementById('spout-output-title').dataset.newBadgeSlot = '';
+  }
   const status = document.getElementById('spout-output-status');
   const message = document.getElementById('spout-output-message');
   const metrics = document.getElementById('spout-output-metrics');
   const playNote = document.getElementById('spout-output-play-note');
-  const gpuSelect = document.getElementById('spout-gpu');
-  const gpuNote = document.getElementById('spout-gpu-note');
+  const gpuSelect = !syphon && document.getElementById('spout-gpu');
+  const gpuNote = !syphon && document.getElementById('spout-gpu-note');
   const start = document.getElementById('spout-output-start');
   const stop = document.getElementById('spout-output-stop');
   let pending = false;
@@ -48,6 +65,7 @@
     height: Number.parseInt(fields.height.value, 10),
     fps: Number.parseInt(fields.fps.value, 10),
     ...(backFields.enabled ? { back: { enabled: !!backFields.enabled.checked, senderName: (backFields.senderName?.value || '').trim() } } : {}),
+    ...(setlist ? { setlist: { enabled: setlist.enabled.checked, senderName: setlist.senderName.value.trim() } } : {}),
   });
   const writeBackOptions = (back) => {
     if (!backFields.enabled) return;
@@ -64,7 +82,7 @@
   };
   const setPending = (value) => {
     pending = value;
-    [...Object.values(fields), ...Object.values(backFields), start, stop].forEach((element) => { if (element) element.disabled = value; });
+    [...Object.values(fields), ...layerFields, start, stop].forEach((element) => { if (element) element.disabled = value; });
     if (value && status) status.textContent = t('spout.starting', '正在更新輸出…');
   };
   const stopStatusPolling = () => {
@@ -78,7 +96,7 @@
         const snapshot = await api.getStatus();
         render(snapshot);
         const state = snapshot?.output?.state;
-        if (state === 'starting' || state === 'running') {
+        if (state === 'starting' || state === 'running' || (setlist && hasExtraLayer(snapshot))) {
           statusPollTimer = window.setTimeout(poll, state === 'starting' ? 200 : 1000);
         }
       } catch (error) {
@@ -112,17 +130,35 @@
   const renderFailure = (error, failedAction = 'request') => {
     render({ ...(latest || {}), failedAction, output: { state: 'error', lastError: error } });
   };
+  const hasExtraLayer = snapshot => [snapshot?.setlist, snapshot?.back].some(
+    layer => ['starting', 'running'].includes(layer?.output?.state)
+  );
+  function renderSetlist(layer = {}) {
+    const { options = {}, output = {} } = layer;
+    setlist.enabled.checked = options.enabled === true;
+    setlist.grid.hidden = !setlist.enabled.checked;
+    if (document.activeElement !== setlist.senderName) setlist.senderName.value = options.senderName || '';
+    const text = output.state === 'error'
+      ? t('syphon.setlistError', '無法輸出歌單。{message}', { message: output.lastError?.message || '' })
+      : output.state === 'running'
+        ? t('syphon.setlistActive', '歌單輸出中 · {name}', { name: output.senderName || options.senderName })
+        : output.state === 'starting' ? t('spout.starting', '正在更新輸出…') : '';
+    if (setlist.status.textContent !== text) setlist.status.textContent = text;
+    setlist.status.hidden = !text;
+  }
   const render = (snapshot) => {
     if (!snapshot) return;
     latest = snapshot;
     writeOptions(snapshot.options);
     writeBackOptions(snapshot.back);
+    if (setlist) renderSetlist(snapshot.setlist);
     const backOutput = (snapshot.back && snapshot.back.output) || { state: 'idle' };
     const backRunning = backOutput.state === 'running' || backOutput.state === 'starting';
     const output = snapshot.output || { state: 'idle' };
     const running = output.state === 'running';
     const active = running || output.state === 'starting';
     // 前景視窗可獨立退出；只要後景仍在，就需要保留同一顆停止按鈕。
+    const extraActive = setlist && hasExtraLayer(snapshot);
     const backOnly = backRunning && !snapshot.failedAction
       && (snapshot.output?.state === 'idle' || snapshot.output?.state === 'error');
     if (status) {
@@ -134,6 +170,7 @@
           ? t('spout.starting', '正在更新輸出…')
         : output.state === 'error'
           ? t('spout.error', '輸出發生錯誤')
+          : extraActive ? t('syphon.partial', '部分輸出中')
           : backOnly ? t('spout.backOnly', '僅後景啟用') : t('spout.idle', '尚未啟動');
     }
     if (message) {
@@ -164,7 +201,9 @@
       const backText = backOutput.state === 'error'
         ? ' ' + t('spout.backError', '後景輸出沒有啟動：{message}', { message: backOutput.lastError?.message || '' })
         : '';
-      if (backOnly) {
+      if (extraActive && !active && !snapshot.failedAction) {
+        message.textContent = t('syphon.partialHint', '歌詞前景已停止。按「停止輸出」可關閉其餘來源。') + (output.lastError?.message || '');
+      } else if (backOnly) {
         const hint = t('spout.backOnlyHint', '歌詞前景已停止，後景「{name}」仍啟用。按「停止輸出」可關閉後景。', { name: backOutput.senderName });
         message.textContent = output.lastError?.message ? hint + ' ' + output.lastError.message : hint;
       } else if (snapshot.failedAction === 'stop') {
@@ -204,15 +243,15 @@
     if (!pending) {
       // Changing size or sender while frames are live would silently produce a
       // second sender. Stop first, edit, then start the selected output again.
-      const inUse = active || backOnly;
+      const inUse = !!(active || backOnly || extraActive);
       Object.values(fields).forEach((field) => { if (field) field.disabled = inUse; });
-      Object.values(backFields).forEach((field) => { if (field) field.disabled = inUse; });
+      layerFields.forEach((field) => { if (field) field.disabled = inUse; });
       if (start) start.disabled = inUse;
       if (stop) stop.disabled = !inUse;
     }
     if (!active) {
       lastPerfSample = null;
-      stopStatusPolling();
+      if (!extraActive) stopStatusPolling();
     }
   };
   const save = async () => {
@@ -242,7 +281,7 @@
   card.hidden = false;
   Promise.resolve(api.getStatus()).then((snapshot) => {
     render(snapshot);
-    if (snapshot?.output?.state === 'starting' || snapshot?.output?.state === 'running') pollStatusUntilSettled();
+    if (snapshot?.output?.state === 'starting' || snapshot?.output?.state === 'running' || (setlist && hasExtraLayer(snapshot))) pollStatusUntilSettled();
   }).catch((error) => render({ options: readOptions(), output: { state: 'error', lastError: error } }));
   Object.values(fields).forEach((field) => field?.addEventListener('change', save));
   backFields.enabled?.addEventListener('change', () => {
@@ -250,12 +289,19 @@
     void save();
   });
   backFields.senderName?.addEventListener('change', save);
+  if (setlist) {
+    setlist.enabled.addEventListener('change', () => {
+      setlist.grid.hidden = !setlist.enabled.checked;
+      void save();
+    });
+    setlist.senderName.addEventListener('change', save);
+  }
   start?.addEventListener('click', async () => {
     setPending(true);
     try {
       const snapshot = await api.start(readOptions());
       render(snapshot);
-      if (snapshot?.output?.state === 'starting') pollStatusUntilSettled();
+      if (snapshot?.output?.state === 'starting' || (setlist && (snapshot?.output?.state === 'running' || hasExtraLayer(snapshot)))) pollStatusUntilSettled();
     }
     catch (error) { renderFailure(error); }
     finally { setPending(false); render(latest); }

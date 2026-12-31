@@ -26,6 +26,7 @@ const {RoleStability,settings}=require('./role-stability.cjs');
 const {ObsDesk}=require('../obs/desk.cjs');
 
 module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequested=()=>false,outputGone=()=>false,inputIssue=()=>'',openCaptureWindow,closeCaptureWindow,captureOpen=()=>false,site,app,safeStorage,report=()=>{}}){
+ const mac=process.platform==='darwin';
  const obs=new ObsDesk();
  obs.report=report;
  const goneHint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。';
@@ -391,8 +392,9 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const clockRate=status?.clockRate||0;
    const canDiscard=needsRecovery&&checkRecoveryStale();
    const result={away,consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.stopped,parked:!!parked,
-     clockRate,receiving:clockRate!==0,captureWindow:!!captureOpen()},vts:{inputIssue:inputIssue(),preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
+     clockRate,receiving:mac?!!status?.hasClients:clockRate!==0,captureWindow:!!captureOpen()},vts:{inputIssue:inputIssue(),preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
    if(outputGone()){result.obs.output=false;result.obs.outputIssue=goneHint}
+   else if(status?.stopped&&mac)result.obs.outputIssue='Syphon 輸出已停止，請改用純舞台視窗。';
    else if(status?.stopped)result.obs.outputIssue='舞台畫面送不進 Spout2。請在不影響直播時重開導播台，或改用下方的「開啟純舞台視窗」。';
    const {connected,output:publishing,receiving,exists,canReturn}=result.obs;
    const key=[connected,publishing,receiving,exists,canReturn].join('/');
@@ -440,6 +442,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  async function perform(key,value){
    if(poll)await poll;
    if(closing||desk.isDestroyed())throw Error('導播台關閉中。');
+   if(mac&&!['startOutput','openCapture','closeCapture'].includes(key))throw Error('這項操作只適用於 Windows。');
    if(key==='enter'&&outputRequested())checkOutputWindow();
    if(key==='allowVtsChanges'){
      if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
@@ -545,7 +548,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(active){done(false,'busy');return {...state(),error:'請等候目前操作完成。'}}
    notice='';
    try{active=perform(key,value);await active;active=null;done(true);return state()}
-   catch(e){active=null;done(false,reason(e));return {...state(),error:/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(e.message)?e.message:framingText.retry}}
+   catch(e){active=null;done(false,reason(e));return {...state(),error:/^(?:VTS\s+|OBS\s+)?[\p{Script=Han}]/u.test(e.message)?e.message:mac?'Syphon 輸出已停止，請改用純舞台視窗。':framingText.retry}}
    finally{active=null;if(rescan)obs.onProgram()}
  });
  let closing=false,finished=false;

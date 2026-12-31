@@ -10,7 +10,7 @@
    <div class="eyeLayout">
     <div>
      <div class="eyeLine"><strong>角色快照</strong><button id="eyeZoom">看全身</button><button id="eyeRefresh">重新擷取</button></div>
-     <div class="eyeStill"><canvas id="eyePreview" width="800" height="680" tabindex="0" aria-describedby="eyeHint" aria-label="角色快照，拖曳標記或用方向鍵微調"></canvas><span id="eyeEmpty">等待 Spout2 角色畫面</span></div>
+     <div class="eyeStill"><canvas id="eyePreview" width="800" height="680" tabindex="0" aria-describedby="eyeHint" aria-label="角色快照，拖曳標記或用方向鍵微調"></canvas><span id="eyeEmpty">${window.StageLocale?.isMac?'等待 Syphon 角色畫面':'等待 Spout2 角色畫面'}</span></div>
      <p id="eyeHint"></p>
     </div>
     <div>
@@ -92,7 +92,7 @@
    const access=window.StageControls?.getState?.()?.stability;
    el('Connect').textContent=busy?'取消連線':api.connected?'停止追蹤':'啟用追蹤';
    el('Connect').classList.toggle('primary',!api.connected&&!busy);
-   el('Access').textContent=shared?
+   el('Access').textContent=window.StageLocale?.isMac?'只用快照校準時可略過追蹤。':shared?
      (access?.authorized||access?.hasGrant||api.authorized?'與角色穩定共用 VTS 授權。':'首次使用請在 VTS 允許「聲嶼 Live Stage 穩定」。')+
      '如果授權後角色沒有全身入鏡，請退出 VTS 全螢幕，再到「直播連線」按「重新取景」。':
      '此連接埠使用獨立授權。只用快照校準時可略過。';
@@ -122,7 +122,7 @@
    }));
    el('Mesh').value=hits.indexOf(draft.pins[selected]);
    el('Hint').textContent=listen?'請在 VTS 模型上點「'+names[selected]+'」，左右依畫面方向。':
-    !shot?'收到 Spout2 畫面後可直接點選，不需開啟 API。':
+    !shot?(window.StageLocale?.isMac?'收到 Syphon 畫面後可直接點選，不需開啟 API。':'收到 Spout2 畫面後可直接點選，不需開啟 API。'):
     !both()?'請在快照點選畫面上的「'+names[selected]+'」，左右依畫面方向。':
     (suggestion==='low'?'眼位不明顯，請確認。':'')+'拖曳標記或用方向鍵微調，儲存後記住位置。'
  }

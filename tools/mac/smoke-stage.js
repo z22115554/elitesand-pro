@@ -1,0 +1,121 @@
+'use strict';
+// Exercises the real packaged sidecar over its private parent IPC. The debug
+// connection exists only in the CI process, never in the application launcher.
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const os = require('node:os');
+const {once} = require('node:events');
+const {spawn} = require('node:child_process');
+const {setTimeout:delay} = require('node:timers/promises');
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+
+async function main(app, proof) {
+  assert(process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true');
+  fs.mkdirSync(proof, {recursive:true});
+  const addon = require(path.resolve(app,'Contents/Resources/tools/syphon/stage_syphon.node'));
+  const metal = addon.supported();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'es-stage-'));
+  const listener = net.createServer();
+  listener.listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  const port = listener.address().port;
+  await new Promise(ok=>listener.close(ok));
+  const child = spawn(path.resolve(app,'Contents/MacOS/Elitesand Pro'),[
+    '--elitesand-live-stage','--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,
+    '--user-data-dir='+dir, ...(!metal?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]),
+  ],{stdio:['ignore','ignore','inherit','ipc'], env:{...process.env,HOME:dir,ELITESAND_SHELL_USER_DATA_DIR:dir}});
+  const exit = once(child,'exit');
+  const startup = new Promise((resolve,reject) => {
+    child.on('message',msg => {
+      if(msg?.type==='ready') resolve();
+      if(msg?.type==='failed') reject(Error('Stage startup failed: '+msg.code));
+      if(msg?.type==='stage-log' && /error|ready|pgm-start|gone|stall/.test(msg.event))
+        console.log('Live Stage',msg.event,JSON.stringify(msg.data).slice(0,240));
+    });
+    child.once('exit',code=>reject(Error('Stage exited: '+code)));
+  });
+  let browser, page, timer;
+  try {
+    await Promise.race([startup,new Promise((_,fail)=>{ timer=setTimeout(()=>fail(Error('Stage startup timeout')),90000); })]);
+    child.send({type:'preview',visible:true,locale:'zh-TW'});
+    child.send({type:'wait',idle:true});
+    browser = await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:30000});
+    page = browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().startsWith('http://127.0.0.1:17420/index.html'));
+    assert(page,'Packaged stage desk not found');
+    page.setDefaultTimeout(90000);
+    await page.waitForFunction(()=>window.ready && window.StageControls?.getState().native);
+    assert.equal(await page.evaluate(()=>window.StageGpu.platform),'darwin');
+    if(metal){
+      const e = await page.evaluate(async()=> (await window.StageControls.startOutput()).error);
+      assert(!e,e);
+      await page.waitForFunction(()=>window.StageControls.getState().obs.output);
+    } else {
+      console.log('::warning::This runner can test the stage window but has no Metal GPU for Syphon.');
+    }
+    const opened = await page.evaluate(async()=> (await window.StageControls.openCaptureWindow()).obs.captureWindow);
+    assert(opened,'Pure stage window did not open');
+    const result = await page.evaluate(async()=>{
+      const pg=document.getElementById('pg');
+      const canvas=document.createElement('canvas');
+      canvas.width=96;canvas.height=54;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      const frames=[];
+      let maxContrast=0, checks=0;
+      const start=performance.now();
+      while(performance.now()-start<6500 || frames.length<3){
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const t=performance.now();
+        if(t-start>30000)break;
+        frames.push(t);
+        if(t-start>checks*1000){
+          checks++;
+          ctx.drawImage(pg,0,0,96,54);
+          const pixels=ctx.getImageData(0,0,96,54).data;
+          let lo=255,hi=0;
+          for(let i=0;i<pixels.length;i+=4){
+            const y=(pixels[i]+pixels[i+1]+pixels[i+2])/3;
+            hi=Math.max(hi,y);lo=Math.min(lo,y);
+          }
+          maxContrast=Math.max(maxContrast,hi-lo);
+        }
+      }
+      const gaps=frames.slice(1).map((t,i)=>t-frames[i]).sort((a,b)=>a-b);
+      return {width:pg.width,height:pg.height,frames:frames.length,contrast:Math.round(maxContrast),
+        rendererRafFps:+(1000*(frames.length-1)/(frames.at(-1)-frames[0])).toFixed(1),
+        p95Ms:Math.round(gaps[Math.floor(gaps.length*0.95)]),metalOutput:window.StageControls.getState().obs.output};
+    });
+    console.log('Stage renderer (not OBS)',JSON.stringify({metal,...result}));
+    fs.writeFileSync(path.join(proof,'stage.json'),JSON.stringify({metal,...result},null,2));
+    const image=await page.evaluate(()=>{
+      const pg=document.getElementById('pg'),copy=document.createElement('canvas');
+      copy.width=pg.width;copy.height=pg.height;
+      copy.getContext('2d').drawImage(pg,0,0);
+      return copy.toDataURL('image/png').split(',')[1];
+    });
+    fs.writeFileSync(path.join(proof,'stage.png'),Buffer.from(image,'base64'));
+    assert(result.frames>=3 && result.contrast>8,'No visible program image');
+    assert.equal(result.width,1920);
+    assert.equal(result.height,1080);
+    if(metal) assert(result.metalOutput);
+    await page.evaluate(()=>window.StageControls.closeCaptureWindow());
+    console.log('Packaged Live Stage and capture window passed');
+  } finally {
+    clearTimeout(timer);
+    if(page && !page.isClosed()){
+      const session=await page.context().newCDPSession(page).catch(()=>null);
+      if(session) {
+        const shot=await session.send('Page.captureScreenshot',{format:'png'}).catch(()=>null);
+        if(shot)fs.writeFileSync(path.join(proof,'desk.png'),Buffer.from(shot.data,'base64'));
+      }
+    }
+    await browser?.close().catch(()=>{});
+    if(child.connected)child.send({type:'close'},()=>{});
+    const kill=setTimeout(()=>child.kill('SIGKILL'),15000);
+    await exit;
+    clearTimeout(kill);
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+}
+main(process.argv[2],process.argv[3]).catch(e=>{console.error(e);process.exitCode=1});

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// Windows desktop only. Live Stage has no standalone web server in the app.
-// Stage exactly the files read by the two renderer pages and native host.
+// Only the two renderer pages and the host scripts are shared. Native
+// resources are staged separately for each desktop platform.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -55,9 +55,8 @@ function nativeFiles(root) {
   });
 }
 
-function stageLiveStage(root, appStage, toolsStage, sourcemapOut) {
-  const native = nativeFiles(root);
-  const files = new Set(['LICENSES.txt', ...PAGES, ...HOST]);
+function stageLiveStageWeb(root, appStage, sourcemapOut, extraHost = []) {
+  const files = new Set(['LICENSES.txt', ...PAGES, ...HOST, ...extraHost]);
   for (const name of PAGES) {
     for (const key of rendererFiles(fs.readFileSync(path.join(root, 'live-stage', name), 'utf8'))) {
       if (key.startsWith('live-stage/')) files.add(key.substring('live-stage/'.length));
@@ -80,20 +79,26 @@ function stageLiveStage(root, appStage, toolsStage, sourcemapOut) {
   minifyInPlace(scripts, { rootForRelPath: appStage, sourcemapOut });
   const hits = scanForSoundTouchFingerprint(scripts);
   if (hits.length) throw new Error('SoundTouch fingerprint in Live Stage: ' + hits[0].file);
+  return files.size;
+}
+
+function stageLiveStage(root, appStage, toolsStage, sourcemapOut) {
+  const native = nativeFiles(root);
+  const count = stageLiveStageWeb(root, appStage, sourcemapOut);
   for (const {source, relative} of native) {
     const target = path.join(toolsStage, relative);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
   }
-  return files.size;
+  return count;
 }
 
-function verifyLiveStage(files, resources, readAsar) {
+function verifyLiveStageWeb(files, readAsar, extraHost = []) {
   const included = new Set(files);
   function expect(file) {
     if (!included.has(file)) throw new Error('Missing Live Stage dependency in app.asar: ' + file);
   }
-  const expected = new Set(['LICENSES.txt', ...HOST, ...PAGES].map(name => 'live-stage/' + name));
+  const expected = new Set(['LICENSES.txt', ...HOST, ...PAGES, ...extraHost].map(name => 'live-stage/' + name));
   for (const name of PAGES) {
     for (const ref of rendererFiles(readAsar('live-stage/' + name))) expected.add(ref);
   }
@@ -117,6 +122,10 @@ function verifyLiveStage(files, resources, readAsar) {
   if (app < 0 || panel.indexOf('// --- live-stage-ui.js ---') < app) {
     throw new Error('Live Stage app and UI must be bundled in that order.');
   }
+}
+
+function verifyLiveStage(files, resources, readAsar) {
+  verifyLiveStageWeb(files, readAsar);
   const manifest = readAsar('electron/packaged-resource-integrity.generated.js');
   const data = /module\.exports\s*=\s*Object\.freeze\((\{[\s\S]+\})\);/.exec(manifest);
   if (!data) throw new Error('Invalid external resource manifest.');
@@ -144,4 +153,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { stageLiveStage, verifyLiveStage, rendererFiles, nativeFiles };
+module.exports = { stageLiveStage, verifyLiveStage, rendererFiles, nativeFiles, stageLiveStageWeb, verifyLiveStageWeb };

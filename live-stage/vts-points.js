@@ -164,7 +164,7 @@
  let copy;
  async function capture(limit=1536){
    const s=space(),tex=typeof player!=='undefined'&&player?.material?.map;
-   if(!s||!tex)throw Error('等待 Spout2 角色畫面');
+   if(!s||!tex)throw Error(window.StageLocale?.isMac?'等待 Syphon 角色畫面':'等待 Spout2 角色畫面');
    const scale=Math.min(1,Math.min(1280,limit)/s.srcW,Math.min(1536,limit)/s.srcH);
    const w=Math.max(1,Math.round(s.srcW*scale)),h=Math.max(1,Math.round(s.srcH*scale));
    const target=new T.WebGLRenderTarget(w,h,{depthBuffer:false});

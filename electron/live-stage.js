@@ -49,7 +49,8 @@ function readPreview(data, visible) {
 function createLiveStage({ app, platform = process.platform, start = spawn, notify, recover, focusPanel, logsDir, timeout = 25000 }) {
   const sink = logsDir && stageLog.writer(logsDir);
   let instance = null, phase = 'idle', message = '';
-  const state = () => ({ supported: platform === 'win32', active: !!instance, phase, message });
+  const supported = platform === 'win32' || platform === 'darwin';
+  const state = () => ({ supported, active: !!instance, phase, message });
   function publish(next, text = '') {
     phase = next;
     message = text;
@@ -97,7 +98,7 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
     return session.done;
   }
   function open() {
-    if (platform !== 'win32') return publish('error', 'Live Stage 目前僅支援 Windows 桌面版。');
+    if (!supported) return publish('error', 'Live Stage 需使用 Windows 或 macOS 桌面版。');
     if (instance) {
       if (!instance.closing) send(instance, { type: 'focus' });
       return state();
@@ -122,7 +123,7 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       session.finishing = true;
       clearTimeout(session.timer);
       // If the GPU child crashed, its close handler could never run.
-      if (session.ready && recover && session.ownsPlacement) {
+      if (platform === 'win32' && session.ready && recover && session.ownsPlacement) {
         try { await recover(trace); }
         catch { trace?.record('restore-error',{target:'host'}); incident(session, 'stage_restore_failed'); session.reason = 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。'; }
       }

@@ -7423,7 +7423,7 @@ test('Hosted track reload carries only an operator-held FTB through the first ne
     const wc={mainFrame:frame(),send:(chan,packet)=>view.emit(chan,{},packet),reload:()=>{
       if(breakReload)throw Error('synthetic unavailable');n++;navigate({isMainFrame:true,isSameDocument:false});
     }};
-    const native=vm.createContext({ipcMain,process,desk:{webContents:wc,isDestroyed:()=>false},site});
+    const native=vm.createContext({ipcMain,process,mac:false,desk:{webContents:wc,isDestroyed:()=>false},site});
     vm.runInContext("let listening=false,quitting=false,enabled=false,generation=0,pending=0;"+
       part(gpu,'let source,clock,ending,waiting','function reserve()')+part(gpu,'function send(packet){',"ipcMain.on('stage-preview'")+
       (gpu.includes("ipcMain.handle('stage-track-reload-black'")?part(gpu,"ipcMain.handle('stage-track-reload-black'",'function closeStage(){'):'')+
@@ -7764,7 +7764,7 @@ test('A VTS GPU frame at a new resolution needs a matching measured grid before 
     vm.runInNewContext(read('live-stage/performer.js'),ctx);
     const source=ui.PerformerSource;
     source.initDefaultFromPlayer();source.connectSpout();await Promise.resolve();
-    const pump={matched:true,metrics:{attempts:0,busy:0,reads:0,skips:0,rxMs:0,sent:0,cancelled:0,released:0},pending:0,enabled:true,quitting:false,generation:1,
+    const pump={mac:false,matched:true,metrics:{attempts:0,busy:0,reads:0,skips:0,rxMs:0,sent:0,cancelled:0,released:0},pending:0,enabled:true,quitting:false,generation:1,
       desk:{isDestroyed:()=>false,webContents:{mainFrame:{}}},performance:perf,rx:{frame:()=>items.shift(),release:id=>frees.push(id)},
       maxReadMs:0,maxTransferMs:0,rxStall:false,lastRx:0,inputW:0,inputH:0,report:noop,failure:(_,event)=>failures.push(event),
       sharedTexture:{importSharedTexture({textureInfo,allReferencesReleased}){

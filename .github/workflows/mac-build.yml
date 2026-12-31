@@ -44,12 +44,28 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: macOS unit tests
-        run: node --test tests/macos-support.test.js tests/mac-beta-diagnostics.test.js tests/mac-ai-separation.test.js tests/mac-precise-sync.test.js
+        run: node --test tests/macos-support.test.js tests/mac-beta-diagnostics.test.js tests/mac-ai-separation.test.js tests/mac-precise-sync.test.js tools/mac/package-stage.test.js tests/mac-syphon.test.js
       - name: Build, verify and boot-check the app
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ELITESAND_BUILD_LABEL: beta.${{ github.run_number }}
         run: node tools/build-mac.js --arch ${{ matrix.arch }}
+      - name: Verify packaged Live Stage and Syphon output
+        timeout-minutes: 6
+        run: |
+          APP=$(ls -d dist/releases/v*/mac-${{ matrix.arch }}/builder/*/"Elitesand Pro.app" | head -1)
+          node tools/mac/smoke-stage.js "$APP" "${{ runner.temp }}/stage-proof"
+      - name: Upload isolated stage screenshots and timing
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: stage-mac-${{ matrix.arch }}-beta.${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/stage-proof/desk.png
+            ${{ runner.temp }}/stage-proof/stage.png
+            ${{ runner.temp }}/stage-proof/stage.json
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Runtime smoke (bundled yt-dlp/node, in-app FFmpeg download, transcode)
         run: |
           APP=$(ls -d dist/releases/v*/mac-${{ matrix.arch }}/builder/*/"Elitesand Pro.app" | head -1)
@@ -110,6 +126,7 @@ jobs:
         timeout-minutes: 8
         run: |
           npx --no-install playwright install --only-shell chromium
+          node --test tests/mac-syphon-ui.test.js
           APP=$(ls -d dist/releases/v*/mac-${{ matrix.arch }}/builder/*/"Elitesand Pro.app" | head -1)
           node tools/mac/smoke-panel.js "$APP" "${{ runner.temp }}/panel-proof"
       - name: Upload browser-only screenshots and silent video

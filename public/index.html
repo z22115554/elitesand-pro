@@ -1519,6 +1519,15 @@
                 <label for="spout-back-sender-name" data-i18n="spout.backSenderName">後景 Sender</label>
                 <input id="spout-back-sender-name" class="input" type="text" maxlength="64" autocomplete="off">
               </div>
+              <div class="switch-row spout-back-row" id="syphon-setlist-row" hidden>
+                <label class="label" for="syphon-setlist-enabled" data-i18n="syphon.setlist">同時輸出歌單</label>
+                <label class="switch"><input id="syphon-setlist-enabled" type="checkbox" aria-controls="syphon-setlist-grid"><span class="track"></span></label>
+              </div>
+              <div class="spout-output-grid" id="syphon-setlist-grid" hidden>
+                <label for="syphon-setlist-sender-name" data-i18n="syphon.setlistSender">歌單 Sender</label>
+                <input id="syphon-setlist-sender-name" class="input" type="text" maxlength="64" autocomplete="off">
+              </div>
+              <p id="syphon-setlist-status" class="field-hint m-0" role="status" hidden></p>
               <p id="spout-output-message" class="field-hint m-0" aria-live="polite">預設不會自動啟動；開始後在 Shoost 的 Spout 捕捉選擇 Sender 名稱。</p>
               <p id="spout-output-metrics" class="field-hint m-0 spout-output-metrics" aria-live="polite" hidden></p>
               <label class="spout-gpu-field" data-new-feature="spout-gpu">

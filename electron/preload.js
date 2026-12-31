@@ -15,7 +15,8 @@ if (typeof process !== 'undefined' && process.isMainFrame) {
 // Keep Electron-specific access deliberately tiny. The control panel retains
 // its existing localhost HTTP and Socket.io boundary, including PIN.
 contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
-  liveStageSupported: typeof process !== 'undefined' && process.platform === 'win32' && process.isMainFrame,
+  platform: typeof process !== 'undefined' ? process.platform : '',
+  liveStageSupported: typeof process !== 'undefined' && ['win32', 'darwin'].includes(process.platform) && process.isMainFrame,
   liveStage(action) {
     if (action !== 'state' && (!['open', 'close'].includes(action) || !globalThis.navigator?.userActivation?.isActive)) {
       return Promise.resolve(null);

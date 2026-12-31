@@ -50,6 +50,7 @@ function createSpoutDisplayOutput({
   // Test-only hooks let the CP06 visual matrix drive this exact shared
   // /display bridge. Production callers use the defaults and never receive
   // a second renderer or an alternate URL.
+  syphon = false,
   displayPath = '/display?output=spout',
   onWindowCreated = null,
   onFrame = null,
@@ -77,6 +78,7 @@ function createSpoutDisplayOutput({
   let stopPromise = null;
   let generation = 0;
   let pendingTextures = [];
+  let adjustedForRetina = false;
   let releaseTimer = null;
   let lastNativeSent = null;
   let lastNativeProgressAt = 0;
@@ -157,6 +159,16 @@ function createSpoutDisplayOutput({
           throw createError('INVALID_SHARED_TEXTURE', 'Electron did not provide shared-texture dimensions.');
         }
         if (codedSize.width !== options.width || codedSize.height !== options.height) {
+          // macOS may report physical pixels for a DIP-sized offscreen window.
+          // Keep the requested physical resolution and the original CSS layout.
+          if (syphon && codedSize.width === options.width * 2 && codedSize.height === options.height * 2) {
+            if (!adjustedForRetina) {
+              adjustedForRetina = true;
+              owner.webContents.setZoomFactor(0.5);
+              owner.setContentSize(options.width / 2, options.height / 2);
+            }
+            return;
+          }
           throw createError('SPOUT_TEXTURE_SIZE_MISMATCH', `Expected ${options.width}x${options.height}, received ${codedSize.width}x${codedSize.height}.`);
         }
         addon.create({ ...options, adapterPreference: nativeAdapterPreference });
@@ -215,6 +227,7 @@ function createSpoutDisplayOutput({
     if (startPromise) return startPromise;
     if (state === 'running' || state === 'starting') return status();
     const currentGeneration = ++generation;
+    adjustedForRetina = false;
     state = 'starting';
     lastError = null;
     lastNativeSent = null;
@@ -233,6 +246,8 @@ function createSpoutDisplayOutput({
           transparent: true,
           backgroundColor: '#00000000',
           webPreferences: {
+            // Never propagate a Retina zoom correction to the control panel.
+            ...(syphon ? {partition:'syphon-output'} : {}),
             offscreen: { useSharedTexture: true },
             contextIsolation: true,
             nodeIntegration: false,
@@ -243,7 +258,7 @@ function createSpoutDisplayOutput({
         window = nextWindow;
         onWindowCreated?.(nextWindow);
         // A hidden native window can otherwise be clamped to the work area on Windows.
-        nextWindow.setPosition?.(0, -40);
+        if (!syphon) nextWindow.setPosition?.(0, -40);
         nextWindow.setContentSize?.(options.width, options.height);
         nextWindow.webContents.setFrameRate?.(options.fps);
         nextWindow.webContents.on('paint', event => handlePaint(event, nextWindow, currentGeneration));

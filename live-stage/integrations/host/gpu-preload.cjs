@@ -60,6 +60,7 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
     });
     let inheritedBlack=false;
     contextBridge.exposeInMainWorld('StageGpu',{
+      platform:typeof process==='undefined'?'':process.platform,
       // The private desktop document allows only same-origin child frames.
       externalKeyPages:false,
       eyeOpen(){

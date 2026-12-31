@@ -361,7 +361,7 @@
     if (window.StageHost?.active) {
       obsBtn.id = 'stageQuickVts';
       obsBtn.textContent = '連接 VTS';
-      obsBtn.title = '切回 VTube Studio 的 Spout2 輸入，查看連線狀態';
+      obsBtn.title = window.StageLocale?.isMac ? '切回 VTube Studio 的 Syphon 輸入，查看連線狀態' : '切回 VTube Studio 的 Spout2 輸入，查看連線狀態';
       obsBtn.onclick = () => {
         if (window.PerformerSource?.getState().mode !== 'spout') window.connectTrialInput?.();
         byId('liveSettings').click();

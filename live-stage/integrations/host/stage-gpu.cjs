@@ -13,8 +13,9 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // A shared texture opens only on the graphics adapter that made it. Chromium has
 // to pick one before it starts, so look at VTS now if it is already running.
+const mac=process.platform==='darwin';
 let rx=null,gpuPlan={auto:true,followed:false,switch:null};
-try{
+if(!mac)try{
  const {stagePlan}=require('../../../electron/gpu-preference');
  let applied={},vts=null;
  try{applied=JSON.parse(process.env.ELITESAND_APPLIED_GPU||'{}')||{}}catch{}
@@ -72,7 +73,7 @@ function observe(win,target){
 }
 app.on('child-process-gone',(_,info)=>{
  // Chromium may come back on another adapter.
- if(info.type==='GPU'){matched=false;matchTries=0;matchAt=0}
+ if(info.type==='GPU'){matched=mac;matchTries=0;matchAt=0}
  if(info.type==='GPU')report('gpu-error',{target:'gpu',reason:info.reason,code:info.exitCode});
 });
 let gate,quality,initialOwner,listening=false;
@@ -170,7 +171,7 @@ process.on('message',msg=>{
  }
  send(msg);
 });
-let outputRequested=false,outputGone=false;
+let outputRequested=false,outputGone=false,retinaAdjusted=false;
 let desk,screenWin,captureWin=null,sender,enabled=false,active=false,quitting=false,timer,sendTimer;
 let generation=0;
 let metrics={cancelled:0,attempts:0,busy:0,reads:0,skips:0,sent:0,released:0,errors:0,osr:0,pgm:0,rxMs:0},pending=0;
@@ -202,7 +203,7 @@ function watch(){
 }
 // Which adapter Chromium really uses is known only from its own texture. The
 // receiver and the sender then open on that one, whatever was asked for above.
-let matched=false,matchBy=0,matchAt=0,matchTries=0;
+let matched=mac,matchBy=0,matchAt=0,matchTries=0;
 function match(handle){
  const now=performance.now();
  // Trying every adapter is slow, and paints arrive 60 times a second.
@@ -258,8 +259,8 @@ function pump(){
   if(grid)hostControls?.sampleFrame(item);
   if(height>=7680)hostControls?.watchEdges(item);
   tex=sharedTexture.importSharedTexture({
-    textureInfo:{pixelFormat:'rgba',codedSize:{width,height},visibleRect:{x:0,y:0,width,height},
-     timestamp:Math.round(t*1000),handle:{ntHandle}},
+    textureInfo:{pixelFormat:mac?item.pixelFormat:'rgba',codedSize:{width,height},visibleRect:{x:0,y:0,width,height},
+     timestamp:Math.round(t*1000),handle:mac?{ioSurface:item.ioSurface}:{ntHandle}},
     allReferencesReleased:()=>{rx.release(seq);metrics.released++}
   });
   const epoch=generation;
@@ -299,13 +300,21 @@ function releaseFrames(force=false){
 }
 function paint(event){
  const texture=event.texture;
- if(!matched&&!quitting&&texture)match(texture.textureInfo.handle.ntHandle);
+ if(!mac&&!matched&&!quitting&&texture)match(texture.textureInfo.handle.ntHandle);
  if(quitting||!outputRequested){texture?.release();return}
  if(!texture){report('pgm-error',{reason:'no-texture'});metrics.empty=(metrics.empty||0)+1;return;}
  metrics.osr++;
  let hold=false;
  try{
    const info=texture.textureInfo,{width,height}=info.codedSize;
+   if(mac&&width===3840&&height===2160){
+     if(!retinaAdjusted){
+       retinaAdjusted=true;
+       screenWin.webContents.setZoomFactor(0.5);
+       screenWin.setContentSize(960,540);
+     }
+     return;
+   }
    if(width!==1920||height!==1080){report('pgm-error',{reason:'size',width,height});return}
    if(!active){
      sender=rx;
@@ -313,7 +322,7 @@ function paint(event){
      sendTimer=setInterval(()=>releaseFrames(),4);
    }
    releaseFrames();
-   const id=sender.sendPGM(info.handle.ntHandle);
+   const id=sender.sendPGM(mac?info.handle.ioSurface:info.handle.ntHandle);
    if(id){
      metrics.pgm++;
      if(metrics.pgm===1&&sender.observeOBSClock)hostControls?.enableClock(sender.observeOBSClock);
@@ -332,7 +341,7 @@ function dispose(){
  hostControls?.role?.stop();
 
  clearTimeout(timer);clearInterval(sendTimer);clearInterval(watchTimer);
- if(quality&&quality.owned()&&initialOwner!==quality.ownerTime()){
+ if(!mac&&quality&&quality.owned()&&initialOwner!==quality.ownerTime()){
    report('restore-start',{target:'vts'});
    try{quality.restore();report('restore-ready',{target:'vts'})}catch{
      report('restore-error',{target:'vts'});
@@ -341,6 +350,8 @@ function dispose(){
  }
  if(gate?.listening)gate.close();
  sample(true);
+ if(mac)rx?.closeInput();
+ if(mac&&!active)rx?.closePGM();
  if(active){
    try{sender.closePGM();releaseFrames(true)}catch(e){failure(e,'pgm-error','closed')}
  }
@@ -355,7 +366,7 @@ app.whenReady().then(async()=>{
  initialOwner=quality.ownerTime();
  // Leave previous unresolved placements for the explicit restore control.
  report('gpu-ready',{ready:!!sharedTexture});
- rx||=require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));
+ rx||=mac?require('./syphon.cjs').createMacStage():require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));
  const deskSession=session.defaultSession;
  local.install(deskSession,app.isPackaged);
  deskSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
@@ -364,7 +375,7 @@ app.whenReady().then(async()=>{
  if(!process.connected)return desk.close();
  observe(desk,'desk');
  const controls=hostControls=require('./control-main.cjs')({ipcMain,desk,site,app,safeStorage,report,
-   startOutput(){if(!outputRequested){outputRequested=true;linkOutput()}},
+   startOutput(){if(!outputRequested){if(mac)rx.startPGM();outputRequested=true;linkOutput()}},
    outputRequested:()=>outputRequested,outputGone:()=>outputGone,
    output:()=>active&&!quitting?sender.getStatus():null,
    inputIssue:()=>inputIssue,
@@ -372,7 +383,7 @@ app.whenReady().then(async()=>{
    captureOpen:()=>!!(captureWin&&!captureWin.isDestroyed())});
  ipcMain.on('stage-gpu-enable',(e,yes)=>{
    if(e.sender!==desk.webContents || e.senderFrame!==desk.webContents.mainFrame)return;
-   enabled=yes===true;report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
+   enabled=yes===true;if(mac&&!enabled)rx.closeInput();report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
    matchBy=due+3000;
  });
  desk.webContents.on('did-start-navigation',e=>{
@@ -380,6 +391,7 @@ app.whenReady().then(async()=>{
    // The old renderer cannot accept new textures while the document reloads.
    // In-flight promises still own their slots until Electron releases them.
    deskVersion=null;enabled=false;listening=false;generation++;pending=0;
+   if(mac)rx.closeInput();
  });
  desk.webContents.on('render-process-gone',()=>app.quit());
  desk.webContents.on('will-navigate',(e,url)=>{
@@ -391,9 +403,15 @@ app.whenReady().then(async()=>{
  });
  require('./monitor-windows.cjs').install(desk,site,path.join(__dirname,'../../../assets/elitesand-pro.ico'),report);
  {
+   const outputSession=mac?session.fromPartition('syphon-program'):deskSession;
+   if(mac){
+     local.install(outputSession,app.isPackaged);
+     outputSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
+   }
    const child=screenWin=new BrowserWindow({show:false,frame:false,transparent:true,useContentSize:true,enableLargerThanScreen:true,width:1920,height:1080,
-    webPreferences:{session:deskSession,preload:path.join(__dirname,'gpu-preload.cjs'),offscreen:{useSharedTexture:true},contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
-   child.setPosition(0,-40);child.setContentSize(1920,1080);child.webContents.setFrameRate(120);
+    webPreferences:{session:outputSession,preload:path.join(__dirname,'gpu-preload.cjs'),offscreen:{useSharedTexture:true},contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
+   if(!mac)child.setPosition(0,-40);
+   child.setContentSize(1920,1080);child.webContents.setFrameRate(120);
    child.webContents.on('paint',paint);
    child.webContents.startPainting();
    child.webContents.setWindowOpenHandler(()=>({action:'deny'}));

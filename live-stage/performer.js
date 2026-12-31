@@ -1065,7 +1065,7 @@
       spoutFpsTimer = performance.now();
       if (typeof invalidate === 'function') invalidate();
     }
-    standby('connecting','Spout2 連線中');
+    standby('connecting',window.StageLocale?.isMac?'Syphon 連線中':'Spout2 連線中');
     state.spoutUrl = addr.href;
     function open() {
       if (token !== generation) return;
@@ -1157,7 +1157,7 @@
           const labelKey = sender + '|' + alphaStatus + '|' + (clipped ? 1 : 0);
           if (lastLabelKey !== labelKey) {
             lastLabelKey = labelKey;
-            state.label = (sender || 'Spout2') + (alphaStatus === 'opaque' ? ' · 無透明背景' : clipped ? ' · 下緣裁切' : ' · 已收到角色');
+            state.label = (window.StageLocale?.isMac ? 'Syphon' : sender || 'Spout2') + (alphaStatus === 'opaque' ? ' · 無透明背景' : clipped ? ' · 下緣裁切' : ' · 已收到角色');
           }
           spoutStatus = 'live';
           received++;

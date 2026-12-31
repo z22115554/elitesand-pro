@@ -115,7 +115,7 @@ const stageOutput=(()=>{
    reason=why;waiting=false;
    if(!player)return;
    if(awaitActor)actorHint=setTimeout(()=>{
-     if(awaitActor)notice('舞台已重建，正在等候 VTS 角色。請確認 Spout2 連線。')
+     if(awaitActor)notice(window.StageLocale?.isMac?'舞台已重建，正在等候 VTS 角色。請確認 Syphon 連線。':'舞台已重建，正在等候 VTS 角色。請確認 Spout2 連線。')
    },2500);
    arrange();invalidate()
  }

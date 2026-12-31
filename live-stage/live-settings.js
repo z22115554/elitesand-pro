@@ -6,6 +6,12 @@
  const open=by('liveSettings'),panel=by('livePanel'),chat=by('talkCamera');
  if(document.body.dataset.obs==='1'){open.hidden=chat.hidden=true;return}
  const bridge=()=>window.StageControls;
+ const mac=window.StageLocale?.isMac;
+ if(mac){
+   // Scene automation and frame locking refer to the Windows Spout source.
+   by('obsControlTitle').closest('section').hidden=true;
+   by('obsClock').hidden=true;
+ }
  const password=by('obsPassword'),port=by('obsPort');
  const target=by('obsTarget'),addScene=by('obsAdd');
  let selectedId=null;
@@ -13,6 +19,11 @@
    const el=by(id),text=String(value??'');
    if(window.StageLocale)return window.StageLocale.write(el,text);
    if(el.textContent!==text)el.textContent=text
+ };
+ const syphonIssues={
+   none:'找不到 Syphon 角色來源。請用 NDISyphon 將 VTS 透明畫面轉成 Syphon，名稱需含 VTube Studio 或 VTS。',
+   blocked:'無法讀取 Syphon 畫面。請確認來源仍在輸出。',
+   quiet:'已連上 Syphon，正在等待角色畫面。'
  };
  const inputIssues={
    none:'找不到 VTS 的 Spout2。請在 VTS 的設定裡開啟 Spout2 和透明背景，不用另外開啟 Spout2 程式。',
@@ -111,41 +122,45 @@
    by('liveNative').hidden=!native;by('liveWeb').hidden=!!native;
    put('liveError',localError||error||'');by('liveError').hidden=!localError&&!error;
    // The host owns both preferences. Do not request VTS access on open.
-   const managed=native&&state.consent?.vts===true;
+   const managed=!mac&&native&&state.consent?.vts===true;
    const joined=window.PerformerSource?.getState?.().mode==='spout';
    by('trialLink').disabled=!!pending||!window.ready||!window.PerformerSource;
    const granted=state.stability?.hasGrant||state.stability?.authorized;
    put('trialLink',joined?'中斷 VTS':granted?'接回 VTS 畫面':'連接 VTS');
    by('trialLink').classList.toggle('primary',!joined);
-   put('trialInputHelp',joined?(vts.ready?'已透過 Spout2 接收角色畫面。':'正在等待 Spout2。'):
+   put('trialInputHelp',mac?(joined?(vts.ready?'已透過 Syphon 接收角色畫面。':'正在等待 Syphon。'):
+     '將 VTS 的 NDI 透明畫面透過 NDISyphon 送入。'):joined?(vts.ready?'已透過 Spout2 接收角色畫面。':'正在等待 Spout2。'):
      granted?'已保留 VTS 外掛授權。接回畫面不會調整視窗。':'只接收 Spout2 畫面，不會調整 VTS 視窗。');
    by('vtsRememberRow').hidden=!window.StageHost?.active||!joined&&!remembersInput();
    by('vtsRemember').checked=remembersInput();
    by('trialSend').hidden=sending;
    lock('trialSend','startOutput',starting||sending);
    put('trialSend',issue?'輸出已中斷':starting?'正在啟動…':'開始輸出舞台');
-   put('obsOutputHelp',issue||(sending?'在 OBS 新增「Spout2 擷取」，選擇 Elitesand Live Stage PGM，並確認預覽。':
+   put('obsOutputHelp',issue||(mac?(sending&&obs.receiving?'已有接收端。請在 OBS 預覽確認畫面。':
+     '在 OBS 新增「Syphon Client」，選擇 Elitesand Live Stage。'):
+     sending?'在 OBS 新增「Spout2 擷取」，選擇 Elitesand Live Stage PGM，並確認預覽。':
      starting?'正在等候舞台畫面。若持續無畫面，請確認導播台預覽能正常顯示。':
      '透過 Spout2 將舞台送到 OBS。'+(obs.connected?'目前只連上場景控制。':'只傳畫面可略過下方場景控制。')));
    const captureOn=!!obs.captureWindow;
    if(by('captureWindowBtn')){
      lock('captureWindowBtn',captureOn?'closeCaptureWindow':'openCaptureWindow');
      put('captureWindowBtn',captureOn?'關閉純舞台視窗':'開啟純舞台視窗');
-     put('captureOutputHelp',captureOn?'純舞台視窗已開啟。在 OBS 新增「視窗擷取」選擇「聲嶼 Live Stage · 純舞台輸出」（請勿最小化）。':
+     put('captureOutputHelp',mac?'也可在 OBS 用 macOS 螢幕擷取選擇純舞台視窗。':
+       captureOn?'純舞台視窗已開啟。在 OBS 新增「視窗擷取」選擇「聲嶼 Live Stage · 純舞台輸出」（請勿最小化）。':
        '免裝 Spout2 外掛：開一個純淨視窗，在 OBS 用「視窗擷取」直接抓。');
    }
-   const recover=!managed&&!!vts.canRestore;
+   const recover=!mac&&!managed&&!!vts.canRestore;
    const canDiscard=recover&&!!vts.canDiscard;
    const stability=managed&&state.stability;
-   by('vtsAccess').hidden=!joined&&!managed&&!recover;
-   by('vtsAccessHint').hidden=!managed&&!recover&&!vts.ready;
-   by('vtsManage').hidden=!!managed||recover||!vts.ready;
+   by('vtsAccess').hidden=mac||!joined&&!managed&&!recover;
+   by('vtsAccessHint').hidden=mac||!managed&&!recover&&!vts.ready;
+   by('vtsManage').hidden=mac||!!managed||recover||!vts.ready;
    by('vtsRecover').hidden=!recover||canDiscard;
    if(by('vtsDiscard')){
      by('vtsDiscard').hidden=!canDiscard;
      lock('vtsDiscard','discardRecovery',!canDiscard);
    }
-   const canPickQuality=managed||(joined&&!recover&&vts.ready);
+   const canPickQuality=!mac&&(managed||(joined&&!recover&&vts.ready));
    by('vtsQualityRow').hidden=!canPickQuality;
    by('vtsAutoRow').hidden=!managed;
    by('vtsRestore').hidden=!managed;
@@ -158,7 +173,9 @@
       '要調整 VTS 視窗或角色大小，請按「設定畫質與取景」。');
    const opaque=vts.ready&&window.PerformerSource?.getState()?.alphaStatus==='opaque';
    by('vtsInputHint').hidden=!native||!joined||!!vts.ready&&!opaque&&vts.inputIssue!=='followed';
-   put('vtsInputHint',opaque?'收到的畫面沒有透明背景，請在 VTS 開啟透明輸出。':inputIssues[vts.inputIssue]||'在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。');
+   put('vtsInputHint',opaque?'收到的畫面沒有透明背景，請在 VTS 開啟透明輸出。':
+     mac?syphonIssues[vts.inputIssue]||syphonIssues.none:
+     inputIssues[vts.inputIssue]||'在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。');
    by('vtsAuthorization').hidden=!stability?.enabled;
    by('vtsFraming').hidden=!managed||!framing;
    by('vtsFitHint').hidden=true;
@@ -199,8 +216,8 @@
    }
    if(!native){
      const local=location.origin==='http://127.0.0.1:17420';
-     by('launchGpu').hidden=!local;
-     put('liveWebHint',!local?'請開啟 integrations/spout/聲嶼 Live Stage.exe，再從 GPU 導播台調整角色畫質與 OBS 場景。':bridge()?.launchGpu?'開啟 GPU 導播台後，可調整 VTube Studio 畫質、連接 OBS 並切換場景。':'找不到本機直播服務，請確認導播台版本並重新載入。');
+     by('launchGpu').hidden=mac||!local;
+     put('liveWebHint',mac?'請從聲嶼桌面版啟動導播台。':!local?'請開啟 integrations/spout/聲嶼 Live Stage.exe，再從 GPU 導播台調整角色畫質與 OBS 場景。':bridge()?.launchGpu?'開啟 GPU 導播台後，可調整 VTube Studio 畫質、連接 OBS 並切換場景。':'找不到本機直播服務，請確認導播台版本並重新載入。');
      lock('launchGpu','launchGpu');
      password.value='';
      return
@@ -213,7 +230,8 @@
    lock('vtsQuality',managed?'setQuality':'setPreferredQuality',!canPickQuality);lock('vtsAuto','setAuto',!managed);lock('vtsRestore','restoreWindow',!managed||!vts.canRestore);
    const online=!!obs.connected;
    signal('obsConnected',online,'已連接','未連接');
-   signal('obsOutput',sending,'Spout2 傳送中',issue?'輸出已中斷':starting?'啟動中':'尚未輸出');
+   signal('obsOutput',sending,mac?'Syphon 傳送中':'Spout2 傳送中',issue?'輸出已中斷':starting?'啟動中':'尚未輸出');
+   if(mac)return;
    const timing=obs.clockRate===59940?'自動同步 · 59.94 FPS':obs.clockRate===60000?'自動同步 · 60 FPS':'腳本同步';
    signal('obsReceiving',obs.output&&obs.receiving,timing,obs.output?'獨立計時':'待輸出');
    by('obsConnect').classList.toggle('primary',sending);
@@ -245,7 +263,9 @@
    const stage=obs.stage||'聲嶼 Live Stage';
    if(method==='launchGpu'||method==='connectObs'||method==='disconnectObs'||method==='openCaptureWindow'||method==='closeCaptureWindow'||method==='setPreferredQuality')return null;
    if(!state.native)return false;
-   if(method==='startOutput')return !obs.outputRequested&&['開始輸出舞台？','這次開啟導播台期間，Spout2 會持續傳送舞台畫面。正在使用此來源的 OBS 場景可能立即顯示畫面。','開始輸出'];
+   if(method==='startOutput')return !obs.outputRequested&&['開始輸出舞台？',mac?
+     'Syphon 會持續傳送舞台畫面，直到關閉導播台。使用此來源的 OBS 場景可能立即顯示畫面。':
+     '這次開啟導播台期間，Spout2 會持續傳送舞台畫面。正在使用此來源的 OBS 場景可能立即顯示畫面。','開始輸出'];
    if(method==='dropVts')return window.PerformerSource?.getState?.().mode==='spout'&&['中斷 VTS？','舞台將改用示範角色，並取消下次自動接收。若正在輸出，觀眾也會看到變化。','中斷 VTS'];
    if(method==='allowVtsChanges'){
      if(state.consent?.vts!==false||vts.canRestore)return false;
@@ -439,7 +459,7 @@
    const {native,busy,away,error,obs={}}=next,back=!!obs.canReturn;
    const alone=!!obs.parked&&!obs.connected;
    const usable=alone||!!obs.connected&&(back||obs.canEnter&&(obs.output||obs.parked));
-   home.hidden=!native||!usable&&!(busy&&away!=='off');
+   home.hidden=mac||!native||!usable&&!(busy&&away!=='off');
    home.disabled=!!busy||!usable;
    home.dataset.action=back?'returnScene':'enterStage';
    put('homeScene',busy&&away!=='off'?'切場中…':alone?'角色回到舞台':back?'回到「'+obs.previous+'」':'切到舞台');

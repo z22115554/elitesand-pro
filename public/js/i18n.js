@@ -273,6 +273,12 @@
     'app.displayTitle': ['聲嶼 Elitesand Pro 歌詞顯示', 'Elitesand Pro Lyrics Display', 'Elitesand Pro 歌詞表示', 'Elitesand Pro 가사 화면', '聲嶼 Elitesand Pro 歌词显示'],
     'app.setlistTitle': ['聲嶼 Elitesand Pro 歌單', 'Elitesand Pro Setlist', 'Elitesand Pro セットリスト', 'Elitesand Pro 세트리스트', '聲嶼 Elitesand Pro 歌单'],
     'app.prompterTitle': ['聲嶼 Elitesand Pro 跟唱視圖', 'Elitesand Pro Sing-Along View', 'Elitesand Pro 歌唱ビュー', 'Elitesand Pro 따라 부르기 화면', '聲嶼 Elitesand Pro 跟唱视图'],
+    'syphon.setlist': ['同時輸出歌單', 'Also send the setlist', 'セットリストも出力', '세트리스트도 출력', '同时输出歌单'],
+    'syphon.setlistSender': ['歌單 Sender', 'Setlist sender', 'リスト名', '목록 Sender', '歌单 Sender'],
+    'syphon.setlistActive': ['歌單輸出中 · {name}', 'Setlist live · {name}', 'セットリスト出力中 · {name}', '목록 출력 중 · {name}', '歌单输出中 · {name}'],
+    'syphon.setlistError': ['無法輸出歌單。{message}', 'Setlist output failed. {message}', 'セットリストを出力できません。{message}', '목록을 출력할 수 없습니다. {message}', '无法输出歌单。{message}'],
+    'syphon.partial': ['部分輸出中', 'Partial output', '一部出力中', '일부 출력 중', '部分输出中'],
+    'syphon.partialHint': ['歌詞前景已停止。按「停止輸出」可關閉其餘來源。', 'Lyrics stopped. Use Stop output to close the remaining sources.', '歌詞が停止しました。「出力を停止」で残りのソースを終了できます。', '가사 출력이 멈췄습니다. 출력 중지로 나머지 소스를 닫으세요.', '歌词前景已停止。按「停止输出」可关闭其余来源。'],
     'spout.eyebrow': ['外部透明輸出', 'External transparent output', '外部透過出力', '외부 투명 출력', '外部透明输出'],
     'spout.title': ['Spout 透明歌詞輸出', 'Spout transparent lyrics output', 'Spout 透過歌詞出力', 'Spout 투명 가사 출력', 'Spout 透明歌词输出'],
     'spout.description': ['讓 Shoost 或其他 Spout 接收軟體取得含 Alpha 的歌詞畫面，不需要色度鍵。', 'Send lyrics with alpha to Shoost or another Spout receiver without chroma key.', 'Shoost などの Spout 受信ソフトへ、クロマキーなしで Alpha 付き歌詞を送ります。', 'Shoost 등 Spout 수신 프로그램에 크로마 키 없이 알파가 포함된 가사를 보냅니다.', '让 Shoost 或其他 Spout 接收软件获取带 Alpha 的歌词画面，无需色度键。'],
@@ -5917,6 +5923,46 @@
     'bgFit.fill': ["拉伸鋪滿","Stretch to fill","引き伸ばして全面","늘려서 채우기","拉伸铺满"]
   };
 
+  // Keep control IDs and saved settings common to both desktop builds. The
+  // host identifies the available transport before the first translation.
+  if (root?.ElitesandShell?.platform === 'darwin') Object.assign(ROWS, {
+    'spout.fpsHint': ['這些尺寸和幀率會套用到歌詞、後景與歌單。','Lyrics, background and setlist share this size and frame rate.','歌詞、背景、セットリストは同じサイズとフレームレートで出力されます。','가사, 배경, 세트리스트에 같은 크기와 프레임 속도를 사용합니다.','这些尺寸和帧率会应用到歌词、背景与歌单。'],
+    'spout.title': ['Syphon 透明輸出','Syphon transparent output','Syphon 透過出力','Syphon 투명 출력','Syphon 透明输出'],
+    'spout.description': ['以獨立的透明來源傳送歌詞、後景或歌單。','Send lyrics, back layer and setlist as separate transparent sources.','歌詞、背景、セットリストを別々の透過ソースで送信します。','가사, 배경, 세트리스트를 별도 투명 소스로 보냅니다.','以独立的透明来源发送歌词、背景或歌单。'],
+    'spout.idleHint': ['開始後，在 OBS 新增「Syphon Client」，選擇同名來源。','After starting, add a Syphon Client in OBS and select the matching sender.','出力後、OBS で「Syphon Client」を追加し、同名のソースを選びます。','시작 후 OBS에서 Syphon Client를 추가하고 같은 이름을 선택하세요.','开始后，在 OBS 添加「Syphon Client」，选择同名来源。'],
+    'spout.runningPerfHint': ['歌詞 · {name} · {fps} FPS','Lyrics · {name} · {fps} FPS','歌詞 · {name} · {fps} FPS','가사 · {name} · {fps} FPS','歌词 · {name} · {fps} FPS'],
+    'spout.runningBackHint': ['歌詞 · {name} · {fps} FPS。將「{back}」放在角色下方。','Lyrics · {name} · {fps} FPS. Place “{back}” below your avatar.','歌詞 · {name} · {fps} FPS。「{back}」をアバターの下に置きます。','가사 · {name} · {fps} FPS. {back}을 아바타 아래에 두세요.','歌词 · {name} · {fps} FPS。将「{back}」放在角色下方。'],
+    'spout.metrics': ['歌詞送出 {sent}／收到 {received}，丟棄 {dropped}。','Lyrics sent {sent} of {received}, dropped {dropped}.','歌詞の送信 {sent}／受信 {received}、ドロップ {dropped}。','가사 송신 {sent} / 수신 {received}, 누락 {dropped}.','歌词发送 {sent}／收到 {received}，丢弃 {dropped}。'],
+    'spout.playNote': ['目前未播放，歌詞來源會顯示透明。','Lyrics are transparent while idle.','未再生時は歌詞が透明です。','재생 전에는 가사가 투명합니다.','当前未播放，歌词来源会显示透明。'],
+    'spout.errorDetail': ['無法啟動 Syphon 輸出。{message}','Syphon output failed. {message}','Syphon を開始できません。{message}','Syphon 출력을 시작할 수 없습니다. {message}','无法启动 Syphon 输出。{message}'],
+    'help2.map.overlays': ['設定歌詞和歌單樣式。Syphon 輸出在歌詞預覽下方。','Style lyrics and setlist. Syphon output is below the lyrics preview.','歌詞とセットリストの設定。Syphon 出力は歌詞プレビューの下にあります。','가사와 목록을 설정하세요. 가사 미리보기 아래에 Syphon 출력이 있습니다.','设置歌词和歌单样式。Syphon 输出在歌词预览下方。'],
+    'help2.spout.title': ['Syphon 透明輸出','Syphon transparent output','Syphon 透過出力','Syphon 투명 출력','Syphon 透明输出'],
+    'help2.spout.when': ['可用 Syphon 將透明畫面送到同一台 Mac 上的 OBS。','Send transparent sources to OBS on the same Mac.','同じ Mac 上の OBS に透過ソースを送れます。','같은 Mac의 OBS로 투명 소스를 보냅니다.','可用 Syphon 将透明画面发送到同一台 Mac 上的 OBS。'],
+    'help2.spout.where': ['到「畫面 › 歌詞畫面」預覽下方，選擇要送出的來源，再按「開始透明輸出」。','Under the lyrics preview, select the layers and start output.','歌詞プレビューの下でレイヤーを選んで出力します。','가사 미리보기 아래에서 레이어를 선택하고 출력을 시작하세요.','到「画面 › 歌词画面」预览下方，选择要发送的来源，再按「开始透明输出」。'],
+    'help2.spout.gpu': ['確認聲嶼已開始輸出及 OBS 選對來源名稱。','Check that output is running and the source name in OBS matches.','出力中であることと OBS 側のソース名を確認します。','출력 중인지, OBS의 소스 이름이 일치하는지 확인하세요.','确认声屿已开始输出且 OBS 选对来源名称。'],
+    'help2.spout.recv': ['每一路在 OBS 各加一個 Syphon Client。後景放在角色下方，歌詞放在上方。','Add a Syphon Client for each layer. Put the back layer below the avatar and lyrics above.','各レイヤーに Syphon Client を追加。背景はアバターの下、歌詞は上に置きます。','각 레이어에 Syphon Client를 추가하세요. 배경은 아바타 아래에, 가사는 위에 두세요.','每一路在 OBS 各加一个 Syphon Client。背景放在角色下方，歌词放在上方。'],
+    'feedback.typeSpout': ['Syphon 透明輸出問題','Syphon output issue','Syphon 出力の問題','Syphon 출력 문제','Syphon 透明输出问题'],
+    'feedback.includeDiagnosticsHint': ROWS['feedback.includeDiagnosticsHint'].map(s => s.replaceAll('Spout', 'Syphon')),
+    'jizura.backLayerStatusSpout': ROWS['jizura.backLayerStatusSpout'].map(s => s.replaceAll('Spout', 'Syphon')),
+    'stage.output': ['Syphon 輸出','Syphon output','Syphon 出力','Syphon 출력','Syphon 输出'],
+    'stage.answer': ['啟動導播台後，從「直播設定」輸出 Syphon，再到 OBS 選擇 Elitesand Live Stage。','Start Syphon in Live Settings, then choose Elitesand Live Stage in OBS.','配信設定で Syphon を開始し、OBS で Elitesand Live Stage を選びます。','라이브 설정에서 Syphon을 시작하고 OBS에서 Elitesand Live Stage를 선택하세요.','启动导播台后，从「直播设置」输出 Syphon，再到 OBS 选择 Elitesand Live Stage。'],
+    'stage.input.1': ['可先用示範角色試看舞台。使用自己的模型時，在 VTube Studio 開啟 NDI 透明輸出。','Start with the demo avatar or enable transparent NDI output in VTube Studio.','デモのまま試せます。自分のモデルは VTube Studio で NDI の透過出力を有効にします。','데모로 확인하거나 VTube Studio에서 NDI 투명 출력을 켜세요.','可先用示范角色试看舞台。使用自己的模型时，在 VTube Studio 开启 NDI 透明输出。'],
+    'stage.input.2': ['用 NDISyphon 將 VTS 畫面轉成 Syphon。來源名稱需含 VTube Studio 或 VTS。','Use NDISyphon to send the avatar to Syphon. Include VTube Studio or VTS in the source name.','NDISyphon で Syphon に変換。ソース名に VTube Studio または VTS を含めます。','NDISyphon에서 Syphon으로 변환하세요. 소스 이름에 VTube Studio 또는 VTS를 포함하세요.','用 NDISyphon 将 VTS 画面转成 Syphon。来源名称需含 VTube Studio 或 VTS。'],
+    'stage.input.3': ['在導播台「直播設定」按「連接 VTS」，確認角色背景透明。','Click Connect VTS in Live Settings and check transparency.','配信設定で VTS に接続し、背景が透明か確認します。','라이브 설정에서 VTS를 연결하고 배경이 투명한지 확인하세요.','在导播台「直播设置」按「连接 VTS」，确认角色背景透明。'],
+    'stage.input.tip': ['請在 VTS 調整角色大小，保留頭頂與腳底。','Frame your avatar in VTS with space above the head and below the feet.','VTS で頭と足が切れないように調整します。','VTS에서 머리와 발이 잘리지 않도록 조정하세요.','请在 VTS 调整角色大小，保留头顶与脚底。'],
+    'stage.position.tip': ['換模型或調整來源尺寸後，請重新確認眼位。','Check eye positions after switching models or resizing the source.','モデルやサイズを変更したら目の位置を確認します。','모델 또는 해상도 변경 후 눈 위치를 확인하세요.','换模型或调整来源尺寸后，请重新确认眼位。'],
+    'stage.show.3': ['切換聊天模式，試試近景、柔光和隱藏歌詞。','Try a close-up, soft lighting and hidden lyrics in chat mode.','雑談モードでアップ、柔らかい照明、歌詞の非表示を試します。','채팅 모드에서 클로즈업과 부드러운 조명, 가사 숨기기를 사용해 보세요.','切换聊天模式，试试近景、柔光和隐藏歌词。'],
+    'stage.obs.title': ['透過 Syphon 將舞台送到 OBS','Send the stage to OBS with Syphon','Syphon でステージを OBS に送る','Syphon으로 무대를 OBS에 보내기','通过 Syphon 将舞台发送到 OBS'],
+    'stage.obs.1': ['在導播台「直播設定」按「開始輸出舞台」並確認。','Start stage output in Live Settings and confirm.','配信設定でステージ出力を開始して確認します。','라이브 설정에서 무대 출력을 시작하고 확인하세요.','在导播台「直播设置」按「开始输出舞台」并确认。'],
+    'stage.obs.2': ['在 OBS 新增「Syphon Client」來源，選擇 Elitesand Live Stage。','In OBS add a Syphon Client and select Elitesand Live Stage.','OBS で Syphon Client を追加し、Elitesand Live Stage を選びます。','OBS에서 Syphon Client를 추가한 뒤 Elitesand Live Stage를 선택하세요.','在 OBS 添加「Syphon Client」来源，选择 Elitesand Live Stage。'],
+    'stage.obs.3': ['在 OBS 預覽確認角色、歌詞和燈光，再切換場景。','Check the avatar, lyrics and lights in OBS Preview before switching scenes.','OBS のプレビューでアバター、歌詞、照明を確認してからシーンを切り替えます。','OBS 미리보기에서 캐릭터, 가사, 조명을 확인한 뒤 장면을 전환하세요.','在 OBS 预览确认角色、歌词和灯光，再切换场景。'],
+    'stage.obs.tip': ['也可開啟純舞台視窗，用 OBS 的 macOS 螢幕擷取選取該視窗。','Alternatively, open the stage-only window and use macOS Screen Capture in OBS.','ステージ専用ウィンドウを開き、OBS の macOS 画面キャプチャで選ぶこともできます。','무대 전용 창을 열고 OBS의 macOS 화면 캡처로 선택할 수도 있습니다.','也可开启纯舞台窗口，用 OBS 的 macOS 屏幕采集选择该窗口。'],
+    'stage.audio.1': ['Syphon 只傳畫面。請另外在 OBS 擷取音樂與麥克風。','Syphon sends video only. Capture music and microphone separately in OBS.','Syphon は映像のみ。音楽とマイクは OBS で別途取り込みます。','Syphon은 영상만 보냅니다. OBS에서 음악과 마이크를 따로 설정하세요.','Syphon 只传画面。请另外在 OBS 采集音乐与麦克风。'],
+    'stage.audio.3': ['在 OBS 切換場景。關閉舞台前先切回原場景。','Switch scenes in OBS. Return to the original scene before closing the stage.','シーンは OBS で切り替えます。ステージを閉じる前に元へ戻してください。','OBS에서 장면을 전환하세요. 무대를 닫기 전에 원래 장면으로 돌아가세요.','在 OBS 切换场景。关闭舞台前先切回原场景。'],
+  });
+  if (root?.ElitesandShell?.platform === 'darwin' || (!root?.ElitesandShell?.platform && /^Mac/.test(root?.navigator?.platform || ''))) {
+    ROWS['stage.windows'] = ['請使用 Mac 桌面版開啟舞台。','Open the stage in the Mac desktop app.','Mac デスクトップ版で開いてください。','Mac 데스크톱 앱에서 열어 주세요.','请使用 Mac 桌面版开启舞台。'];
+  }
   const catalogs = Object.fromEntries(LOCALES.map((locale) => [locale, {}]));
   Object.entries(ROWS).forEach(([key, values]) => {
     LOCALES.forEach((locale, index) => { catalogs[locale][key] = values[index]; });

@@ -688,6 +688,14 @@ function createElectronShell({
   let powerSaveBlockerId = null;
   let serverRestartAttempted = false;
   let shouldShowPortableDataMigrationNotice = false;
+  let syphon = null;
+  function macOutputs() {
+    if (processObject.platform !== 'darwin') return null;
+    return syphon ||= require('./syphon-outputs').createOutputs({
+      BrowserWindow, userData: app.getPath('userData'), fs: fsImpl, getPort: () => port,
+      ...(spoutAddonLoader ? { load: spoutAddonLoader } : {}),
+    });
+  }
   let spoutDisplayOutput = null;
   let spoutOutputOptions = null;
   // 文字PV 後景的第二路 Spout（/display?output=spout&layer=back）：只跟著前景一起開關，設定另存一份
@@ -739,6 +747,7 @@ function createElectronShell({
   }
 
   function saveSpoutOutputOptions(input) {
+    if (macOutputs()) return syphon.save(input);
     const spoutSettings = require('./spout-settings');
     const { front, back } = splitSpoutInput(input);
     const options = spoutSettings.normalize(front || {});
@@ -750,6 +759,7 @@ function createElectronShell({
   }
 
   async function startSpoutDisplayOutput(nextOptions = null, { persist = true } = {}) {
+    if (macOutputs()) return syphon.start(nextOptions, persist);
     const spoutSettings = require('./spout-settings');
     const { front: frontInput, back: backInput } = splitSpoutInput(nextOptions);
     const options = spoutSettings.normalize(frontInput || getSpoutOutputOptions());
@@ -823,6 +833,7 @@ function createElectronShell({
   }
 
   async function stopSpoutDisplayOutput() {
+    if (syphon) return syphon.stop();
     const output = spoutDisplayOutput;
     const back = spoutBackOutput;
     spoutIssueDiagnostics.stop();
@@ -878,6 +889,7 @@ function createElectronShell({
   }
 
   function getSpoutOutputStatus() {
+    if (macOutputs()) return syphon.status();
     return Object.freeze({
       available: true,
       gpu: getGpuPreferenceStatus(),
@@ -1774,7 +1786,7 @@ function createElectronShell({
         return { ...getSpoutOutputStatus(), options: saved };
       });
       ipcMain.handle('elitesand:spout-save-gpu', (event, preference) => {
-        if (event?.sender !== window.webContents) return null;
+        if (event?.sender !== window.webContents || processObject.platform === 'darwin') return null;
         const gpuPreference = require('./gpu-preference');
         const picked = getGpuPreferenceStatus().adapters.find((x) => x.key === preference);
         const adapter = picked && gpuAdapterCache.find((x) => x.key === picked.key);
@@ -2292,7 +2304,7 @@ function createElectronShell({
       // 卡住。這對「重用既有 server（ownsServer=false）」尤其關鍵：那條路徑本來不會
       // 設 isQuitting，於是系統匣「結束」與確認關閉都會被關窗攔截而永遠關不掉。
       isQuitting = true;
-      const needsAsyncCleanup = liveStage?.state().active || vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
+      const needsAsyncCleanup = liveStage?.state().active || vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || syphon?.busy() || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
       quitCleanupInFlight = true;
       event.preventDefault();

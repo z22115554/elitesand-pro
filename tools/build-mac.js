@@ -25,9 +25,8 @@
  * 「仍要打開」，或用 DMG 裡的「第一次開啟請點我」小工具移除隔離屬性（小工具本身第一次
  * 也可能要先放行，見 DMG 裡的「請先讀我」）；之後有開發者帳號再改成正式簽章＋公證。
  *
- * 不含的 Windows 專用元件：Spout（DirectX）、AI 分離／精準對時／日文
- * 諧音 v2 的 Python runtime、增量更新器。這些功能在 macOS 會顯示「只支援 Windows」
- * 或走既有的 fallback。
+ * 舞台沿用共用場景與導播台。Mac 的影像傳輸使用 Syphon，包內不放 Windows
+ * 的 Spout／DirectX、Python runtime 或增量更新器。
  */
 
 const crypto = require('crypto');
@@ -36,6 +35,7 @@ const os = require('os');
 const path = require('path');
 const https = require('https');
 const { execFileSync, spawn } = require('child_process');
+const { stageMacStage, verifyMacStage, verifySyphon } = require('./mac/package-stage');
 
 const ROOT = path.resolve(__dirname, '..');
 const RESOURCES = path.join(ROOT, 'dist', '.electron-builder-resources');
@@ -157,6 +157,7 @@ function stageApp(pkg) {
   for (const dir of ['data', 'downloads', 'logs']) fs.rmSync(path.join(APP_STAGE, dir), { recursive: true, force: true });
 
   copyDir(path.join(ROOT, 'electron'), path.join(APP_STAGE, 'electron'));
+  fs.rmSync(path.join(APP_STAGE, 'electron', 'installer.nsh'), { force: true });
   // assets/ 只有 Windows 的 .ico；公開倉沒有這個資料夾，macOS 圖示另由 tools/mac/icon.png 提供。
   if (fs.existsSync(path.join(ROOT, 'assets'))) copyDir(path.join(ROOT, 'assets'), path.join(APP_STAGE, 'assets'));
   if (!fs.existsSync(path.join(APP_STAGE, 'node_modules', 'express', 'package.json'))) {
@@ -173,6 +174,7 @@ function stageApp(pkg) {
   staged.elitesandMacBeta = { build: /^[A-Za-z0-9.]{1,32}$/.test(betaLabel) ? betaLabel : 'local' };
   fs.writeFileSync(stagedPackagePath, `${JSON.stringify(staged, null, 2)}\n`);
   run(process.execPath, [path.join(ROOT, 'tools', 'build-production-bundles.js'), APP_STAGE, '--electron-only', '--sourcemap-out', sourceMaps]);
+  log(`Live Stage: ${stageMacStage(ROOT, APP_STAGE, sourceMaps)} web and host files staged`);
 }
 
 function writeNpmLicenseInventory() {
@@ -359,7 +361,7 @@ function adHocSign(appDir) {
 }
 
 async function verifyApp(appDir, arch) {
-  const { getRawHeader, listPackage } = require('@electron/asar');
+  const { getRawHeader, listPackage, extractFile } = require('@electron/asar');
   const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
   const { FuseState } = require('@electron/fuses/dist/constants');
   const { EXPECTED_FUSES, verifyBundledNotices, countFileIntegrity } = require('./verify-electron-package');
@@ -377,6 +379,12 @@ async function verifyApp(appDir, arch) {
   verifyBundledNotices(files);
   if (!files.includes('electron/packaged-resource-integrity.generated.js')) throw new Error('Packaged resource integrity manifest is missing.');
   if (files.includes('server/config.js')) throw new Error('server/config.js must never be packaged.');
+  const read = key => extractFile(asarPath, key);
+  const scenes = verifyMacStage(ROOT, files, read);
+  const syphon = verifySyphon(resources, read);
+  for (const target of [syphon.framework, syphon.addon]) {
+    run('codesign', ['--verify', '--strict', '--verbose=2', target]);
+  }
 
   for (const tool of ['yt-dlp', 'node']) {
     const file = path.join(resources, 'tools', tool);
@@ -403,6 +411,10 @@ async function verifyApp(appDir, arch) {
   const archInfo = capture('lipo', ['-archs', path.join(appDir, 'Contents', 'MacOS', 'Elitesand Pro')]).trim();
   const expectedArch = arch === 'arm64' ? 'arm64' : 'x86_64';
   if (!archInfo.split(/\s+/).includes(expectedArch)) throw new Error(`Main executable architecture is ${archInfo}, expected ${expectedArch}.`);
+  for (const file of [syphon.binary, syphon.addon]) {
+    run('lipo', [file, '-verify_arch', expectedArch]);
+  }
+  log(`Verified ${scenes} original scene models, Syphon signatures and native resources for ${expectedArch}.`);
   log(`Package verified: ${files.length} ASAR entries, fuses OK, ASAR integrity OK, arch ${archInfo}.`);
 }
 
@@ -488,6 +500,8 @@ function verifyDmg(dmgPath) {
       throw new Error(`Unexpected DMG contents: ${JSON.stringify(entries)}`);
     }
     if (fs.readlinkSync(path.join(mount, 'Applications')) !== '/Applications') throw new Error('DMG Applications link is wrong.');
+    const resources = path.join(mount, 'Elitesand Pro.app', 'Contents', 'Resources');
+    verifySyphon(resources, key => require('@electron/asar').extractFile(path.join(resources, 'app.asar'), key));
     if ((fs.statSync(path.join(mount, DMG_HELPER_NAME)).mode & 0o111) === 0) throw new Error('First-launch helper lost its execute permission in the DMG.');
     log(`DMG contents OK: ${entries.join(' | ')}`);
   } finally {
@@ -531,6 +545,7 @@ function makeDmg(appDir, dmgPath) {
 async function main() {
   if (process.platform !== 'darwin') throw new Error('build-mac.js must run on macOS (codesign/hdiutil/plutil are required).');
   const args = parseArgs(process.argv);
+  if (args.arch !== process.arch) throw new Error(`Build the Syphon module on a native ${args.arch} runner.`);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const outputDir = path.join(ROOT, 'dist', 'releases', `v${pkg.version}`, `mac-${args.arch}`);
   assertInside(RESOURCES, ROOT);
@@ -540,6 +555,10 @@ async function main() {
   for (const dir of [APP_STAGE, TOOLS_STAGE, LICENSES_STAGE, outputDir]) fs.mkdirSync(dir, { recursive: true });
 
   try {
+    // The native build signs its framework and addon before we hash their
+    // final bytes into the ASAR manifest. Keep the versioned links intact.
+    const { GITHUB_TOKEN, GH_TOKEN, ...buildEnv } = process.env;
+    run(process.execPath, [path.join(ROOT, 'tools', 'mac', 'syphon', 'build.js'), path.join(TOOLS_STAGE, 'syphon')], { env: buildEnv });
     stageApp(pkg);
     writeNpmLicenseInventory();
     const ytdlp = await stageYtdlp();
@@ -551,10 +570,7 @@ async function main() {
     const appDir = buildApp(pkg, args.arch, builderOut);
     adHocSign(appDir);
     await verifyApp(appDir, args.arch);
-    if (args.bootCheck) {
-      if (args.arch === process.arch) await bootCheck(appDir);
-      else log(`Boot check skipped: building ${args.arch} on a ${process.arch} runner.`);
-    }
+    if (args.bootCheck) await bootCheck(appDir);
     // CI 會帶 ELITESAND_BUILD_LABEL（例如 beta.12），讓測試回報能對得上是哪一次建置。
     const label = /^[A-Za-z0-9.]{1,32}$/.test(process.env.ELITESAND_BUILD_LABEL || '') ? `-${process.env.ELITESAND_BUILD_LABEL}` : '';
     const dmgPath = path.join(outputDir, `Elitesand-Pro-${pkg.version}${label}-mac-${args.arch}.dmg`);

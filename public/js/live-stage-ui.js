@@ -3,6 +3,7 @@
   'use strict';
 
   const app = window.LiveStageApp;
+  const mac = window.ElitesandShell?.platform === 'darwin';
   const el = id => document.getElementById('live-stage-' + id);
   const t = key => window.I18n.t('stage.' + key);
   const entry = el('entry');
@@ -19,7 +20,12 @@
   let selected = 0;
   let visible = false;
   let galleryLocale = '';
-  const chapters = ['input', 'quality', 'position', 'show', 'obs', 'scenes', 'audio', 'restore'];
+  const chapters = mac ? ['input', 'position', 'show', 'obs', 'audio'] :
+    ['input', 'quality', 'position', 'show', 'obs', 'scenes', 'audio', 'restore'];
+  if (mac) {
+    at('obs').closest('button').hidden = true;
+    at('output').closest('button').dataset.chapter = 'obs';
+  }
   const memoryKey = 'elitesand.liveStage.guide';
   let state = { supported: false };
   let pending = '';
@@ -239,6 +245,7 @@
     el('steps').replaceChildren(...[1, 2, 3].map(i => {
       const line = document.createElement('li');
       line.textContent = t(key + '.' + i);
+      if (mac) return line;
       if (key === 'input' && i === 1) line.append(guideShot('vts-spout'));
       if (key === 'quality' && i === 1) line.append(guideShot('vts-api'));
       if (key === 'obs' && i === 1) line.append(spoutDownloads());

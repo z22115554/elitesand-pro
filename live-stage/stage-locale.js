@@ -2,6 +2,7 @@
 // UI-only language layer. The song, render canvases, preset keys and host
 // messages keep their original values. Only trusted local dictionaries load.
 window.StageLocale = (() => {
+  const isMac = window.StageGpu?.platform ? window.StageGpu.platform === 'darwin' : /^Mac/.test(window.navigator?.platform || '');
   const codes = ['zh-TW','en','ja','ko','zh-CN'];
   const requested = new URLSearchParams(location.search).get('lang');
   let locale = codes.includes(requested) ? requested : 'zh-TW';
@@ -128,5 +129,5 @@ window.StageLocale = (() => {
   }
   document.documentElement.lang=locale;
   document.addEventListener('DOMContentLoaded',apply,{once:true});
-  return Object.freeze({ add, t:s=>typeof s==='string'?lookup(s):s, current:()=>locale, set, apply, write });
+  return Object.freeze({ isMac, add, t:s=>typeof s==='string'?lookup(s):s, current:()=>locale, set, apply, write });
 })();

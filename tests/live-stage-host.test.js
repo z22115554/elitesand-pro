@@ -113,7 +113,7 @@ test('Only panel messages are accepted and the transport has no OS or audio cont
   const win = Object.assign(new EventEmitter(), { webContents: {} });
   let handler;
   ipcMain.handle = (_, fn) => { handler = fn; };
-  const desk = registerLiveStage({ app: {}, ipcMain, window:win, platform:'darwin', trusted: e => e.isMain });
+  const desk = registerLiveStage({ app: {}, ipcMain, window:win, platform:'linux', trusted: e => e.isMain });
   assert.equal(handler({},'open'), null);
   assert.equal(handler({isMain:true},'open').supported, false);
   assert.equal(desk.state().active, false);

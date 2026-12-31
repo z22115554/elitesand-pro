@@ -21,7 +21,7 @@
     <div class="heading"><h2 id="calibrationTitle">角色校準</h2>
       <button class="link" data-reset>恢復自動</button><button data-done>完成</button>
     </div>
-    <div class="calSource"><span>Spout2</span><span data-status></span></div>
+    <div class="calSource"><span>${window.StageLocale?.isMac ? 'Syphon' : 'Spout2'}</span><span data-status></span></div>
     <label class="calAnchor">對齊基準
       <select aria-label="對齊基準">
         <option value="auto">自動判斷</option>
