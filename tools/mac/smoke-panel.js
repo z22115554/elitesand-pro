@@ -15,8 +15,8 @@ const { safeRemove } = require('../../server/utils/safe-remove');
 
 // PCM silence in a real WAV. Test decoding, transport and the playback clock
 // without using a user's library or sending sound to the audio device.
-function wave() {
-  const bytes = 24000 * 2 * 30;
+function wave(seconds) {
+  const bytes = 24000 * 2 * seconds;
   const data = Buffer.alloc(44 + bytes);
   data.write('RIFF'); data.writeUInt32LE(bytes + 36, 4);
   data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16);
@@ -27,37 +27,59 @@ function wave() {
   return data;
 }
 
+// Capture the painted Chromium surface once the content checks have passed.
+// Waiting for every unrelated web font in a background tab can stall on macOS.
+async function snapshot(page, output, name) {
+  console.log('Capturing ' + name);
+  await page.bringToFront();
+  const session = await page.context().newCDPSession(page);
+  try {
+    if (name !== 'panel') {
+      await session.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+    }
+    const { data } = await session.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(output, name + '.png'), Buffer.from(data, 'base64'));
+  } finally {
+    await session.detach();
+  }
+}
+
 async function exercise(url, media, output) {
   const filename = 'mac-playback-check.wav';
-  fs.writeFileSync(path.join(media, filename), wave(), { flag: 'wx' });
+  const duration = 90; // Leave headroom after seeking even on a busy CI runner.
+  fs.writeFileSync(path.join(media, filename), wave(duration), { flag: 'wx' });
   const browser = await chromium.launch();
-  const context = await browser.newContext({ locale: 'zh-TW', viewport: { width: 1440, height: 900 },
+  const options = { locale: 'zh-TW', viewport: { width: 1440, height: 900 } };
+  // Record only the panel. The two OBS pages use a separate browser session.
+  const controls = await browser.newContext({ ...options,
     recordVideo: { dir: output, size: { width: 1152, height: 720 } } });
+  const overlays = await browser.newContext(options);
   try {
     // Only the isolated server is in scope. Do not submit onboarding choices,
     // send telemetry, or make external requests from the browser.
-    await context.route('**/*', route => {
+    const routeLocal = route => {
       const u = new URL(route.request().url());
       if (u.origin !== url) return route.abort();
       if (u.pathname === '/api/eula') return route.fulfill({ json: { required: false } });
       if (u.pathname === '/api/system-check') return route.fulfill({ json: { ffmpeg: { available: true } } });
       if (u.pathname === '/api/mac-beta-diag/status') return route.fulfill({ json: { available: false } });
       return route.continue();
-    });
-    await context.addInitScript(() => {
+    };
+    await Promise.all([controls, overlays].map(context => context.route('**/*', routeLocal)));
+    await controls.addInitScript(() => {
       localStorage.setItem('elite-interactive-tour-v3', JSON.stringify({ version: 6, status: 'completed' }));
       localStorage.setItem('es-pin-onboarding-seen', '1');
     });
     const [panel, display, setlist] = await Promise.all(['/panel','/display','/setlist'].map(async route => {
-      const page = await context.newPage();
-      page.setDefaultTimeout(15000);
+      const page = await (route === '/panel' ? controls : overlays).newPage();
+      page.setDefaultTimeout(30000);
       assert.equal((await page.goto(url + route, { waitUntil: 'domcontentloaded' })).status(), 200);
       await page.waitForFunction(() => typeof SocketClient !== 'undefined' && SocketClient.connected());
       return page;
     }));
     const title = 'Mac 播放測試';
     const lines = ['準備播放', '歌詞同步', '跳轉完成'];
-    const track = { id: 'mac-playback-check', title, artist: 'Elitesand Pro', filename, duration: 30,
+    const track = { id: 'mac-playback-check', title, artist: 'Elitesand Pro', filename, duration,
       lyricsType: 'lrc', parsedLyrics: lines.map((text,i) => ({ text, time: i * 10000 })),
       lyrics: lines.map((text,i) => '[00:' + i + '0.00]' + text).join('\n') };
     await panel.waitForFunction(() => window.AppShared?.playTrack && AppShared.state.playlist.length === 0);
@@ -71,8 +93,7 @@ async function exercise(url, media, output) {
     await panel.waitForFunction(() => AppShared.isPlaying() && AppShared.getPracticePlaybackSnapshot().sourceTime > 1);
     await display.locator('#karaoke-display').getByText(lines[0], { exact: false }).first().waitFor();
     await setlist.waitForFunction(t => document.getElementById('setlist-root').textContent.includes(t), title);
-    await panel.screenshot({ path: path.join(output, 'panel.png') });
-    await setlist.screenshot({ path: path.join(output, 'setlist.png'), omitBackground: true });
+    console.log('Playback clock, initial lyric and setlist passed');
     await button.click();
     await panel.waitForFunction(() => !AppShared.isPlaying());
     await button.click();
@@ -80,17 +101,20 @@ async function exercise(url, media, output) {
     await panel.evaluate(() => AppShared.seekToSeconds(21));
     await panel.waitForFunction(() => AppShared.getPracticePlaybackSnapshot().sourceTime > 21.5);
     await display.waitForFunction(t => document.getElementById('karaoke-display').textContent.includes(t), lines[2]);
+    console.log('Pause, resume and lyric seek passed');
+    await button.click();
+    await panel.waitForFunction(() => !AppShared.isPlaying());
     await delay(600);
-    await display.screenshot({ path: path.join(output, 'display.png'), omitBackground: true });
-    for (const [name, page] of Object.entries({ panel, display, setlist })) {
-      const video = page.video();
-      await page.close();
-      await video.saveAs(path.join(output, name + '.webm'));
-      await video.delete();
-    }
+    await snapshot(display, output, 'display');
+    await snapshot(setlist, output, 'setlist');
+    await snapshot(panel, output, 'panel');
+    const video = panel.video();
+    await panel.close();
+    await video.saveAs(path.join(output, 'panel.webm'));
+    await video.delete();
     console.log('Panel, WAV playback, pause, resume, seek, browser-source lyrics and setlist passed');
   } finally {
-    await context.close();
+    await Promise.all([controls.close(), overlays.close()]);
     await browser.close();
   }
 }
@@ -111,7 +135,7 @@ async function main(app, output) {
   const args = source ? [path.resolve(__dirname, '../../server/index.js')] : ['--user-data-dir=' + root];
   const child = spawn(executable, args, { windowsHide: true, stdio: 'ignore', env: { ...process.env,
     PORT: port, ELITESAND_SHELL_PORT: port, ELITESAND_SHELL_HEADLESS: '1', OPEN_BROWSER: '0',
-    ELITESAND_SHELL_USER_DATA_DIR: root, ELITESAND_SHELL_QUIT_AFTER_READY_MS: '150000',
+    ELITESAND_SHELL_USER_DATA_DIR: root, ELITESAND_SHELL_QUIT_AFTER_READY_MS: '300000',
     ELITESAND_DOWNLOADS_DIR: media, ELITESAND_DATA_DIR: path.join(root, 'data'),
     ELITESAND_AI_DATA_DIR: path.join(root, 'ai'), ELITESAND_LOGS_DIR: path.join(root, 'logs') } });
   const closed = once(child, 'close');
@@ -131,4 +155,4 @@ async function main(app, output) {
   }
 }
 
-main(process.argv[2], process.argv[3]).catch(error => { console.error(error.message); process.exitCode = 1; });
+main(process.argv[2], process.argv[3]).catch(error => { console.error(error.stack); process.exitCode = 1; });

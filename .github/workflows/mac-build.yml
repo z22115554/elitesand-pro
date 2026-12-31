@@ -106,6 +106,21 @@ jobs:
           INFO=$(ls dist/releases/v*/mac-${{ matrix.arch }}/BUILD-INFO.txt | head -1)
           printf '\nFirst-launch helper (%s):\n' "${{ matrix.arch }}" | tee -a "$INFO" >> "$GITHUB_STEP_SUMMARY"
           tee -a "$INFO" < "${{ runner.temp }}/first-launch.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test playback and OBS browser pages against the packaged app
+        timeout-minutes: 8
+        run: |
+          npx --no-install playwright install --only-shell chromium
+          APP=$(ls -d dist/releases/v*/mac-${{ matrix.arch }}/builder/*/"Elitesand Pro.app" | head -1)
+          node tools/mac/smoke-panel.js "$APP" "${{ runner.temp }}/panel-proof"
+      - name: Upload browser-only screenshots and silent video
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-mac-${{ matrix.arch }}-beta.${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/panel-proof/*.png
+            ${{ runner.temp }}/panel-proof/*.webm
+          if-no-files-found: error
+          retention-days: 30
       # archive: false → 測試人員下載到的就是 .dmg 本身，不會再包一層 zip。
       # 這個模式一次只能傳一個檔案，所以雜湊與建置資訊另外傳一個小的 artifact。
       - name: Upload DMG (not zipped)
@@ -124,18 +139,3 @@ jobs:
             dist/releases/v*/mac-${{ matrix.arch }}/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 90
-      - name: Test playback and OBS browser pages against the packaged app
-        timeout-minutes: 8
-        run: |
-          npx --no-install playwright install --only-shell chromium
-          APP=$(ls -d dist/releases/v*/mac-${{ matrix.arch }}/builder/*/"Elitesand Pro.app" | head -1)
-          node tools/mac/smoke-panel.js "$APP" "${{ runner.temp }}/panel-proof"
-      - name: Upload browser-only screenshots and silent video
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: panel-mac-${{ matrix.arch }}-beta.${{ github.run_number }}
-          path: |
-            ${{ runner.temp }}/panel-proof/*.png
-            ${{ runner.temp }}/panel-proof/*.webm
-          if-no-files-found: error
-          retention-days: 30
