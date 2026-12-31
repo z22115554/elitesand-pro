@@ -97,11 +97,13 @@ async function bench(mode,play,api){
       const ext=gl.getExtension('WEBGL_debug_renderer_info');
       const obs=window.ObsSync,q=window.StageQuality;
       const push=obs.recordPerfFrame,busy=q.busy;
-      window.counters=()=>({times:[],ms:[],busy:0,asks:0,rafs:0,shots:new Set(),mix:0,copies:0,retries:0,from:performance.now(),pg:obs.getPgmStats()});
+      window.counters=()=>({times:[],ms:[],busy:0,asks:0,rafs:0,shots:new Set(),mix:0,copies:0,retries:0,recovered:0,from:performance.now(),pg:obs.getPgmStats()});
       window.data=window.counters();
+      let retried=false;
       const retry=obs.retryProgramFrame;
       if(retry)obs.retryProgramFrame=function(){
         if(!retry.apply(this,arguments))return false;
+        retried=true;
         window.data.retries++;
         return true;
       };
@@ -121,6 +123,8 @@ async function bench(mode,play,api){
         window.data.asks++;
         const blocked=busy.apply(this,arguments);
         if(blocked)window.data.busy++;
+        else if(retried)window.data.recovered++;
+        retried=false;
         return blocked;
       };
       return {quality:q.state,sample:q.sample(),renderer:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
@@ -151,6 +155,11 @@ async function bench(mode,play,api){
       const count=async()=>output?.evaluate(()=>window.countDraw||0);
       const n=await count();
       await page.evaluate(()=>{window.data=window.counters();});
+      const input=async()=>page.evaluate(()=>{
+        const {srcW,srcH,ready,received,rejected}=window.PerformerSource.getState();
+        return {srcW,srcH,ready,received,rejected};
+      });
+      const before=label==='duplex'?await input():null;
       const rx=publish?await monitor.program(api):await delay(6100);
       const stats=await page.evaluate(()=>{
         const {times,ms,from,busy,asks,rafs,pg}=window.data;
@@ -160,12 +169,18 @@ async function bench(mode,play,api){
         const gaps=times.slice(1).map((t,i)=>t-times[i]);
         const end=window.ObsSync.getPgmStats();
         const pgm={};for(const k of ['acked','submitted','busy','full'])pgm[k]=end[k]-pg[k];
-        return {retries:window.data.retries,shots:window.data.shots.size,mix:window.data.mix,copies:window.data.copies,renderFps:r(times.length),raf:r(rafs),calls:r(asks-window.data.retries),gpuWait:r(busy-window.data.retries),
+        return {retries:window.data.retries,recovered:window.data.recovered,shots:window.data.shots.size,mix:window.data.mix,copies:window.data.copies,renderFps:r(times.length),raf:r(rafs),calls:r(asks-window.data.retries),gpuWait:r(busy-window.data.retries),
           cpu50:p(ms,.5),cpu95:p(ms,.95),gap95:p(gaps,.95),pgm,seconds:+seconds.toFixed(3),
           scene:typeof track!=='undefined'?track.world.scene:'',playing:!window.StageHost.audio.paused};
       });
       const shown=await count();
-      const result={mode,play,label,caps,...stats,outputFps:+((shown-n)/stats.seconds).toFixed(2),rx};
+      let avatar;
+      if(before){
+        avatar=await input();
+        avatar.received-=before.received;avatar.rejected-=before.rejected;
+        assert(avatar.ready&&avatar.received>0&&avatar.srcW===1920&&avatar.srcH===1080);
+      }
+      const result={mode,play,label,caps,avatar,...stats,outputFps:+((shown-n)/stats.seconds).toFixed(2),rx};
       console.log('Stage result',JSON.stringify(result));
       results.push(result);fs.writeFileSync(path.join(proof,'results.json'),JSON.stringify(results,null,2));
       assert(stats.renderFps>0 && stats.playing===play);
@@ -185,6 +200,19 @@ async function bench(mode,play,api){
         await trial('no retry',true);
         await page.evaluate(()=>{window.ObsSync.retryProgramFrame=window.retrySaved;});
         await trial('retry restored',true);
+      }
+      // A separate 1080p Syphon test-card source, with transparency.
+      // Exercise the production input while another client samples the output.
+      api.start(0,'VTube Studio CI');
+      const pulse=setInterval(()=>api.testFrame(0),17);
+      try{
+        await page.evaluate(()=>{window.PerformerSource.connectSpout();});
+        await page.waitForFunction(()=>window.PerformerSource.getState().ready&&
+          window.PerformerSource.getState().gpuSeq>0,null,{timeout:16000});
+        await trial('duplex',true);
+      }finally{
+        clearInterval(pulse);api.stop(0);
+        await page.evaluate(()=>window.PerformerSource.disconnect());
       }
     }
     send({type:'preview',visible:false,locale:'zh-TW'});
