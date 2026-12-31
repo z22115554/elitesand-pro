@@ -140,7 +140,7 @@
     const cleanup = [], layers = [], animations = [], masks = new Map();
     const comp=window.AlertComposition.expand(design,values,cues);
     const needsGlow=l=>l.glow||l.tracks?.glow?.length;
-    const scene = comp.list.filter(l => l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
+    const scene = comp.list.filter(l => l.effect!=='paint' && l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
     // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
     const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0);
     let ticks=0,meterStart=0;
@@ -192,7 +192,7 @@
         painter.paint(ctx, l, values, pos.elapsed, pos, image);
       } finally { ctx.restore(); }
     }
-    let closed = false, draw = window.draw, soundtrack, drawing, portrait = null, nativeDuration;
+    let ink, closed = false, draw = window.draw, soundtrack, drawing, portrait = null, nativeDuration;
     const onStop = fn => cleanup.push(fn);
     const fail = error => {
       if (!closed && window.parent !== window) window.parent.postMessage({
@@ -248,7 +248,14 @@
       soundtrack=window.AlertComposition.soundtrack({design,message,defaultSound,media,fail,onStop,still});
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       const batches=window.AlertComposition.batches(design);
+      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,media,mediaReady,jobs,still,onStop,lang:message.lang});
       for (const l of [...comp.list, ...native]) {
+        if(l.effect==='paint'){
+          if(l.fontAsset || l.brush.params.family && (l.systemFont || l.font===l.brush.params.family))jobs.push(F.load(l,values,onStop));
+          const part=ink.make(l);
+          if(part)layers.push(part);
+          continue;
+        }
         if(batches.has(l)){
           const group=batches.get(l);
           if(!group)continue;
@@ -323,7 +330,7 @@
       for (const layer of layers) {
         const { l, el } = layer;
         if (!layer.piece && (l.stack?.length || l.grade)) {
-          layer.stack = window.AlertStack.create(el,l);
+          layer.stack = window.AlertStack.create(el,layer.ink?{...l,w:1920,h:1080}:l);
           layer.sample = time => comp.local(l,time);
           onStop(() => layer.stack.stop());
         }
@@ -341,7 +348,7 @@
       window.alertCardStyle = design.card;
       window.alertCaption = D.expand(design.caption, values);
       world.prepend(canvas);
-      Object.assign(canvas.style, { position: 'absolute', left: 0, top: 0, width: design.base.w + 'px', height: design.base.h + 'px', objectFit: 'fill' });
+      Object.assign(canvas.style, { position: 'absolute', left: 0, top: 0, width: (ink?.direct?1920:design.base.w) + 'px', height: (ink?.direct?1080:design.base.h) + 'px', objectFit: 'fill' });
     }
 
     function frame(t, original) {
@@ -349,6 +356,7 @@
       nativeDuration=original;
       comp.reset();
       const b = design.base, duration = design.duration;
+      ink?.reset();
       const whole = D.wholeAt(design,t,cues);
       light.style.visibility = whole?.flash > 0 ? 'visible' : 'hidden';
       if (whole?.flash > 0) {
@@ -389,6 +397,12 @@
         pieces.render(draw, t, phase, original, message.inspectParts);
       }
       for (const layer of layers) {
+        if(layer.ink){
+          if(layer.parents.every(p=>comp.sample(p,t)))layer.ink(t);
+          else layer.el.style.visibility='hidden';
+          if(layer.stack)layer.stack.update(comp.sample(layer.l,t),comp.time(layer.l,t),layer.sample);
+          continue;
+        }
         if(layer.batch){layer.batch(t,resolution);continue;}
         const { el, l, video } = layer;
         const active = layer.parents.every(p => comp.sample(p,t));
@@ -450,7 +464,8 @@
         const { dx, dy, zoom } = box.frame;
         Object.assign(frameKey, { dx, dy, zoom });
       }
-      if (resized) {
+      if(item.effect==='paint' && Number.isFinite(box.groupScale))item.groupScale=box.groupScale;
+      if (resized && item.effect!=='paint') {
         const el = key === 'base' ? canvas : layers.find(layer => layer.l === item)?.el;
         if (el) {
           Object.assign(el.style, { width: item.w + 'px', height: item.h + 'px' });
@@ -484,7 +499,7 @@
         const art = !piece && textLayers.get(el);
         if (art && !comp.scopes.has(l)) extents[design.layers.indexOf(l)] = art.extent;
       }
-      return { ...pieces.info(), extents };
+      return { ...pieces.info(), extents,inkBoxes:ink?.boxes };
     }
     return { prepare, frame, reposition, stop, info, duration: design.duration, title: D.expand(design.title, values) };
   }

@@ -1,10 +1,18 @@
 /* 通知編輯器、舞台與本機模板庫共用的檔案格式。所有座標是 1920×1080 的中心點，時間一律秒。 */
 (function (factory) {
   'use strict';
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'));
-  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook);
-})(function (catalog, M, Look) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'));
+  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush);
+})(function (catalog, M, Look, Brush) {
   'use strict';
+  // Only documented numbers and swatches can be addressed by animation paths.
+  for(const spec of Brush.tools.values())for(const [id,field] of Object.entries(spec.params)){
+    const path='brush.params.'+id, prev=M.fields.get(path);
+    if(Array.isArray(field)&&typeof field[0]==='number'){
+      const [,min,max]=field;
+      M.fields.set(path,Array.isArray(prev)?[Math.min(min,prev[0]),Math.max(max,prev[1])]:[min,max]);
+    }else if(typeof field==='string'&&/^#[\da-f]{6}$/i.test(field))M.fields.set(path,'rgb');
+  }
   const events = ['sub', 'resub', 'gift', 'follow', 'raid', 'donation'];
   const effects = ['none', 'fade', 'slide', 'bounce', 'zoom', 'float', 'rise', 'leftIn', 'rightIn', 'topIn', 'slam', 'glitch', 'smear'];
   const { limits } = M;
@@ -353,7 +361,7 @@
     return { hue: num(v.hue, -180, 180, 0), saturation: num(v.saturation, 0, 250, 100),
       brightness: num(v.brightness, 0, 200, 100) };
   }
-  function isFrame(l) { return l?.type === 'effect' && (l.effect === 'frame' || l.effect === 'group'); }
+  function isFrame(l) { return l?.type === 'effect' && (l.effect === 'frame' || l.effect === 'group' || Brush.isGroup(l)); }
   function layer(v, duration = limits.duration) {
     const out=basicLayer(v,duration);
     if(v.effect==='component'){
@@ -371,8 +379,12 @@
     const text = v.type === 'text';
     const tool = v.type === 'effect';
     if (tool) {
-      check(typeof v.effect === 'string' && Object.hasOwn(tools, v.effect));
-      v = { w: 1920, h: 1080, lock: false, ...tools[v.effect], ...v };
+      check(typeof v.effect === 'string' && (v.effect==='paint'||Object.hasOwn(tools, v.effect)));
+      if(v.effect==='paint'){
+        const spec=Brush.tools.get(v.brush?.kind);
+        check(spec);
+        v={w:spec.w||1920,h:spec.h||1080,lock:false,...v};
+      }else v = { w: 1920, h: 1080, lock: false, ...tools[v.effect], ...v };
     }
     const out = { type: v.type, ...layout(v, text ? 1120 : 460, text ? 180 : 460), ...motion(v, duration),
       behind: v.behind === true, flipX: v.flipX === true, flipY: v.flipY === true, ...tint(v) };
@@ -396,6 +408,24 @@
       out.y = num(v.y, -1080, 2160, out.y);
     }
     if (tool) {
+      if(v.effect==='paint'){
+        out.effect='paint';
+        out.brush=Brush.read(v.brush,duration);
+        const {params}=out.brush;
+        if('icon' in params)out.asset=asset(v.asset,'image');
+        if('family' in params){
+          out.font=pick(v.font,fonts);
+          out.fontAsset=asset(v.fontAsset,'font');
+          out.systemFont=str(v.systemFont,256);
+          out.systemFontId=typeof v.systemFontId==='string' && /^[A-Za-z0-9_-]{16,32}$/.test(v.systemFontId)?v.systemFontId:'';
+          out.size=params.size||80;out.weight=900;out.text=params.text||params.target||'';
+        }
+        out.x=num(v.x,-8000,8000,960);out.y=num(v.y,-8000,8000,540);
+        out.groupScale=num(v.groupScale,1,400,100);
+        out.shape='none';
+        out.group=isFrame(v)?Math.round(num(v.group,1,maxLayers,1)):0;
+        return out;
+      }
       if (isFrame(v)) out.groupScale = num(v.groupScale,1,400,100);
       if (v.effect === 'particles') out.particles = particles(v.particles);
       if (v.effect === 'rays') Object.assign(out, { softness:num(v.softness,0,100,0),
@@ -471,6 +501,7 @@
       while (node.inside) {
         check(++depth <= 8);
         node = layers.find(f => f.group === node.inside);
+        check((node.effect==='paint')===(l.effect==='paint'));
       }
     }
     check(input.cues == null || (Array.isArray(input.cues) && input.cues.length <= limits.cues));

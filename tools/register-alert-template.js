@@ -20,11 +20,12 @@ function template(id, name, source) {
     throw new Error('模板名稱須為 1 至 80 字');
   }
   const design = D.normalize(source, catalog);
-  if (design.base.visible || !design.layers.some(l => l.visible)) throw new Error('請隱藏原版演出，改用可見的編輯器圖層');
+  if (design.base.visible || !design.layers.some(l => l.visible && !['beat','transition'].includes(l.brush?.kind))) throw new Error('請隱藏原版演出，改用可見的編輯器圖層');
   const { enabled, html, css, js, draw, params } = design.code;
   if (enabled || html || css || js || draw || Object.keys(params || {}).length) throw new Error('官方模板不可含自訂程式碼');
   const layers = [...design.layers, ...(design.components || []).flatMap(c => c.layers)];
-  if (D.assets(design).length || layers.some(l => l.systemFont || l.systemFontId)) throw new Error('官方模板只能使用內建素材和字型');
+  if (D.assets(design).length || layers.some(l => l.systemFont || l.systemFontId ||
+    (l.brush?.params.family && !D.fonts.includes(l.brush.params.family)))) throw new Error('官方模板只能使用內建素材和字型');
   if ([design.sound, ...(design.audio || [])].some(s => s.source && !sounds.has(s.source))) throw new Error('找不到指定的內建音效');
   const item = { id, name: name.trim(), design };
   // 複製到個人模板庫時 id 會改為 UUID。

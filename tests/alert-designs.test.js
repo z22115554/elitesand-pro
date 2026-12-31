@@ -27,7 +27,8 @@ test('release build preserves the stage schema and its local interpreter worker'
   const staging = dir('staging');
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
-  for (const name of ['js/alert-motion.js', 'js/alert-look.js', 'alert-show/design-draw.js', 'alert-show/design-draw-worker.js',
+  for (const name of ['js/alert-brush-scene.js', 'js/alert-brush-type.js', 'js/alert-brush-fx.js', 'js/alert-brush.js','alert-show/design-brush.js',
+    'js/alert-motion.js', 'js/alert-look.js', 'alert-show/design-draw.js', 'alert-show/design-draw-worker.js',
     'alert-show/design-composition.js','js/alert-design.js', 'js/alert-geometry.js', 'js/alert-fonts.js', 'alert-show/design-stack.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
     'alert-show/design-pieces.js', 'alert-show/design-effects.js', 'alert-show/design-graphics.js',
     'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
@@ -36,7 +37,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   }
   for (const page of PAGE_BUNDLES) {
     fs.writeFileSync(web(page.html), page.html === 'index.html'
-      ? ['alert-motion','alert-look','alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
+      ? ['alert-motion','alert-look','alert-brush-scene','alert-brush-type','alert-brush-fx','alert-brush','alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
   }
   const build = spawnSync(process.execPath, [require.resolve('../tools/build-production-bundles'), staging],
     { encoding: 'utf8', timeout: 30000 });
@@ -48,6 +49,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   stage.window = stage;
   vm.runInContext(read('js/alert-motion.js'), stage);
   vm.runInContext(read('js/alert-look.js'), stage);
+  for(const name of ['alert-brush-scene','alert-brush-type','alert-brush-fx','alert-brush']) vm.runInContext(read('js/'+name+'.js'),stage);
   vm.runInContext(read('js/alert-design.js'), stage);
   vm.runInContext(read('js/alert-geometry.js'), stage);
   vm.runInContext(read('alert-show/design-stack.js'), stage);

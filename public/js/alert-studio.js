@@ -8,6 +8,7 @@
   let path='opacity',soundIndex=0;
   function locate(l,obj,k){
     if(obj===l)return k;
+    if(l.brush?.params===obj)return 'brush.params.'+k;
     for(const name of ['particles','letters','field','grade','gradient']){
       if(l[name]===obj)return name+'.'+k;
     }
@@ -53,6 +54,7 @@
     b.onclick=e=>{e.preventDefault();path=name;activate();};
   }
   function labelOf(l,p){
+    if(p.startsWith('brush.params.'))return window.AlertBrushControls.label(l.brush.kind,p.slice(13));
     const parts=p.split('.'), k=parts.pop();
     const prefix=parts.map(id=>isNaN(+id)?id:(+id+1)).map(id=>{
       if(typeof id==='number')return id;

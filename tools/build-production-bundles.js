@@ -53,6 +53,7 @@ const SERVER_REQUIRED_PUBLIC_JS = [
 // 安裝版排版模式整個不能用（開發環境吃原始檔，測不出來）。最後的 assertLocalScriptReferencesExist
 // 會掃所有腳本裡寫死的 '/js/….js' 路徑，漏列這裡會直接讓 release build 失敗。
 const RUNTIME_LOADED_PUBLIC_JS = [
+  'alert-brush-scene.js', 'alert-brush-type.js', 'alert-brush-fx.js', 'alert-brush.js',
   'alert-motion.js', 'alert-look.js', // 舞台與模板驗證共用
   'alert-fonts.js', 'alert-geometry.js', 'font-assets.js', // 通知舞台獨立於面板，仍由 stage.html 依原路徑載入
   'preview-layout.js', // display.js、setlist.js 的 loadLayoutScript（面板 index.html 也用 <script> 載入）

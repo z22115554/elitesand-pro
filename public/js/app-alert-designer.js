@@ -5,6 +5,8 @@
   const D = window.AlertDesign, G = window.AlertGeometry;
   const pro = key => 'alertDesign.edit.' + key;
   const Studio=window.AlertStudio, sk=Studio.key, tr=Studio.tr;
+  const Paint=window.AlertBrushControls;
+  let inkBoxes={};
   let official=[],solo=null,editing=null,presetId='';
   const locked=l=>!!l?.pinned || (l?.inside && chain(l).some(p=>p.pinned));
   let resolved = [];
@@ -18,6 +20,7 @@
   }
   function canContain(parent, layer) {
     if (!D.isFrame(parent) || parent === layer) return false;
+    if ((parent.effect==='paint') !== (layer.effect==='paint') || ['beat','transition'].includes(layer.brush?.kind)) return false;
     const ancestors = chain(parent);
     if (ancestors.includes(layer)) return false;
     if (!D.isFrame(layer)) return ancestors.length < 8;
@@ -257,7 +260,7 @@
   function initialSelection() {
     if (!design.base.visible && design.layers.length) {
       const active = l => l.visible && (!l.inside || owner(l)?.visible) && inRange(l);
-      const text = design.layers.findIndex(l => l.type === 'text' && active(l));
+      const text = design.layers.findIndex(l => (l.type === 'text'||['word','label','headline','counter'].includes(l.brush?.kind)) && active(l));
       const index = text < 0 ? design.layers.findIndex(active) : text;
       return index < 0 ? design.layers.length - 1 : index;
     }
@@ -279,7 +282,7 @@
     const name = el('name').value.trim();
     if (!name) { el('name').focus(); return; }
     if(editing)return finishComposition(true);
-    if (!design.base.visible && !design.audio?.some(s=>s.enabled) && !design.layers.some(l => l.visible) && !design.code.enabled && !design.sound.enabled) {
+    if (!design.base.visible && !design.audio?.some(s=>s.enabled) && !design.layers.some(l => l.visible && !['beat','transition'].includes(l.brush?.kind)) && !design.code.enabled && !design.sound.enabled) {
       status(t('blank'), true);
       return;
     }
@@ -412,7 +415,7 @@
     }
     if (!msgId || m.id !== msgId) return;
     if(m.type==='design-meter') el('meter').textContent=m.fps+' fps · '+m.quality+'%';
-    if (m.type === 'frame') discover(m);
+    if (m.type === 'frame') {inkBoxes=m.inkBoxes||{};discover(m);if(point(selected)?.effect==='paint')bounds();}
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
       playhead = restTime();
@@ -445,6 +448,7 @@
   function layerLabel(key) {
     const l = point(key);
     if (typeof key === 'number' && l.label) return l.label;
+    if (l.effect==='paint') return Paint.label(l.brush.kind)+' '+(key+1);
     if (l.effect==='component') return design.components.find(c=>c.id===l.component)?.name || tr('component');
     if (l.type === 'effect') return toolLabel(l.effect === 'art' ? l.icon : l.effect) + ' ' + (key + 1);
     if (finalCaption(key)) return t('alertDesign.piece.finalCaption');
@@ -742,7 +746,7 @@
     if(!solo || !design.layers.includes(solo))return true;
     if(typeof key!=='number')return false;
     const l=point(key);
-    return l===solo || chain(l).includes(solo) || chain(solo).includes(l);
+    return l.brush?.kind==='beat' || l===solo || chain(l).includes(solo) || chain(solo).includes(l);
   }
   function previewDesign(){
     if(solo && !design.layers.includes(solo))solo=null;
@@ -765,6 +769,7 @@
       for (const key of choices) section.append(new Option(key === 'text' ? t(key) :
         key === 'particles' ? t(pro('emitter')) : toolLabel(key), key));
     }
+    Paint.menu(menu);
     menu.onchange = () => {
       const effect = menu.value;
       menu.value = '';
@@ -772,6 +777,7 @@
       if (effect === 'text' || effect === 'uploadArt') {
         return dialog.querySelector('[data-action="' + (effect === 'text' ? 'addText' : 'addImage') + '"]').click();
       }
+      if(effect.startsWith('paint:'))return add({type:'effect',effect:'paint',brush:{kind:effect.slice(6)}});
       const item = { type: 'effect', effect };
       if (effect === 'ticker' || effect === 'badge') item.text = design.event === 'raid' ? 'RAID' : t(eventLabels[design.event]);
       add(item);
@@ -779,6 +785,7 @@
   }
   function mount(l, mask, keep = false) {
     if (owner(l) === mask || (mask && !canContain(mask,l))) return;
+    if(l.effect==='paint'){l.inside=mask?.group||0;return;}
     if (!mask || keep || mask.effect === 'group') {
       // Preserve the current pivot through all parent rotations and scales.
       const pose = frame => parentPose(frame) || { ...frame,scale:frame.groupScale/100 };
@@ -868,6 +875,7 @@
   function boxOf(key, includeOverflow = true) {
     let box = sceneBox(key);
     const l = point(key);
+    if(l.effect==='paint' && (!inkBoxes[key] || ['beat','transition'].includes(l.brush.kind)))return {...box,visible:false};
     const overflow = includeOverflow && l.type === 'text' && !l.autoFit && extents[key];
     if (overflow) {
       const extra = Math.max(0, overflow.w / l.w - 1) * box.w;
@@ -877,7 +885,8 @@
       box.w += extra;
       box.h *= Math.max(1, overflow.h / l.h);
     }
-    for (const frame of chain(l)) {
+    if(l.effect==='paint' && inkBoxes[key])Object.assign(box,inkBoxes[key]);
+    for (const frame of l.effect==='paint'?[]:chain(l)) {
       const parent = parentPose(frame);
       if (!parent) return { ...box, visible:false };
       box = G.world(box,parent);
@@ -944,6 +953,12 @@
     const l = point(key);
     if ((owner(l) || l).behind) return 5;
     // Decorations cover the stage. Keep them reachable via Alt or their layer rows.
+    if(l.effect==='paint'){
+      const kind=l.brush.kind;
+      if(['word','counter','label','headline','seal'].includes(kind))return 0;
+      if(['sprite','cloud','array','plate'].includes(kind))return 1;
+      return window.AlertBrush.isGroup(l)?2:3;
+    }
     if (['led','lines','rays','fireworks','coins','confetti','burst','flash'].includes(l.effect)) return 3;
     if (D.isFrame(l) || (l.effect === 'shape' && l.w >= 1920 && l.h >= 1080)) return 2;
     return l.type === 'text' ? 0 : 1;
@@ -966,7 +981,7 @@
     const item=point(selected);
     drag = { r, x: event.clientX, y: event.clientY, initial: { ...window.AlertMotion.styleAt(item,playhead,D.ease) }, sizing };
     const frame = selectedFrame();
-    if (frame) {
+    if (frame || (sizing && item.effect==='paint' && item.brush.kind!=='rectangle')) {
       drag.frame = frame;
       drag.startFrame = { ...frame };
       const box = boxOf(selected);
@@ -1005,7 +1020,12 @@
       dx = x * 1920 / b.w;
     }
     const frame = owner(l);
-    for (const ancestor of chain(l).reverse()) {
+    const inverse=l.effect==='paint' && inkBoxes[selected]?.inverse;
+    if(inverse){
+      const [a,b,c,d]=inverse;
+      [dx,dy]=[dx*a+dy*c,dx*b+dy*d];
+    }
+    for (const ancestor of l.effect==='paint'?[]:chain(l).reverse()) {
       const parent = parentPose(ancestor);
       if (!parent) return;
       const offset = G.vector(dx,dy,parent);
@@ -1021,15 +1041,19 @@
         frame.dx = bound(startFrame.dx + dx, -1920, 1920);
         frame.dy = bound(startFrame.dy + dy, -1080, 1080);
       }
+    } else if (drag.sizing && l.effect==='paint' && l.brush.kind!=='rectangle') {
+      const x=(event.clientX-drag.r.left)*1920/drag.r.width,y=(event.clientY-drag.r.top)*1080/drag.r.height;
+      Studio.binding(l,l,'groupScale',playhead,status).groupScale=bound(v.groupScale*drag.radius(x,y)/drag.startRadius,1,400);
+      if(el('prop-groupScale'))el('prop-groupScale').value=l.groupScale;
     } else if (drag.sizing) {
       const a = -l.angle * Math.PI / 180;
       const w = dx * Math.cos(a) - dy * Math.sin(a), h = dx * Math.sin(a) + dy * Math.cos(a);
       resizeBox(l, 'w', v.w + 2 * w, v);
       if (!l.lock) resizeBox(l, 'h', v.h + 2 * h, v);
     } else {
-      const x = bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
-      const y = bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
-      const cx = frame ? frame.w / 2 : 960, cy = frame ? frame.h / 2 : 540;
+      const x = l.effect==='paint'?bound(v.x+dx,-8000,8000):bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
+      const y = l.effect==='paint'?bound(v.y+dy,-8000,8000):bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
+      const cx = frame && l.effect!=='paint' ? frame.w / 2 : 960, cy = frame && l.effect!=='paint' ? frame.h / 2 : 540;
       const sx = Math.abs(x - cx) < 14, sy = Math.abs(y - cy) < 14;
       Studio.binding(l,l,'x',playhead,status).x=sx?cx:x;
       Studio.binding(l,l,'y',playhead,status).y=sy?cy:y;
@@ -1044,7 +1068,7 @@
       if (!drag || !msgId) return;
       const { x, y, w, h } = point(selected);
       post({ type: 'layout', id: msgId, key: selected, ref: point(selected).ref,
-        box: { x, y, w, h, frame: drag.frame, tracks:point(selected).tracks }, frameAt: playhead });
+        box: { x, y, w, h, groupScale:l.groupScale, frame: drag.frame, tracks:point(selected).tracks }, frameAt: playhead });
     });
   }
   function endDrag() {
@@ -1525,19 +1549,21 @@
       button(r, title, () => upload(accept, file => {
         if (obj === design.sound) { obj.source = ''; if (!obj.asset) obj.enabled = true; }
         obj[key] = file.asset;
-        if (key === 'asset' && obj !== design.sound) obj.type = file.kind;
+        if (key === 'asset' && obj.effect==='paint') obj.brush.params.icon='custom';
+        else if (key === 'asset' && obj !== design.sound) obj.type = file.kind;
         changed(true);
       }));
       const stock = data.media.filter(m => mediaKinds.includes(m.kind));
       if (stock.length) {
         const select = text(r, 'select', '', 'input');
         select.setAttribute('aria-label', t('media'));
-        options(select, [...(obj === l && l.type !== 'text' ? [] : [['', t('original')]]),
+        options(select, [...(obj === l && l.type !== 'text' && l.effect!=='paint' ? [] : [['', t('original')]]),
           ...stock.map((m, i) => [m.asset, (i + 1) + ' · ' + m.asset.slice(-5).replace(/^.\./, '.') + ' · ' + formatSize(m.bytes)])], obj[key]);
         select.onchange = () => {
           if (obj === design.sound && select.value) { obj.source = ''; if (!obj.asset) obj.enabled = true; }
           obj[key] = select.value;
-          if (key === 'asset' && obj !== design.sound) obj.type = stock.find(f => f.asset === obj[key]).kind;
+          if (key === 'asset' && obj.effect==='paint')obj.brush.params.icon=select.value?'custom':'actor';
+          else if (key === 'asset' && obj !== design.sound) obj.type = stock.find(f => f.asset === obj[key]).kind;
           changed(true);
         };
       }
@@ -1642,12 +1668,16 @@
       const matrix = text(pane, 'div', '', 'ad-matrix');
       const parent = owner(l);
       for (const [key, max, label] of [['x',1920,'X'],['y',1080,'Y'],['w',3840,t('width')],['h',2160,t('height')]]) {
+        if(l.effect==='paint'){
+          if(key==='x'||key==='y'){num(l,key,-8000,8000,.01,matrix,label,false);continue;}
+          if(l.brush.kind!=='rectangle')continue;
+        }
         if(l.effect==='component' && (key==='w'||key==='h'))continue;
         const local = parent && (key === 'x' || key === 'y');
         num(l, key, local ? -max : ['w','h'].includes(key) ? 12 : 0, local ? 2*max : max, 1, matrix, label, false);
       }
-      if(l.effect!=='component')check(l, 'lock');
-      button(pane, 'center', () => { l.x = parent ? parent.w / 2 : 960; l.y = parent ? parent.h / 2 : 540; changed(true); });
+      if(l.effect!=='component'&&(l.effect!=='paint'||l.brush.kind==='rectangle'))check(l, 'lock');
+      button(pane, 'center', () => { l.x = parent && l.effect!=='paint' ? parent.w / 2 : 960; l.y = parent && l.effect!=='paint' ? parent.h / 2 : 540; changed(true); });
       num(l, 'angle', -180, 180);
       num(l, 'opacity', 0, 100);
     }
@@ -1811,6 +1841,7 @@
       }
       if (native(selected) && !style) pieceOptions();
       if (typeof selected === 'number') layerOptions();
+      if (l.effect==='paint')return Paint.controls({...api,assetControl,layout,members:extra.members,variables});
       if (selected === 'faceBox') {
         combo(design.card, 'crop', ['circle','round','square','free'], ['circle','round','square','unframed'].map(t));
         num(design.card, 'border', 0, 20);
@@ -2008,7 +2039,13 @@
           changed(true);
         } else add({ type: file.kind, asset: file.asset, enter: 'zoom' });
       });
-      btn.disabled = file.kind === 'font' && point(selected).type !== 'text';
+      btn.disabled = file.kind === 'font' && point(selected).type !== 'text' && point(selected).brush?.params.family==null;
+      if(file.kind==='image' && point(selected).brush?.params.icon){
+        button(bar,'replace',()=>{
+          const layer=point(selected);
+          modal.close();layer.asset=file.asset;layer.brush.params.icon='custom';changed(true);
+        }).title=layerLabel(selected);
+      }
       if (native(selected) && ['image', 'video'].includes(file.kind)) {
         button(bar, 'replace', () => { modal.close(); replaceArt(selected, file); }).title = layerLabel(selected);
       }

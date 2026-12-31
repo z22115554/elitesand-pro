@@ -231,3 +231,16 @@
 #alert-designer #ad-generator { width:100%; height:22vh; }
 #alert-designer .ad-generator[open] ~ #ad-json { height:22vh; }
 #alert-designer .ad-generator .ad-row { font-size:12px; margin-top:6px; }
+
+#ad-props .ad-br-field label { overflow-wrap:anywhere; min-width:0; max-width:58%; }
+#ad-props .ad-br-field input[type=text] { min-width:0; width:60%; }
+#ad-props .ad-br-list { margin-top:12px; }
+#ad-props :is(.ad-br-pair,.ad-br-row) { display:flex; align-items:center; gap:6px; padding:8px 0; border-top:1px solid var(--border); }
+#ad-props .ad-br-cols { flex:1; min-width:0; }
+#ad-props .ad-br-pair .ad-br-cols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+#ad-props .ad-br-cols .ad-row { gap:3px; margin-bottom:5px; }
+#ad-props .ad-br-pair .ad-row { flex-direction:column; align-items:stretch; }
+#ad-props .ad-br-pair .ad-row :is(label,input) { width:100%; max-width:none; }
+#ad-props .ad-br-cols .ad-row:last-child { margin-bottom:0; }
+#ad-props .ad-br-languages select { margin:4px 0 10px; width:100%; }
+#ad-props .ad-br-languages input { flex:1; min-width:0; }

@@ -70,7 +70,7 @@ function exitSmear(ctx, k, f, render) {   // 錄影帶式拉絲退場，k:0→1
   while (y < H) { const hh = 6 + R(f + i, 1) * 50; const smear = ei(k) * (300 + R(f + i, 2) * 1500) * (R(f + i, 3) < 0.6 ? 1 : 0.2);
     ctx.drawImage(buf, 0, y, W, hh, (R(f + i, 4) - 0.5) * 400 * k - smear * 0.5, y, W + smear, hh); y += hh; i++; }
   ctx.globalAlpha = 1;
-  if (k > 0.1) { const tmp = mk(); tmp.getContext('2d').drawImage(cv, 0, 0); ctx.clearRect(0, 0, W, H); rgbSplit(ctx, tmp, 10 + k * 40); }
+  if (k > 0.1) { const tmp = mk(); tmp.getContext('2d').drawImage(ctx.canvas, 0, 0); ctx.clearRect(0, 0, W, H); rgbSplit(ctx, tmp, 10 + k * 40); }
 }
 
 // ---------------- ×25 金扉 ----------------
