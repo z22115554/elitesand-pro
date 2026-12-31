@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; worker-src 'self'; frame-src 'self'; connect-src 'self' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'">
+  <title>Elitesand Pro alert stage</title>
+  <link id="stage-fonts" rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="stage.css">
+</head>
+<body>
+  <canvas id="c" width="1920" height="1080"></canvas>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <filter id="ad-split" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+        <feOffset in="SourceGraphic" dx=".014" data-dx=".014"/>
+        <feColorMatrix values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red"/>
+        <feOffset in="SourceGraphic" dx="-.014" data-dx="-.014"/>
+        <feColorMatrix values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+        <feComposite in2="red" operator="arithmetic" k2="1" k3="1" result="rgb"/>
+        <feOffset in="rgb" dx=".14" data-dx=".14" y=".15" data-y=".15" height=".065" result="a"/>
+        <feOffset in="rgb" dx="-.08" data-dx="-.08" y=".33" data-y=".33" height=".028" result="b"/>
+        <feOffset in="rgb" dx=".18" data-dx=".18" y=".55" data-y=".55" height=".14" result="c"/>
+        <feOffset in="rgb" dx="-.13" data-dx="-.13" y=".77" data-y=".77" height=".04" result="d"/>
+        <feMerge>
+          <feMergeNode in="rgb"/><feMergeNode in="a"/><feMergeNode in="b"/><feMergeNode in="c"/><feMergeNode in="d"/>
+        </feMerge>
+      </filter>
+    </defs>
+  </svg>
+  <script src="stage-boot.js"></script>
+  <script src="engine.js"></script>
+  <script src="../js/alert-motion.js"></script>
+  <script src="../js/alert-look.js"></script>
+  <script src="../js/alert-brush-scene.js"></script>
+  <script src="../js/alert-brush-type.js"></script>
+  <script src="../js/alert-brush-fx.js"></script>
+  <script src="../js/alert-brush.js"></script>
+  <script src="../js/alert-design.js"></script>
+  <script src="../js/alert-fonts.js"></script>
+  <script src="../js/fonts.js"></script>
+  <script src="design-pieces.js"></script>
+  <script src="../js/alert-geometry.js"></script>
+  <script src="design-graphics.js"></script>
+  <script src="design-stack.js"></script>
+  <script src="design-effects.js"></script>
+  <script src="design-draw.js"></script>
+  <script src="design-composition.js"></script>
+  <script src="design-brush.js"></script>
+  <script src="design-stage.js"></script>
+  <script src="stage.js"></script>
+</body>
+</html>

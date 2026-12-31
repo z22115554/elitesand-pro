@@ -1,0 +1,74 @@
+Elitesand Pro — Alert editor demo
+Mozilla Public License 2.0 · LICENSE.txt
+
+The editable source of this web demo is served directly. Files are relative to this directory.
+alert-show/catalog.json
+alert-show/design-brush.js
+alert-show/design-composition.js
+alert-show/design-draw-worker.js
+alert-show/design-draw.js
+alert-show/design-effects.js
+alert-show/design-generate.js
+alert-show/design-graphics.js
+alert-show/design-pieces.js
+alert-show/design-script.js
+alert-show/design-stack.js
+alert-show/design-stage.js
+alert-show/engine.js
+alert-show/fonts.css
+alert-show/official.json
+alert-show/stage-boot.js
+alert-show/stage.css
+alert-show/stage.html
+alert-show/stage.js
+css/alert-designer.css
+css/base.css
+css/font-picker.css
+demo.css
+index.html
+js/alert-brush-controls.js
+js/alert-brush-fx.js
+js/alert-brush-scene.js
+js/alert-brush-type.js
+js/alert-brush.js
+js/alert-controls.js
+js/alert-design.js
+js/alert-draw-controls.js
+js/alert-fonts.js
+js/alert-geometry.js
+js/alert-look.js
+js/alert-motion.js
+js/alert-studio.js
+js/app-alert-designer.js
+js/demo.js
+js/font-picker.js
+js/fonts.js
+js/languages.js
+js/preview.js
+js/storage.js
+
+fflate 0.8.2 · MIT · vendor/licenses/fflate-MIT.txt
+https://github.com/101arrowz/fflate
+
+JS-Interpreter 6.0.2 and bundled Acorn
+----------------------------------------
+The optional alert code layer uses JS-Interpreter in a dedicated worker.
+Copyright 2013 Neil Fraser, Apache-2.0. Acorn copyright 2012 Marijn
+Haverbeke, MIT. Source https://github.com/aminmarashi/JS-Interpreter
+See vendor/js-interpreter.min.js.LICENSE.txt and the license texts
+vendor/licenses/js-interpreter-Apache-2.0.txt and
+vendor/licenses/js-interpreter-acorn-MIT.txt.
+
+IBM Plex Sans and IBM Plex Mono: Copyright 2019 IBM Corp.; SIL OFL 1.1.
+Full notice: fonts/OFL-IBM-Plex.txt.
+
+Subscription / gift / raid shows (alert-show)
+----------------------------------------------------
+Fonts: subsets of Dela Gothic One, Black Han Sans, Gaegu, Noto Sans TC,
+Noto Sans SC, Noto Sans JP, Noto Sans KR and LXGW WenKai TC are bundled in
+alert-show/fonts. Each is licensed under the SIL Open Font License 1.1;
+the full license texts and copyright notices are in
+alert-show/fonts/OFL.txt. Source: https://github.com/google/fonts
+Sound effects: mixed from recordings published on Freesound under
+Creative Commons 0 (public domain dedication) and from Kenney asset packs
+(CC0), plus synthesized layers. Source: https://freesound.org, https://kenney.nl
