@@ -44,7 +44,43 @@ async function snapshot(page, output, name) {
   }
 }
 
-async function exercise(url, media, output) {
+async function checkAudioSetup(panel, packaged) {
+  await panel.waitForFunction(() => window.AudioComponentSetup?.startupSettled ||
+    document.getElementById('audio-setup-modal')?.open);
+  const dialog = panel.locator('#audio-setup-modal[open]');
+  if (await dialog.count()) {
+    // Only the disposable packaged Mac profile may install the tools. A
+    // source-only check relies on the developer's existing FFmpeg pair.
+    assert(packaged, 'Source playback check requires FFmpeg and ffprobe on PATH');
+    const install = panel.locator('#audio-setup-install');
+    if (!await panel.locator('#audio-setup-sources a').count()) {
+      // An initial status timeout makes the first click retry discovery.
+      await install.click();
+      await panel.waitForFunction(() => window.AudioComponentSetup.startupSettled ||
+        document.querySelector('#audio-setup-sources a'));
+    }
+    if (await dialog.count()) {
+      const [response] = await Promise.all([
+        panel.waitForResponse(r => new URL(r.url()).pathname === '/api/ffmpeg/download'
+          && r.request().method() === 'POST', { timeout: 180000 }),
+        install.click(),
+      ]);
+      const result = await response.json();
+      assert.equal(result.ok, true, 'Audio component installation failed');
+      console.log('Audio component installation completed through the panel');
+    }
+  }
+  await panel.waitForFunction(() => window.AudioComponentSetup.startupSettled);
+  const check = await panel.evaluate(async () => {
+    const r = await PinAuth.fetchWithPin('/api/system-check', { cache: 'no-store' });
+    const tools = (await r.json()).ffmpeg;
+    return tools?.available && tools?.ffprobeAvailable;
+  });
+  assert.equal(check, true, 'Packaged server could not run both FFmpeg and ffprobe');
+  console.log('Panel FFmpeg and ffprobe verified');
+}
+
+async function exercise(url, media, output, packaged) {
   const filename = 'mac-playback-check.wav';
   const duration = 90; // Leave headroom after seeking even on a busy CI runner.
   fs.writeFileSync(path.join(media, filename), wave(duration), { flag: 'wx' });
@@ -61,7 +97,6 @@ async function exercise(url, media, output) {
       const u = new URL(route.request().url());
       if (u.origin !== url) return route.abort();
       if (u.pathname === '/api/eula') return route.fulfill({ json: { required: false } });
-      if (u.pathname === '/api/system-check') return route.fulfill({ json: { ffmpeg: { available: true } } });
       if (u.pathname === '/api/mac-beta-diag/status') return route.fulfill({ json: { available: false } });
       return route.continue();
     };
@@ -77,6 +112,7 @@ async function exercise(url, media, output) {
       await page.waitForFunction(() => typeof SocketClient !== 'undefined' && SocketClient.connected());
       return page;
     }));
+    await checkAudioSetup(panel, packaged);
     const title = 'Mac 播放測試';
     const lines = ['準備播放', '歌詞同步', '跳轉完成'];
     const track = { id: 'mac-playback-check', title, artist: 'Elitesand Pro', filename, duration,
@@ -143,7 +179,7 @@ async function main(app, output) {
     for (let i = 0; i < 120; i++) {
       if (child.exitCode !== null) throw Error('Server exited before startup');
       if ((await fetch(url + '/api/health', { signal: AbortSignal.timeout(1500) }).catch(() => null))?.ok) {
-        return await exercise(url, media, output);
+        return await exercise(url, media, output, !source);
       }
       await delay(500);
     }
