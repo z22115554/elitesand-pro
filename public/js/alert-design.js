@@ -1,18 +1,20 @@
 /* 通知編輯器、舞台與本機模板庫共用的檔案格式。所有座標是 1920×1080 的中心點，時間一律秒。 */
 (function (factory) {
   'use strict';
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'));
-  else window.AlertDesign = factory();
-})(function (catalog) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'));
+  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook);
+})(function (catalog, M, Look) {
   'use strict';
   const events = ['sub', 'resub', 'gift', 'follow', 'raid', 'donation'];
   const effects = ['none', 'fade', 'slide', 'bounce', 'zoom', 'float', 'rise', 'leftIn', 'rightIn', 'topIn', 'slam', 'glitch', 'smear'];
-  const maxLayers = 64;
+  const { limits } = M;
+  const maxLayers = limits.layers;
   const icons = ['girl','mascot','ship','anchor','gift_body','lamp','rocket','crest','fin_arch','xmas10_cflake','xmas10_star','xmas10_tree'];
   const shapes = ['rect','ellipse','scope','panel','slant','poly','none'];
   const finishes = ['plain','gold','ice','prism'];
   // Independent drawing tools. Sizes are in stage pixels, times are local to the layer.
   const tools = {
+    component: { w:1920,h:1080,lock:true,shape:'none' },
     particles: { count: 60, color: '#ffdd6a', color2: '#fd3268' },
     group: { w:1920, h:1080, shape:'none', fillOpacity:0, border:0, edge:'#ffffff', color:'#262136', color2:'#151126' },
     frame: { w: 850, h: 850, shape: 'scope', border: 34, edge: '#2b1a3a', color: '#3a8ae8', color2: '#c8f0ff' },
@@ -39,7 +41,7 @@
     'openingTitle','openingCount','middleTitle','middleCount','middleName','middleLabel','reaction','cue',
     'scopeRim','panelRim','rays','glints'];
   const colorFx = ['none', 'tint', 'rainbow', 'pulse', 'cycle'];
-  const maxFrames = 48;
+  const maxFrames = limits.frames;
   const kinds = { image: ['png', 'webp', 'gif', 'jpg'], video: ['webm'], audio: ['wav', 'mp3', 'ogg'], font: ['woff2', 'ttf'] };
   const obj = v => v && typeof v === 'object' && !Array.isArray(v);
   const num = (v, min, max, fallback) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -117,7 +119,7 @@
       cycle: v.cycle === true, amount: num(v.amount,0,400,normal[kind]), opacity: num(v.opacity,0,100,kind === 'trail' ? 42 : 100),
       dx: num(v.dx,-600,600,kind === 'shadow' ? 8 : 0), dy: num(v.dy,-600,600,kind === 'shadow' ? 12 : 0),
       copies: Math.round(num(v.copies,1,8,4)), spacing: num(v.spacing,0.01,0.5,0.05),
-      delay: num(v.delay,0,60,0), end: num(v.end,0,60,0),
+      delay: num(v.delay,0,limits.duration,0), end: num(v.end,0,limits.duration,0),
     };
   }
   function impact(v) {
@@ -163,11 +165,8 @@
   function frameAt(l, t) {
     const keys = l.frames;
     if (!keys?.length) return null;
-    let a = keys[0], b;
-    for (const k of keys) {
-      if (k.at <= t) a = k;
-      else { b = k; break; }
-    }
+    const i = M.interval(keys,t);
+    const a = keys[Math.max(0,i-1)], b = keys[i];
     if (!b || a === b || a.curve === 'hold' || a.at === t) return a;
     const s = (t - a.at) / (b.at - a.at);
     const k = ease(a.curve, s, a.handles);
@@ -288,6 +287,8 @@
   function poseAt(l, t, duration, cues = []) {
     const until = l.end > l.delay ? l.end : duration;
     if (l.visible === false || t < l.delay || t >= until) return null;
+    const original = l;
+    if (l.tracks) l = M.styleAt(l,t,ease);
     const f = frameAt(l, t);
     let x = (l.x || 0) + (f?.dx || 0), y = (l.y || 0) + (f?.dy || 0);
     let scale = (f?.zoom ?? 100) * (l.groupScale ?? 100) / 10000, alpha = (l.opacity ?? 100) * (f?.alpha ?? 100) / 10000;
@@ -341,17 +342,31 @@
     const paint = signal && sync.paint ? signal : null;
     const fx = paint?.colorFx ?? f?.colorFx ?? l.colorFx, cycle = elapsed / l.period % 1;
     if (fx === 'pulse') alpha *= 0.7 + Math.cos(cycle * 2 * Math.PI) * 0.3;
-    return { x, y, scale, alpha, angle: (l.angle || 0) + (f?.turn || 0),
+    const pos = { x, y, scale, alpha, angle: (l.angle || 0) + (f?.turn || 0),
       elapsed, restartAt: sync?.restart ? signal.at : null,
       caption: (signal && sync.lettering && signal.caption) || f?.caption || '',
       face: paint?.face || f?.face || l.finish, counter: f?.counter, skew, tear, smear, fx, tone: paint?.tone || f?.tone || l.tone, cycle, hue: (l.hue || 0) + (f?.shift || 0) };
+    if(original!==l)pos.style=l;
+    return M.transform(pos,l,t,ease);
   }
   function tint(v) {
     return { hue: num(v.hue, -180, 180, 0), saturation: num(v.saturation, 0, 250, 100),
       brightness: num(v.brightness, 0, 200, 100) };
   }
   function isFrame(l) { return l?.type === 'effect' && (l.effect === 'frame' || l.effect === 'group'); }
-  function layer(v, duration = 60) {
+  function layer(v, duration = limits.duration) {
+    const out=basicLayer(v,duration);
+    if(v.effect==='component'){
+      check(v.type==='effect' && Number.isInteger(v.component) && v.component>0 && v.component<=99999);
+      out.component=v.component;
+      out.offset=num(v.offset,0,limits.duration,0);
+      out.w=1920;out.h=1080;out.lock=true;
+      out.groupScale=num(v.groupScale,1,400,100);
+    }
+    Look.normalize(out,v);
+    return M.extend(out,v,duration,curves,bezier);
+  }
+  function basicLayer(v,duration) {
     check(obj(v) && ['text', 'image', 'video','effect'].includes(v.type));
     const text = v.type === 'text';
     const tool = v.type === 'effect';
@@ -368,7 +383,7 @@
       out.glowCycle = v.glowCycle === true;
     }
     if (v.stack != null) {
-      check(Array.isArray(v.stack) && v.stack.length <= 6);
+      check(Array.isArray(v.stack) && v.stack.length <= limits.stack);
       out.stack = v.stack.map(effectSlot);
       check(out.stack.filter(s => s.kind === 'trail').length <= 1);
     }
@@ -401,7 +416,7 @@
         text: str(v.text, 180), size: num(v.size, 8, 320, 64),
         count: Math.round(num(v.count, 0, 240, 1)), rows: Math.round(num(v.rows, 1, 6, 1)),
         crew: Math.round(num(v.crew, 0, 2, 0)), rate: num(v.rate, 0.1, 5, 1),
-        intensity: num(v.intensity, 0, 100, 75), grow: num(v.grow, 0, 60, 0),
+        intensity: num(v.intensity, 0, 100, 75), grow: num(v.grow, 0, limits.duration, 0),
         multi: v.multi === true, reverse: v.reverse === true,
       });
     }
@@ -413,7 +428,7 @@
     return Object.assign(out, {
       text: str(v.text, 500), font: pick(v.font, fonts), fontAsset: asset(v.fontAsset, 'font'),
       finish: pick(v.finish, finishes), depth: num(v.depth, 0, 40, 0), rim: num(v.rim, 0, 24, 0),
-      countUp: num(v.countUp, 0, 60, 0), countCurve: pick(v.countCurve,curves,'linear'),
+      countUp: num(v.countUp, 0, limits.duration, 0), countCurve: pick(v.countCurve,curves,'linear'),
       autoFit: v.autoFit === true, originalText: v.originalText === true,
       systemFont: str(v.systemFont, 256), systemFontId: typeof v.systemFontId === 'string' && /^[A-Za-z0-9_-]{16,32}$/.test(v.systemFontId) ? v.systemFontId : '',
       size: num(v.size, 8, 320, 78), weight: pick(v.weight, [100, 200, 300, 400, 500, 600, 700, 800, 900], 900),
@@ -423,7 +438,7 @@
       spacing: num(v.spacing, -10, 60, 0), leading: num(v.leading, 0.8, 2.5, 1.2),
     });
   }
-  function piece(v, duration = 60) {
+  function piece(v, duration = limits.duration) {
     check(obj(v) && v.type !== 'effect');
     const r = layout(v.ref || v, 360, 200);
     const { x, y, w, h } = r;
@@ -445,7 +460,7 @@
     const match = data && choices(event, data).find(v => v.tier === tier && v.index === variant);
     check(!data || match);
     check(Array.isArray(input.layers) && input.layers.length <= maxLayers);
-    const duration = num(input.duration, 1, 60, match?.dur || 4);
+    const duration = num(input.duration, 1, limits.duration, match?.dur || 4);
     const layers = input.layers.map(v => layer(v, duration));
     const groups = layers.filter(isFrame).map(l => l.group);
     check(groups.length === new Set(groups).size && layers.every(l => !l.inside || groups.includes(l.inside)));
@@ -458,9 +473,26 @@
         node = layers.find(f => f.group === node.inside);
       }
     }
-    check(input.cues == null || (Array.isArray(input.cues) && input.cues.length <= 64));
+    check(input.cues == null || (Array.isArray(input.cues) && input.cues.length <= limits.cues));
     const camera = motion(input.camera || {},duration,true);
     const b = input.base || {}, a = input.sound || {}, c = input.code || {};
+    check(input.audio==null || (Array.isArray(input.audio) && input.audio.length<limits.audio));
+    check(input.components==null || (Array.isArray(input.components) && input.components.length<=limits.components));
+    const components=(input.components||[]).map(v=>{
+      check(obj(v) && Number.isInteger(v.id) && v.id>0 && v.id<=99999);
+      const sub=normalize({version:1,event,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole}, data);
+      return {id:v.id,name:str(v.name,60),duration:sub.duration,layers:sub.layers,cues:sub.cues,camera:sub.camera,whole:sub.whole};
+    });
+    const table=new Map(components.map(v=>[v.id,v]));
+    check(components.length===table.size);
+    let total=layers.length;
+    for(const l of layers) if(l.effect==='component'){
+      const comp=table.get(l.component);
+      check(comp);
+      total+=comp.layers.length+1;
+    }
+    check(total<=limits.expanded);
+    if(c.draw!=null)check(typeof c.draw==='string' && c.draw.length<=64000);
     const card = input.card || {};
     const pieces = {};
     if (input.pieces != null) {
@@ -513,15 +545,16 @@
       title: str(input.title, 90), caption: str(input.caption, 160),
       portrait: asset(input.portrait, 'image'), mascot: asset(input.mascot, 'image'),
       layers,
-      sound: { enabled: a.enabled !== false, asset: asset(a.asset, 'audio'), volume: num(a.volume, 0, 100, 100),
-        source: typeof a.source === 'string' && /^(sub|[grd]\d{1,3}):\d{1,2}$/.test(a.source) ? a.source : '',
-        delay: num(a.delay, 0, duration, 0), fadeIn: num(a.fadeIn, 0, 20, 0), fadeOut: num(a.fadeOut, 0, 20, 0) },
-      code: { enabled: c.enabled === true, html: str(c.html, 8000), css: str(c.css, 8000), js: str(c.js, 4000) },
+      sound: M.audio(a,duration,asset,curves,bezier),
+      ...(input.audio ? {audio:input.audio.map(s=>M.audio(s,duration,asset,curves,bezier))} : {}),
+      ...(components.length ? {components} : {}),
+      code: { enabled:c.enabled===true,html:str(c.html,8000),css:str(c.css,8000),js:str(c.js,4000),
+        ...(c.draw ? {draw:str(c.draw,64000)} : {}), ...(c.params ? {params:M.params(c.params)} : {}) },
     };
   }
   function assets(design) {
-    const layers = [...design.layers, ...Object.values(design.pieces || {}), design.titleBox, design.lineBox].filter(Boolean);
-    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...layers.map(l => l.asset || l.fontAsset)].filter(Boolean))];
+    const layers = [...design.layers, ...(design.components||[]).flatMap(c=>c.layers), ...Object.values(design.pieces || {}), design.titleBox, design.lineBox].filter(Boolean);
+    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio||[]).map(s=>s.asset), ...layers.map(l => l.asset || l.fontAsset)].filter(Boolean))];
   }
   function values(message) {
     return {
@@ -535,5 +568,5 @@
   }
   return { normalize, choices, layer, piece, pieceKeys, assets, values, expand, events, effects, fonts, vars,
     curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
-    keyframe, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
+    limits, keyframe, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

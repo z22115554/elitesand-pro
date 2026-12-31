@@ -366,6 +366,67 @@
     return tile;
   }
 
+  // Integrate from each particle's deterministic birth state. Fixed steps plus
+  // a final partial step give identical paths after seeking or changing frame rate.
+  // Cap work per live particle and reuse a small trail buffer for the entire pass.
+  function fieldPath(l, age, x, y, vx, vy, sizeFactor, trace) {
+    const a = l.particles, f = l.field;
+    const cx = l.w * f.focusX / 100, cy = l.h * f.focusY / 100;
+    const restitution = f.bounce/100;
+    const step = Math.max(1/60, a.life/240);
+    const n = Math.ceil(age/step), damping = Math.exp(-f.drag*step);
+    const keep = f.trail && f.tail ? Math.min(n, Math.ceil(f.trail/step)) : 0;
+    const stride = Math.max(1, Math.ceil(keep/16));
+    let points = 0;
+    for (let j=0; j<n; j++) {
+      if (n-j <= keep && (n-j-1) % stride === 0) {
+        trace[points++] = x; trace[points++] = y;
+      }
+      const dt = j === n-1 ? age-j*step : step;
+      const drag = j === n-1 ? Math.exp(-f.drag*dt) : damping;
+      const dx = x-cx, dy = y-cy, d = Math.sqrt(dx*dx + dy*dy);
+      const influence = (f.radius ? Math.max(0,1-d/f.radius) : 1) / Math.max(16,d);
+      const ax = a.wind - (dx*f.pull + dy*f.vortex)*influence;
+      const ay = a.gravity + (dx*f.vortex - dy*f.pull)*influence;
+      x += (vx + ax*dt/2)*dt;
+      y += (vy + ay*dt/2)*dt;
+      vx = (vx + ax*dt)*drag;
+      vy = (vy + ay*dt)*drag;
+      if (f.bounds === 'none') continue;
+      const radius = (a.size + (a.sizeEnd-a.size)*(j*step+dt)/a.life)*sizeFactor/2;
+      const rx = Math.min(radius,l.w/2), ry = Math.min(radius,l.h/2);
+      if (f.bounds === 'box') {
+        if (x < rx) { x = Math.min(l.w-rx, rx+(rx-x)*restitution); vx = Math.abs(vx)*restitution; }
+        else if (x > l.w-rx) { x = Math.max(rx, l.w-rx-(x-l.w+rx)*restitution); vx = -Math.abs(vx)*restitution; }
+        if (y < ry) { y = Math.min(l.h-ry, ry+(ry-y)*restitution); vy = Math.abs(vy)*restitution; }
+      }
+      if (y > l.h-ry) {
+        y = l.h-ry-(y-l.h+ry)*restitution;
+        if (f.bounds === 'box') y = Math.max(ry,y);
+        vy = -Math.abs(vy)*restitution;
+      }
+    }
+    return { x, y, points };
+  }
+
+  function drawTail(ctx, trace, state, size, color) {
+    if (!state.points || !size) return;
+    ctx.save();
+    const ink = ctx.createLinearGradient(trace[0], trace[1], state.x, state.y);
+    ink.addColorStop(0, 'transparent');
+    ink.addColorStop(1, color);
+    ctx.globalAlpha *= 0.74;
+    ctx.lineWidth = size;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = ink;
+    ctx.beginPath();
+    ctx.moveTo(trace[0], trace[1]);
+    for (let i=2; i<state.points; i+=2) ctx.lineTo(trace[i],trace[i+1]);
+    ctx.lineTo(state.x,state.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function particles(ctx, l, time, power, image) {
     const a = l.particles;
     if (!a || !power) return;
@@ -401,22 +462,25 @@
       dh = 1 / Math.max(1, art.aspect);
     } else path = mark(a.kind);
     if (a.blend === 'add') ctx.globalCompositeOperation = 'lighter';
+    const trace = l.field && new Float64Array(32);
     for (let i = first; i < end; i += i < n ? 1 : stride) {
       const born = burst ? Math.floor(i / n) * interval : i * life / n;
       const age = Math.max(0, time - born), q = age / life;
       const angle = (a.direction + (R(i, seed) - 0.5) * a.cone) * Math.PI / 180;
-      const distance = a.velocity * age * (1 + (2 * R(i, seed + 1) - 1) * vary);
-      const x = ox + (R(i, seed + 2) - 0.5) * sx + Math.cos(angle) * distance + a.wind * age * age / 2;
-      const y = oy + (R(i, seed + 3) - 0.5) * sy + Math.sin(angle) * distance + a.gravity * age * age / 2;
-      const size = (a.size + (a.sizeEnd - a.size) * q) * (1 + (2 * R(i, seed + 4) - 1) * vary);
-      if (size < 0.01 || x < -size || x > l.w + size || y < -size || y > l.h + size) continue;
+      const speed = 1 + (2 * R(i, seed + 1) - 1) * vary;
+      const distance = a.velocity * age * speed;
+      const x0 = ox + (R(i, seed + 2) - 0.5) * sx, y0 = oy + (R(i, seed + 3) - 0.5) * sy;
+      const sizeFactor = 1 + (2 * R(i, seed + 4) - 1) * vary;
+      const size = (a.size + (a.sizeEnd - a.size) * q) * sizeFactor;
+      if (size < 0.01) continue;
+      const state = l.field && fieldPath(l, age, x0, y0, Math.cos(angle)*a.velocity*speed,
+        Math.sin(angle)*a.velocity*speed, sizeFactor, trace);
+      const x = state ? state.x : x0 + Math.cos(angle) * distance + a.wind * age * age / 2;
+      const y = state ? state.y : y0 + Math.sin(angle) * distance + a.gravity * age * age / 2;
+      if (!state?.points && (x < -size || x > l.w + size || y < -size || y > l.h + size)) continue;
       ctx.save();
       ctx.globalAlpha = alpha * (fade ? clamp((1 - q) / fade) : 1);
-      ctx.translate(x, y);
-      if (a.spin) ctx.rotate(a.spin * age * Math.PI / 180);
-      if (tile) {
-        ctx.drawImage(tile, -size * dw / 2, -size * dh / 2, size * dw, size * dh);
-      } else {
+      if (!tile) {
         if (l.multi) ctx.fillStyle = rainbow(R(i, seed + 5), 1, age);
         else {
           const r = Math.round((from >> 16) * (1 - q) + (to >> 16) * q);
@@ -424,6 +488,13 @@
           const b = Math.round((from & 255) * (1 - q) + (to & 255) * q);
           ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
         }
+      }
+      if (state?.points) drawTail(ctx, trace, state, l.field.tail*size/100, tile ? l.color : ctx.fillStyle);
+      ctx.translate(x, y);
+      if (a.spin) ctx.rotate(a.spin * age * Math.PI / 180);
+      if (tile) {
+        ctx.drawImage(tile, -size * dw / 2, -size * dh / 2, size * dw, size * dh);
+      } else {
         ctx.scale(size, size);
         ctx.fill(path);
       }
@@ -530,6 +601,7 @@
   }
 
   function paint(ctx, l, values, t, p, image) {
+    l = p?.style || l;
     if (!ctx || !(l.w > 0 && l.h > 0) || !Number.isFinite(t) || t < 0) return;
     const power = clamp((l.intensity ?? 80) / 100);
     const time = t * clamp(l.rate ?? 1, 0.1, 5);

@@ -12,11 +12,12 @@ const schema = require('../../public/js/alert-design');
 
 const EVENTS = schema.events;
 const MiB = 1024 * 1024;
-const MAX_JSON = 128 * 1024;
+const MAX_JSON = 4 * MiB;
+const MAX_LIBRARY = 16 * MiB; // 列表和儲存回應都含整庫，不能讓 64 份大型模板全留在記憶體
 const MAX_MEDIA = 48 * MiB;
-const MAX_ARCHIVE = MAX_MEDIA + MiB; // 含清單與壓縮標頭
+const MAX_ARCHIVE = MAX_MEDIA + MAX_JSON + MiB; // 含清單與壓縮標頭
 const MAX_ITEMS = 64;
-const MAX_ASSETS = 256;
+const MAX_ASSETS = 1024;
 const MAX_DISK = 512 * MiB;
 
 class DesignError extends Error {
@@ -26,19 +27,26 @@ function check(condition, code = 'INVALID_DESIGN') {
   if (!condition) throw new DesignError(code);
 }
 
+function checkedJson(value, limit) {
+  const json = JSON.stringify(value);
+  check(Buffer.byteLength(json) <= limit, 'LIMIT_EXCEEDED');
+  return json;
+}
+
 function cleanItem({ id, name, design } = {}) {
   const label = typeof name === 'string' ? name.replace(/[\0-\x1f\x7f]/g, '').trim() : '';
   check(label && label.length <= 80 && EVENTS.includes(design?.event));
   let normalized;
   try { normalized = schema.normalize(design); } catch (_) { throw new DesignError('INVALID_DESIGN'); }
   const item = { id, name: label, design: normalized };
-  check(Buffer.byteLength(JSON.stringify(item)) <= MAX_JSON, 'LIMIT_EXCEEDED');
+  checkedJson(item, MAX_JSON);
   return item;
 }
 
 function assetList(design) {
   const refs = [...new Set(schema.assets(design))];
-  check(refs.length <= 64 && refs.every(mediaType), 'BAD_ASSET');
+  check(refs.length <= MAX_ASSETS, 'LIMIT_EXCEEDED');
+  check(refs.every(mediaType), 'BAD_ASSET');
   return refs;
 }
 
@@ -59,7 +67,7 @@ function unpack(bytes) {
   try {
     const zip = new AdmZip(bytes);
     const count = zip.getEntryCount();
-    check(count > 0 && count <= 65, 'BAD_PACKAGE');
+    check(count > 0 && count <= MAX_ASSETS + 1, 'BAD_PACKAGE');
     let total = 0;
     const files = new Map();
     for (const entry of zip.getEntries()) {
@@ -101,8 +109,10 @@ function createStore(root) {
   function load() {
     if (library) return library;
     let raw;
-    try { raw = fs.readFileSync(indexFile, 'utf8'); }
-    catch (error) {
+    try {
+      check(fs.statSync(indexFile).size <= MAX_LIBRARY, 'STORE_UNAVAILABLE');
+      raw = fs.readFileSync(indexFile, 'utf8');
+    } catch (error) {
       if (error.code !== 'ENOENT') throw error;
       return (library = { version: 1, items: [], active: {} });
     }
@@ -116,7 +126,9 @@ function createStore(root) {
       for (const [event, id] of Object.entries(active)) {
         check(records.some(item => item.id === id && item.design.event === event));
       }
-      return (library = { version, items: records, active });
+      const restored = { version, items: records, active };
+      checkedJson(restored, MAX_LIBRARY);
+      return (library = restored);
     } catch (_) { throw new DesignError('STORE_UNAVAILABLE'); }
   }
 
@@ -131,7 +143,7 @@ function createStore(root) {
   function list() {
     const { items, active } = load();
     const refs = new Set(items.flatMap(item => assetList(item.design)));
-    for (const design of pendingDesigns()) {
+    for (const design of new Set(pendingDesigns())) {
       for (const asset of assetList(design)) refs.add(asset);
     }
     const media = inventory().map(file => ({ ...file, used: refs.has(file.asset) }));
@@ -139,6 +151,9 @@ function createStore(root) {
   }
 
   function commit(items, active, files = new Map()) {
+    // 在匯入的素材寫入磁碟前，先確認包含預設值和指派的完整索引也能重新載入。
+    const next = items && { version: 1, items, active };
+    const json = next && checkedJson(next, MAX_LIBRARY);
     const created = [];
     try {
       if (files.size) {
@@ -156,9 +171,8 @@ function createStore(root) {
           created.push(filename);
         }
       }
-      if (items) {
-        const next = { version: 1, items, active };
-        atomicWriteRaw(indexFile, JSON.stringify(next));
+      if (next) {
+        atomicWriteRaw(indexFile, json);
         library = next;
       }
     } catch (error) {
@@ -253,19 +267,25 @@ function createStore(root) {
     return list();
   }
 
-  function getDesign(id) {
-    if (!id) return null;
+  // 同一版本的排隊事件共用唯讀快照，更新模板會產生新物件，不改動已排隊的版本。
+  function freeze(value) {
+    if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+    for (const child of Object.values(value)) freeze(child);
+    return Object.freeze(value);
+  }
+
+  function playbackDesign({ event, id }) {
+    if (!id && !EVENTS.includes(event)) return null;
     try {
-      const item = load().items.find(record => record.id === id);
-      return item ? structuredClone(item.design) : null;
+      const { items, active } = load();
+      const key = id || active[event];
+      const item = items.find(record => record.id === key);
+      return item ? freeze(item.design) : null;
     } catch (_) { return null; }
   }
 
-  function resolveDesign(eventType) {
-    if (!EVENTS.includes(eventType)) return null;
-    try { return getDesign(load().active[eventType]); }
-    catch (_) { return null; }
-  }
+  function getDesign(id) { return structuredClone(playbackDesign({ id })); }
+  function resolveDesign(event) { return structuredClone(playbackDesign({ event })); }
 
   function importPackage(bytes) {
     const { item, files } = unpack(bytes);
@@ -282,8 +302,9 @@ function createStore(root) {
     return zip.toBufferPromise();
   }
 
-  return { list, getDesign, resolveDesign, setPendingDesigns, save, activate, remove, upload, removeAsset, verifiedMedia, importPackage, exportPackage };
+  return { list, getDesign, resolveDesign, playbackDesign, setPendingDesigns, save, activate, remove,
+    upload, removeAsset, verifiedMedia, importPackage, exportPackage };
 }
 
 const store = createStore(path.join(dataDir, 'alert-designs'));
-module.exports = { ...store, createStore, DesignError, MAX_ARCHIVE, MAX_FILE };
+module.exports = { ...store, createStore, DesignError, MAX_ARCHIVE, MAX_FILE, MAX_JSON, MAX_LIBRARY };

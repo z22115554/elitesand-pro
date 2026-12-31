@@ -233,7 +233,7 @@
         l.stack=list;
         slotIndex=list.push(D.effectSlot({kind}))-1;changed(true);
       });
-      plus.disabled=list.length>=6;
+      plus.disabled=list.length>=D.limits.stack;
       if(!list.length) return note('stackHint');
       slotIndex=cap(slotIndex,0,list.length-1);
       const bar=text(pane,'div','','ad-stack-list');
@@ -245,15 +245,29 @@
       });
       const slot=list[slotIndex];
       const actions=text(pane,'div','','ad-actions');
+      const remap=convert=>{
+        if(!l.tracks)return;
+        const next={};
+        for(const [name,keys] of Object.entries(l.tracks)){
+          const [group,index,prop]=name.split('.');
+          if(group!=='stack')next[name]=keys;
+          else{
+            const id=convert(+index);
+            if(id!==null)next['stack.'+id+'.'+prop]=keys;
+          }
+        }
+        l.tracks=next;
+      };
       const shift=d=>{
         const other=slotIndex+d;
+        remap(i=>i===slotIndex?other:i===other?slotIndex:i);
         [list[slotIndex],list[other]]=[list[other],slot];
         slotIndex=other;
         changed(true);
       };
       button(actions,'front',()=>shift(-1)).disabled=slotIndex===0;
       button(actions,'back',()=>shift(1)).disabled=slotIndex===list.length-1;
-      button(actions,'common.delete',()=>{list.splice(slotIndex,1);changed(true);});
+      button(actions,'common.delete',()=>{remap(i=>i===slotIndex?null:i>slotIndex?i-1:i);list.splice(slotIndex,1);changed(true);});
       check(slot,'enabled',key('enabled'));
       const kind=slot.kind;
       if(['outline','glow','shadow','trail','hue'].includes(kind)){
@@ -327,7 +341,7 @@
         cueIndex=list.push(D.cue({at:time,track},design.duration))-1;
         setTime(time);changed(true);
       });
-      add.disabled=list.length>=64;
+      add.disabled=list.length>=D.limits.cues;
       if(!list.length) return note('cueHelp');
       cueIndex=cap(cueIndex,0,list.length-1);
       const buttons=text(pane,'div','','ad-vars ad-key-list');
@@ -349,7 +363,7 @@
       button(bar,'copy',()=>{
         cueIndex=list.push({ ...c, at:cap(+(c.at+.25).toFixed(2),0,design.duration) })-1;
         setTime(list[cueIndex].at);changed(true);
-      }).disabled=list.length>=64;
+      }).disabled=list.length>=D.limits.cues;
       button(bar,'common.delete',()=>{list.splice(cueIndex,1);changed(true);});
       stringField(c,'label',36,key('cueName'));
       channel(c);

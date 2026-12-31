@@ -33,13 +33,22 @@ function handle(fn) {
   };
 }
 
-// 素材與備份都存在記憶體中驗證，避免大量同時上傳或匯出佔滿直播用的記憶體。
+// 素材、備份與大型模板都在記憶體中驗證，避免併發佔滿直播用的記憶體。
 let pending = 0;
 function reserve(req, res, next) {
   if (pending >= 2) return fail(res, 'BUSY');
   pending++;
   res.once('close', () => { pending--; });
   next();
+}
+
+// 只掛在儲存端點，先檢查 PIN 再解析，多留 1 KiB 給 apply 與請求外層欄位。
+const readJson = express.json({ limit: store.MAX_JSON + 1024, inflate: false });
+function parseDesign(req, res, next) {
+  reserve(req, res, () => readJson(req, res, error => {
+    if (error?.type === 'entity.too.large') return fail(res, 'LIMIT_EXCEEDED');
+    next(error);
+  }));
 }
 
 function receive(limit, badFile) {
@@ -53,12 +62,14 @@ function receive(limit, badFile) {
 
 const router = express.Router();
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-router.get('/', requirePin, handle(() => ({ ...store.list(), pieceEditing: true, keyframes: true, composition: true, animationTools: true })));
+router.get('/', requirePin, reserve, handle(() => ({
+  ...store.list(), pieceEditing: true, keyframes: true, composition: true, animationTools: true, studio: true,
+})));
 router.post('/', requirePin, handle(req => store.save(req.body)));
-router.post('/activate', requirePin, handle(req => store.activate(req.body)));
-router.delete('/:id', requirePin, handle(req => store.remove(req.params.id)));
+router.post('/activate', requirePin, reserve, handle(req => store.activate(req.body)));
+router.delete('/:id', requirePin, reserve, handle(req => store.remove(req.params.id)));
 router.post('/asset', requirePin, reserve, receive(store.MAX_FILE, 'BAD_ASSET'), handle(req => store.upload(req.file.buffer)));
-router.delete('/asset/:asset', requirePin, handle(req => store.removeAsset(req.params.asset)));
+router.delete('/asset/:asset', requirePin, reserve, handle(req => store.removeAsset(req.params.asset)));
 router.get('/:id/export', requirePin, reserve, handle(req => store.exportPackage(req.params.id)));
 router.post('/import', requirePin, reserve, receive(store.MAX_ARCHIVE, 'BAD_PACKAGE'), handle(req => store.importPackage(req.file.buffer)));
 
@@ -78,3 +89,4 @@ function sendMedia(req, res) {
 
 module.exports = router;
 module.exports.sendMedia = sendMedia;
+module.exports.parseDesign = parseDesign;

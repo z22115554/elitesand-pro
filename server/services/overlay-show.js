@@ -519,7 +519,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     if (designs && !show.bypassWait && show.kind !== KIND_POSTCARD) {
       const p = show.payload;
       const type = show.kind === KIND_RAID ? 'raid' : p.eventType;
-      applyDesign(show, designs.resolveDesign(type, p.tier, p.variant));
+      applyDesign(show, designs.playbackDesign({ event: type }));
     }
     // Keep newly arriving shows in the same FIFO while held shows count down.
     // A preview or a request postcard still bypasses this wait.
@@ -847,7 +847,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   function test(kind, options = {}) {
     if (hidden) return null; // 隱藏中看不到，排進去只會在解除時突然演出
     if (kind === KIND_ALERT && options.designId) {
-      const design = designs?.getDesign(options.designId);
+      const design = designs?.playbackDesign({ id: options.designId });
       if (!design) return null;
       const donation = design.event === 'donation';
       const show = {

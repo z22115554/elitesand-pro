@@ -102,10 +102,10 @@
       i++;
     }
   }
-  function pose(el, l, t, duration, cues) {
-    const pos = positionAt(l, t, duration, cues);
+  function pose(el, l, t, duration, cues, pos = positionAt(l,t,duration,cues)) {
     el.style.visibility = pos ? 'visible' : 'hidden';
     if (!pos) return false;
+    l=pos.style||l;
     const { x, y, scale, alpha } = pos;
     el.style.transform = 'translate(' + (x - l.w / 2) + 'px,' + (y - l.h / 2) + 'px) rotate(' + pos.angle + 'deg) scale(' + (l.flipX ? -scale : scale) + ',' + (l.flipY ? -scale : scale) + ')';
     el.style.opacity = String(alpha);
@@ -138,17 +138,22 @@
     window.addEventListener('resize', resize);
     resize();
     const cleanup = [], layers = [], animations = [], masks = new Map();
-    const scene = design.layers.filter(l => l.type === 'effect' && l.visible && (l.effect !== 'art' || l.glow));
+    const comp=window.AlertComposition.expand(design,values,cues);
+    const needsGlow=l=>l.glow||l.tracks?.glow?.length;
+    const scene = comp.list.filter(l => l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
     // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
     const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0);
-    const resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
+    let ticks=0,meterStart=0;
+    let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
+    const initial=resolution;
     function surface(box) {
       const sheet = node('canvas', box, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
       sheet.width = sheet.height = 1;
       return sheet;
     }
     function paint(layer, pos) {
-      const { l, sheet, rim, clip, image } = layer;
+      const { sheet, rim, clip, image } = layer;
+      const l=pos?.style||layer.l;
       if (!pos) {
         if (sheet.width > 1) sheet.width = sheet.height = 1;
         if (rim && rim.width > 1) rim.width = rim.height = 1;
@@ -158,14 +163,16 @@
       const dirty = sheet.width !== w || sheet.height !== h;
       if (l.effect === 'art') {
         if (l.glowCycle) sheet.style.filter = 'hue-rotate(' + Math.round(pos.cycle * 360) + 'deg)';
-        if (!dirty || !image) return;
+        const stampKey=l.glow+' '+l.glowColor;
+        if ((!dirty && layer.stampKey===stampKey) || !image) return;
+        layer.stampKey=stampKey;
         sheet.width = w;
         sheet.height = h;
         window.AlertGraphics.sticker(sheet, l, image);
         return;
       }
       const graphics = D.isFrame(l) || ['shape','ticker','badge'].includes(l.effect);
-      if (!dirty && (clip || l.effect === 'shape')) return;
+      if (!dirty && !pos.style && (clip || l.effect === 'shape')) return;
       function start(target) {
         if (dirty) { target.width = w; target.height = h; }
         const ctx = target.getContext('2d');
@@ -185,7 +192,7 @@
         painter.paint(ctx, l, values, pos.elapsed, pos, image);
       } finally { ctx.restore(); }
     }
-    let closed = false, draw = window.draw, audio, started = false, portrait = null, nativeDuration;
+    let closed = false, draw = window.draw, soundtrack, drawing, portrait = null, nativeDuration;
     const onStop = fn => cleanup.push(fn);
     const fail = error => {
       if (!closed && window.parent !== window) window.parent.postMessage({
@@ -231,41 +238,44 @@
     }
     async function prepare() {
       const jobs = [];
-      const { code, sound } = design;
+      const { code } = design;
       let mascot;
       if (design.base.visible) {
         if (design.portrait) jobs.push(drawingImage(design.portrait, design.variant === 0 && ['sub','g1'].includes(design.tier)
           ? design.faceBox : design.base).then(img => { portrait = img; }));
         if (design.mascot) jobs.push(drawingImage(design.mascot, design.base).then(img => { mascot = img; }));
       }
-      const gain = Number(message.volume) * sound.volume / 100;
-      if (!still && gain > 0 && !message.muted && sound.enabled) {
-        audio = new Audio();
-        audio.preload = 'auto';
-        audio.onerror = () => fail(new Error('MEDIA'));
-        const [tier, ix] = sound.source.split(':');
-        const stock = window.VARS?.[tier]?.[ix] && window.__alertStage?.sfxBase(tier, Number(ix));
-        audio.src = sound.asset ? media(sound.asset) : stock ? stock + '.ogg' : defaultSound;
-      }
+      soundtrack=window.AlertComposition.soundtrack({design,message,defaultSound,media,fail,onStop,still});
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
-      for (const l of [...design.layers, ...native]) {
+      const batches=window.AlertComposition.batches(design);
+      for (const l of [...comp.list, ...native]) {
+        if(batches.has(l)){
+          const group=batches.get(l);
+          if(!group)continue;
+          const batch=window.AlertComposition.sprites(group,world,comp.sample);
+          if(batch){layers.push({l,batch});continue;}
+          for(const item of group)batches.delete(item);
+        }
         if (!l.visible || !l.type) continue;
         let parent = l;
-        while (parent.inside && parent.visible) parent = design.layers.find(f => f.group === parent.inside);
+        while (parent.inside && parent.visible) parent = comp.groups.get(parent.inside);
         if (!parent.visible) continue;
         const piece = native.includes(l);
         const box = node('div', world, { position: 'absolute', top: 0, left: 0, width: l.w + 'px', height: l.h + 'px', display: 'flex', alignItems: 'center', visibility: 'hidden' });
         const layer = { el: box, l, piece };
-        if (l.particles?.blend==='add') box.style.mixBlendMode='plus-lighter';
+        if(l.blend && l.blend!=='normal') box.style.mixBlendMode=l.blend;
+        else if (l.particles?.blend==='add') box.style.mixBlendMode='plus-lighter';
         if (piece) box.hidden = true;
-        else if (l.behind && !l.inside) box.style.zIndex = '-1';
+        else if (l.behind && (!l.inside || comp.scopes.get(l)?.wrapper.group===l.inside)) box.style.zIndex = '-1';
         layers.push(layer);
         if (l.type === 'effect') {
-          if ((!D.isFrame(l) || l.shape !== 'none') && (l.effect !== 'art' || (l.glow && l.icon !== 'custom'))) layer.sheet = surface(box);
-          if (D.isFrame(l)) {
+          const group=D.isFrame(l)||l.effect==='component';
+          if ((!group || (l.effect!=='component' && l.shape !== 'none')) && (l.effect !== 'art' || (needsGlow(l) && l.icon !== 'custom'))) layer.sheet = surface(box);
+          if (group) {
             layer.clip = node('div', box, { position: 'absolute', inset: '0', overflow: l.shape === 'none' ? 'visible' : 'hidden' });
             if (layer.sheet) layer.rim = surface(box);
-            masks.set(l.group, layer);
+            masks.set(comp.containers.get(l)||l.group, layer);
+            if(comp.scopes.get(l)?.wrapper===l) layer.light=node('div',box,{position:'absolute',inset:'0',opacity:0,pointerEvents:'none'});
           }
           if (l.icon && !(l.icon === 'ship' && ['fleet','wave'].includes(l.effect))) {
             const img = node('img', l.effect === 'art' ? box : null, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
@@ -312,13 +322,19 @@
       }
       for (const layer of layers) {
         const { l, el } = layer;
-        if (!layer.piece && l.stack?.length) {
+        if (!layer.piece && (l.stack?.length || l.grade)) {
           layer.stack = window.AlertStack.create(el,l);
-          layer.sample = time => positionAt(l,time,design.duration,cues);
+          layer.sample = time => comp.local(l,time);
           onStop(() => layer.stack.stop());
         }
         layer.parents = [];
         for (let parent = layer.parent; parent; parent = parent.parent) layer.parents.push(parent.l);
+      }
+      if(code.enabled && code.draw?.trim()){
+        try {
+          drawing=await window.AlertDrawing.create({world,design,values,onStop,fail,still,media,layers,frameAt:message.frameAt});
+        } catch(e){fail(e);}
+        if(closed)return;
       }
       window.alertPortrait = portrait;
       window.alertCard = {};
@@ -330,7 +346,8 @@
 
     function frame(t, original) {
       if (closed) return;
-      nativeDuration = original;
+      nativeDuration=original;
+      comp.reset();
       const b = design.base, duration = design.duration;
       const whole = D.wholeAt(design,t,cues);
       light.style.visibility = whole?.flash > 0 ? 'visible' : 'hidden';
@@ -372,12 +389,17 @@
         pieces.render(draw, t, phase, original, message.inspectParts);
       }
       for (const layer of layers) {
+        if(layer.batch){layer.batch(t,resolution);continue;}
         const { el, l, video } = layer;
-        const active = layer.parents.every(p => positionAt(p,t,duration,cues));
-        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el,l,t,duration,cues));
+        const active = layer.parents.every(p => comp.sample(p,t));
+        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el,l,t,duration,cues,comp.sample(l,t)));
+        if(layer.light){
+          layer.light.style.opacity=(visible?.flash||0)/100;
+          if(visible?.flash)layer.light.style.backgroundColor=visible.flashColor;
+        }
         if (!active) el.style.visibility = 'hidden';
         if (layer.sheet) paint(layer, visible);
-        if (layer.stack) layer.stack.update(visible || null,t,layer.sample);
+        if (layer.stack) layer.stack.update(visible || null,comp.time(l,t),layer.sample);
         if (video && visible && (!layer.started || layer.restartAt !== visible.restartAt)) {
           layer.started = true;
           layer.restartAt = visible.restartAt;
@@ -392,18 +414,21 @@
         }
       }
       world.style.visibility = 'visible';
-      if (audio && t >= design.sound.delay) {
-        const s = design.sound;
-        const elapsed = t - s.delay;
-        const tail = Math.min(duration - t, Number.isFinite(audio.duration) ? audio.duration - audio.currentTime : duration);
-        const env = Math.min(s.fadeIn ? clamp(elapsed / s.fadeIn) : 1, s.fadeOut ? clamp(tail / s.fadeOut) : 1);
-        audio.volume = clamp(message.volume * s.volume / 100 * env);
-        if (!started) {
-          started = true;
-          if (!s.asset && !s.source && duration > 0) audio.playbackRate = Math.max(0.25, Math.min(4, nativeDuration / duration));
-          audio.play().catch(fail);
+      soundtrack(t,original);
+      if(!still){
+        const now=performance.now();
+        if(!meterStart)meterStart=now;
+        ticks++;
+        if(now-meterStart>=1000){
+          const fps=Math.round((ticks-1)*1000/(now-meterStart));
+          if(fps<24)resolution=Math.max(initial*.4,resolution*.8);
+          else if(fps>=48)resolution=Math.min(initial,resolution*1.04);
+          if(message.meter) window.parent.postMessage({source:'alert-show-stage',type:'design-meter',id:message.id,
+            fps,quality:Math.round(resolution*100)},location.origin);
+          meterStart=now; ticks=1;
         }
       }
+      return drawing?.frame(t);
     }
 
     // Move the existing still frame during a drag. Keep decoded media, fonts and the
@@ -416,6 +441,10 @@
       if (!item || ![box.x, box.y, box.w, box.h, t].every(Number.isFinite)) return;
       const resized = item.w !== box.w || item.h !== box.h;
       Object.assign(item, { x: box.x, y: box.y, w: box.w, h: box.h });
+      if(box.tracks && item.tracks){
+        try { item.tracks=window.AlertMotion.tracks(box.tracks,design.duration,D.curves,D.bezier); }
+        catch { return; }
+      }
       const frameKey = box.frame && item.frames.find(k => k.at === box.frame.at);
       if (frameKey && [box.frame.dx, box.frame.dy, box.frame.zoom].every(Number.isFinite)) {
         const { dx, dy, zoom } = box.frame;
@@ -437,7 +466,6 @@
       if (closed) return;
       closed = true;
       window.removeEventListener('resize', resize);
-      if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
       cleanup.forEach(fn => fn());
       if (world.contains(canvas)) {
         document.body.prepend(canvas);
@@ -454,7 +482,7 @@
       }
       for (const { l, el, piece } of layers) {
         const art = !piece && textLayers.get(el);
-        if (art) extents[design.layers.indexOf(l)] = art.extent;
+        if (art && !comp.scopes.has(l)) extents[design.layers.indexOf(l)] = art.extent;
       }
       return { ...pieces.info(), extents };
     }

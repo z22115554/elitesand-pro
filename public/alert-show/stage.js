@@ -297,9 +297,10 @@
         var lastNow = t0;
         post('started', { id: current.id, tier: tier, variant: variant, duration: duration });
         if (designPlayer && Number.isFinite(message.frameAt)) {
-          designPlayer.frame(Math.max(0, Math.min(duration - 0.001, message.frameAt)), nativeDuration);
-          post('frame', Object.assign({ id: current.id }, designPlayer.info()));
-          return;
+          var drawOnce = designPlayer.frame(Math.max(0, Math.min(duration - 0.001, message.frameAt)), nativeDuration);
+          return Promise.resolve(drawOnce).then(function () {
+            if (mine === token && designPlayer) post('frame', Object.assign({ id: current.id }, designPlayer.info()));
+          });
         }
         var loop = function (now) {
           if (mine !== token) return;

@@ -39,7 +39,14 @@
         x0 = Math.min(x0, cx - rx); x1 = Math.max(x1, cx + rx);
         y0 = Math.min(y0, cy - ry); y1 = Math.max(y1, cy + ry);
       }
-      if (x1 > x0 && y1 > y0) { left = x0; top = y0; right = x1; bottom = y1; }
+      if (x1 > x0 && y1 > y0) {
+        left = x0; top = y0; right = x1; bottom = y1;
+        if (Number(content.nextElementSibling?.style.opacity) > 0) {
+          // A component can flash its whole local frame.
+          left = Math.min(0,left); top = Math.min(0,top);
+          right = Math.max(w,right); bottom = Math.max(h,bottom);
+        }
+      }
     } else if (content?.tagName === 'CANVAS' && content.style.width.endsWith('px')) {
       const css = content.style, x = parseFloat(css.left) || 0, y = parseFloat(css.top) || 0;
       left = Math.min(left, x); right = Math.max(right, x + parseFloat(css.width));
@@ -94,18 +101,29 @@
 
   // Each input is the result of all preceding operations, including any trails.
   // Rebuild only when the active sequence changes. Movement updates offsets in place.
-  function compile(filter, stack, thin) {
-    filter.replaceChildren();
+  function compile(filter, stack, thin, reuse) {
+    if (!reuse) filter.replaceChildren();
+    // Animated slot parameters can change on every frame. Retain SVG nodes
+    // while the primitive sequence is unchanged, including nested merges.
+    const cursors = reuse && new Map();
+    function node(parent, tag, attrs) {
+      if (!reuse) return add(parent, tag, attrs);
+      const index = cursors.get(parent) || 0;
+      cursors.set(parent, index+1);
+      const el = parent.children[index];
+      for (const [name,value] of Object.entries(attrs)) set(el,name,value);
+      return el;
+    }
     let serial = 0, src = 'SourceGraphic';
     const tick = [], pad = { left: 0, right: 0, top: 0, bottom: 0 };
     function primitive(type, attrs) {
       const result = 's' + ++serial;
-      const el = add(filter, type, { ...attrs, result });
+      const el = node(filter, type, { ...attrs, result });
       return { result, el };
     }
     function merge(parts) {
       const group = primitive('feMerge', {});
-      for (const part of parts) add(group.el, 'feMergeNode', { in: part });
+      for (const part of parts) node(group.el, 'feMergeNode', { in: part });
       return group.result;
     }
     function blend(image, opacity) {
@@ -126,7 +144,14 @@
     for (const [i, fx] of stack.entries()) {
       const { kind, amount, dx = 0, dy = 0 } = fx;
       const opacity = (fx.opacity ?? 100) / 100;
-      if (kind === 'outline') {
+      if (kind === 'wash') {
+        const fill = primitive('feFlood', {});
+        tick.push((hue, points, grade) => {
+          set(fill.el, 'flood-color', grade.wash);
+          set(fill.el, 'flood-opacity', grade.mix/100);
+        });
+        src = primitive('feComposite', { in: fill.result, in2: src, operator: 'atop' }).result;
+      } else if (kind === 'outline') {
         // Threshold a soft alpha mask to make a round outer edge. A rectangular
         // dilation is much slower on software renderers and gives square corners.
         const alpha = src === 'SourceGraphic' ? 'SourceAlpha' : src;
@@ -138,7 +163,7 @@
           const mask = primitive('feGaussianBlur', { in: alpha, stdDeviation: sigma });
           edge = primitive('feComponentTransfer', { in: mask.result });
           const slope = Math.max(24, amount * 8);
-          add(edge.el, 'feFuncA', { type: 'linear', slope, intercept: 0.5 - slope * 0.027 });
+          node(edge.el, 'feFuncA', { type: 'linear', slope, intercept: 0.5 - slope * 0.027 });
         }
         extend(0, 0, amount * 1.7);
         src = merge([color(fx, edge.result, opacity), src]);
@@ -154,7 +179,7 @@
         for (let i = fx.copies - 1; i >= 0; i--) {
           const move = primitive('feOffset', { in: tinted });
           const alpha = primitive('feComponentTransfer', { in: move.result });
-          const a = add(alpha.el, 'feFuncA', { type: 'linear' });
+          const a = node(alpha.el, 'feFuncA', { type: 'linear' });
           parts.push(alpha.result);
           tick.push((hue, points) => {
             const p = points[i];
@@ -170,7 +195,7 @@
       } else if (kind === 'brightness') {
         const v = primitive('feComponentTransfer', { in: src });
         const slope = 1 + opacity * (amount / 100 - 1);
-        for (const channel of ['R', 'G', 'B']) add(v.el, 'feFunc' + channel, { type: 'linear', slope });
+        for (const channel of ['R', 'G', 'B']) node(v.el, 'feFunc' + channel, { type: 'linear', slope });
         src = v.result;
       } else if (kind === 'saturate' || kind === 'hue') {
         const rotate = kind === 'hue';
@@ -192,11 +217,58 @@
     return { tick, pad, thin };
   }
 
-  function create(box, layer) {
+  function correction(g) {
+    if (!g) return '';
+    const css = [];
+    if (g.contrast !== 100) css.push('contrast(' + g.contrast + '%)');
+    if (g.mono) css.push('grayscale(' + g.mono + '%)');
+    if (g.sepia) css.push('sepia(' + g.sepia + '%)');
+    if (g.invert) css.push('invert(' + g.invert + '%)');
+    return css.join(' ');
+  }
+
+  // Mask the composited layer (including a group) without changing its clipping
+  // path, children or canvas. The reverse of intersecting two axes is their union.
+  function maskImage(g, w, h) {
+    const ink = g.reverse ? 'transparent' : 'black', clear = g.reverse ? 'black' : 'transparent';
+    const { centerX, centerY, softness } = g, r = g.size / 2;
+    if (!r) return 'linear-gradient(' + clear + ',' + clear + ')';
+    if (g.mask === 'linear') {
+      const angle = g.angle * Math.PI/180, x = w*Math.cos(angle), y = h*Math.sin(angle);
+      const at = r + (r-50)*softness/100 + ((centerX-50)*x + (centerY-50)*y) / Math.max(1, Math.abs(x)+Math.abs(y));
+      return 'linear-gradient(' + (g.angle+90) + 'deg,' + ink + ' ' + (at-softness/2) + '%,' + clear + ' ' + (at+softness/2) + '%)';
+    }
+    if (g.mask === 'ellipse') return 'radial-gradient(ellipse ' + r + '% ' + r + '% at ' + centerX + '% ' + centerY +
+      '%,' + ink + ' ' + (100-softness) + '%,' + clear + ' 100%)';
+    const inner = r * (1-softness/100);
+    const axis = (angle, at) => 'linear-gradient(' + angle + 'deg,' + clear + ' ' + (at-r) + '%,' +
+      ink + ' ' + (at-inner) + '%,' + ink + ' ' + (at+inner) + '%,' + clear + ' ' + (at+r) + '%)';
+    return axis(90,centerX) + ',' + axis(180,centerY);
+  }
+
+  function create(box, source) {
+    let layer = source;
     const id = 'ad-stack-' + ++serial;
-    const group = layer.shape === 'none' && (layer.effect === 'group' || layer.effect === 'frame');
+    const group = layer.shape === 'none' && ['group','frame','component'].includes(layer.effect);
     let svg, filter, spacer, compiled, last = [], stopped = false;
-    let base = box.style.filter, applied, pending = false;
+    let base = box.style.filter, applied, pending = false, savedMask, maskKey;
+    function mask(g) {
+      if (!g || g.mask === 'none') {
+        if (savedMask) { Object.assign(box.style, savedMask); savedMask = maskKey = null; }
+        return;
+      }
+      const key = [g.mask,g.size,g.angle,g.centerX,g.centerY,g.softness,g.reverse,layer.w,layer.h].join('/');
+      if (key === maskKey) return;
+      savedMask ||= { maskImage:box.style.maskImage, maskComposite:box.style.maskComposite };
+      maskKey = key;
+      box.style.maskImage = maskImage(g, layer.w, layer.h);
+      box.style.maskComposite = g.mask === 'box' && !g.reverse ? 'intersect' : 'add';
+    }
+    function apply(extra) {
+      if (box.style.filter !== applied) base = box.style.filter;
+      box.style.filter = [base && base !== 'none' ? base : '', extra].filter(Boolean).join(' ');
+      applied = box.style.filter;
+    }
     function restore() {
       margins.delete(box);
       if (spacer) { spacer.remove(); spacer = null; }
@@ -228,9 +300,14 @@
     }
     function update(pos, t, poseAt) {
       if (stopped) return;
-      if (!pos) { restore(); return; }
+      if (!pos) { mask(); restore(); return; }
+      layer = pos.style || source;
+      const grade = layer.grade;
+      mask(grade);
+      const css = correction(grade);
       let points = [];
-      const active = layer.stack.filter(fx => {
+      const stack = layer.stack || [];
+      const active = (stack.length > 32 ? stack.slice(0,32) : stack).filter(fx => {
         if (fx.enabled === false || fx.opacity === 0 || t < fx.delay || (fx.end > 0 && t >= fx.end)) return false;
         if (fx.kind === 'trail') {
           points = path(layer, fx, pos, t, poseAt);
@@ -239,7 +316,8 @@
         if (fx.kind === 'brightness' || fx.kind === 'saturate') return fx.amount !== 100;
         return fx.amount > 0 || fx.kind === 'shadow' || (fx.kind === 'hue' && fx.cycle);
       });
-      if (!active.length) { restore(); return; }
+      if (grade?.mix) active.unshift({ kind:'wash' });
+      if (!active.length) { restore(); if (css) apply(css); return; }
       if (!filter) {
         svg = add(document.body, 'svg', { width: 0, height: 0, 'aria-hidden': 'true' });
         svg.style.position = 'absolute';
@@ -248,11 +326,16 @@
       }
       const thin = thinOutlines(box, active, pos);
       if (thin !== compiled?.thin || active.length !== last.length || active.some((fx, i) => parameters.some(k => fx[k] !== last[i][k]))) {
+        // Full opacity omits a blend primitive. Crossing that boundary changes
+        // the shape of the filter, as do new slots and a change in trail length.
+        const reuse = thin === compiled?.thin && active.length === last.length && active.every((fx,i) =>
+          fx.kind === last[i].kind && fx.copies === last[i].copies &&
+          ((fx.opacity ?? 100) === 100) === ((last[i].opacity ?? 100) === 100));
         last = active.map(fx => ({ ...fx }));
-        compiled = compile(filter, active, thin);
+        compiled = compile(filter, active, thin, reuse);
       }
       const hue = Math.round((pos.cycle || 0) * 360);
-      for (const fn of compiled.tick) fn(hue, points);
+      for (const fn of compiled.tick) fn(hue, points, grade);
       let left = 0, right = 0, top = 0, bottom = 0;
       for (const p of points) {
         left = Math.max(left, -p.dx); right = Math.max(right, p.dx);
@@ -265,14 +348,11 @@
       // Children can be updated after their parent within the same frame.
       if (!group) region();
       else if (!pending) { pending = true; queueMicrotask(region); }
-      if (box.style.filter !== applied) {
-        base = box.style.filter;
-        box.style.filter = (base && base !== 'none' ? base + ' ' : '') + 'url(#' + id + ')';
-        applied = box.style.filter;
-      }
+      apply((css ? css + ' ' : '') + 'url(#' + id + ')');
     }
     function stop() {
       stopped = true;
+      mask();
       restore();
       svg?.remove();
     }

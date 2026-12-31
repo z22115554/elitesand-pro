@@ -4,6 +4,9 @@
   const open = document.getElementById('alert-design-open');
   const D = window.AlertDesign, G = window.AlertGeometry;
   const pro = key => 'alertDesign.edit.' + key;
+  const Studio=window.AlertStudio, sk=Studio.key, tr=Studio.tr;
+  let official=[],solo=null,editing=null,presetId='';
+  const locked=l=>!!l?.pinned || (l?.inside && chain(l).some(p=>p.pinned));
   let resolved = [];
   function updateSignals() {
     resolved = D.resolveCues(design, D.values({ ...testValues(), eventType:design.event }));
@@ -93,7 +96,7 @@
     'reaction','cue','heading','byline','amount','accent','vehicle','scopeRim','panelRim','rays','glints'];
   const snowOrder = ['heading','byline','amount','flakes','snow','globeSnow','lights','confetti','globe'];
   function entries() {
-    if (!design.base.visible) return ['base'];
+    if (!design.base.visible) return editing?[]:['base'];
     const refs = anchors();
     const order = design.tier === 'r4' && design.variant < 2 ? fleetOrder :
       refs.flakes || refs.globeSnow ? snowOrder : [];
@@ -225,6 +228,10 @@
   function load(item, event = 'sub') {
     allMotion = false;
     window.AlertControls.reset();
+    Studio.reset();
+    solo=null;
+    el('search').value='';
+    presetId=item?.preset||'';
     itemId = item?.id || '';
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
     boxKey = '';
@@ -266,12 +273,13 @@
     el('delete').disabled = !itemId;
     el('copy').disabled = !itemId;
     el('badge').textContent = dirty ? t('dirty') : current ? t('active') : '';
-    status(t(current ? 'activeEdit' : 'applyHint'));
+    status(editing?tr('editing'):t(current ? 'activeEdit' : 'applyHint'));
   }
   function save(apply, copy) {
     const name = el('name').value.trim();
     if (!name) { el('name').focus(); return; }
-    if (!design.base.visible && !design.layers.some(l => l.visible) && !design.code.enabled && !design.sound.enabled) {
+    if(editing)return finishComposition(true);
+    if (!design.base.visible && !design.audio?.some(s=>s.enabled) && !design.layers.some(l => l.visible) && !design.code.enabled && !design.sound.enabled) {
       status(t('blank'), true);
       return;
     }
@@ -283,6 +291,7 @@
       });
       itemId = data.item.id;
       design = data.item.design;
+      solo=null;presetId='';
       defaults = {};
       el('name').value = data.item.name;
       dirty = false;
@@ -301,6 +310,7 @@
     checkpoint = from.pop();
     const state = JSON.parse(checkpoint);
     design = state.design;
+    solo=null;
     el('name').value = state.name;
     defaults = {};
     syncScene();
@@ -318,7 +328,8 @@
     const now = performance.now();
     if (!field?.matches('input:not([type=checkbox]),textarea') || field !== lastField || now - lastEdit > 750) {
       undo.push(checkpoint);
-      if (undo.length > 60) undo.shift();
+      let bytes=undo.reduce((n,v)=>n+v.length,0);
+      while(undo.length>1 && (undo.length>60 || bytes>12000000))bytes-=undo.shift().length;
     }
     lastField = field;
     lastEdit = now;
@@ -365,13 +376,13 @@
     if (!ready) return;
     warning = false;
     msgId = 'edit-' + performance.now();
-    if (play) { playhead = 0; updateTime(); }
+    if (play) { playhead = 0; filterLayers(); updateTime(); }
     const lang = I18n.current();
     post({
       type: 'play', id: msgId, lang, tier: design.tier, variant: design.variant, eventType: design.event,
       inspectParts: !play && !catalogBoxes.has(sceneKey()) && design.base.visible,
       titleOverride: design.event === 'follow' ? t('alertShow.followTitle') : '',
-      design, ...testValues(), volume: (settings?.alerts?.volume ?? 70) / 100,
+      design:previewDesign(), meter:true, ...testValues(), volume: (settings?.alerts?.volume ?? 70) / 100,
       ...(play ? {} : { frameAt: playhead, muted: true }),
     });
   }
@@ -379,13 +390,14 @@
     el('seek').max = design.duration;
     el('seek').value = playhead;
     el('clock').textContent = playhead.toFixed(2) + ' / ' + design.duration.toFixed(2) + ' s';
-    el('tracks').style.setProperty('--cursor', (playhead / design.duration * 100) + '%');
+    const cursor=el('cursor');
+    if(cursor)cursor.style.transform='translateX('+(playhead/design.duration*100)+'%)';
   }
   function tick(now) {
     if (!playing) return;
     const before = Math.floor(playhead * 10);
     playhead = Math.min(design.duration, Math.max(0, (now - start) / 1000));
-    if (Math.floor(playhead * 10) !== before && design.layers.length >= 5) filterLayers();
+    if (Math.floor(playhead * 10) !== before && design.layers.length >= 5 && playhead>=nextFilter)filterLayers();
     updateTime();
     if (playhead < design.duration) raf = requestAnimationFrame(tick);
   }
@@ -399,18 +411,19 @@
       return;
     }
     if (!msgId || m.id !== msgId) return;
+    if(m.type==='design-meter') el('meter').textContent=m.fps+' fps · '+m.quality+'%';
     if (m.type === 'frame') discover(m);
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
       playhead = restTime();
       filterLayers();
-      if (tab === 'motion') inspector();
+      if (['motion','animate','audio'].includes(tab)||point(selected).tracks) inspector();
       updateTime();
       preview();
     }
     if (m.type === 'error' || m.type === 'design-warning') {
       warning = true;
-      status(t(['CSS', 'HTML', 'SCRIPT'].includes(m.error) ? 'codeError' : 'loadError'), true);
+      status(t(['CSS', 'HTML', 'SCRIPT'].includes(m.error)||m.error?.startsWith('DRAW_') ? 'codeError' : 'loadError'), true);
     } else if (m.type === 'frame' && !warning && el('status').classList.contains('ad-error')) showState();
   });
   function schedule() {
@@ -420,16 +433,19 @@
   }
   function renderSelectors() {
     el('event').value = design.event;
-    options(el('library'), [['', t('new')], ...data.items.filter(i => i.design.event === design.event)
+    options(el('library'), [['', t('new')],['blank',t('new')+' · '+t('newBlank')], ...data.items.filter(i => i.design.event === design.event)
       .map(i => [i.id, (data.active[design.event] === i.id ? t('current') + ' · ' : '') + i.name])], itemId);
     const presets = D.choices(design.event, catalog);
-    options(el('preset'), [['blank', t('newBlank')], ...presets.map(v => [v.tier + ':' + v.index, templateName(v)])],
-      !design.base.visible ? 'blank' : design.tier + ':' + design.variant);
+    const examples=official.filter(p=>p.design.event===design.event);
+    options(el('preset'), [['blank', t('newBlank')],...examples.map(p=>['studio:'+p.id,tr('official')+' · '+p.name]), ...presets.map(v => [v.tier + ':' + v.index, templateName(v)])],
+      presetId || (!design.base.visible ? 'blank' : design.tier + ':' + design.variant));
+    compositionMenu();
     el('duration').value = design.duration;
   }
   function layerLabel(key) {
     const l = point(key);
     if (typeof key === 'number' && l.label) return l.label;
+    if (l.effect==='component') return design.components.find(c=>c.id===l.component)?.name || tr('component');
     if (l.type === 'effect') return toolLabel(l.effect === 'art' ? l.icon : l.effect) + ' ' + (key + 1);
     if (finalCaption(key)) return t('alertDesign.piece.finalCaption');
     if (design.tier === 'r4' && design.variant < 2 && ['heading','amount','byline'].includes(key)) {
@@ -457,7 +473,7 @@
       const end = Math.min(...family.map(v=>v.end>v.delay?v.end:design.duration));
       if (playhead < start || playhead >= end) seek(start + Math.min(0.7, (end - start) / 2));
     }
-    if (tab !== 'motion' && tab !== 'stack') tab = 'style';
+    if (tab !== 'motion' && tab !== 'stack' && !(tab==='animate'&&typeof key==='number')) tab = 'style';
     renderLayers();
     inspector();
     el('props').scrollTop = 0;
@@ -482,13 +498,25 @@
   function inRange(l) {
     return playhead >= l.delay && (l.end <= l.delay || playhead < l.end) && (!l.inside || inRange(owner(l)));
   }
+  let nextFilter=0;
   function filterLayers() {
+    nextFilter=Infinity;
+    for(const l of design.layers){
+      if(l.delay>playhead)nextFilter=Math.min(nextFilter,l.delay);
+      if(l.end>playhead)nextFilter=Math.min(nextFilter,l.end);
+    }
     const now = el('now');
     if (!now) return;
     now.parentElement.hidden = design.layers.length < 5;
+    const query=el('search').value.trim().toLowerCase();
+    const tags=tr('tags').split('/');
+    const matches=l=>((l.label||'')+' '+(l.text||'')+' '+(tags[l.tag]||'')+' '+(l.effect||l.type)).toLowerCase().includes(query);
     for (const r of dialog.querySelectorAll('[data-custom]')) {
       const key = +r.dataset.custom, active = inRange(point(key));
-      r.hidden = now.checked && design.layers.length >= 5 && !active && selected !== key;
+      const l=point(key),ancestors=chain(l);
+      const hide = query ? !(matches(l)||ancestors.some(matches)||layerLabel(key).toLowerCase().includes(query)) :
+        ancestors.some(p=>p.folded)||(now.checked && design.layers.length >= 5 && !active && selected !== key);
+      if(r.hidden!==hide)r.hidden=hide;
       r.classList.toggle('ad-inactive', !active);
     }
   }
@@ -501,6 +529,16 @@
       r.dataset.layer = key;
       if (typeof key === 'number') {
         r.dataset.custom = key;
+        const chip=(label,title,fn,on=false)=>{
+          const b=text(r,'button',label,'ad-layer-tool'+(on?' on':''));
+          b.type='button';b.title=tr(title);
+          b.setAttribute('aria-label',b.title+' · '+layerLabel(key));b.onclick=fn;
+          return b;
+        };
+        if(l.tag)r.dataset.tag=l.tag;
+        if(D.isFrame(l))chip(l.folded?'▸':'▾','fold',()=>{l.folded=!l.folded;changed(true);},true);
+        chip('S','solo',()=>{solo=solo===l?null:l;renderLayers();preview();},solo===l);
+        chip('L',l.pinned?'unlock':'pin',()=>{l.pinned=!l.pinned;changed(true);},!!l.pinned);
         if (l.inside) {
           r.classList.add('ad-child');
           r.style.setProperty('--ad-depth',chain(l).length);
@@ -516,6 +554,7 @@
       name.type = 'button';
       name.title = name.textContent;
       name.onclick = () => select(key);
+      if(l.component)name.ondblclick=()=>beginComposition(l.component);
       if (typeof key === 'number' && (l.delay || l.end)) {
         text(r, 'small', l.delay.toFixed(2) + ' s');
         name.title += ' · ' + l.delay + ' – ' + (l.end || design.duration) + ' s';
@@ -527,6 +566,7 @@
       toggle.type = 'button';
       toggle.title = (l.visible ? t('hide') : t('visible')) + ' · ' + name.textContent;
       toggle.setAttribute('aria-label', toggle.title);
+      toggle.disabled=!!locked(l) || (!!editing&&key==='base');
       toggle.onclick = () => {
         remember(key);
         l.visible = !l.visible;
@@ -535,7 +575,7 @@
       };
       r.classList.toggle('off', !l.visible);
     }
-    const editable = typeof selected === 'number';
+    const editable = typeof selected === 'number' && !locked(point(selected));
     for (const id of ['front','back','clone','remove']) el(id).disabled = !editable;
     if (editable) {
       el('front').disabled = sibling(1) < 0;
@@ -566,6 +606,9 @@
   }
   function add(l) {
     if (design.layers.length >= D.maxLayers) return status(t('limit'), true);
+    if(countScene({...design,layers:[...design.layers,l]})>D.limits.expanded)return status(tr('limit'),true);
+    el('search').value='';
+    solo=null;
     if (D.isFrame(l)) l.group = nextGroup();
     if (l.uid) delete l.uid;
     selected = design.layers.push(D.layer(l, design.duration)) - 1;
@@ -574,6 +617,138 @@
     changed(true);
     el('props').scrollTop = 0;
     revealSelection();
+  }
+  // A component is edited as an isolated document. Accept commits one parent undo step.
+  function compositionMenu(){
+    const menu=el('components');
+    menu.hidden=!!editing;
+    for(const k of ['event','library','preset'])el(k).parentElement.hidden=!!editing;
+    el('export').parentElement.hidden=!!editing;
+    el('left').querySelector('[data-action="restore"]').hidden=!!editing;
+    el('foot-actions').hidden=!!editing;
+    for(const b of el('actions').children){
+      b.hidden=!!editing && ['saveAs','apply'].includes(b.dataset.action);
+      if(b.dataset.action==='save')b.textContent=editing?tr('finish'):t('save');
+    }
+    el('title').textContent=editing?tr('component'):t('title');
+    el('name').maxLength=editing?60:80;
+    if(editing)return;
+    options(menu,[['',tr('library')+' · '+(design.components?.length||0)],['create',tr('create')],['capture',tr('capture')]],'');
+    for(const c of design.components||[]){
+      menu.add(new Option(tr('use')+' · '+c.name,'use:'+c.id));
+      menu.add(new Option(tr('edit')+' · '+c.name,'edit:'+c.id));
+      if(!design.layers.some(l=>l.component===c.id))menu.add(new Option(tr('remove')+' · '+c.name,'remove:'+c.id));
+    }
+    for(const item of data.items)if(item.id!==itemId)for(const c of item.design.components||[]){
+      menu.add(new Option(tr('reuse')+' · '+item.name+' / '+c.name,'copy:'+item.id+':'+c.id));
+    }
+  }
+  const instance=id=>({type:'effect',effect:'component',component:id,x:960,y:540});
+  const countScene=d=>d.layers.reduce((n,l)=>n+1+(l.component?(d.components?.find(c=>c.id===l.component)?.layers.length||0)+1:0),0);
+  async function chooseComposition(value){
+    if(editing||!value)return;
+    const [action,ref,other]=value.split(':'),lib=design.components||[];
+    if(action==='edit')return beginComposition(+ref);
+    if(action==='remove'){
+      if(!await ask(sk('remove')))return;
+      design.components=lib.filter(c=>c.id!==+ref);
+      return changed(true);
+    }
+    if(action==='use')return add(instance(+ref));
+    if(lib.length>=D.limits.components || (action!=='capture' && design.layers.length>=D.maxLayers))return status(tr('limit'),true);
+    let id=1;
+    while(lib.some(c=>c.id===id))id++;
+    if(action==='create')return beginComposition(id,true);
+    if(action==='copy'){
+      const component=data.items.find(v=>v.id===ref)?.design.components?.find(c=>c.id===+other);
+      if(!component)return;
+      if(countScene(design)+component.layers.length+2>D.limits.expanded)return status(tr('limit'),true);
+      design.components=[...lib,{...structuredClone(component),id}];
+      return add(instance(id));
+    }
+    const root=point(selected),layers=design.layers.filter(l=>l===root||chain(l).includes(root));
+    const coupled=layers.some(l=>l.link?.track || l.component || l.pinned ||
+      (l.uid && design.cues.some(c=>c.source===l.uid && c.trigger!=='time')));
+    if(root.inside || !layers.length || coupled)return status(tr('captureHint'),true);
+    if(countScene(design)+2>D.limits.expanded)return status(tr('limit'),true);
+    const name=layerLabel(selected);
+    const host=D.layer({...instance(id),behind:root.behind},design.duration);
+    root.behind=false;
+    design.components=[...lib,{id,name,duration:design.duration,layers}];
+    design.layers=design.layers.filter(l=>!layers.includes(l)||l===root);
+    selected=design.layers.indexOf(root);
+    design.layers[selected]=host;
+    solo=null;
+    tab='style';changed(true);
+  }
+  function beginComposition(id,fresh=false){
+    const component=design.components?.find(c=>c.id===id);
+    if(editing || (!fresh&&!component))return;
+    editing={design,selected,dirty,itemId,saved,checkpoint,undo:undo.slice(),redo:redo.slice(),name:el('name').value,
+      presetId,playhead,solo,id,fresh,filter:el('search').value,now:el('now').checked};
+    const draft=defaultDesign(design.event);
+    draft.base.visible=false;
+    draft.sound.enabled=false;
+    draft.duration=design.duration;
+    if(component)Object.assign(draft,component);
+    load({name:component?.name||tr('component')+' '+id,design:draft});
+  }
+  function finishComposition(accept){
+    const parent=editing;
+    let result=parent.design;
+    if(accept){
+      const {layers,duration,whole,camera,cues}=design;
+      const component={id:parent.id,name:el('name').value.trim(),layers,duration,whole,camera,cues};
+      const components=parent.design.components?.slice()||[];
+      const list=parent.design.layers.slice();
+      if(parent.fresh){
+        components.push(component);
+        list.push(instance(parent.id));
+      }else components[components.findIndex(c=>c.id===parent.id)]=component;
+      try{result=D.normalize({...parent.design,layers:list,components},catalog);}
+      catch{return status(tr('limit'),true);}
+    }
+    editing=null;
+    design=result;
+    ({itemId,dirty,saved,checkpoint,playhead,presetId,selected}=parent);
+    solo=accept?null:parent.solo;
+    if(accept&&parent.fresh)selected=result.layers.length-1;
+    el('name').value=parent.name;
+    el('search').value=parent.filter;
+    el('now').checked=parent.now;
+    undo.splice(0,undo.length,...parent.undo);
+    redo.splice(0,redo.length,...parent.redo);
+    tab='style';lastField=null;allMotion=false;
+    if(accept)setDirty();
+    refresh();
+  }
+  let styleBuffer;
+  function effectPresets({pane,l}){
+    const line=text(pane,'div','','ad-actions');
+    button(line,sk('copyStyle'),()=>{
+      styleBuffer=structuredClone({stack:l.stack,grade:l.grade,blend:l.blend,
+        keys:Object.entries(l.tracks||{}).filter(([k])=>/^(stack|grade)\./.test(k))});
+      inspector();
+    });
+    button(line,sk('pasteStyle'),()=>{
+      const {stack,grade,blend,keys}=structuredClone(styleBuffer);
+      const tracks=Object.fromEntries([...Object.entries(l.tracks||{}).filter(([k])=>!/^(stack|grade)\./.test(k)),...keys]);
+      if(Object.keys(tracks).length>D.limits.tracks)return status(tr('limit'),true);
+      Object.assign(l,{stack,grade,blend,tracks:D.layer({...l,tracks},design.duration).tracks});
+      changed(true);
+    }).disabled=!styleBuffer;
+  }
+  function isolated(key){
+    if(!solo || !design.layers.includes(solo))return true;
+    if(typeof key!=='number')return false;
+    const l=point(key);
+    return l===solo || chain(l).includes(solo) || chain(solo).includes(l);
+  }
+  function previewDesign(){
+    if(solo && !design.layers.includes(solo))solo=null;
+    if(!solo)return design;
+    return {...design,base:{...design.base,visible:false},code:{...design.code,enabled:false},
+      layers:design.layers.map((l,i)=>isolated(i)?l:{...l,visible:false})};
   }
   function insertMenu() {
     const menu = el('insert');
@@ -737,7 +912,8 @@
   function bounds() {
     const box = boxOf(selected);
     const border = el('selection');
-    border.hidden = !box.visible || (native(selected) && !visibleBoxes[selected]) || selected === 'base' && box.w === 1920 && box.h === 1080 && box.x === 960 && box.y === 540;
+    el('resize').hidden=point(selected).effect==='component'||!!locked(point(selected));
+    border.hidden = !isolated(selected) || !box.visible || (native(selected) && !visibleBoxes[selected]) || selected === 'base' && box.w === 1920 && box.h === 1080 && box.x === 960 && box.y === 540;
     Object.assign(border.style, {
       width: box.w / 19.2 + '%', height: box.h / 10.8 + '%', left: box.x / 19.2 + '%', top: box.y / 10.8 + '%',
       transform: 'translate(-50%,-50%) rotate(' + box.angle + 'deg)',
@@ -777,8 +953,9 @@
     const r = el('surface').getBoundingClientRect();
     const x = (event.clientX - r.left) * 1920 / r.width, y = (event.clientY - r.top) * 1080 / r.height;
     const sizing = event.target === el('resize');
+    if(sizing && (locked(point(selected)) || point(selected).effect==='component'))return;
     if (!sizing) {
-      const hits = listKeys().filter(key => hit(key, x, y));
+      const hits = listKeys().filter(key => !locked(point(key)) && isolated(key) && hit(key,x,y));
       const rank = pickRank;
       hits.sort((k, v) => rank(k) - rank(v) || (rank(k) === 2 ? boxOf(k).w * boxOf(k).h - boxOf(v).w * boxOf(v).h : 0));
       const found = event.altKey ? hits[(hits.indexOf(selected) + 1) % hits.length] :
@@ -786,7 +963,8 @@
       if (found == null) return;
       select(found, false);
     }
-    drag = { r, x: event.clientX, y: event.clientY, initial: { ...point(selected) }, sizing };
+    const item=point(selected);
+    drag = { r, x: event.clientX, y: event.clientY, initial: { ...window.AlertMotion.styleAt(item,playhead,D.ease) }, sizing };
     const frame = selectedFrame();
     if (frame) {
       drag.frame = frame;
@@ -849,12 +1027,12 @@
       resizeBox(l, 'w', v.w + 2 * w, v);
       if (!l.lock) resizeBox(l, 'h', v.h + 2 * h, v);
     } else {
-      l.x = bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
-      l.y = bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
+      const x = bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
+      const y = bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
       const cx = frame ? frame.w / 2 : 960, cy = frame ? frame.h / 2 : 540;
-      const sx = Math.abs(l.x - cx) < 14, sy = Math.abs(l.y - cy) < 14;
-      if (sx) l.x = cx;
-      if (sy) l.y = cy;
+      const sx = Math.abs(x - cx) < 14, sy = Math.abs(y - cy) < 14;
+      Studio.binding(l,l,'x',playhead,status).x=sx?cx:x;
+      Studio.binding(l,l,'y',playhead,status).y=sy?cy:y;
       el('surface').classList.toggle('snapX', sx && !frame);
       el('surface').classList.toggle('snapY', sy && !frame);
     }
@@ -866,14 +1044,14 @@
       if (!drag || !msgId) return;
       const { x, y, w, h } = point(selected);
       post({ type: 'layout', id: msgId, key: selected, ref: point(selected).ref,
-        box: { x, y, w, h, frame: drag.frame }, frameAt: playhead });
+        box: { x, y, w, h, frame: drag.frame, tracks:point(selected).tracks }, frameAt: playhead });
     });
   }
   function endDrag() {
     if (!drag) return;
     const moved = drag.moved;
     drag = null;
-    if (moved) setDirty();
+    if (moved) { setDirty(); if(point(selected).tracks){tracks();inspector();} }
     el('surface').classList.remove('snapX', 'snapY');
     preview();
   }
@@ -881,12 +1059,16 @@
     const frame = selectedFrame();
     for (const key of frame ? ['dx','dy','zoom'] : ['x','y','w','h']) {
       const control = el('prop-' + key);
-      if (control) control.value = (frame || point(selected))[key];
+      const l=point(selected);
+      if (control) control.value = (frame || Studio.binding(l,l,key,playhead,status))[key];
     }
   }
   function tracks() {
-    const container = el('tracks');
-    container.replaceChildren();
+    const list=el('tracks');
+    list.replaceChildren();
+    const container=text(list,'div','','ad-track-list');
+    const cursor=text(container,'div','','ad-cursor-track');
+    text(cursor,'i','').id='ad-cursor';
     const keys = allMotion===true || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
     if (!design.base.visible && selected !== 'base') keys.pop();
     if (design.base.visible) {
@@ -895,26 +1077,34 @@
     }
     if (design.camera.frames.length || allMotion==='camera') keys.unshift('camera');
     if (design.cues.length || allMotion==='cues') keys.unshift('cues');
-    keys.push(...design.layers.keys(), 'sound');
+    const audio=Studio.audio(design);
+    keys.push(...design.layers.keys());
+    if(!editing)keys.push(...audio.map((_,i)=>i?'sound'+i:'sound'));
+    el('meter').textContent=design.layers.length+' / '+D.maxLayers;
+    const dense=design.layers.reduce((n,l)=>n+l.frames.length,0)>1500;
     keys.forEach(key => {
       const special = key==='camera' || key==='cues';
-      const item = key==='cues'?{delay:0,frames:resolved}:point(key);
+      const isAudio=String(key).startsWith('sound');
+      const index=isAudio?(+key.slice(5)||0):0;
+      const item=isAudio?audio[index]:key==='cues'?{delay:0,frames:resolved}:point(key);
+      const prop=typeof key==='number' && tab==='animate' && selected===key;
+      const frames=(prop?item.tracks?.[Studio.track()]:isAudio?item.envelope:item.frames)||[];
       const r = text(container, 'div', '', 'ad-track');
       if (typeof key === 'number') r.dataset.custom = key;
-      const isAudio = key === 'sound';
       const chooseTrack = () => {
         if (key === 'whole'||special) { tab = 'motion'; allMotion = special?key:true; inspector(); tracks(); }
-        else if (isAudio) { tab = 'audio'; inspector(); }
+        else if (isAudio) { Studio.setSound(index); tab = 'audio'; inspector();tracks(); }
+        else if(prop){inspector();tracks();}
         else { tab = 'motion'; select(key); }
       };
-      const label = text(r, 'button', isAudio ? t('audio') : special ? t(pro(key)) : layerLabel(key));
+      const label = text(r, 'button', isAudio ? t('audio')+' '+(index+1) : special ? t(pro(key)) : layerLabel(key));
       label.type = 'button';
       label.onclick = chooseTrack;
       const lane = text(r, 'div', '', 'ad-lane');
       const bar = text(lane, 'button', '', 'ad-bar');
       bar.type = 'button';
       bar.setAttribute('aria-label', label.textContent);
-      bar.classList.toggle('chosen', tab === 'audio' ? isAudio : (tab === 'motion' && allMotion ? key === (allMotion===true?'whole':allMotion) : selected === key));
+      bar.classList.toggle('chosen', tab === 'audio' ? isAudio && Studio.sound()===index : (tab === 'motion' && allMotion ? key === (allMotion===true?'whole':allMotion) : selected === key));
       bar.classList.toggle('off', isAudio ? !item.enabled : item.visible === false);
       const pct = time => Math.min(100, 100 * time / design.duration) + '%';
       bar.style.left = pct(item.delay);
@@ -928,7 +1118,13 @@
         }
         seek((e.clientX - rect.left) / rect.width * design.duration);
       };
-      for (const k of item.frames || []) {
+      if(dense && typeof key==='number' && key!==selected && frames.length){
+        const strip=text(lane,'canvas','','ad-key-strip');
+        strip.width=600;strip.height=10;
+        const ctx=strip.getContext('2d');
+        ctx.fillStyle=getComputedStyle(container).getPropertyValue('--text-dim');
+        for(const k of frames)ctx.fillRect(k.at*600/design.duration,3,2,4);
+      }else for (const k of frames) {
         const dot = text(lane, 'button', '', 'ad-key');
         dot.type = 'button';
         dot.title = label.textContent + ' · ' + k.at.toFixed(2) + ' s';
@@ -943,9 +1139,10 @@
         dot.onpointerdown = e => {
           if (e.button !== 0 || !e.isPrimary) return;
           if(key==='cues' && k.trigger!=='time') return;
-          const i = item.frames.indexOf(k);
-          const min = i ? item.frames[i - 1].at + 0.01 : 0;
-          const max = item.frames[i + 1] ? item.frames[i + 1].at - 0.01 : design.duration;
+          if(locked(item))return;
+          const i = frames.indexOf(k);
+          const min = i ? frames[i - 1].at + 0.01 : 0;
+          const max = frames[i + 1] ? frames[i + 1].at - 0.01 : design.duration;
           const width = lane.getBoundingClientRect().width;
           const origin = k.at;
           let at = origin;
@@ -966,15 +1163,16 @@
               window.AlertControls.selectCue(design.cues.indexOf(k.item));
             }
             k.at = playhead = at;
-            tab = 'motion';
+            tab = isAudio?'audio':prop?'animate':'motion';
             allMotion = special ? key : key === 'whole';
-            if (!allMotion) selected = key;
+            if(isAudio)Studio.setSound(index);
+            else if(!allMotion) selected = key;
             changed(true);
           };
           dot.onpointercancel = () => { at = origin; dot.style.left = pct(at); };
         };
       }
-      if(special) return;
+      if(special||locked(item)) return;
       bar.onpointerdown = e => {
         if (e.button !== 0) return;
         const x = e.clientX, delay = item.delay, stop = item.end;
@@ -1000,6 +1198,13 @@
             const delta = item.delay - delay;
             const shift = t => +Math.max(0, Math.min(design.duration, t + delta)).toFixed(2);
             const moveKeys = l => {
+              if(l.path)l.path.start=shift(l.path.start);
+              for(const list of [...Object.values(l.tracks||{}),l.envelope]){
+                if(!list)continue;
+                for(const k of list)k.at=shift(k.at);
+                const unique=new Map(list.map(k=>[k.at,k]));
+                list.splice(0,list.length,...unique.values());
+              }
               if (!l.frames?.length) return;
               const times = new Map();
               for (const k of l.frames) {
@@ -1027,7 +1232,7 @@
   function seek(time) {
     playhead = Math.max(0, Math.min(design.duration - 0.001, time));
     filterLayers();
-    if (tab === 'motion') inspector();
+    if (['motion','animate','audio'].includes(tab)||point(selected).tracks) inspector();
     updateTime();
     preview();
   }
@@ -1077,11 +1282,21 @@
     const l = point(selected);
     const style = textSettings(selected, l);
     const isPart = parts.includes(selected);
-    const extra = window.AlertControls.inspector({pane,l,selected,design,playhead,style,toolLabel,t,input,options,row,check,button,num,combo,color,
+    const api={pane,l,selected,design,playhead,style,toolLabel,t,input,options,row,check,button,num,combo,color,
       text,stringField,changed,seek,scrub,upload,accept:images,layerName:layerLabel,mount,canContain,
-      label:()=>layerLabel(selected),setTime:n=>{playhead=n;},resolve:()=>resolved,redraw:inspector});
+      label:()=>layerLabel(selected),setTime:n=>{playhead=n;},resolve:()=>resolved,redraw:inspector,heading,note,status,ask,schedule,
+      parent:owner(l),selectTrack:()=>{inspector();tracks();},
+      activate:()=>{tab='animate';inspector();tracks();pane.scrollTop=0;}};
+    const extra = window.AlertControls.inspector(api);
+    api.curve=extra.curve;
+    const custom=typeof selected==='number';
+    const isLocked=custom&&locked(l);
+    const shortcut=(parent,obj,k,label)=>{
+      if(custom && ['style','stack','motion'].includes(tab))Studio.shortcut(api,parent,obj,k,label);
+    };
     pane.replaceChildren();
     el('tabs').querySelectorAll('button').forEach(b => {
+      b.hidden=(b.dataset.action==='animate'&&!custom)||(!!editing&&['audio','code'].includes(b.dataset.action));
       b.classList.toggle('active', b.dataset.action === tab);
       b.setAttribute('aria-pressed', String(b.dataset.action === tab));
     });
@@ -1098,12 +1313,14 @@
     function num(obj, key, min, max, step = 1, parent = pane, label = t(key), slide = true) {
       const r = text(parent, 'div', '', 'ad-row ad-number');
       const lab = text(r, 'label', label);
-      const range = slide && input(r, 'range', obj[key], label);
-      const displayed = () => key === 'end' && !obj.end ? design.duration : obj[key];
+      const live=Studio.binding(l,obj,key,playhead,status);
+      const range = slide && input(r, 'range', live[key], label);
+      const displayed = () => key === 'end' && !obj.end ? design.duration : live[key];
       const n = input(r, 'number', displayed(), label);
       if (range) range.value = displayed();
       n.id = 'ad-prop-' + key;
       lab.htmlFor = n.id;
+      shortcut(lab,obj,key,label);
       if (obj !== sample) scrub(n);
       for (const field of [n, range].filter(Boolean)) {
         Object.assign(field, { min, max, step });
@@ -1111,7 +1328,7 @@
           if (field.value === '') return;
           const v = Math.max(min, Math.min(max, +field.value));
           if (key === 'w' || key === 'h') { resizeBox(obj, key, v); }
-          else obj[key] = v;
+          else live[key] = v;
           if ((key === 'delay' || key === 'end') && obj === l && typeof selected === 'number' && !inRange(l)) {
             const end = l.end > l.delay ? l.end : design.duration;
             playhead = Math.min(end - 0.001, l.delay + Math.min(0.7, (end - l.delay) / 2));
@@ -1136,9 +1353,11 @@
       return select;
     }
     function color(key, obj = l, title = key) {
-      const n = input(row(pane, title), 'color', obj[key], t(title));
+      const live=Studio.binding(l,obj,key,playhead,status);
+      const n = input(row(pane, title), 'color', live[key], t(title));
       n.id = 'ad-prop-' + key;
-      n.oninput = () => { obj[key] = n.value; changed(); };
+      shortcut(n.parentElement.firstChild,obj,key,t(title));
+      n.oninput = () => { live[key] = n.value; changed(); };
     }
     function colorEffects(target, key = target) {
       if (key === target && target.frames.length) {
@@ -1423,10 +1642,11 @@
       const matrix = text(pane, 'div', '', 'ad-matrix');
       const parent = owner(l);
       for (const [key, max, label] of [['x',1920,'X'],['y',1080,'Y'],['w',3840,t('width')],['h',2160,t('height')]]) {
+        if(l.effect==='component' && (key==='w'||key==='h'))continue;
         const local = parent && (key === 'x' || key === 'y');
         num(l, key, local ? -max : ['w','h'].includes(key) ? 12 : 0, local ? 2*max : max, 1, matrix, label, false);
       }
-      check(l, 'lock');
+      if(l.effect!=='component')check(l, 'lock');
       button(pane, 'center', () => { l.x = parent ? parent.w / 2 : 960; l.y = parent ? parent.h / 2 : 540; changed(true); });
       num(l, 'angle', -180, 180);
       num(l, 'opacity', 0, 100);
@@ -1492,7 +1712,15 @@
         }).title = t('detachHint');
       }
     }
-    if (tab === 'stack') return extra.stack();
+    if(isLocked && ['style','motion','stack','animate'].includes(tab)){
+      note(sk('locked'));
+      return button(pane,sk('unlock'),()=>{(chain(l).reverse().find(p=>p.pinned)||l).pinned=false;changed(true);});
+    }
+    if(tab==='animate' && custom)return Studio.animate(api);
+    if(tab==='stack'){
+      if(custom)effectPresets(api);
+      return extra.stack();
+    }
     if (tab === 'motion') {
       const scope = text(pane, 'div', '', 'ad-actions ad-motion-mode');
       for (const [id, all] of [['onePart', false], ['whole', true], [pro('camera'),'camera'], [pro('cues'),'cues']]) {
@@ -1517,7 +1745,7 @@
       num(target, 'repeat', 1, 30);
       check(target, 'loop');
     } else if (tab === 'audio') {
-      const a = design.sound;
+      const a = Studio.audioPicker(api);
       check(a, 'enabled', 'enableSound');
       const stock = D.choices(design.event, catalog);
       const source = combo(a, 'source', ['', ...stock.map(v => v.tier + ':' + v.index)],
@@ -1534,6 +1762,7 @@
       num(a, 'delay', 0, design.duration, 0.05);
       num(a, 'fadeIn', 0, 20, 0.1);
       num(a, 'fadeOut', 0, 20, 0.1);
+      Studio.envelope(api,a);
     } else if (tab === 'sample') {
       heading('local');
       for (const key of variables()) {
@@ -1546,6 +1775,7 @@
       button(pane, 'editSource', editSource);
       check(c, 'enabled', 'customCode');
       note('sandbox');
+      window.AlertDrawControls.inspector(api);
       const r = text(pane, 'div', '', 'ad-row');
       button(r, 'source', () => {
         Object.assign(c, {
@@ -1573,6 +1803,7 @@
         text(info, 'strong', layerLabel(selected));
         button(info, 'resetPart', resetPart);
       }
+      if(editing && selected==='base')return note('alertDesign.tool.start');
       check(l, 'visible', 'visible', true);
       if (selected === 'base' && !l.visible) {
         note('alertDesign.tool.start');
@@ -1623,7 +1854,13 @@
         if (native(selected) || isPart) pieceOptions();
       } else {
         colorEffects(l);
-        if (l.type === 'effect') effectOptions();
+        if(l.effect==='component'){
+          button(pane,sk('edit'),()=>beginComposition(l.component));
+          num(l,'groupScale',1,400,1,pane,tr('scale'));
+          num(l,'offset',0,D.limits.duration,.01,pane,tr('offset'));
+          num(l,'speed',.2,4,.05);
+          check(l,'loop');
+        }else if (l.type === 'effect') effectOptions();
         else if (l.type) assetControl(l, 'asset', 'replace', images + ',video/webm', ['image','video']);
         if (l.effect === 'art' || l.type === 'image' || l.type === 'video') {
           num(l, 'glow', 0, 28, 1, pane, toolLabel('outline'));
@@ -1641,38 +1878,101 @@
         num(l, 'saturation', 0, 250);
         num(l, 'brightness', 0, 200);
       }
+      if(custom){
+        Studio.appearance(api);
+        window.AlertLook.controls(api);
+      }
       if (isCard() && selected === 'base') cardOptions();
     }
   }
   // Edits are limited to a copy of the current template. Only the same event and known local files are accepted.
+  let generatorSource=[
+    'for (var i = 0; i < 12; i++) {',
+    '  var a = Math.PI * i / 6;',
+    '  project.layers.push({',
+    '    type: "text", text: "✦", size: 76, color: "#ffce73",',
+    '    x: 960 + 360 * Math.cos(a), y: 540 + 360 * Math.sin(a),',
+    '    delay: i * 0.06, enter: "bounce", exit: "fade",',
+    '    tracks: {angle:[{at:0, value:0},{at:3, value:180}]}',
+    '  });',
+    '}',
+    'return project;'
+  ].join('\n');
   function editSource() {
     const modal = text(dialog, 'dialog', '', 'ad-confirm ad-collection');
     const header = text(modal, 'div', '', 'ad-row');
     text(header, 'h3', t('editSource'));
     button(header, 'common.close', () => modal.close());
+    const generator=text(modal,'details','','ad-generator');
+    text(generator,'summary',tr('generate'));
+    text(generator,'p',tr('generateHint'),'ad-note');
+    const source=text(generator,'textarea','','input ad-source');
+    source.id='ad-generator';
+    source.setAttribute('aria-label',tr('generate'));
+    source.spellcheck=false;
+    source.maxLength=64000;
+    source.value=generatorSource;
+    source.oninput=()=>{generatorSource=source.value;};
+    const line=text(generator,'div','','ad-row');
+    const report=text(line,'span','');
+    let worker,timeout;
+    function halt(){
+      clearTimeout(timeout);
+      worker?.terminate();
+      worker=null;
+      run.disabled=raw.readOnly=false;
+    }
+    function reject(){
+      halt();
+      report.textContent=tr('generateError');
+      report.className='ad-error';
+    }
+    function parse(value){
+      const parsed=D.normalize(JSON.parse(value),catalog);
+      if(parsed.event!==design.event||!D.assets(parsed).every(asset=>data.media.some(f=>f.asset===asset)))throw Error('INVALID_DESIGN');
+      return parsed;
+    }
+    const run=button(line,sk('run'),()=>{
+      report.textContent='';
+      try{
+        const input=JSON.stringify(parse(raw.value));
+        worker=new Worker('/alert-show/design-generate.js');
+        run.disabled=raw.readOnly=true;
+        worker.onerror=reject;
+        timeout=setTimeout(reject,5000);
+        worker.onmessage=({data})=>{
+          try{
+            const result=parse(data.result);
+            raw.value=JSON.stringify(result,null,2);
+            report.className='';
+            report.textContent=tr('ready')+' · '+result.layers.length;
+            halt();
+          }catch{reject();}
+        };
+        worker.postMessage({raw:input,source:source.value});
+      }catch{reject();}
+    });
     const raw = text(modal, 'textarea', '', 'input ad-source');
     raw.id = 'ad-json';
     raw.setAttribute('aria-label', t('editSource'));
     raw.value = JSON.stringify(design, null, 2);
-    raw.maxLength = 130000;
+    raw.maxLength = 16777216;
     raw.spellcheck = false;
     const actions = text(modal, 'div', '', 'ad-row');
     button(actions, 'common.reset', () => { raw.value = JSON.stringify(design, null, 2); });
     const error = text(actions, 'span', '', 'ad-error');
     button(actions, 'useSource', () => {
+      if(worker)return;
       try {
-        const parsed = D.normalize(JSON.parse(raw.value), catalog);
-        if (parsed.event !== design.event || !D.assets(parsed).every(asset => data.media.some(f => f.asset === asset))) {
-          throw new Error('INVALID_DESIGN');
-        }
-        design = parsed;
-        selected = 'base';
+        design = parse(raw.value);
+        solo=null;
+        selected = initialSelection();
         modal.close();
         changed(true);
       } catch (_) { error.textContent = t('invalidSource'); }
     }, true);
     modal.oncancel = e => e.stopPropagation();
-    modal.onclose = () => modal.remove();
+    modal.onclose = () => {halt();modal.remove();};
     modal.showModal();
     raw.focus();
   }
@@ -1772,9 +2072,14 @@
     });
     options(events, D.events.map(e => [e, t(eventLabels[e])]), 'sub');
     selectField('library', async () => {
+      const blank=el('library').value==='blank';
       const item = data.items.find(i => i.id === el('library').value);
       if (dirty && !await ask('discard')) { renderSelectors(); return; }
-      load(item, design.event);
+      if(blank){
+        const draft=defaultDesign(design.event);
+        draft.base.visible=draft.sound.enabled=false;
+        load({design:draft,name:t(eventLabels[draft.event])+' · '+t('newBlank')});
+      }else load(item, design.event);
     });
     const file = text(left, 'div', '', 'ad-actions');
     button(file, 'import', async () => {
@@ -1798,8 +2103,23 @@
       if (!await ask('confirmDelete')) return;
       work(async () => { data = await request('/' + itemId, 'DELETE'); loadActive(design.event); });
     }).id = 'ad-delete';
-    selectField('preset', () => {
+    selectField('preset', async () => {
       const which = el('preset').value;
+      if(which.startsWith('studio:')){
+        const p=official.find(p=>'studio:'+p.id===which);
+        if(dirty && !await ask('discard')){renderSelectors();return;}
+        load({...p,id:'',preset:which});
+        return;
+      }
+      if(presetId){
+        if(dirty && !await ask('discard')){renderSelectors();return;}
+        const variant=D.choices(design.event,catalog).find(v=>v.tier+':'+v.index===which);
+        const draft=defaultDesign(design.event,variant);
+        if(variant)return load({design:draft,name:t(eventLabels[draft.event])+' · '+templateName(variant)});
+        draft.base.visible=draft.sound.enabled=false;
+        return load({design:draft,name:t(eventLabels[draft.event])+' · '+t('newBlank')});
+      }
+      presetId='';
       if (which === 'blank') {
         design.base.visible = false;
         design.sound.enabled = false;
@@ -1809,7 +2129,7 @@
         const variant = D.choices(design.event, catalog).find(v => v.tier + ':' + v.index === which);
         const previous = design;
         design = defaultDesign(previous.event, variant);
-        Object.assign(design, { layers: previous.layers, code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
+        Object.assign(design, { layers: previous.layers,components:previous.components,cues:previous.cues,camera:previous.camera,whole:previous.whole,audio:previous.audio,code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
         if (previous.sound.asset) design.sound = previous.sound;
         if (!itemId) el('name').value = t(eventLabels[design.event]) + ' · ' + templateName(variant);
         selected = initialSelection();
@@ -1821,6 +2141,9 @@
     const header = text(left, 'div', '', 'ad-row ad-section');
     text(header, 'h4', t('layers'));
     button(header, 'media', library);
+    const comp=text(left,'select','','input');
+    comp.id='ad-components';comp.setAttribute('aria-label',tr('library'));
+    comp.onchange=()=>{const v=comp.value;comp.value='';chooseComposition(v);};
     const addBar = text(left, 'div', '', 'ad-actions');
     button(addBar, 'addText', () => add({ type: 'text', text: t('sampleText'), enter: 'bounce', exit: 'fade' }));
     button(addBar, 'addImage', () => upload(images + ',video/webm', f => add({ type: f.kind, asset: f.asset, enter: 'zoom', exit: 'fade' }))).title = t('format');
@@ -1828,6 +2151,8 @@
     now.classList.add('ad-now');
     const only = input(now, 'checkbox', '', toolLabel('now'));
     only.id = 'ad-now'; only.onchange = filterLayers;
+    const search=input(left,'search','',tr('search'));
+    search.id='ad-search';search.placeholder=tr('search');search.oninput=filterLayers;
     text(left, 'div').id = 'ad-layers';
     const tools = text(left, 'div', '', 'ad-actions ad-tools');
     button(tools, 'front', () => move(1)).id = 'ad-front';
@@ -1837,6 +2162,7 @@
       if (D.isFrame(l)) {
         const children = design.layers.filter(child => chain(child).includes(l));
         if (design.layers.length + children.length >= D.maxLayers) return status(t('limit'), true);
+        if(countScene({...design,layers:[...design.layers,l,...children]})>D.limits.expanded)return status(tr('limit'),true);
         const ids = new Map();
         const spare = Array.from({length:D.maxLayers},(_,i)=>i+1).filter(id=>!design.layers.some(v=>v.group===id));
         for (const child of [l,...children].filter(D.isFrame)) ids.set(child.group,spare.shift());
@@ -1859,14 +2185,17 @@
     }).id = 'ad-remove';
     button(left, 'restore', async () => {
       if (!await ask('restore')) return;
+      const original=official.find(p=>'studio:'+p.id===presetId);
+      if(original)return load({...original,id:'',preset:presetId});
       const variant = D.choices(design.event, catalog).find(v => v.tier === design.tier && v.index === design.variant);
       design = defaultDesign(design.event, variant);
+      presetId='';solo=null;
       selected = 'base';
       tab = 'style';
       changed(true);
     });
-    for (const key of ['style','motion','stack','audio','sample','code']) {
-      const b=button(el('tabs'), key==='stack'?pro(key):key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
+    for (const key of ['style','motion','animate','stack','audio','sample','code']) {
+      const b=button(el('tabs'), key==='stack'?pro(key):key==='animate'?sk(key):key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
       b.dataset.action=key;
     }
     const toolbar = el('previewbar');
@@ -1896,13 +2225,14 @@
     text(player, 'output').id = 'ad-clock';
     const timebar = el('timebar');
     text(timebar, 'h4', t('timeline'));
-    text(timebar, 'small', t('timing'));
+    text(timebar,'small','','ad-meter').id='ad-meter';
+    el('meter').title=tr('meter');
     const label = text(timebar, 'label', t('duration'));
     label.htmlFor = 'ad-duration';
     const seconds = input(timebar, 'number', 4, t('duration'));
-    Object.assign(seconds, { min: 1, max: 60, step: 0.1, id: 'ad-duration' });
+    Object.assign(seconds, { min: 1, max: D.limits.duration, step: 0.1, id: 'ad-duration' });
     seconds.onchange = () => {
-      design.duration = Math.max(1, Math.min(60, +seconds.value));
+      design.duration = Math.max(1, Math.min(D.limits.duration, +seconds.value));
       design = D.normalize(design, catalog);
       changed(true);
     };
@@ -1916,6 +2246,7 @@
 
   async function close() {
     if (busy || (dirty && !await ask('discard'))) return;
+    if(editing)return finishComposition(false);
     cancelPreview();
     post({ type: 'stop' });
     ready = false;
@@ -1941,13 +2272,14 @@
     } else if (!mod && !playing && key.startsWith('arrow') && !e.target.matches('input,textarea,select')) {
       e.preventDefault();
       const l = point(selected);
+      if(locked(l))return;
       const step = e.shiftKey ? 10 : 1;
       const frame = selectedFrame();
       const horizontal = key === 'arrowleft' || key === 'arrowright';
       const axis = (frame ? 'd' : '') + (horizontal ? 'x' : 'y');
       const limit = horizontal ? 1920 : 1080;
       const delta = key === 'arrowleft' || key === 'arrowup' ? -step : step;
-      const target = frame || l;
+      const target = frame || Studio.binding(l,l,axis,playhead,status);
       target[axis] = bound(target[axis] + delta, frame ? -limit : 0, limit);
       syncBoxes();
       changed();
@@ -1963,8 +2295,8 @@
       post({ type: 'character', character: settings.alerts.character });
     });
     work(async () => {
-      [data, catalog] = await Promise.all([request(''), fetch('/alert-show/catalog.json').then(r => r.json())]);
-      if (!data.animationTools) throw new Error('UPDATE_SERVER');
+      [data, catalog, official] = await Promise.all([request(''), ...['catalog','official'].map(id=>fetch('/alert-show/'+id+'.json').then(r=>r.json()))]);
+      if (!data.studio) throw new Error('UPDATE_SERVER');
       loadActive('sub');
     });
   });

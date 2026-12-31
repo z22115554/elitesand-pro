@@ -5,6 +5,8 @@
  *   node tools/alert-show/build.js          產生 public/alert-show/engine.js 與 catalog.json
  *   node tools/alert-show/build.js --check  只檢查成品是否跟原始檔一致（測試用）
  *
+ * 僅維護既有手寫演出。新增官方通知須由 GUI 匯出 .esalert 並用 tools/register-alert-template.js 登錄。
+ * 缺少的效果先補到共用編輯器與播放引擎，讓使用者能從空白重做。
  * 原始檔在 tools/alert-show/src/，依檔名順序串接成單一檔；後面的同名 function 會覆寫前面的
  * （引擎刻意這樣疊加，順序不可改）。演出清單（等級、每種演出的秒數）抽成 catalog.json，
  * 伺服器排佇列、面板列出演出都讀這一份，不必載入整個引擎。

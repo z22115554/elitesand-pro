@@ -101,7 +101,11 @@
 .ad-track { display:grid; grid-template-columns:22% 1fr; gap:8px; align-items:center; padding-right:8px; font-size:12px; }
 .ad-track > button { padding:6px 3px; }
 .ad-lane { background:var(--bg-raised); position:relative; height:21px; cursor:crosshair; }
-.ad-lane::after { content:""; position:absolute; top:-3px; bottom:-3px; left:var(--cursor); width:1px; background:var(--accent-ink); pointer-events:none; }
+.ad-track-list { position:relative; }
+.ad-cursor-track { position:absolute; inset:0 8px 0 calc(22% + 6.24px); overflow:hidden; pointer-events:none; z-index:2; }
+#ad-cursor { display:block; width:100%; height:100%; border-left:1px solid var(--accent-ink); will-change:transform; }
+.ad-track { content-visibility:auto; contain-intrinsic-height:auto 29px; }
+#ad-layers .ad-layer { content-visibility:auto; contain-intrinsic-height:auto 36px; }
 .ad-bar { border:1px solid var(--text-faint); background:var(--border-strong); border-radius:3px; position:absolute; inset:0; padding:0; touch-action:none; }
 #alert-designer .ad-bar { cursor:ew-resize; }
 .ad-bar.chosen { background:var(--accent-soft); border-color:var(--accent-ink); }
@@ -196,3 +200,34 @@
 #ad-props .ad-polybar > select { width:auto; min-width:0; flex:1; }
 #ad-props .ad-polybar > button { padding-inline:7px; }
 #ad-props .ad-key-list button { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+
+/* Studio. A diamond opens the independent keys for that field. */
+#alert-designer #ad-search,#alert-designer #ad-components { width:100%; min-width:0; margin-bottom:8px; }
+#alert-designer .ad-layer-tool { padding:2px; min-width:18px; color:var(--text-dim); font:11px 'IBM Plex Mono',monospace; }
+#alert-designer .ad-layer-tool.on,#alert-designer .ad-layer-tool:hover { color:var(--accent-ink); background:var(--accent-soft); }
+#alert-designer .ad-layer:not(:hover,:focus-within,.chosen) .ad-layer-tool:not(.on) { width:0; min-width:0; opacity:0; padding:0; }
+#alert-designer .ad-layer[data-tag]::before { content:''; background:var(--label); width:4px; align-self:stretch; flex:none; }
+.ad-layer[data-tag="1"] { --label:var(--accent); }
+.ad-layer[data-tag="2"] { --label:salmon; }
+.ad-layer[data-tag="3"] { --label:plum; }
+.ad-layer[data-tag="4"] { --label:cornflowerblue; }
+.ad-layer[data-tag="5"] { --label:cadetblue; }
+.ad-layer[data-tag="6"] { --label:var(--ok); }
+.ad-layer[data-tag="7"] { --label:var(--text-faint); }
+#alert-designer .ad-k-control {
+  padding:0; border:0; width:16px; min-width:16px; height:18px; background:transparent;
+  font:14px/1 'IBM Plex Mono',monospace; color:var(--accent-ink); opacity:.75; cursor:pointer;
+}
+#alert-designer .ad-k-control:hover,#alert-designer .ad-k-control:focus-visible { opacity:1; background:var(--accent-soft); }
+#ad-props .ad-prop-keys { gap:4px; }
+#ad-props .ad-prop-keys select { flex:1; min-width:48px; }
+#ad-props #ad-key-at { width:72px; }
+#ad-props .ad-path { width:100%; display:block; background:var(--bg-raised); touch-action:none; cursor:crosshair; margin:8px 0; }
+#ad-tracks .ad-key-strip { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#ad-meter { font:11px 'IBM Plex Mono',monospace; }
+
+#alert-designer .ad-generator { margin-top:10px; }
+#alert-designer .ad-generator summary { color:var(--accent-ink); font-size:13px; cursor:pointer; margin-bottom:8px; }
+#alert-designer #ad-generator { width:100%; height:22vh; }
+#alert-designer .ad-generator[open] ~ #ad-json { height:22vh; }
+#alert-designer .ad-generator .ad-row { font-size:12px; margin-top:6px; }

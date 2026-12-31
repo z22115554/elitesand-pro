@@ -25,6 +25,10 @@
     return gradient;
   }
 
+  function fill(ctx, l, ...colors) {
+    return l.gradient ? window.AlertLook.gradient(ctx, l.gradient, 0, 0, l.w, l.h) : vertical(ctx, l.h, ...colors);
+  }
+
   function clipBounds(ctx, l) {
     const box = new Path2D();
     box.rect(0, 0, l.w, l.h);
@@ -103,7 +107,7 @@
     const b = Math.min(l.border, l.h / 2);
     ctx.save();
     ctx.globalAlpha *= l.fillOpacity / 100;
-    ctx.fillStyle = vertical(ctx, l.h, l.color, l.color2, l.color);
+    ctx.fillStyle = fill(ctx, l, l.color, l.color2, l.color);
     ctx.fillRect(0, 0, l.w, l.h);
     ctx.restore();
     const band = new Path2D();
@@ -135,7 +139,7 @@
     metal.addPath(inset);
     ctx.save();
     ctx.globalAlpha *= l.fillOpacity / 100;
-    ctx.fillStyle = vertical(ctx, h, l.color, sheen(l.color, l.color2), l.color2);
+    ctx.fillStyle = fill(ctx, l, l.color, sheen(l.color, l.color2), l.color2);
     ctx.fill(metal, 'evenodd');
     ctx.fillStyle = '#1a0838';
     ctx.fill(inset);
@@ -176,6 +180,7 @@
   }
 
   function paint(ctx, l, values, t, p) {
+    l = p?.style || l;
     const container = l.effect === 'frame' || l.effect === 'group';
     if (l.shape === 'none' && (container || l.effect === 'shape')) return;
     ctx.save();
@@ -188,7 +193,7 @@
       const path = outline(l);
       ctx.save();
       ctx.globalAlpha *= l.fillOpacity / 100;
-      ctx.fillStyle = vertical(ctx, l.h, l.color, l.color2);
+      ctx.fillStyle = fill(ctx, l, l.color, l.color2);
       ctx.fill(path, l.shape === 'poly' ? 'evenodd' : 'nonzero');
       ctx.restore();
       if (!container) rim(ctx, l, path);

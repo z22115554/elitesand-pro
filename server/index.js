@@ -229,6 +229,7 @@ app.use((req, res, next) => {
 // larger envelope. The drop handler still checks the PIN and individual images.
 const requirePin = require('./middleware/require-pin');
 app.post('/api/practice-cards/drop/publish', requirePin, express.json({ limit: '12mb', inflate: false }));
+app.post('/api/alert-designs', requirePin, require('./routes/api/alert-designs').parseDesign);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb', parameterLimit: 200 }));
 

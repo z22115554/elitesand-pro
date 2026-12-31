@@ -27,7 +27,8 @@ test('release build preserves the stage schema and its local interpreter worker'
   const staging = dir('staging');
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
-  for (const name of ['js/alert-design.js', 'js/alert-geometry.js', 'js/alert-fonts.js', 'alert-show/design-stack.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
+  for (const name of ['js/alert-motion.js', 'js/alert-look.js', 'alert-show/design-draw.js', 'alert-show/design-draw-worker.js',
+    'alert-show/design-composition.js','js/alert-design.js', 'js/alert-geometry.js', 'js/alert-fonts.js', 'alert-show/design-stack.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
     'alert-show/design-pieces.js', 'alert-show/design-effects.js', 'alert-show/design-graphics.js',
     'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
     fs.mkdirSync(path.dirname(web(name)), { recursive: true });
@@ -35,7 +36,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   }
   for (const page of PAGE_BUNDLES) {
     fs.writeFileSync(web(page.html), page.html === 'index.html'
-      ? ['alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
+      ? ['alert-motion','alert-look','alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
   }
   const build = spawnSync(process.execPath, [require.resolve('../tools/build-production-bundles'), staging],
     { encoding: 'utf8', timeout: 30000 });
@@ -45,6 +46,8 @@ test('release build preserves the stage schema and its local interpreter worker'
   assert.equal(require(web('js/alert-design.js')).normalize(design()).duration, 4);
   const stage = vm.createContext({});
   stage.window = stage;
+  vm.runInContext(read('js/alert-motion.js'), stage);
+  vm.runInContext(read('js/alert-look.js'), stage);
   vm.runInContext(read('js/alert-design.js'), stage);
   vm.runInContext(read('js/alert-geometry.js'), stage);
   vm.runInContext(read('alert-show/design-stack.js'), stage);
@@ -134,7 +137,7 @@ test('a blank composition round trips its independent layers, frame membership, 
   const title = { type: 'text', inside: 4, x: -40, y: 1240, finish: 'ice', countUp: 0.9, depth: 12, rim: 4,
     text: '{viewers}', frames: [{ at: 2.1, curve: 'hold' },
       { at: 3, caption: '{name} / {viewers}', face: 'prism', colorFx: 'rainbow' }] };
-  const layers = [title, clip, ...Object.keys(D.tools).filter(k => k !== 'frame').map(effect => ({
+  const layers = [title, clip, ...Object.keys(D.tools).filter(k => k !== 'frame' && k !== 'component').map(effect => ({
     type: 'effect', effect, inside: 4, label: effect, grow: 1.2,
   })), ...Array.from({ length: 26 }, () => ({ type: 'text', text: 'v' }))];
   const input = design({ event: 'raid', tier: 'r1', duration: 9.6,
@@ -310,7 +313,7 @@ test('ordered effects and custom particle images survive a template library roun
   assert.equal(fx.stack[1].copies, 8);
   assert.equal(fx.stack[2].enabled, false);
   assert.deepEqual([fx.particles.seed, fx.particles.sizeEnd, fx.particles.wind, fx.particles.blend], [73, 0, -125, 'add']);
-  for (const stack of [[{ kind: 'invalid' }], Array(2).fill({ kind: 'trail' }), Array(7).fill({ kind: 'blur' })]) {
+  for (const stack of [[{ kind: 'invalid' }], Array(2).fill({ kind: 'trail' }), Array(D.limits.stack+1).fill({ kind: 'blur' })]) {
     assert.throws(() => D.layer({ ...layer, stack }), /INVALID_DESIGN/);
   }
 });
