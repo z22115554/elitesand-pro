@@ -1,0 +1,93 @@
+'use strict';
+
+// Run on a nested loopback URL. A root-relative dependency or a desktop call
+// is an error even when the browser is able to recover with a fallback.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { join } = require('node:path');
+const express = require('express');
+const { chromium, expect } = require('@playwright/test');
+const build = require('./build');
+
+test('standalone editor, stage, local uploads, code and desktop round trip', async t => {
+  const { dest } = build();
+  const isolated = require('../../tests/helpers/isolated-data').createIsolatedDirs();
+  t.after(isolated.cleanup);
+  Object.assign(process.env, isolated.env);
+  const desktop = require('../../server/services/alert-designs').createStore(isolated.env.ELITESAND_DATA_DIR);
+  const templates = require('../../public/alert-show/official.json');
+  const D = require('../../public/js/alert-design');
+  const app = express();
+  app.use('/demo/editor/', express.static(dest));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = 'http://127.0.0.1:' + server.address().port + '/demo/editor/';
+  const errors = [];
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: 'chromium' });
+    const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    context.on('page', page => {
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+    });
+    context.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
+    context.on('request', req => {
+      if (req.url().startsWith(url) && req.method() === 'GET') return;
+      if (!/^(blob|data):/.test(req.url())) errors.push(req.url());
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    const q = css => page.locator(css);
+    const click = key => q('#alert-designer [data-action="' + key + '"]').first().click();
+    const view = host => host.waitForFunction(() =>
+      document.querySelector('iframe')?.contentDocument?.querySelector('#design-stage')?.style.visibility === 'visible');
+    async function upload(key, file) {
+      const request = page.waitForEvent('filechooser');
+      await click(key);
+      await (await request).setFiles(file);
+    }
+    const sample = templates.find(x => x.design.layers.length > 12);
+    await page.goto(url + '?template=' + sample.id);
+    await view(page);
+    await expect(q('#ad-event option')).toHaveCount(D.events.length);
+    await expect(q('#ad-preset')).toHaveValue('studio:' + sample.id);
+    await q('#ad-library').selectOption('blank');
+    await click('code');
+    await click('editSource');
+    await q('.ad-generator summary').click();
+    await q('#ad-generator').fill('project.duration = 5.5; return project;');
+    await click('alertDesign.studio.run');
+    await expect.poll(async () => JSON.parse(await q('#ad-json').inputValue()).duration).toBe(5.5);
+    await click('useSource');
+    await click('style');
+    await upload('addImage', join(dest, 'alert-show/assets/rocket.webp'));
+    await expect(q('#ad-layers [data-custom]')).toHaveCount(1);
+    await q('#ad-name').fill('Web test');
+    await click('apply');
+    await expect(q('#ad-export')).toBeEnabled();
+    const download = page.waitForEvent('download');
+    await q('#ad-export').click();
+    const bytes = [];
+    for await (const piece of await (await download).createReadStream()) bytes.push(piece);
+    const { item } = desktop.importPackage(Buffer.concat(bytes));
+    assert.equal(item.design.duration, 5.5);
+    assert.equal(item.design.layers.length, 1);
+    assert.ok(item.design.layers[0].asset);
+    const popup = page.waitForEvent('popup');
+    await q('#ad-trial').click();
+    const player = await popup;
+    await view(player);
+    await player.close();
+    await page.goto(url + '?lang=en&event=' + item.design.event);
+    await expect(q('#ad-name')).toHaveValue('Web test');
+    await view(page);
+    await upload('import', { name: 'test.esalert', mimeType: 'application/zip', buffer: await desktop.exportPackage(item.id) });
+    await expect(q('#ad-library option')).toHaveCount(4);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});

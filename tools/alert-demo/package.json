@@ -1,0 +1,6 @@
+{
+  "name": "elitesand-alert-demo",
+  "private": true,
+  "scripts": { "build": "node build.js", "test": "node --test check.js" },
+  "dependencies": { "fflate": "0.8.2" }
+}
