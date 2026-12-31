@@ -282,6 +282,11 @@ function redraw(t,now,still=null){
  updateWall(t,poses);
  updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0));
  stageShow(t,poses,pgm,keyed);
+ // A single automatic shot on the Mac desk has no other reader of A.
+ // Keep A for monitors, transitions, split shots and recovery probes.
+ const direct=globalThis.StageGpu?.platform==='darwin'&&program60&&!still&&!pro&&!manual&&
+   !bus.frozen&&!stageOutput.verifying&&!level&&!needsB&&!move&&!useSplit1x3&&world.scene!=='studio';
+ const first=direct?composite:A;
  if(oneSide){
    feedCamera(t,cutToNext(bus.transition,level)?next:pgm,A)
  }else if(useSplit1x3){
@@ -289,9 +294,9 @@ function redraw(t,now,still=null){
  }else if(move){
    if(!drawCameraPair(t,base,pgm,move.pair))feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A)
  }else if(world.scene!=='studio'||incoming||manual||rescue||level||keyed||!studioObjectWipe(t,base,pgm)){
-   feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A,false,stripA);
+   feedCamera(t,wipe?wipePose(pgm,level,false):pgm,first,false,stripA);
  }
- if(!still&&!stageOutput.accept(A.canvas))return false;
+ if(!still&&!stageOutput.accept(first.canvas))return false;
  if(needsB&&(!program60||!auxOnly||!pro&&!manual)){
    const original=frameLook,pending=FlyDesk.state.pending;
    if(pending&&!talk){
@@ -306,7 +311,7 @@ function redraw(t,now,still=null){
  // Keep a requested rescue shot on air over M/E without changing the selected bus.
  if(pro||manual)routeSubmix(t,poses,monitor,needsB,talk||(!still&&rescue&&layers.auxPG==='me'));
  if(needsB)FlyDesk.memoryFeed(t,poses);
- mixCameras(composite,frameLook.glyph?'glyph':bus.transition,oneSide?0:level,dip);
+ if(!direct)mixCameras(composite,frameLook.glyph?'glyph':bus.transition,oneSide?0:level,dip);
  if(keyed>0&&keyAlpha>0){
    const p=poses[source];
    feedCamera(t,p,keyFill,true);

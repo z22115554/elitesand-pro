@@ -8,7 +8,10 @@ function smooth(a,b,x){x=clamp((x-a)/(b-a));return x*x*(3-2*x)}
 function paper(w,h){let el=document.createElement('canvas');el.width=w;el.height=h;return el.getContext('2d')}
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),Zaxis=V(0,0,1),Yaxis=V(0,1,0);
 function stageRenderer(surface){
- const r=new T.WebGLRenderer({canvas:surface,alpha:true,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+ // The Mac desk copies each WebGL view into its 2D bus in the same task.
+ // Only the bus, never the scratch framebuffer, is read on a later frame.
+ const transient=globalThis.StageGpu?.platform==='darwin'&&params.get('gpu')==='1'&&params.get('fps')==='60';
+ const r=new T.WebGLRenderer({canvas:surface,alpha:true,antialias:false,preserveDrawingBuffer:!transient,powerPreference:'high-performance'});
  r.setSize(W,H,false);r.autoClear=false;r.outputColorSpace=T.LinearSRGBColorSpace;
  return r
 }

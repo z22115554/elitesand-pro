@@ -13,6 +13,50 @@ const source={meta:{id:'measure01',title:'Stage test',artist:'',duration:120},
     energyRate:10,energy:Array.from({length:1200},(_,i)=>i%130<60?95:215)},
   lyrics:Array.from({length:37},(_,i)=>({time:2500+i*3000,duration:2650,text:'舞台測試 '+(i+1)}))};
 const results=[];
+// Read back pixels only after the timing windows. The clock and cameras are
+// identical in the two fresh processes, including the two sides of a wipe.
+async function snapshots(page,mode) {
+  const {PNG}=require('pngjs');
+  await page.evaluate(async()=>{
+    window.loop=()=>{};
+    await new Promise(done=>setTimeout(done,180));
+    if(window.TalkCamera?.dissolve)window.TalkCamera.dissolve.start=-10;
+    if(window.TalkCamera?.active)throw Error('Still on chat camera');
+  });
+  for(const [shot,t] of [['intro',5.5],['verse',10.5],['wide',19.7],['wipe',10.5],['split',10.5]]){
+    const frame=await page.evaluate(({shot,t})=>{
+      const draw=()=>{
+        follow(t);
+        bus.autoKey=0;
+        bus.level=shot==='wipe'?.61:0;
+        if(bus.level)bus.transition='wipe';
+        redraw(t,t);
+        if(shot==='split'){
+          drawSplit1x3(t,{splitRigs:[rigs[0],rigs[1],rigs[2]]},A,camera(t));
+          return A.canvas;
+        }
+        return pg.canvas;
+      };
+      draw();const out=draw();
+      if(renderer.getScissorTest()||image.scissorTest||gl.getError())throw Error('Invalid WebGL state');
+      return out.toDataURL('image/png').split(',')[1];
+    },{shot,t});
+    const png=Buffer.from(frame,'base64');
+    fs.writeFileSync(path.join(proof,mode+'-'+shot+'.png'),png);
+    const a=PNG.sync.read(png);
+    assert(a.width===1920&&a.height===1080);
+    if(mode==='original')continue;
+    const b=PNG.sync.read(fs.readFileSync(path.join(proof,'original-'+shot+'.png')));
+    let max=0,changed=0,sum=0;
+    for(let i=0;i<a.data.length;i+=4){
+      let diff=0;
+      for(let j=i;j<i+4;j++)diff=Math.max(diff,Math.abs(a.data[j]-b.data[j]));
+      if(diff)changed++;
+      sum+=diff;max=Math.max(max,diff);
+    }
+    console.log('Stage pixels',JSON.stringify({shot,changed,max,mean:sum/(a.width*a.height)}));
+  }
+}
 async function bench(mode,play,api){
   const server=net.createServer();
   server.listen(0,'127.0.0.1');
@@ -21,7 +65,7 @@ async function bench(mode,play,api){
   await new Promise(ok=>server.close(ok));
   const dir=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'stage-profile-'));
   const child=spawn(require('electron'),[path.join(__dirname,'main.cjs'),
-    '--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port],
+    '--variant='+mode,'--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port],
     {stdio:['ignore','inherit','inherit','ipc'],env:{...process.env,STAGE_TEMP:dir}});
   const exited=once(child,'exit');
   let timer,browser,clock;
@@ -53,10 +97,17 @@ async function bench(mode,play,api){
       const ext=gl.getExtension('WEBGL_debug_renderer_info');
       const obs=window.ObsSync,q=window.StageQuality;
       const push=obs.recordPerfFrame,busy=q.busy;
-      window.counters=()=>({times:[],ms:[],busy:0,asks:0,rafs:0,from:performance.now(),pg:obs.getPgmStats()});
+      window.counters=()=>({times:[],ms:[],busy:0,asks:0,rafs:0,shots:new Set(),mix:0,copies:0,from:performance.now(),pg:obs.getPgmStats()});
       window.data=window.counters();
+      const copy=window.blit;
+      window.blit=function(out,src){
+        if(out===cleanFeed&&src===A.canvas)window.data.copies++;
+        return copy.apply(this,arguments);
+      };
       const raf=()=>{window.data.rafs++;requestAnimationFrame(raf)};requestAnimationFrame(raf);
       obs.recordPerfFrame=function(ms){
+        window.data.shots.add(atShot(window.StageHost.audio.currentTime));
+        if(bus.level>0)window.data.mix++;
         window.data.times.push(performance.now());window.data.ms.push(ms);
         return push.apply(this,arguments);
       };
@@ -67,9 +118,12 @@ async function bench(mode,play,api){
         return blocked;
       };
       return {quality:q.state,sample:q.sample(),renderer:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
+        retained:gl.getContextAttributes().preserveDrawingBuffer,msaa:image.samples,
         size:[gl.drawingBufferWidth,gl.drawingBufferHeight],dpr:devicePixelRatio};
     });
     console.log('Stage device',JSON.stringify(caps));
+    assert.equal(caps.retained,mode==='original');
+    assert(caps.size[0]===1920&&caps.size[1]===1080&&caps.sample.mirror&&caps.sample.crystals);
     assert(caps.quality.mode==='full'&&caps.quality.fps===60&&!caps.quality.adapt&&caps.sample.scale===1);
     let time;
     function reset(){
@@ -82,6 +136,11 @@ async function bench(mode,play,api){
     }
     async function trial(label,publish){
       reset();
+      // Prime shaders and glyphs off the clock before the first measured pass.
+      if(label==='desk'){
+        await delay(8500);
+        reset();
+      }
       await delay(2800);
       const count=async()=>output?.evaluate(()=>window.countDraw||0);
       const n=await count();
@@ -95,7 +154,7 @@ async function bench(mode,play,api){
         const gaps=times.slice(1).map((t,i)=>t-times[i]);
         const end=window.ObsSync.getPgmStats();
         const pgm={};for(const k of ['acked','submitted','busy','full'])pgm[k]=end[k]-pg[k];
-        return {renderFps:r(times.length),raf:r(rafs),calls:r(asks),gpuWait:r(busy),
+        return {shots:window.data.shots.size,mix:window.data.mix,copies:window.data.copies,renderFps:r(times.length),raf:r(rafs),calls:r(asks),gpuWait:r(busy),
           cpu50:p(ms,.5),cpu95:p(ms,.95),gap95:p(gaps,.95),pgm,seconds:+seconds.toFixed(3),
           scene:typeof track!=='undefined'?track.world.scene:'',playing:!window.StageHost.audio.paused};
       });
@@ -110,11 +169,26 @@ async function bench(mode,play,api){
     await page.waitForFunction(()=>StageControls.getState().obs.output);
     await trial('live',true);
     send({type:'preview',visible:false,locale:'zh-TW'});
-    await trial('panel hidden',true);
+    if(play)await trial('panel hidden',true);
     await page.evaluate(()=>{if(document.querySelector('#livePanel')?.open)document.querySelector('#liveDone').click();});
     await trial('stage only',true);
-    await page.evaluate(()=>{window.ObsSync.requestProgramFrame=()=>false;});
-    await trial('refresh clock',true);
+    if(play){
+      await snapshots(page,mode);
+    }
+    else if(mode==='candidate'){
+      // Transport control only. Send an already rendered frame with a moving
+      // patch through the same bitmap port, compositor and Metal sender.
+      await page.evaluate(()=>{
+        const held=paper(W,H);
+        held.drawImage(pg.canvas,0,0);
+        let x=0;
+        window.redraw=()=>{
+          pg.drawImage(held.canvas,0,0);
+          pg.fillStyle='#fff';pg.fillRect(x++%W,0,12,12);
+        };
+      });
+      await trial('transport control',true);
+    }
   }finally{
     clearTimeout(timer);clearInterval(clock);
     await browser?.close().catch(()=>{});
@@ -127,6 +201,8 @@ async function main(){
   fs.mkdirSync(proof,{recursive:true});
   const api=require(path.join(process.env.RUNNER_TEMP,'syphon-client','probe.node'));
   assert(api.supported());
-  for(const play of [false,true])await bench('original',play,api);
+  for(const mode of ['original','candidate']){
+    for(const play of [false,true])await bench(mode,play,api);
+  }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
