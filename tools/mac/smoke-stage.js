@@ -10,7 +10,7 @@ const {spawn} = require('node:child_process');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 
-async function main(app, proof) {
+async function main(app, proof, software=false) {
   assert(process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true');
   fs.mkdirSync(proof, {recursive:true});
   const probe = require(path.join(process.env.RUNNER_TEMP,'syphon-client','probe.node'));
@@ -21,14 +21,13 @@ async function main(app, proof) {
   await once(listener,'listening');
   const port = listener.address().port;
   await new Promise(ok=>listener.close(ok));
-  // The GitHub Intel virtual display reports Metal but is on Chromium's
-  // WebGL2 denylist. Use the Metal backend here only, never in the app.
-  const intelVM=metal && process.arch==='x64';
-  if(intelVM)console.log('::warning::Intel VM uses a CI-only WebGL2 override for ANGLE Metal.');
+  // Only retry the isolated, local CI scene if the VM explicitly rejects
+  // WebGL 2. Never use software timing as evidence for live performance.
+  const intelVM=process.arch==='x64';
+  const combined=metal && !software;
   const child = spawn(path.resolve(app,'Contents/MacOS/Elitesand Pro'),[
     '--elitesand-live-stage','--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,
-    ...(intelVM?['--use-angle=metal','--ignore-gpu-blocklist']:[]),
-    '--user-data-dir='+dir, ...(!metal?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]),
+    '--user-data-dir='+dir, ...(software?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[]),
   ],{stdio:['ignore','ignore','inherit','ipc'], env:{...process.env,HOME:dir,ELITESAND_SHELL_USER_DATA_DIR:dir}});
   const exit = once(child,'exit');
   const renderStats=[];
@@ -55,15 +54,21 @@ async function main(app, proof) {
     assert(page,'Packaged stage desk not found');
     page.setDefaultTimeout(90000);
     await page.waitForFunction(()=>(window.ready && window.StageControls?.getState().native) || document.documentElement.dataset.webglBlocked);
-    assert(await page.evaluate(()=>!!window.ready),'No WebGL 2 context for the stage');
+    if(!(await page.evaluate(()=>!!window.ready))){
+      await page.waitForFunction(()=>document.querySelector('#trialSend')?.disabled &&
+        document.querySelector('#obsOutputHelp')?.textContent.includes('WebGL 2'),null,{timeout:5000});
+      assert(!software && (intelVM || !metal),'No WebGL 2 context for the stage');
+      console.log('::warning::WebGL 2 unavailable on this runner. Verified the warning. GPU stage timing and integrated Syphon are untested.');
+      return 'blocked';
+    }
     assert.equal(await page.evaluate(()=>window.StageGpu.platform),'darwin');
-    if(metal){
+    if(combined){
       const e = await page.evaluate(async()=> (await window.StageControls.startOutput()).error);
       assert(!e,e);
       await page.waitForFunction(()=>window.StageControls.getState().obs.output);
       console.log('Packaged desk has started the Syphon program');
     } else {
-      console.log('::warning::This runner can test the stage window but has no Metal GPU for Syphon.');
+      console.log('::warning::Testing the clean stage window only. See separate native Syphon probe.');
     }
     const before=new Set(page.context().pages());
     const opened = await page.evaluate(async()=> await window.StageControls.openCaptureWindow());
@@ -77,7 +82,7 @@ async function main(app, proof) {
       const first=window.countDraw,start=performance.now();
       let last=first,prev=start;
       const intervals=[];
-      while(performance.now()-start<6500){
+      while(performance.now()-start<6500 || (last===first && performance.now()-start<45000)){
         await new Promise(ok=>requestAnimationFrame(ok));
         if(window.countDraw===last)continue;
         last=window.countDraw;
@@ -120,7 +125,7 @@ async function main(app, proof) {
         rendererRafFps:+(1000*(frames.length-1)/(frames.at(-1)-frames[0])).toFixed(1),
         p95Ms:Math.round(gaps[Math.floor(gaps.length*0.95)]),metalOutput:window.StageControls.getState().obs.output};
     });
-    Object.assign(result,delivery,{intelVM,renderStats:renderStats.slice(-4)});
+    Object.assign(result,delivery,{intelVM,software,combined,renderStats:renderStats.slice(-4)});
     console.log('Stage renderer (not OBS)',JSON.stringify({metal,...result}));
     fs.writeFileSync(path.join(proof,'stage.json'),JSON.stringify({metal,...result},null,2));
     const image=await page.evaluate(()=>{
@@ -134,9 +139,9 @@ async function main(app, proof) {
     assert(result.frames>=3 && result.contrast>8,'No visible program image');
     assert.equal(result.width,1920);
     assert.equal(result.height,1080);
-    if(metal) assert(result.metalOutput);
+    if(combined) assert(result.metalOutput);
     await page.evaluate(()=>window.StageControls.closeCaptureWindow());
-    if(metal){
+    if(combined){
       const monitor=require('./syphon/monitor');
       result.program=await monitor.program(probe);
       console.log('Syphon program client',JSON.stringify(result.program));
@@ -152,7 +157,10 @@ async function main(app, proof) {
       const session=await page.context().newCDPSession(page).catch(()=>null);
       if(session) {
         const shot=await session.send('Page.captureScreenshot',{format:'png'}).catch(()=>null);
-        if(shot)fs.writeFileSync(path.join(proof,'desk.png'),Buffer.from(shot.data,'base64'));
+        if(shot){
+          const blocked=await page.evaluate(()=>!window.ready&&!!document.documentElement.dataset.webglBlocked).catch(()=>false);
+          fs.writeFileSync(path.join(proof,blocked?'unsupported.png':'desk.png'),Buffer.from(shot.data,'base64'));
+        }
       }
     }
     await browser?.close().catch(()=>{});
@@ -163,4 +171,6 @@ async function main(app, proof) {
     fs.rmSync(dir,{recursive:true,force:true});
   }
 }
-main(process.argv[2],process.argv[3]).catch(e=>{console.error(e);process.exitCode=1});
+main(process.argv[2],process.argv[3]).then(status=>{
+  if(status==='blocked')return main(process.argv[2],process.argv[3],true);
+}).catch(e=>{console.error(e);process.exitCode=1});

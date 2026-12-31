@@ -62,6 +62,7 @@ jobs:
           name: stage-mac-${{ matrix.arch }}-beta.${{ github.run_number }}
           path: |
             ${{ runner.temp }}/stage-proof/desk.png
+            ${{ runner.temp }}/stage-proof/unsupported.png
             ${{ runner.temp }}/stage-proof/stage.png
             ${{ runner.temp }}/stage-proof/stage.json
           if-no-files-found: ignore

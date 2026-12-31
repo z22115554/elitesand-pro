@@ -620,7 +620,10 @@ test('quitting after an overlay stop error still shuts down only an owned Electr
     const env = {
       quitAuthorized: true,
       liveStage: stageOn ? { state: () => ({ active: stageActive }), async close() { trace.push(['stage']); stageActive = false; } } : null,
-      ownsServer: owned, serverProcess: child, spoutDisplayOutput: synchronousQuit ? null : {}, spoutBackOutput: null, webgpuEngineWindow: synchronousQuit ? null : {},
+      ownsServer: owned, serverProcess: child,
+      syphon: run % 4 === 3 ? { busy: () => !synchronousQuit } : null,
+      spoutDisplayOutput: synchronousQuit || run % 4 === 3 ? null : {}, spoutBackOutput: null,
+      webgpuEngineWindow: synchronousQuit || run % 4 === 3 ? null : {},
       SHUTDOWN_MESSAGE: 'elitesand:shutdown', shutdownTimeoutMs, delay: noop,
       vocalHost: {
         active: () => mixing,
