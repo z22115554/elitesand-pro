@@ -4,7 +4,9 @@ const fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const classify=require('../../performer.js').createAlignmentMask();
 const {nativeFile,stateDir}=require('./paths.cjs');
-const exe=nativeFile('window-preview.exe');
+// The Mac desk shares the settings and silhouette helpers only. Never
+// resolve a Windows executable against the signed macOS manifest.
+const exe=process.platform==='darwin'?null:nativeFile('window-preview.exe');
 const backup=path.join(stateDir,'vts-window-placement.bin');
 const owner=path.join(stateDir,'hd-preview.bin');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));

@@ -10,6 +10,20 @@ const {publisher, PROGRAM} = require('../electron/syphon');
 const {createOutputs, normalize} = require('../electron/syphon-outputs');
 const {createLiveStage} = require('../electron/live-stage');
 
+test('Mac stage can load shared settings without resolving a Windows tool', async()=>{
+  const source=fs.readFileSync(require.resolve('../live-stage/integrations/spout/quality.cjs'),'utf8');
+  for(const platform of ['darwin','win32']) {
+    const tools=[], mod={exports:{}};
+    require('node:vm').runInNewContext(source,{module:mod, process:{platform},require(id){
+      if(id==='./paths.cjs')return {stateDir:os.tmpdir(),nativeFile:name=>tools.push(name)};
+      if(id==='../../performer.js')return {createAlignmentMask:()=>null};
+      return require(id);
+    }});
+    assert.deepEqual(tools,platform==='darwin'?[]:['window-preview.exe']);
+    if(platform==='darwin')await assert.rejects(mod.exports.apply(),/Windows/);
+  }
+});
+
 test('Mac sidecar is opt-in and sends no Windows recovery command', async()=>{
   const child = Object.assign(new EventEmitter(), {connected:true,send:()=>{}});
   let started = 0;

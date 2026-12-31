@@ -7,7 +7,6 @@ const net = require('node:net');
 const os = require('node:os');
 const {once} = require('node:events');
 const {spawn} = require('node:child_process');
-const {setTimeout:delay} = require('node:timers/promises');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 
@@ -27,8 +26,13 @@ async function main(app, proof) {
     '--user-data-dir='+dir, ...(!metal?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]),
   ],{stdio:['ignore','ignore','inherit','ipc'], env:{...process.env,HOME:dir,ELITESAND_SHELL_USER_DATA_DIR:dir}});
   const exit = once(child,'exit');
+  const renderStats=[];
   const startup = new Promise((resolve,reject) => {
     child.on('message',msg => {
+      if(msg?.type==='stage-log' && msg.event==='render-stats'){
+        const {fps,maxGapMs,maxRenderMs,outstanding,acked}=msg.data;
+        renderStats.push({fps,maxGapMs,maxRenderMs,outstanding,acked});
+      }
       if(msg?.type==='ready') resolve();
       if(msg?.type==='failed') reject(Error('Stage startup failed: '+msg.code));
       if(msg?.type==='stage-log' && /error|ready|pgm-start|gone|stall/.test(msg.event))
@@ -54,8 +58,31 @@ async function main(app, proof) {
     } else {
       console.log('::warning::This runner can test the stage window but has no Metal GPU for Syphon.');
     }
-    const opened = await page.evaluate(async()=> (await window.StageControls.openCaptureWindow()).obs.captureWindow);
-    assert(opened,'Pure stage window did not open');
+    const before=new Set(page.context().pages());
+    const opened = await page.evaluate(async()=> await window.StageControls.openCaptureWindow());
+    assert(opened.obs.captureWindow,opened.error||'Pure stage window did not open');
+    const receiver=page.context().pages().find(p=>!before.has(p)&&p.url().includes('/obs.html?native=1'));
+    assert(receiver,'No independent stage receiver');
+    await receiver.waitForFunction(()=>window.countDraw>=2,null,{timeout:60000});
+    // This counter advances only after a full 1920x1080 bitmap has been
+    // presented. A busy desk can have many more rAFs than delivered frames.
+    const delivery=await receiver.evaluate(async()=>{
+      const first=window.countDraw,start=performance.now();
+      let last=first,prev=start;
+      const intervals=[];
+      while(performance.now()-start<6500){
+        await new Promise(ok=>requestAnimationFrame(ok));
+        if(window.countDraw===last)continue;
+        last=window.countDraw;
+        const now=performance.now();
+        intervals.push(now-prev);prev=now;
+      }
+      const elapsed=performance.now()-start;
+      intervals.sort((a,b)=>a-b);
+      return {presented:last-first,windowFps:+(1000*(last-first)/elapsed).toFixed(2),
+        windowP95Ms:Math.round(intervals[Math.floor(intervals.length*.95)]||0),
+        windowMaxGapMs:Math.round(Math.max(intervals.at(-1)||0,performance.now()-prev))};
+    });
     const result = await page.evaluate(async()=>{
       const pg=document.getElementById('pg');
       const canvas=document.createElement('canvas');
@@ -86,6 +113,7 @@ async function main(app, proof) {
         rendererRafFps:+(1000*(frames.length-1)/(frames.at(-1)-frames[0])).toFixed(1),
         p95Ms:Math.round(gaps[Math.floor(gaps.length*0.95)]),metalOutput:window.StageControls.getState().obs.output};
     });
+    Object.assign(result,delivery,{renderStats:renderStats.slice(-4)});
     console.log('Stage renderer (not OBS)',JSON.stringify({metal,...result}));
     fs.writeFileSync(path.join(proof,'stage.json'),JSON.stringify({metal,...result},null,2));
     const image=await page.evaluate(()=>{
@@ -95,6 +123,7 @@ async function main(app, proof) {
       return copy.toDataURL('image/png').split(',')[1];
     });
     fs.writeFileSync(path.join(proof,'stage.png'),Buffer.from(image,'base64'));
+    assert(result.presented>0,'Stage bitmap delivery stalled');
     assert(result.frames>=3 && result.contrast>8,'No visible program image');
     assert.equal(result.width,1920);
     assert.equal(result.height,1080);

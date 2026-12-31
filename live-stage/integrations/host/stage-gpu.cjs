@@ -470,6 +470,11 @@ app.whenReady().then(async()=>{
  if(process.connected)process.send({type:'ready'});
 }).catch(e=>{
  failure(e);
+ if(mac&&process.env.GITHUB_ACTIONS==='true'){
+   // Diagnostic locations only. Do not expose the profile, URLs or errors.
+   const source=String(e.stack||'').match(/[\w-]+\.(?:c?js):\d+:\d+/g);
+   console.error('Mac desk startup',e.name,source?.slice(0,5));
+ }
  if(process.connected)process.send({type:'failed',code:e.code==='EADDRINUSE'?'busy':'startup'});
  dispose();app.exit(1);
 });

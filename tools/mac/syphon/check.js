@@ -24,10 +24,13 @@ async function run() {
   try {
     const start = performance.now();
     const frames = [];
-    let last = 0;
+    let last = 0, due=start;
     while (performance.now() - start < 12000) {
       api.testFrame(0);
-      await delay(16);
+      // A timer after each submission also counts the copy and validation
+      // time. Use a 60 Hz clock and never burst to catch up after a stall.
+      due=Math.max(due+1000/60,performance.now()+1);
+      await delay(Math.max(1,Math.round(due-performance.now())));
       const frame = api.frame();
       if (!frame) continue;
       try {
@@ -47,11 +50,13 @@ async function run() {
         frames.push(performance.now());
       } finally { api.release(frame.seq); }
       inputCheck.released(api,frame);
-      if (frames.length >= 120) break;
+      if (frames.length >= 300) break;
     }
     assert(frames.length >= 3, 'Expected an actual Syphon client to receive the 1080p test pattern');
     result.received = frames.length;
     result.fps = +(1000*(frames.length-1)/(frames.at(-1)-frames[0])).toFixed(2);
+    const gaps=frames.slice(1).map((t,i)=>t-frames[i]).sort((a,b)=>a-b);
+    result.p95Ms=+gaps[Math.floor(gaps.length*.95)].toFixed(2);
     result.sender = api.status(0);
     assert.equal(result.sender.errors,0);
     assert(result.sender.framesSent >= frames.length);
