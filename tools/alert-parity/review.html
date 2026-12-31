@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>聲嶼 · 官方通知重製比對</title>
+<style>
+:root{color-scheme:dark;--edge:#373431;--text:#f1eee9;--sub:#bbb4aa;--gold:#ffd077}
+*{box-sizing:border-box}body{margin:0;background:#12110f;color:var(--text);font:14px/1.5 system-ui,"Microsoft JhengHei",sans-serif}
+header,footer,section,nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{padding:16px 24px;border-bottom:1px solid var(--edge);background:#1b1a18}
+header b{color:var(--gold);letter-spacing:.08em}header span{margin-left:auto}
+a{color:var(--gold);text-underline-offset:3px}
+main{display:grid;grid-template-columns:274px minmax(0,1fr);max-width:1590px;margin:auto}
+aside{padding:18px 14px;border-right:1px solid var(--edge)}
+aside input,aside select{width:100%;margin-bottom:10px}
+article{padding:20px clamp(16px,3vw,44px);min-width:0}h1{font-size:22px;margin:4px 0 14px}p,small,header span{color:var(--sub)}
+small{font-size:13px}button,input,select{font:inherit;background:#201f1d;color:inherit;padding:7px 12px;border:1px solid var(--edge);border-radius:4px}
+button{cursor:pointer}button:hover,button[aria-pressed=true]{color:var(--gold);background:#31291a;border-color:#967442}button:focus-visible,a:focus-visible{outline:2px solid var(--gold)}
+#list{overflow:auto;max-height:calc(100vh - 194px)}#list button{text-align:left;width:100%;display:block;background:transparent;border:0;border-radius:0;padding:9px 12px}
+#list button[aria-pressed=true]{border-left:3px solid var(--gold);background:#302516}
+#list button:hover{background:#272522}#list small{display:block;font-size:12px}
+#screen{margin:12px 0;border:1px solid var(--edge);position:relative;aspect-ratio:16/9;width:100%;max-width:min(100%,98vh);background:repeating-conic-gradient(#211f1d 0% 25%,#1c1a18 0% 50%) 0/30px 30px}
+img,iframe{display:block;border:0;height:100%;width:100%;position:absolute;inset:0}
+[hidden]{display:none!important}#points button{font-variant-numeric:tabular-nums;padding:6px 10px}
+#status{color:var(--gold)}section{padding:10px 0}nav{border-top:1px solid var(--edge);padding-top:14px;gap:20px}
+footer{margin-top:12px}#note{font-size:13px;max-width:90ch}
+@media(max-width:760px){main{display:block}#list{max-height:140px}aside{padding-bottom:0;border:none}header span{margin:0}h1{font-size:19px}}
+</style>
+<header><b>Elitesand Pro</b>官方通知重製比對<span id="total"></span><a href="Elitesand-alerts.zip" download>下載整套</a><a id="studio" href="studio/" target="_blank" rel="noopener">開啟編輯器</a></header>
+<main>
+<aside><select id="event" aria-label="事件類型"><option value="">全部事件</option></select><input id="filter" placeholder="搜尋名稱或等級" aria-label="搜尋模板"><div id="list"></div></aside>
+<article>
+<small id="meta"></small><h1 id="title"></h1>
+<section id="buttons"><button data-mode="original">播放原版</button><button data-mode="GUI">播放 GUI 重製</button><button data-mode="Code">播放程式碼重製</button><button id="stop">回到抽樣畫面</button></section>
+<div id="screen"><img id="still" alt="原版抽樣畫面"></div>
+<section id="points" aria-label="原版抽樣時間"></section>
+<div id="status" role="status"></div><p id="summary"></p>
+<nav><strong>取得作品</strong><a id="GUI" download>GUI · .esalert</a><a id="Code" download>程式碼 · .esalert</a><a id="ES5" download>ES5 產生器</a></nav>
+<p id="note">時間按鈕顯示原版截圖。以固定事件及字型在離線 Chromium 比對 1920 × 1080 合成畫面，包含透明度。每秒 60 幀另驗繪圖指令、單一畫布或合成前的圖層與畫布。測試全程靜音，未測真實推流負載。</p>
+<nav><strong>跨事件混搭 · 初雪來信</strong><a href="remix/first-snow-preview.png" target="_blank" rel="noopener">預覽</a><a href="remix/first-snow-GUI.esalert" download>GUI</a><a href="remix/first-snow-Code.esalert" download>程式碼</a><a href="remix/first-snow.es5.js" download>ES5 產生器</a></nav>
+</article></main>
+<script>
+'use strict';
+const rows=/* RESULTS */[];
+const $=id=>document.getElementById(id);
+const names={sub:'新訂閱',resub:'連續訂閱',gift:'贈送訂閱',raid:'揪團',donation:'斗內',follow:'新追隨'};
+const modes=['GUI','Code'],alias={GUI:'GUI',Code:'程式碼',original:'原版'};
+const onServer=location.protocol==='http:';
+const el=(tag,content)=>{const node=document.createElement(tag);node.textContent=content;return node;};
+const short=c=>names[c.event]+' · '+(c.officialId?'分層版':c.tier.toUpperCase());
+const samples=rows.flatMap(c=>c.shots);
+$('total').textContent=rows.length+' 個選項 · '+samples.reduce((s,f)=>s+modes.filter(k=>f[k]===true).length,0)+' / '+samples.length*2+' 張畫面相同';
+$('buttons').hidden=$('studio').hidden=!onServer;
+for(const [id,name] of Object.entries(names))$('event').add(new Option(name,id));
+let current,selection,frame,request,token=0;
+function stop(){
+  token++;frame?.remove();frame=null;request=null;$('still').hidden=false;
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed','false'));
+}
+function selectFrame(i){
+  stop();selection=i;
+  const f=current.shots[i];$('still').src=f.src;
+  [...$('points').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+  $('status').textContent='原版 '+f.t.toFixed(2)+' 秒　'+modes.map(k=>alias[k]+' '+(f[k]===true?'逐像素相同':f[k]===false?'有差異':'待驗證')).join('　');
+}
+function show(c){
+  current=c;
+  history.replaceState(null,'','#'+c.id);
+  [...$('list').children].forEach(b=>b.setAttribute('aria-pressed',String(c.id===b.dataset.id)));
+  $('title').textContent=c.name;
+  $('meta').textContent=short(c)+' · '+c.duration+' 秒 · '+(c.officialId||c.id==='raid-r4-0'?'逐層製作':'共用動態元件')+' · '+(c.sizes.GUI||'—')+' 層';
+  $('points').replaceChildren();
+  c.shots.forEach((f,i)=>{
+    const b=el('button',f.t.toFixed(2)+' s');
+    b.onclick=()=>selectFrame(i);$('points').append(b);
+  });
+  $('summary').textContent=modes.map(k=>{
+    const t=c.commands[k];
+    return alias[k]+'　'+c.shots.filter(f=>f[k]).length+' / '+c.shots.length+' 張相同'+
+      (t?'，'+(t.type||'繪圖指令')+' '+(t.total-t.changed)+' / '+t.total+' 幀相同':'');
+  }).join('　｜　');
+  for(const k of [...modes,'ES5'])$(k).href=k+'/'+c.id+(k==='ES5'?'.js':'.esalert');
+  selectFrame(c.shots.findIndex(f=>Math.abs(f.t-c.duration*.5)<.001));
+}
+async function play(button){
+  stop();
+  const id=token,mode=button.dataset.mode;
+  button.setAttribute('aria-pressed','true');$('status').textContent='正在載入 '+alias[mode];
+  try{
+    const res=await fetch('play/'+mode+'/'+current.id);
+    if(!res.ok)throw Error();
+    const design=await res.json();if(id!==token)return;
+    request={...current.values,eventType:current.event,id:current.id,tier:design?.tier||current.tier,
+      variant:design?.variant??current.variant,design,target:'alert-show-stage',type:'play',muted:true,volume:0};
+    frame=document.createElement('iframe');frame.title=alias[mode];
+    frame.src=(mode==='original'?'':'studio/')+'alert-show/stage.html?mute=1';
+    $('screen').append(frame);
+  }catch{if(id===token)$('status').textContent='載入失敗';}
+}
+window.addEventListener('message',({source,origin,data})=>{
+  if(!frame||origin!==location.origin||source!==frame.contentWindow||data?.source!=='alert-show-stage')return;
+  if(data.type==='ready')frame.contentWindow.postMessage(request,location.origin);
+  if(data.type==='started'){$('still').hidden=true;$('status').textContent='播放中 · '+frame.title+' · 靜音';}
+  if(data.type==='ended')selectFrame(selection);
+  if(data.type==='error'||data.type==='design-warning'){$('status').textContent='無法播放，請檢查模板';stop();}
+});
+$('stop').onclick=()=>selectFrame(selection);
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>play(b));
+function filter(){
+  const term=$('filter').value.toLowerCase();
+  const list=rows.filter(c=>(!$('event').value||$('event').value===c.event)&&(short(c)+c.name).toLowerCase().includes(term));
+  $('list').replaceChildren();
+  for(const c of list){
+    const b=el('button',c.name);
+    b.dataset.id=c.id;b.append(el('small',short(c)));
+    b.setAttribute('aria-pressed',String(current?.id===c.id));
+    b.onclick=()=>show(c);$('list').append(b);
+  }
+  if(!list.length)$('list').append(el('p','找不到符合的模板'));
+  else if(!list.includes(current))show(list.find(c=>c.id===location.hash.slice(1))||list[0]);
+}
+$('event').onchange=$('filter').oninput=filter;
+filter();
+$('list').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+</script>
+</html>
