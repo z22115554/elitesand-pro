@@ -1,0 +1,35 @@
+name: Mac stage measurement
+on:
+  push:
+    branches: [mac-stage-perf]
+permissions:
+  contents: read
+concurrency:
+  group: stage-rate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    if: github.repository == 'z22115554/elitesand-pro' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Identify the virtual display and check native 1080p transport
+        run: |
+          system_profiler SPDisplaysDataType | grep -E 'Chipset Model|Metal Support|Resolution|Total Number of Cores' || true
+          node tools/mac/syphon/build.js .local/syphon
+      - name: Compare real desk frames and independent Syphon reception
+        run: node tools/mac/perf/compare.js
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: stage-measurement
+          path: ${{ runner.temp }}/stage-rate/*
+          retention-days: 14
+          if-no-files-found: ignore
