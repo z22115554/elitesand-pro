@@ -216,7 +216,7 @@
         check(l,'multi','alertDesign.tool.multi',true);
         if(!l.multi){ color('color',l,key('startTint'));color('color2',l,key('endTint')); }
       }
-      menu(p,'blend',['normal','add'],'mix');
+      menu(p,'blend',['normal','add'],'mix').id='ad-prop-particle-blend';
       heading('origin');
       for(const k of ['originX','originY','spreadX','spreadY']) dial(p,k,0,100,.1);
       for(const [k,lo,hi] of [['direction',-360,360],['cone',0,360],['velocity',0,3600],['gravity',-4000,4000],

@@ -102,5 +102,8 @@ function main() {
   console.log(`engine.js ${engine.length} 字元；catalog.json ${JSON.parse(catalog).tiers.reduce((n, t) => n + t.variants.length, 0)} 種演出`);
 }
 
-if (require.main === module) main();
 module.exports = { buildEngine, readCatalog, loadEngine };
+if (require.main === module) {
+  main();
+  require('./compile-motifs').emit(process.argv.includes('--check'));
+}

@@ -42,7 +42,7 @@ const context = vm.createContext({
   },
 });
 for (const script of ['js/alert-brush-scene', 'js/alert-brush-type', 'js/alert-brush-fx',
-  'js/alert-brush', 'js/alert-studio', 'alert-show/design-composition', 'alert-show/design-brush']) {
+  'js/alert-motif-data', 'js/alert-brush', 'js/alert-studio', 'alert-show/design-composition', 'alert-show/design-brush']) {
   const filename = require.resolve('../public/' + script);
   vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
 }
