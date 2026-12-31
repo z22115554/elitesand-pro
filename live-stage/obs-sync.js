@@ -80,6 +80,19 @@
     },Math.max(0,delay));
     return true;
   }
+  // The Mac compositor can signal the previous fence just after a tick.
+  // Recheck it once within this slot. The desk still checks the two-frame
+  // limit, reads the current song time, and drops the slot if still busy.
+  function retryProgramFrame(draw,due) {
+    if (!nativePgm || window.StageGpu?.platform!=='darwin' || closing || document.hidden ||
+        !nextProgram || frameTime()>17 || performance.now()>due+3) return false;
+    programTimer=setTimeout(()=>{
+      if(closing)return;
+      lastProgram=performance.now();
+      draw(due,true);
+    },5);
+    return true;
+  }
   // Only postpone a confidence monitor. mixer.js bypasses these hooks for
   // live mixes, manual controls and any B image required on the programme.
   let observedShot = -1, cutAt = -Infinity;
@@ -636,6 +649,7 @@
     init: initObsOutput,
     broadcast: broadcastSnapshot,
     requestProgramFrame,
+    retryProgramFrame,
     deferPreview,
     deferThumbnail,
     getPgmStats:()=>({...transfers,outstanding}),

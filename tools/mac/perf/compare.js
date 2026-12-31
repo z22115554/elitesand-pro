@@ -97,8 +97,14 @@ async function bench(mode,play,api){
       const ext=gl.getExtension('WEBGL_debug_renderer_info');
       const obs=window.ObsSync,q=window.StageQuality;
       const push=obs.recordPerfFrame,busy=q.busy;
-      window.counters=()=>({times:[],ms:[],busy:0,asks:0,rafs:0,shots:new Set(),mix:0,copies:0,from:performance.now(),pg:obs.getPgmStats()});
+      window.counters=()=>({times:[],ms:[],busy:0,asks:0,rafs:0,shots:new Set(),mix:0,copies:0,retries:0,from:performance.now(),pg:obs.getPgmStats()});
       window.data=window.counters();
+      const retry=obs.retryProgramFrame;
+      if(retry)obs.retryProgramFrame=function(){
+        if(!retry.apply(this,arguments))return false;
+        window.data.retries++;
+        return true;
+      };
       const copy=window.blit;
       window.blit=function(out,src){
         if(out===cleanFeed&&src===A.canvas)window.data.copies++;
@@ -126,20 +132,20 @@ async function bench(mode,play,api){
     assert(caps.size[0]===1920&&caps.size[1]===1080&&caps.sample.mirror&&caps.sample.crystals);
     assert(caps.quality.mode==='full'&&caps.quality.fps===60&&!caps.quality.adapt&&caps.sample.scale===1);
     let time;
-    function reset(){
+    function reset(offset){
       if(!play)return;
       clearInterval(clock);
       time=performance.now();
-      const tick=()=>send({type:'clock',version:'test',time:4+(performance.now()-time)/1000,
+      const tick=()=>send({type:'clock',version:'test',time:offset+(performance.now()-time)/1000,
         playing:true,rate:1,sentAt:Date.now()});
       tick();clock=setInterval(tick,80);
     }
-    async function trial(label,publish){
-      reset();
+    async function trial(label,publish,offset=4){
+      reset(offset);
       // Prime shaders and glyphs off the clock before the first measured pass.
       if(label==='desk'){
         await delay(8500);
-        reset();
+        reset(offset);
       }
       await delay(2800);
       const count=async()=>output?.evaluate(()=>window.countDraw||0);
@@ -154,7 +160,7 @@ async function bench(mode,play,api){
         const gaps=times.slice(1).map((t,i)=>t-times[i]);
         const end=window.ObsSync.getPgmStats();
         const pgm={};for(const k of ['acked','submitted','busy','full'])pgm[k]=end[k]-pg[k];
-        return {shots:window.data.shots.size,mix:window.data.mix,copies:window.data.copies,renderFps:r(times.length),raf:r(rafs),calls:r(asks),gpuWait:r(busy),
+        return {retries:window.data.retries,shots:window.data.shots.size,mix:window.data.mix,copies:window.data.copies,renderFps:r(times.length),raf:r(rafs),calls:r(asks-window.data.retries),gpuWait:r(busy-window.data.retries),
           cpu50:p(ms,.5),cpu95:p(ms,.95),gap95:p(gaps,.95),pgm,seconds:+seconds.toFixed(3),
           scene:typeof track!=='undefined'?track.world.scene:'',playing:!window.StageHost.audio.paused};
       });
@@ -168,6 +174,19 @@ async function bench(mode,play,api){
     assert(!(await page.evaluate(async()=> (await StageControls.startOutput()).error)));
     await page.waitForFunction(()=>StageControls.getState().obs.output);
     await trial('live',true);
+    if(play){
+      await trial('later cuts',true,18);
+      await trial('reprise',true);
+      if(mode==='candidate'){
+        await page.evaluate(()=>{
+          window.retrySaved=window.ObsSync.retryProgramFrame;
+          window.ObsSync.retryProgramFrame=()=>false;
+        });
+        await trial('no retry',true);
+        await page.evaluate(()=>{window.ObsSync.retryProgramFrame=window.retrySaved;});
+        await trial('retry restored',true);
+      }
+    }
     send({type:'preview',visible:false,locale:'zh-TW'});
     if(play)await trial('panel hidden',true);
     await page.evaluate(()=>{if(document.querySelector('#livePanel')?.open)document.querySelector('#liveDone').click();});

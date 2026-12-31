@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
+      - run: node --test tools/mac/perf/timing.test.js
       - name: Identify the virtual display and check native 1080p transport
         run: |
           system_profiler SPDisplaysDataType | grep -E 'Chipset Model|Metal Support|Resolution|Total Number of Cores' || true

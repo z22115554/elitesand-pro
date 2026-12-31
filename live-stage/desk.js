@@ -614,15 +614,18 @@ function scheduleStageLoop(){
  if(program60&&window.ObsSync?.requestProgramFrame?.(loop))return;
  requestAnimationFrame(loop)
 }
-function loop(stamp=performance.now()){
- if(program60&&(document.hidden||!programDue(stamp))){
+function loop(stamp=performance.now(),retry=false){
+ if(program60&&(document.hidden||(!retry&&!programDue(stamp)))){
    scheduleStageLoop();return
  }
  const now=nowSec();
- if(typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
+ if(!retry&&typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
  if(stageOutput.holding()){scheduleStageLoop();return}
  if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy(FlyDesk.state.interlude)||window.TalkCamera?.animating)&&(program60||now-lastTick>=1/32))){
-   if(program60&&globalThis.StageQuality?.busy(gl,now)){scheduleStageLoop();return}
+   if(program60&&globalThis.StageQuality?.busy(gl,now)){
+     if(!retry&&window.ObsSync?.retryProgramFrame?.(loop,stamp))return;
+     scheduleStageLoop();return
+   }
    const urgent=program60&&(audio.paused!==lastPaused||monitors.ui||bus.run||bus.blackRun||layerMoving||thumbTime<0);
    if(program60){monitors.ui=false;if(view!=='pro')thumbTime=now}
    const previousPG=bus.pg,previousPV=bus.pv;
