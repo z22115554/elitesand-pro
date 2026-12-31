@@ -17,6 +17,7 @@ alert-show/design-stage.js
 alert-show/engine.js
 alert-show/fonts.css
 alert-show/official.json
+alert-show/player.js
 alert-show/stage-boot.js
 alert-show/stage.css
 alert-show/stage.html
@@ -41,9 +42,11 @@ js/alert-motion.js
 js/alert-studio.js
 js/app-alert-designer.js
 js/demo.js
+js/editor.js
 js/font-picker.js
 js/fonts.js
 js/languages.js
+js/model.js
 js/preview.js
 js/storage.js
 

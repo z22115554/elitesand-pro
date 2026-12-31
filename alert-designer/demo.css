@@ -20,3 +20,8 @@
   color-scheme:normal; display:block; border:0; flex:1; width:100%; min-height:0;
   background:repeating-conic-gradient(var(--bg-surface) 0 25%,var(--bg-raised) 0 50%) 0/28px 28px;
 }
+#ad-surface[data-loading]::after {
+  content:attr(data-loading); position:absolute; inset:0;
+  display:grid; place-items:center; color:var(--text-dim); background:var(--bg-base);
+  font-size:13px; pointer-events:none;
+}

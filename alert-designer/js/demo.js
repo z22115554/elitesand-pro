@@ -135,6 +135,16 @@
   window.addEventListener("DOMContentLoaded", async () => {
     try {
       await window.AlertDemoStore.ready();
+      open.addEventListener("click", () => {
+        const surface = byId("ad-surface");
+        if (surface) surface.dataset.loading = t("alertDesign.working");
+      });
+      window.addEventListener("message", ({ origin, source, data }) => {
+        const surface = byId("ad-surface");
+        if (!surface || !surface.dataset.loading || origin !== location.origin || source !== byId("ad-frame")?.contentWindow || data?.source !== "alert-show-stage") return;
+        if (data.type === "ready") delete surface.dataset.loading;
+        if (data.type === "error") surface.dataset.loading = t("alertDesign.loadError");
+      });
       open.disabled = false;
       open.click();
     } catch {
