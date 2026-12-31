@@ -34,7 +34,8 @@ function load(src) {
     const i = new Image();
     i.onload = () => res(i);
     i.onerror = () => res(null);
-    i.src = assetUrl(src);
+    const key = assetUrl(src);
+    i.src = window.AlertDemoArt?.[key] || key;
   });
 }
 let XS = 0;

@@ -2319,7 +2319,7 @@
         cancelLoads.add(cancel);
         img.onload = () => done(img);
         img.onerror = cancel;
-        img.src = url;
+        img.src = window.AlertDemoArt?.[url] || url;
       });
       loaded.set(url, promise);
       return promise;
@@ -3167,7 +3167,7 @@
         onStop(() => done(false));
         el.onload = el.onloadeddata = () => done(true);
         el.onerror = () => done(false);
-        el.src = src;
+        el.src = window.AlertDemoArt?.[src] || src;
       });
     }
     async function drawingImage(asset, motion, img = new Image()) {
@@ -3896,7 +3896,7 @@
       img.onerror = function() {
         resolve(null);
       };
-      img.src = src;
+      img.src = window.AlertDemoArt?.[src] || src;
     });
   }
   function customUrl(kind) {

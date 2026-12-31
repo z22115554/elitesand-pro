@@ -6,58 +6,18 @@
   <title>Elitesand Pro alert stage</title>
   <link id="stage-fonts" rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="stage.css">
+  <link rel="preload" as="script" href="art.js">
+  <link rel="preload" as="script" href="engine.js">
+  <link rel="preload" as="script" href="player.js">
+  <link rel="preload" as="font" crossorigin href="fonts/black-han-sans.woff2">
   <link rel="preload" as="font" crossorigin href="fonts/dela-gothic-one.woff2">
+  <link rel="preload" as="font" crossorigin href="fonts/gaegu-700.woff2">
   <link rel="preload" as="font" crossorigin href="fonts/lxgw-wenkai-tc-400.woff2">
   <link rel="preload" as="font" crossorigin href="fonts/lxgw-wenkai-tc-700.woff2">
+  <link rel="preload" as="font" crossorigin href="fonts/noto-sans-jp-900.woff2">
+  <link rel="preload" as="font" crossorigin href="fonts/noto-sans-kr-900.woff2">
+  <link rel="preload" as="font" crossorigin href="fonts/noto-sans-sc-900.woff2">
   <link rel="preload" as="font" crossorigin href="fonts/noto-sans-tc-900.woff2">
-  <link rel="preload" as="image" href="assets/anchor.webp">
-  <link rel="preload" as="image" href="assets/cap_bot.webp">
-  <link rel="preload" as="image" href="assets/cap_top.webp">
-  <link rel="preload" as="image" href="assets/card_back.webp">
-  <link rel="preload" as="image" href="assets/card_r.webp">
-  <link rel="preload" as="image" href="assets/card_ssr.webp">
-  <link rel="preload" as="image" href="assets/chest_body.webp">
-  <link rel="preload" as="image" href="assets/chest_lid.webp">
-  <link rel="preload" as="image" href="assets/clock_face.webp">
-  <link rel="preload" as="image" href="assets/clock_hour.webp">
-  <link rel="preload" as="image" href="assets/clock_min.webp">
-  <link rel="preload" as="image" href="assets/crest.webp">
-  <link rel="preload" as="image" href="assets/curtain_l.webp">
-  <link rel="preload" as="image" href="assets/curtain_r.webp">
-  <link rel="preload" as="image" href="assets/curtain_top.webp">
-  <link rel="preload" as="image" href="assets/fin_arch.webp">
-  <link rel="preload" as="image" href="assets/gacha_body.webp">
-  <link rel="preload" as="image" href="assets/gacha_handle.webp">
-  <link rel="preload" as="image" href="assets/gift_body.webp">
-  <link rel="preload" as="image" href="assets/gift_lid.webp">
-  <link rel="preload" as="image" href="assets/girl.webp">
-  <link rel="preload" as="image" href="assets/lamp.webp">
-  <link rel="preload" as="image" href="assets/mascot.webp">
-  <link rel="preload" as="image" href="assets/news_paper.webp">
-  <link rel="preload" as="image" href="assets/pin_board.webp">
-  <link rel="preload" as="image" href="assets/rocket.webp">
-  <link rel="preload" as="image" href="assets/ship.webp">
-  <link rel="preload" as="image" href="assets/wheel_disc.webp">
-  <link rel="preload" as="image" href="assets/wheel_pointer.webp">
-  <link rel="preload" as="image" href="assets/wheel_stand.webp">
-  <link rel="preload" as="image" href="assets/xmas10_cflake.webp">
-  <link rel="preload" as="image" href="assets/xmas10_gift.webp">
-  <link rel="preload" as="image" href="assets/xmas10_ginger.webp">
-  <link rel="preload" as="image" href="assets/xmas10_star.webp">
-  <link rel="preload" as="image" href="assets/xmas10_tree.webp">
-  <link rel="preload" as="image" href="assets/xmas8_celebration.webp">
-  <link rel="preload" as="image" href="assets/xmas8_gift.webp">
-  <link rel="preload" as="image" href="assets/xmas8_ornament.webp">
-  <link rel="preload" as="image" href="assets/xmas8_tree.webp">
-  <link rel="preload" as="image" href="assets/xmas9_bauble.webp">
-  <link rel="preload" as="image" href="assets/xmas9_celebration.webp">
-  <link rel="preload" as="image" href="assets/xmas9_gift.webp">
-  <link rel="preload" as="image" href="assets/xmas9_gingerbread.webp">
-  <link rel="preload" as="image" href="assets/xmas9_snowflake.webp">
-  <link rel="preload" as="image" href="assets/xmas9_star.webp">
-  <link rel="preload" as="image" href="assets/xmas9_stocking.webp">
-  <link rel="preload" as="image" href="assets/xmas9_topstar.webp">
-  <link rel="preload" as="image" href="assets/xmas9_tree.webp">
 </head>
 <body>
   <canvas id="c" width="1920" height="1080"></canvas>
@@ -80,6 +40,7 @@
     </defs>
   </svg>
   <script src="stage-boot.js"></script>
+  <script src="art.js"></script>
   <script src="engine.js"></script>
   <script src="../js/model.js"></script>
   <script src="player.js"></script>

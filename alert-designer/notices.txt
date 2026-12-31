@@ -2,6 +2,7 @@ Elitesand Pro — Alert editor demo
 Mozilla Public License 2.0 · LICENSE.txt
 
 The editable source of this web demo is served directly. Files are relative to this directory.
+alert-show/art.js
 alert-show/catalog.json
 alert-show/design-brush.js
 alert-show/design-composition.js

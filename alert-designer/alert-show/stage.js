@@ -384,7 +384,7 @@
       img.onerror = function() {
         resolve(null);
       };
-      img.src = src;
+      img.src = window.AlertDemoArt?.[src] || src;
     });
   }
   function customUrl(kind) {

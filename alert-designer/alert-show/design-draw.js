@@ -289,7 +289,7 @@
         cancelLoads.add(cancel);
         img.onload = () => done(img);
         img.onerror = cancel;
-        img.src = url;
+        img.src = window.AlertDemoArt?.[url] || url;
       });
       loaded.set(url, promise);
       return promise;

@@ -215,7 +215,7 @@
         onStop(() => done(false));
         el.onload = el.onloadeddata = () => done(true);
         el.onerror = () => done(false);
-        el.src = src;
+        el.src = window.AlertDemoArt?.[src] || src;
       });
     }
     async function drawingImage(asset, motion, img = new Image()) {
