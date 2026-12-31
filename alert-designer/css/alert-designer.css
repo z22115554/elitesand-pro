@@ -1035,3 +1035,29 @@
   flex: 1;
   min-width: 0;
 }
+.ad-motifs > .input {
+  width: 100%;
+  margin: 14px 0;
+}
+.ad-motif-grid {
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  max-height: 44vh;
+  overflow: auto;
+}
+.ad-motif-option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ad-motif-option:hover,
+.ad-motif-option:focus-within {
+  background: var(--bg-hover);
+}
+.ad-motif-option input {
+  accent-color: var(--accent);
+}

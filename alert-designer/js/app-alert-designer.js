@@ -500,6 +500,7 @@
   function layerLabel(key) {
     const l = point(key);
     if (typeof key === "number" && l.label) return l.label;
+    if (l.brush?.kind === "motif") return window.AlertMotifControls.label(l.brush.params.slot);
     if (l.effect === "paint") return Paint.label(l.brush.kind) + " " + (key + 1);
     if (l.effect === "component") return design.components.find((c) => c.id === l.component)?.name || tr("component");
     if (l.type === "effect") return toolLabel(l.effect === "art" ? l.icon : l.effect) + " " + (key + 1);
@@ -865,6 +866,7 @@
       section.label = group === "layers" ? t(group) : toolLabel(group);
       for (const key of choices) section.append(new Option(key === "text" ? t(key) : key === "particles" ? t(pro("emitter")) : toolLabel(key), key));
     }
+    menu.add(new Option(t("alertDesign.brush.core.motifs"), "motifs"));
     Paint.menu(menu);
     menu.onchange = () => {
       const effect = menu.value;
@@ -873,6 +875,21 @@
       if (effect === "text" || effect === "uploadArt") {
         return dialog.querySelector('[data-action="' + (effect === "text" ? "addText" : "addImage") + '"]').click();
       }
+      if (effect === "motifs") return window.AlertMotifControls.open({ dialog, text, button, templateName, design }, (items) => {
+        if (design.layers.length + items.length > D.maxLayers || countScene(design) + items.length > D.limits.expanded) {
+          status(tr("limit"), true);
+          return false;
+        }
+        el("search").value = "";
+        solo = null;
+        selected = design.layers.push(...items.map((item2) => D.layer(item2, design.duration))) - 1;
+        allMotion = false;
+        tab = "style";
+        changed(true);
+        el("props").scrollTop = 0;
+        revealSelection();
+        return true;
+      });
       if (effect.startsWith("paint:")) return add({ type: "effect", effect: "paint", brush: { kind: effect.slice(6) } });
       const item = { type: "effect", effect };
       if (effect === "ticker" || effect === "badge") item.text = design.event === "raid" ? "RAID" : t(eventLabels[design.event]);
@@ -1775,8 +1792,8 @@
       };
       return n;
     }
-    function assetControl(obj, key, title, accept, mediaKinds) {
-      const r = text(pane, "div", "", "ad-media");
+    function assetControl(obj, key, title, accept, mediaKinds, container = pane) {
+      const r = text(container, "div", "", "ad-media");
       button(r, title, () => upload(accept, (file) => {
         if (obj === design.sound) {
           obj.source = "";
@@ -1807,7 +1824,7 @@
         };
       }
       const formats = mediaKinds.includes("image") ? "PNG / JPG / GIF / WebP" + (mediaKinds.includes("video") ? " / WebM" : "") : accept.replaceAll(",", " / ");
-      text(pane, "p", formats + (mediaKinds.includes("font") ? " · 4 MB" : " · 12 MB"), "ad-note");
+      text(container, "p", formats + (mediaKinds.includes("font") ? " · 4 MB" : " · 12 MB"), "ad-note");
     }
     function variables() {
       return ["name", ...{ sub: [], follow: [], resub: ["months", "message"], gift: ["count"], raid: ["viewers"], donation: ["amount", "message"] }[design.event]];

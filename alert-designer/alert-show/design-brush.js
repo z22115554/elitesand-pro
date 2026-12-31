@@ -208,6 +208,83 @@
       }
       return signals.get(scope);
     }
+    let motionSheet;
+    function paintList(c, list, time, box) {
+      let batch;
+      function flush() {
+        if (!batch) return;
+        const { kit, at, items, transform } = batch;
+        const separate = transform || list.length !== items.size || c === bctx || members.has(list[0].inside);
+        if (!separate) window.AlertMotifs.render(c, kit, at, items);
+        else {
+          if (!motionSheet) motionSheet = mk();
+          const local = motionSheet.getContext("2d");
+          local.setTransform(1, 0, 0, 1, 0, 0);
+          local.clearRect(0, 0, 1920, 1080);
+          window.AlertMotifs.render(local, kit, at, items);
+          c.save();
+          if (transform) {
+            const { pos, l } = transform;
+            c.translate(pos.x, pos.y);
+            c.rotate(pos.angle * Math.PI / 180);
+            c.scale(pos.scale * (l.flipX ? -1 : 1), pos.scale * (l.flipY ? -1 : 1));
+            if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
+            c.translate(-960, -540);
+          }
+          c.drawImage(motionSheet, 0, 0);
+          c.restore();
+        }
+        batch = null;
+      }
+      for (const l of list) {
+        if (l.brush.kind !== "motif") {
+          flush();
+          paint(c, l, time, box);
+          continue;
+        }
+        const pos = comp.sample(l, time);
+        if (!pos || pos.alpha <= 0) continue;
+        const active = pos.style || l, b = active.brush;
+        const p = pos.style ? B.fields(B.tools.get("motif").params, b.params) : b.params;
+        const at = (comp.time(l, time) - b.origin) * active.speed + p.shift;
+        const kit = window.AlertMotifs.patterns.get(p.pattern);
+        if (!kit || at < 0 || at >= kit.duration) continue;
+        const rank = kit.slots.indexOf(p.slot);
+        const move = pos.x !== 960 || pos.y !== 540 || pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY;
+        if (batch && (kit !== batch.kit || at !== batch.at || rank <= batch.rank || move)) flush();
+        if (!batch) batch = { kit, at, items: /* @__PURE__ */ new Map(), transform: move ? { pos, l } : null };
+        batch.rank = rank;
+        const text = expand(pos.caption || b.translations?.[lang]?.text || p.text);
+        const item = {
+          params: p,
+          index: 0,
+          text,
+          font: text ? window.AlertFonts.family(l) : "",
+          image: images.get(l),
+          alpha: Math.min(pos.alpha, 1),
+          filter: window.AlertPieces.filters(active, pos),
+          blend: l.blend === "normal" ? "" : l.blend === "plus-lighter" ? "lighter" : l.blend
+        };
+        if (still && indices.has(l)) {
+          const i = indices.get(l);
+          item.bounds = (ctx, x, y, w, h) => {
+            const m = ctx.getTransform(), s = Math.hypot(m.a, m.b) * pos.scale;
+            boxes[i] = {
+              x: m.a * x + m.c * y + m.e + pos.x - 960,
+              y: m.b * x + m.d * y + m.f + pos.y - 540,
+              w: s * w,
+              h: s * h,
+              angle: Math.atan2(m.b, m.a) * 180 / Math.PI + pos.angle,
+              inverse: [1, 0, 0, 1]
+            };
+          };
+          boxes[i] = { x: pos.x, y: pos.y, w: l.w * pos.scale, h: l.h * pos.scale, angle: pos.angle, inverse: [1, 0, 0, 1] };
+        }
+        batch.items.set(p.slot, item);
+        if (move) flush();
+      }
+      flush();
+    }
     function paint(c, l, time, box, isolated = false) {
       const pos = comp.sample(l, time);
       if (!pos || pos.alpha <= 0) return;
@@ -300,9 +377,7 @@
             inverse: [inv.a, inv.b, inv.c, inv.d]
           };
         }
-        const children = (next) => {
-          for (const inner of members.get(l.group) || []) paint(c, inner, time, next);
-        };
+        const children = (next) => paintList(c, members.get(l.group) || [], time, next);
         let p = pos.style ? B.fields(schema.params, params) : params;
         if (active.brush.translations?.[lang]) p = { ...p, ...active.brush.translations[lang] };
         if (pos.caption && "text" in p) p = { ...p, text: pos.caption };
@@ -344,7 +419,7 @@
         ctx.clearRect(0, 0, width, height);
         const draw = (c) => {
           if (resize !== 1) c.setTransform(width / 1920, 0, 0, height / 1080, 0, 0);
-          for (const item of run) paint(c, item, t, origin);
+          paintList(c, run, t, origin);
         };
         const scope = comp.scopes.get(l), exit = exits.get(scope), at = comp.time(l, t);
         const end = exit?.end > exit?.delay ? exit.end : (scope?.comp || design).duration;

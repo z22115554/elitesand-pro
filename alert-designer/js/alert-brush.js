@@ -2,16 +2,38 @@
   if (typeof module !== "undefined" && module.exports) module.exports = factory(
     require("./alert-brush-scene"),
     require("./alert-brush-type"),
-    require("./alert-brush-fx")
+    require("./alert-brush-fx"),
+    require("./alert-motif-data")
   );
-  else window.AlertBrush = factory(window.AlertBrushScene, window.AlertBrushType, window.AlertBrushFx);
-})(function(scene, type, fx) {
+  else window.AlertBrush = factory(window.AlertBrushScene, window.AlertBrushType, window.AlertBrushFx, window.AlertMotifData);
+})(function(scene, type, fx, kits) {
   "use strict";
+  kits = kits || [];
   const scalar = [0, -8e3, 8e3, 0.01], sec = [0, 0, 300, 0.01], span = [0.4, 1e-3, 300, 0.01], power = [0, -50, 50, 1e-3];
   const curve = ["linear", "out", "quint", "smooth", "back", "in"];
   const slide = { span, curve, fromX: scalar, fromY: scalar, toX: scalar, toY: scalar };
   const panelPoints = [{ u: 240, v: 160 }, { u: 1680, v: 160 }, { u: 1500, v: 920 }, { u: 120, v: 920 }];
+  const motions = new Map(kits.map((k) => [k.id, k]));
   const core = { specs: {
+    motif: { params: {
+      pattern: kits[0]?.id || "",
+      slot: kits[0]?.slots[0] || "",
+      shift: [0, -300, 300, 0.01],
+      text: "",
+      tint: false,
+      color: "#ffffff",
+      icon: ["actor", "custom"],
+      family: "",
+      size: [80, 8, 320],
+      weight: [900, 100, 900, 100],
+      outline: [4, 0, 30],
+      stroke: "#211929",
+      ink: ["allInk", "fills", "strokes", "images", "glyphs"],
+      firstInk: [1, 1, 1e5],
+      lastInk: [0, 0, 1e5],
+      exitMode: ["inherit", "slice", "smear", "crt", "iris", "whipL", "whipR"],
+      exitSpan: [0, 0, 30, 0.01]
+    } },
     beat: { params: {
       track: [1, 1, 32],
       falloff: [12, 0, 160, 0.1],
@@ -111,6 +133,7 @@
   function read(raw, duration) {
     check(object(raw) && tools.has(raw.kind));
     const params = fields(tools.get(raw.kind).params, raw.params);
+    if (raw.kind === "motif") check(motions.get(params.pattern)?.slots.includes(params.slot));
     const result = { kind: raw.kind, beat: Math.round(number(raw.beat, [0, 0, 32])), origin: number(raw.origin, [0, 0, duration]), params };
     if (raw.translations != null) {
       check(object(raw.translations));

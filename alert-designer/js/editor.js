@@ -390,7 +390,7 @@
           color("color2", l, key("endTint"));
         }
       }
-      menu(p, "blend", ["normal", "add"], "mix");
+      menu(p, "blend", ["normal", "add"], "mix").id = "ad-prop-particle-blend";
       heading("origin");
       for (const k of ["originX", "originY", "spreadX", "spreadY"]) dial(p, k, 0, 100, 0.1);
       for (const [k, lo, hi] of [
@@ -945,6 +945,107 @@
 })();
 
 ;
+// js/alert-motif-controls.js
+(function() {
+  "use strict";
+  const kits = window.AlertMotifData;
+  const key = (k) => "alertDesign.brush.core." + k;
+  const tr = (k) => I18n.t(key(k));
+  const label = (slot) => {
+    const name = slot.split(".").pop();
+    const part = I18n.t("alertDesign." + (name.endsWith("Box") ? "" : "piece.") + name);
+    return (slot.startsWith("in.") ? I18n.t("alertDesign.piece.intro") + " · " : "") + part;
+  };
+  function title(k) {
+    const [tier, index] = k.sound.split(":");
+    const key2 = (tier[0] === "d" ? "donation.v." : "alertShow.v.") + tier + "." + index;
+    const name = I18n.t(key2);
+    return (tier === "sub" ? "" : tier.toUpperCase() + " · ") + (name === key2 ? k.name : name);
+  }
+  function patterns(menu, id) {
+    for (const k of kits) menu.add(new Option(title(k), k.id));
+    menu.value = id;
+    menu.setAttribute("aria-label", tr("pattern"));
+  }
+  function open({ dialog, text, button, design }, apply) {
+    const modal = text(dialog, "dialog", "", "ad-confirm ad-collection ad-motifs");
+    const head = text(modal, "div", "", "ad-row");
+    text(head, "h3", tr("motifs"));
+    button(head, "common.close", () => modal.close());
+    const menu = text(modal, "select", "", "input");
+    menu.id = "ad-motif-kit";
+    const current = kits.find((k) => k.sound === design.tier + ":" + design.variant) || kits[0];
+    patterns(menu, current.id);
+    const list = text(modal, "div", "", "ad-motif-grid");
+    const footer = text(modal, "div", "", "ad-row");
+    const all = button(footer, key("selectAll"), () => {
+      const checks = list.querySelectorAll("input");
+      const value = Array.from(checks).some((box) => !box.checked);
+      for (const box of checks) box.checked = value;
+      refresh();
+    });
+    const add = button(footer, "add", () => {
+      const items = selected().map((slot) => ({
+        type: "effect",
+        effect: "paint",
+        brush: { kind: "motif", params: { pattern: menu.value, slot } }
+      }));
+      if (items.length && apply(items)) modal.close();
+    }, true);
+    add.id = "ad-motif-add";
+    const selected = () => Array.from(list.querySelectorAll("input:checked"), (box) => box.value);
+    function refresh() {
+      const n = selected().length;
+      add.disabled = !n;
+      add.textContent = I18n.t("alertDesign.add") + " · " + n;
+      all.textContent = tr(n === list.children.length ? "selectNone" : "selectAll");
+    }
+    function show() {
+      list.replaceChildren();
+      for (const slot of kits.find((k) => k.id === menu.value).slots) {
+        const row = text(list, "label", "", "ad-motif-option");
+        const box = text(row, "input");
+        box.type = "checkbox";
+        box.value = slot;
+        box.onchange = refresh;
+        text(row, "span", label(slot));
+      }
+      refresh();
+    }
+    menu.onchange = show;
+    show();
+    modal.onclose = () => modal.remove();
+    modal.addEventListener("cancel", (e) => e.stopPropagation());
+    modal.showModal();
+  }
+  function fields({ l, pane, text, changed }) {
+    const p = l.brush.params;
+    function choice(id) {
+      const row = text(pane, "div", "", "ad-row");
+      const name = text(row, "label", tr(id));
+      const select = text(row, "select", "", "input");
+      select.id = name.htmlFor = "ad-br-" + id;
+      return select;
+    }
+    const pattern = choice("pattern"), slot = choice("slot");
+    patterns(pattern, p.pattern);
+    for (const id of kits.find((k) => k.id === p.pattern).slots) slot.add(new Option(label(id), id));
+    slot.value = p.slot;
+    pattern.onchange = () => {
+      const kit = kits.find((k) => k.id === pattern.value);
+      p.pattern = kit.id;
+      if (!kit.slots.includes(p.slot)) p.slot = kit.slots[0];
+      changed(true);
+    };
+    slot.onchange = () => {
+      p.slot = slot.value;
+      changed(true);
+    };
+  }
+  window.AlertMotifControls = { label, open, fields };
+})();
+
+;
 // js/alert-brush-controls.js
 (function() {
   "use strict";
@@ -955,6 +1056,7 @@
   function menu(el) {
     const groups = {};
     for (const [id, { category }] of B.tools) {
+      if (id === "motif") continue;
       if (!groups[category]) {
         const group = document.createElement("optgroup");
         group.label = I18n.t(core("group" + category));
@@ -974,10 +1076,10 @@
     if (kind !== "transition") {
       const timing = text(pane, "div", "", "ad-matrix");
       num(b, "origin", 0, design.duration, 0.01, timing, t(core("origin")), false);
-      if (!isMeta) num(b, "beat", 0, 32, 1, timing, t(core("beatId")), false);
+      if (!isMeta && kind !== "motif") num(b, "beat", 0, 32, 1, timing, t(core("beatId")), false);
     }
     function field(container, obj, k, s, id) {
-      const top = obj === params, title = name(k);
+      const top = obj === params, title = name(kind === "motif" && k === "color" ? "fill" : k);
       const active = b.translations?.[I18n.current()];
       const localized = top && active && Object.hasOwn(active, k);
       const live = localized ? active : top ? Studio.binding(l, obj, k, api.playhead, api.status) : obj;
@@ -1066,7 +1168,7 @@
         list.forEach((obj, i) => {
           const line = text(box, "div", "", k === "hits" || k === "vertices" ? "ad-br-pair" : "ad-br-row");
           const cols = text(line, "div", "", "ad-br-cols");
-          for (const [col, format] of Object.entries(s.rows)) field(cols, obj, col, format, k + "-" + i + "-" + col);
+          for (const [col, format2] of Object.entries(s.rows)) field(cols, obj, col, format2, k + "-" + i + "-" + col);
           const remove = api.button(line, core("remove"), () => {
             list.splice(i, 1);
             display();
@@ -1080,21 +1182,39 @@
       }
       display();
     }
+    const motif = kind === "motif";
+    if (motif) window.AlertMotifControls.fields(api);
+    let format, operations;
+    function details(name2) {
+      const el = text(pane, "details", "", "ad-members");
+      text(el, "summary", t(core(name2)));
+      return el;
+    }
     for (const [k, s] of Object.entries(spec.params)) {
+      let section = pane;
+      if (motif) {
+        if (["pattern", "slot", "icon"].includes(k)) continue;
+        if (k === "exitMode" || k === "exitSpan") {
+          if (params.slot !== "exit") continue;
+        } else if (params.slot === "exit" && k !== "shift") continue;
+        if (["family", "size", "weight", "outline", "stroke"].includes(k)) section = format ||= details("replacement");
+        if (["ink", "firstInk", "lastInk"].includes(k)) section = operations ||= details("operations");
+      }
       if (k === "family") {
-        window.AlertFonts.picker(pane, l, () => {
+        window.AlertFonts.picker(section, l, () => {
           params.family = l.systemFont || l.font;
           changed(true);
         }, name("family"), t("fontFile"));
-        assetControl(l, "fontAsset", "fontFile", ".woff2,.ttf", ["font"]);
-        if (params.family || l.fontAsset) api.button(pane, "original", () => {
+        assetControl(l, "fontAsset", "fontFile", ".woff2,.ttf", ["font"], section);
+        if (params.family || l.fontAsset) api.button(section, "original", () => {
           params.family = l.fontAsset = l.systemFont = l.systemFontId = "";
           l.font = window.AlertDesign.fonts[0];
           changed(true);
         });
       } else if (s.rows) table(k, s);
-      else field(pane, params, k, s, k);
+      else field(section, params, k, s, k);
     }
+    if (motif && params.slot === "exit") return;
     const strings = B.captions(params);
     if (strings.length) {
       let translate = function() {
@@ -3008,6 +3128,7 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
   function layerLabel(key) {
     const l = point(key);
     if (typeof key === "number" && l.label) return l.label;
+    if (l.brush?.kind === "motif") return window.AlertMotifControls.label(l.brush.params.slot);
     if (l.effect === "paint") return Paint.label(l.brush.kind) + " " + (key + 1);
     if (l.effect === "component") return design.components.find((c) => c.id === l.component)?.name || tr("component");
     if (l.type === "effect") return toolLabel(l.effect === "art" ? l.icon : l.effect) + " " + (key + 1);
@@ -3373,6 +3494,7 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
       section.label = group === "layers" ? t(group) : toolLabel(group);
       for (const key of choices) section.append(new Option(key === "text" ? t(key) : key === "particles" ? t(pro("emitter")) : toolLabel(key), key));
     }
+    menu.add(new Option(t("alertDesign.brush.core.motifs"), "motifs"));
     Paint.menu(menu);
     menu.onchange = () => {
       const effect = menu.value;
@@ -3381,6 +3503,21 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
       if (effect === "text" || effect === "uploadArt") {
         return dialog.querySelector('[data-action="' + (effect === "text" ? "addText" : "addImage") + '"]').click();
       }
+      if (effect === "motifs") return window.AlertMotifControls.open({ dialog, text, button, templateName, design }, (items) => {
+        if (design.layers.length + items.length > D.maxLayers || countScene(design) + items.length > D.limits.expanded) {
+          status(tr("limit"), true);
+          return false;
+        }
+        el("search").value = "";
+        solo = null;
+        selected = design.layers.push(...items.map((item2) => D.layer(item2, design.duration))) - 1;
+        allMotion = false;
+        tab = "style";
+        changed(true);
+        el("props").scrollTop = 0;
+        revealSelection();
+        return true;
+      });
       if (effect.startsWith("paint:")) return add({ type: "effect", effect: "paint", brush: { kind: effect.slice(6) } });
       const item = { type: "effect", effect };
       if (effect === "ticker" || effect === "badge") item.text = design.event === "raid" ? "RAID" : t(eventLabels[design.event]);
@@ -4283,8 +4420,8 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
       };
       return n;
     }
-    function assetControl(obj, key, title, accept, mediaKinds) {
-      const r = text(pane, "div", "", "ad-media");
+    function assetControl(obj, key, title, accept, mediaKinds, container = pane) {
+      const r = text(container, "div", "", "ad-media");
       button(r, title, () => upload(accept, (file) => {
         if (obj === design.sound) {
           obj.source = "";
@@ -4315,7 +4452,7 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
         };
       }
       const formats = mediaKinds.includes("image") ? "PNG / JPG / GIF / WebP" + (mediaKinds.includes("video") ? " / WebM" : "") : accept.replaceAll(",", " / ");
-      text(pane, "p", formats + (mediaKinds.includes("font") ? " · 4 MB" : " · 12 MB"), "ad-note");
+      text(container, "p", formats + (mediaKinds.includes("font") ? " · 4 MB" : " · 12 MB"), "ad-note");
     }
     function variables() {
       return ["name", ...{ sub: [], follow: [], resub: ["months", "message"], gift: ["count"], raid: ["viewers"], donation: ["amount", "message"] }[design.event]];

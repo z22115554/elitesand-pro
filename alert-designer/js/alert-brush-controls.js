@@ -7,6 +7,7 @@
   function menu(el) {
     const groups = {};
     for (const [id, { category }] of B.tools) {
+      if (id === "motif") continue;
       if (!groups[category]) {
         const group = document.createElement("optgroup");
         group.label = I18n.t(core("group" + category));
@@ -26,10 +27,10 @@
     if (kind !== "transition") {
       const timing = text(pane, "div", "", "ad-matrix");
       num(b, "origin", 0, design.duration, 0.01, timing, t(core("origin")), false);
-      if (!isMeta) num(b, "beat", 0, 32, 1, timing, t(core("beatId")), false);
+      if (!isMeta && kind !== "motif") num(b, "beat", 0, 32, 1, timing, t(core("beatId")), false);
     }
     function field(container, obj, k, s, id) {
-      const top = obj === params, title = name(k);
+      const top = obj === params, title = name(kind === "motif" && k === "color" ? "fill" : k);
       const active = b.translations?.[I18n.current()];
       const localized = top && active && Object.hasOwn(active, k);
       const live = localized ? active : top ? Studio.binding(l, obj, k, api.playhead, api.status) : obj;
@@ -118,7 +119,7 @@
         list.forEach((obj, i) => {
           const line = text(box, "div", "", k === "hits" || k === "vertices" ? "ad-br-pair" : "ad-br-row");
           const cols = text(line, "div", "", "ad-br-cols");
-          for (const [col, format] of Object.entries(s.rows)) field(cols, obj, col, format, k + "-" + i + "-" + col);
+          for (const [col, format2] of Object.entries(s.rows)) field(cols, obj, col, format2, k + "-" + i + "-" + col);
           const remove = api.button(line, core("remove"), () => {
             list.splice(i, 1);
             display();
@@ -132,21 +133,39 @@
       }
       display();
     }
+    const motif = kind === "motif";
+    if (motif) window.AlertMotifControls.fields(api);
+    let format, operations;
+    function details(name2) {
+      const el = text(pane, "details", "", "ad-members");
+      text(el, "summary", t(core(name2)));
+      return el;
+    }
     for (const [k, s] of Object.entries(spec.params)) {
+      let section = pane;
+      if (motif) {
+        if (["pattern", "slot", "icon"].includes(k)) continue;
+        if (k === "exitMode" || k === "exitSpan") {
+          if (params.slot !== "exit") continue;
+        } else if (params.slot === "exit" && k !== "shift") continue;
+        if (["family", "size", "weight", "outline", "stroke"].includes(k)) section = format ||= details("replacement");
+        if (["ink", "firstInk", "lastInk"].includes(k)) section = operations ||= details("operations");
+      }
       if (k === "family") {
-        window.AlertFonts.picker(pane, l, () => {
+        window.AlertFonts.picker(section, l, () => {
           params.family = l.systemFont || l.font;
           changed(true);
         }, name("family"), t("fontFile"));
-        assetControl(l, "fontAsset", "fontFile", ".woff2,.ttf", ["font"]);
-        if (params.family || l.fontAsset) api.button(pane, "original", () => {
+        assetControl(l, "fontAsset", "fontFile", ".woff2,.ttf", ["font"], section);
+        if (params.family || l.fontAsset) api.button(section, "original", () => {
           params.family = l.fontAsset = l.systemFont = l.systemFontId = "";
           l.font = window.AlertDesign.fonts[0];
           changed(true);
         });
       } else if (s.rows) table(k, s);
-      else field(pane, params, k, s, k);
+      else field(section, params, k, s, k);
     }
+    if (motif && params.slot === "exit") return;
     const strings = B.captions(params);
     if (strings.length) {
       let translate = function() {

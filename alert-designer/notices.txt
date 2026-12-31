@@ -11,12 +11,14 @@ alert-show/design-draw.js
 alert-show/design-effects.js
 alert-show/design-generate.js
 alert-show/design-graphics.js
+alert-show/design-motifs.js
 alert-show/design-pieces.js
 alert-show/design-script.js
 alert-show/design-stack.js
 alert-show/design-stage.js
 alert-show/engine.js
 alert-show/fonts.css
+alert-show/motif-geometry.js
 alert-show/official.json
 alert-show/player.js
 alert-show/stage-boot.js
@@ -39,6 +41,8 @@ js/alert-draw-controls.js
 js/alert-fonts.js
 js/alert-geometry.js
 js/alert-look.js
+js/alert-motif-controls.js
+js/alert-motif-data.js
 js/alert-motion.js
 js/alert-studio.js
 js/app-alert-designer.js
