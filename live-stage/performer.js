@@ -11,6 +11,8 @@
   const EDGE_ALPHA = 96;
   const DEADBAND = 0.004;
   const FOLLOW_TAU = 0.20;
+  const CONTOUR_STEP = 1.1 / SCAN_SIZE;
+  const AUTO_CENTER_MS = 550;
 
   // Measurement only. Keep the original RGBA texture, including any logo,
   // untouched. The HD launcher shares the same test before resizing VTS.
@@ -146,8 +148,41 @@
   let spoutFrameCounter = 0;
   let spoutFpsTimer = 0;
 
-  let generation = 0, retryTimer, staleTimer, lastFrameAt = 0;
+  let generation = 0, retryTimer, staleTimer, lastFrameAt = 0, firstFrameUntil = 0;
+  const SPOUT_STALE_MS = 1500;
+  // A slow scene can outlive the normal silence threshold while the host
+  // intentionally stops the receiver. Bound the hold if its IPC never settles.
+  const SCENE_HOLD_MS = 5000;
   let sender = '', spoutStatus = 'idle', alphaStatus = '', received = 0, rejected = 0;
+  const defaultSender = 'VTubeStudioSpout';
+  const senderKey = 'live-stage.spout-sender', alphaKey = 'live-stage.spout-alpha';
+  function validSender(name) {
+    return typeof name==='string' && !!name.trim() && name.length<=239 &&
+      !/[\x00-\x1f\x7f-\x9f\ud800-\udfff\\]|^Elitesand Live Stage PGM/iu.test(name)
+      && new TextEncoder().encode(name).length<=239;
+  }
+  function inputChoice(name,alpha) {
+    if(!name || name===defaultSender || !window.StageGpu?.listSenders || !validSender(name))
+      return {name:defaultSender,alpha:'auto'};
+    return {name,alpha:['straight','premultiplied'].includes(alpha)?alpha:'auto'};
+  }
+  let selected=inputChoice();
+  try{selected=inputChoice(localStorage.getItem(senderKey),localStorage.getItem(alphaKey))}catch{}
+  function getSpoutInput(){return {...selected}}
+  function setSpoutInput(name,alpha='auto'){
+    const next=inputChoice(name,alpha);
+    if(next.name!==name)return false;
+    try{
+      localStorage.setItem(alphaKey,next.alpha);
+      localStorage.setItem(senderKey,next.name);
+    }catch{
+      try{localStorage.setItem(alphaKey,selected.alpha)}catch{}
+      return false;
+    }
+    selected=next;
+    return true;
+  }
+  let external=false;
   let lockedHeight = 0, changedAt = 0, wasClipped = false;
   let baseline = null, override = null, anchor = 'auto', dimensions = '';
   let ignoredCorners = 0, uncertain = false, separateFeet = null, heldFeet = false, autoHead = false;
@@ -195,9 +230,9 @@
   }
   // Automatic floor calibration never replaces a manual lock. Sample only
   // when a new GPU grid arrives, not once per render of the same frame.
-  let plant = null;
+  let plant = null, stance = null;
   function setStageStability(active, epoch) {
-    if (!active || state.mode !== 'spout') {
+    if (!active || state.mode !== 'spout' || external) {
       if (plant && !override) {
         changedAt = 0;
         lockedHeight = state.bounds?.found ? state.bounds.heightFrac : 0;
@@ -230,15 +265,62 @@
         a[j + 1] = key;
       }
       plant.height = a[2];
-      plant.foot = b.footV;
       changedAt = 0;
     }
     // Preserve the model's own X movement and all expression deformation.
     // The measured contact point is the one mapped to world y=0.
-    plant.foot = b.footV;
+    plant.foot = stance?.v ?? b.footV;
+  }
+  // Follow a resting position, not every sway. Only a new silhouette can
+  // confirm a step. The video, measured bounds and face tracking stay live.
+  function observeStance(b) {
+    if (anchor !== 'auto' || override) return;
+    if (!b.found || b.placeholder || uncertain || heldFeet) {
+      if (stance) stance.side = stance.step = 0;
+      return;
+    }
+    if (!stance || !state.ready || !state.smooth.valid) {
+      stance = { u:b.footU, v:b.footV, top:b.topV, side:0, candidate:0, since:0, step:0 };
+      return;
+    }
+    const dx = b.footU - stance.u;
+    const side = Math.sign(dx);
+    const now = performance.now();
+    // Keep the original continuous easing for ordinary sub-cell drift.
+    // Accumulating those small changes would introduce a periodic jump.
+    if (Math.abs(dx) <= CONTOUR_STEP) {
+      stance.u = b.footU;
+      stance.side = 0;
+    } else if (side !== stance.side || Math.abs(b.footU - stance.candidate) > CONTOUR_STEP) {
+      stance.side = side;
+      stance.candidate = b.footU;
+      stance.since = now;
+    } else if (now - stance.since >= AUTO_CENTER_MS) {
+      stance.u = b.footU;
+      stance.side = 0;
+    }
+    // A swinging accessory or a lifted shoe can extend the bottom band
+    // for one scan. A whole-body translation must still land immediately.
+    const dy = b.footV - stance.v;
+    // Horizontal motion can make a shoe fall between two grid columns.
+    // Keep the same floor through a one-row change on external auto input.
+    if (external && Math.abs(dy) <= CONTOUR_STEP) {
+      stance.step = 0;
+      return;
+    }
+    const step = Math.abs(dy) > CONTOUR_STEP &&
+      Math.abs(dy - (b.topV - stance.top)) > CONTOUR_STEP ? Math.sign(dy) : 0;
+    if (step && step !== stance.step) {
+      stance.step = step;
+    } else {
+      stance.step = 0;
+      stance.v = b.footV;
+      stance.top = b.topV;
+    }
   }
   function resetAlignment() {
-    plant = null;
+    portraitU = null;
+    plant = stance = null;
     baseline = override = separateFeet = null;
     autoHead = heldFeet = false;
     dimensions = '';
@@ -287,10 +369,12 @@
       manual = {topV, footV, centerU};
     }
     if (plant && override && !manual) plant = null;
+    stance = null;
     override = manual;
     anchor = next;
     lockedHeight = changedAt = 0;
     copyBounds(state.bounds, alignedBounds(baseline));
+    observeStance(state.bounds);
     calibrate(state.bounds, performance.now());
     applyBoundsToPlayer(0, true);
     requestLiveRepaint();
@@ -335,6 +419,25 @@
     heldOut.heightFrac = Math.max(.16, ref.footV - b.topV);
     return heldOut;
   }
+  // A thin strand or fingertip can skip a sample in the 96x96 grid. Keep
+  // the masked bounds, but don't lose full-resolution tracking for six
+  // frames because of a few specks one empty cell away from the body.
+  function onlyContourNoise(data, mask) {
+    if (mask.total - mask.kept > mask.kept * .005) return false;
+    const { cells, w, h } = mask;
+    for (let i = 0; i < w*h; i++) {
+      if (cells[i] || data[i*4+3] < EDGE_ALPHA) continue;
+      const x = i % w, y = (i-x)/w;
+      let near = false;
+      for (let row = Math.max(0,y-2); row <= Math.min(h-1,y+2) && !near; row++) {
+        for (let col = Math.max(0,x-2); col <= Math.min(w-1,x+2); col++) {
+          if (cells[row*w+col]) { near = true; break; }
+        }
+      }
+      if (!near) return false;
+    }
+    return true;
+  }
   function measureSpout(data, width, height) {
     const key = width + 'x' + height;
     if (dimensions !== key) {
@@ -345,6 +448,7 @@
     const result = alignmentMask(data, SCAN_SIZE, SCAN_SIZE, 1, EDGE_ALPHA);
     heldFeet = false;
     ignoredCorners = result.ignoredCorners;
+    if (external && ignoredCorners && onlyContourNoise(data, result)) ignoredCorners = 0;
     uncertain = result.uncertain;
     if (!result.total) return emptyBounds;
     if (!uncertain) {
@@ -355,7 +459,6 @@
       const measured = trackLowerOverlap(measure(data, result.cells), result);
       if (!baseline || baseline === placeholderBounds) baseline = copyBounds({}, measured);
       else copyBounds(baseline, measured);
-      sampleFloor(baseline);
       // Avoid switching reference back and forth when face tracking makes
       // the last row of the shoes repeatedly cross the capture boundary.
       if (baseline.footV >= .999) autoHead = true;
@@ -375,6 +478,7 @@
     } else {
       changedAt ||= now;
       if (now - changedAt > 750) {
+        stance = null;
         state.smooth.valid = false;
         lockedHeight = changedAt = 0;
       }
@@ -383,6 +487,12 @@
   }
   const sample = new Uint8Array(SCAN_SIZE * SCAN_SIZE * 4);
   function scanPacket(bytes, width, height, fullW=width, fullH=height) {
+    const measured = scanBounds(bytes, width, height, fullW, fullH);
+    observeStance(measured);
+    if (measured.found) sampleFloor(baseline);
+    return measured;
+  }
+  function scanBounds(bytes, width, height, fullW, fullH) {
     if (width === SCAN_SIZE && height === SCAN_SIZE) {
       // Native DX11 has already sampled these exact texels.
       const key = fullW + 'x' + fullH;
@@ -400,10 +510,13 @@
       if (same && status === lastGridAlphaStatus) {
         return alignedBounds(baseline);
       }
-      lastGridValid = true;
+      const measured = measureSpout(bytes, fullW, fullH);
+      // An empty mask deliberately leaves the last alignment available for
+      // recovery. It must never cache that old pose as a new live frame.
+      lastGridValid = measured.found;
       lastGridKey = key;
       lastGridAlphaStatus = status;
-      return measureSpout(bytes, fullW, fullH);
+      return measured;
     }
     let transparent = 0;
     for (let y = 0; y < SCAN_SIZE; y++) {
@@ -467,18 +580,28 @@
     const b = state.bounds;
     if (!b.found) return;
     const s = state.smooth;
+    // A 3D app renders its own blocking. Keep its frame centred, not the
+    // moving feet, so a step to either side survives the settling timer.
+    const walking = external && !override && anchor === 'auto';
+    const targetU = walking ? .5 : stance?.u ?? b.footU;
+    const targetV = stance?.v ?? b.footV;
+    // Follow exactly the displayed texture, even on repeated paints. Easing
+    // a held 10 Hz sample makes a travelling face oscillate at 10 Hz.
+    const tracked = walking && portraitU !== null;
+    const face = tracked ? portraitU : b.faceU;
     if (!s.valid || immediate) {
       s.valid = true;
-      s.footU = b.footU;
-      s.footV = b.footV;
+      s.footU = targetU;
+      s.footV = targetV;
       s.topV = b.topV;
-      s.faceU = b.faceU;
-    } else if (s.footU !== b.footU || s.footV !== b.footV || s.topV !== b.topV || s.faceU !== b.faceU) {
-      const alpha = 1 - Math.exp(-Math.max(0.016, dt) / FOLLOW_TAU);
-      s.footU = stepSmooth(s.footU, b.footU, alpha);
-      s.footV = stepSmooth(s.footV, b.footV, alpha);
+      s.faceU = face;
+    } else if (s.footU !== targetU || s.footV !== targetV || s.topV !== b.topV || s.faceU !== face) {
+      const elapsed = state.mode === 'spout' ? dt : Math.max(0.016, dt);
+      const alpha = 1 - Math.exp(-elapsed / FOLLOW_TAU);
+      s.footU = stepSmooth(s.footU, targetU, alpha);
+      s.footV = stepSmooth(s.footV, targetV, alpha);
       s.topV = stepSmooth(s.topV, b.topV, alpha);
-      s.faceU = stepSmooth(s.faceU, b.faceU, alpha);
+      s.faceU = tracked ? face : stepSmooth(s.faceU, face, external ? 1 - Math.exp(-elapsed / .075) : alpha);
     }
 
     // Lock scale to the first live silhouette. Follow resting feet, never pump zoom with a nod.
@@ -489,7 +612,7 @@
         lockedHeight += (plant.height - lockedHeight) * ease;
         // Settle one-cell contour noise quickly. Follow larger steps immediately.
         const delta = plant.foot - s.footV;
-        s.footV += Math.abs(delta) > 1.1 / SCAN_SIZE ? delta : delta * (1 - Math.exp(-dt / .04));
+        s.footV += Math.abs(delta) > CONTOUR_STEP ? delta : delta * (1 - Math.exp(-dt / .04));
       }
       s.topV = s.footV - lockedHeight;
     }
@@ -517,9 +640,10 @@
     // The polished deck shader retains its own reference to the previous performer.
     if (typeof scenery !== 'undefined' && scenery) scenery.traverse(obj => {
       const face = obj.material?.uniforms?.face;
-      if (face?.value === player.material.map) face.value = tex;
+      if (face && face.value === player.material.map) face.value = tex;
     });
     state.liveTex = tex;
+    player.visible = !!tex;
     player.material.map = tex;
     player.material.needsUpdate = true;
     if (typeof invalidate === 'function') invalidate();
@@ -531,9 +655,10 @@
     clearTimeout(retryTimer);
     clearTimeout(staleTimer);
     staleTimer = 0;
-    lockedHeight = lastFrameAt = received = rejected = 0;
+    firstFrameUntil = lockedHeight = lastFrameAt = received = rejected = 0;
     spoutStatus = 'idle';
     sender = alphaStatus = '';
+    external = false;
     lastLabelKey = '';
     matte=null;
     state.lastScanAt = -1;
@@ -876,28 +1001,45 @@
     };
   }
   let packets = 0, sourceWidth = 0, sourceLeft = 0, gpuDropped = 0;
+  function validGpuSize(w,h){
+    return w>0 && h>0 && w<=8192 && h<=9216 && w*h<=33554432;
+  }
+  // A VideoFrame transferred by postMessage is already ours, even if the
+  // selected source changes before its message runs. Keep one document-level
+  // receiver to close late deliveries without retaining a disconnected pipe.
+  let acceptGpuFrame;
+  function routeGpuFrame(event){
+    const m=event.data;
+    if(event.source!==window||event.origin!==location.origin||m?.type!=='elitesand-gpu-frame')return;
+    if(!m.frame||!(m.frame instanceof VideoFrame))return;
+    if(acceptGpuFrame)acceptGpuFrame(m);
+    else m.frame.close();
+  }
   // Electron imports SpoutDX handles into GPU-backed VideoFrames. No pixel buffer crosses IPC.
-  function openGpuTransport(){
+  function openGpuTransport(source){
     // Match one texture to each render. Keep one or two spare frames to absorb
     // timing jitter, discard stale frames and close handles on a source switch.
     const queue=[];
     let surface=document.getElementById('stage');
-    let lost=false;
+    let lost=false,streamId,consumed=null,preparing=null;
+    // Spout publishes uint32 serials. Only compare inside one receive session.
+    // Signed subtraction also orders ... fffffffe, ffffffff, 0, 1 correctly.
+    const after=(a,b)=>((a-b)|0)>0;
+    function start(){
+      consumed=null;
+      streamId=source.name===defaultSender?window.StageGpu.receive(true):
+        window.StageGpu.receive(true,source.name,source.alpha);
+    }
     const drain=()=>{for(const m of queue)m.frame.close();queue.length=0};
     function contextLost(event){
-      event.preventDefault();
+      event?.preventDefault();
+      if(lost||pipe.readyState===3)return;
       lost=true;
+      preparing=null;
       window.StageGpu.receive(false);
       drain();
       // Release the old context's texture before Three rebuilds its state.
-      if(state.liveTex?.userData?.stageGPU){
-        if(state.defaultTex)swapPlayerTexture(state.defaultTex);
-        else{
-          const old=state.liveTex;state.liveTex=null;
-          if(typeof player!=='undefined'&&player?.material?.map===old)player.material.map=null;
-          old.dispose();
-        }
-      }
+      if(state.liveTex?.userData?.stageGPU)swapPlayerTexture(null);
       clearTimeout(staleTimer);
       staleTimer = 0;
       state.ready=false;
@@ -907,16 +1049,18 @@
       gpuBounds=null;
     }
     function contextRestored(){
-      if(!lost || pipe.readyState!==1)return;
+      if(!lost || pipe.retiring || pipe.readyState===3)return;
       lost=false;
+      if(pipe.readyState!==1)return; // The opening microtask will start the receiver.
       spoutStatus='waiting';
-      state.label='GPU 已恢復，等候 VTS 影格';
-      window.StageGpu.receive(true);
+      state.label=external?'正在等待 Spout2。':'GPU 已恢復，等候 VTS 影格';
+      start();
       requestLiveRepaint();
     }
     function replaceSurface(){
       const next=document.getElementById('stage');
       if(!next||next===surface||pipe.readyState===3)return;
+      if(!lost)contextLost();
       surface?.removeEventListener('webglcontextlost',contextLost);
       surface?.removeEventListener('webglcontextrestored',contextRestored);
       surface=next;
@@ -924,55 +1068,117 @@
       surface.addEventListener('webglcontextrestored',contextRestored);
       contextRestored();
     }
-    const pipe={readyState:0,send(){},consume(){
+    function leaveDocument(event){
+      if(event.persisted||state.ws!==pipe)return;
+      // Release the displayed frame as well as the queue before Electron
+      // discards this document on a song change.
+      cleanupActiveStream();
+      if(state.liveTex?.userData?.stageGPU)swapPlayerTexture(null);
+      state.ready=false;
+    }
+    const pipe={readyState:0,send(){},
+    retire(){
+      if(this.retiring||!window.StageGpu.retireInput)return;
+      this.retiring=true;
+      preparing=null;
+      clearTimeout(staleTimer);
+      staleTimer=0;
+      drain();
+      if(state.liveTex?.userData?.stageGPU)swapPlayerTexture(null);
+      state.ready=false;
+      return window.StageGpu.retireInput();
+    },
+    get sceneHoldUntil(){return preparing?.until || 0},
+    prepareScene(){
+      if(lost||!state.liveTex?.userData?.stageGPU||!window.StageGpu.holdInput)return false;
+      if(!preparing){
+        const ticket=preparing={ready:false,until:performance.now()+SCENE_HOLD_MS};
+        window.StageGpu.holdInput(true).catch(()=>{}).then(()=>{
+          if(preparing!==ticket)return;
+          ticket.ready=true;
+          requestLiveRepaint();
+        });
+      }
+      return !preparing.ready;
+    },
+    finishScene(){
+      if(!preparing)return;
+      preparing=null;
+      window.StageGpu.holdInput(false).catch(()=>{});
+      pipe.onresume?.();
+    },
+    consume(){
       const m=queue.shift();
-      if(m)pipe.onmessage({data:m.frame,native:m});
+      if(m){
+        consumed=m.seq;
+        pipe.onmessage({data:m.frame,native:m});
+      }
     },close(){
       if(this.readyState===3)return;
+      preparing=null;
       this.readyState=3;
       drain();
       surface?.removeEventListener('webglcontextlost',contextLost);
       surface?.removeEventListener('webglcontextrestored',contextRestored);
+      removeEventListener('stage-surface-replacing',contextLost);
       removeEventListener('stage-surface-replaced',replaceSurface);
-      removeEventListener('message',onFrame);
+      removeEventListener('pagehide',leaveDocument);
+      if(acceptGpuFrame===onFrame)acceptGpuFrame=null;
       window.StageGpu.receive(false);
     }};
-    const onFrame=event=>{
-      const m=event.data;
-      if(event.source!==window||event.origin!==location.origin||m?.type!=='elitesand-gpu-frame')return;
-      if(!m.frame||!(m.frame instanceof VideoFrame))return;
+    const onFrame=m=>{
       const fw=m.frame.displayWidth,fh=m.frame.displayHeight;
-      if(lost||pipe.readyState!==1||!fw||!fh){m.frame.close();return}
+      if(lost||pipe.retiring||pipe.readyState!==1||m.streamId!==streamId){m.frame.close();return}
+      // IPC imports may finish out of order. Never wait for holes or replay a
+      // pose already passed, even if it carries a different size or silhouette.
+      if(!validGpuSize(fw,fh)||!Number.isInteger(m.seq)||m.seq<0||m.seq>0xffffffff||
+         (consumed!==null&&!after(m.seq,consumed))){
+        gpuDropped++;m.frame.close();return
+      }
+      let at=queue.length;
+      while(at&&after(queue[at-1].seq,m.seq))at--;
+      const resized=queue.length&&(queue[0].frame.displayWidth!==fw||queue[0].frame.displayHeight!==fh);
+      if((at&&!after(m.seq,queue[at-1].seq))||(resized&&at!==queue.length)){
+        gpuDropped++;m.frame.close();return
+      }
+      if(resized){
+        consumed=queue[queue.length-1].seq;
+        drain();
+        at=0;
+      }
+      if(at===queue.length)queue.push(m);
+      else queue.splice(at,0,m);
       // A 60 Hz desk can catch up after a single missed interval. Avoid
       // retaining a third large texture or a previous resolution.
       const limit = fw*fh <= 5000000 ? 3 : 2;
-      if(queue.length && (queue[0].frame.displayWidth!==fw || queue[0].frame.displayHeight!==fh)) drain();
-      if(queue.length>=limit){
+      if(queue.length>limit){
         gpuDropped++;
         const old=queue.shift();
-        if(old.grid&&!queue[0].grid&&old.frame.displayWidth===queue[0].frame.displayWidth&&old.frame.displayHeight===queue[0].frame.displayHeight)
-          queue[0].grid=old.grid;
+        consumed=old.seq;
+        if(old.grid&&!queue[0].grid)queue[0].grid=old.grid;
         old.frame.close();
       }
-      queue.push(m);
       requestLiveRepaint();
     };
-    addEventListener('message',onFrame);
+    acceptGpuFrame=onFrame;
+    addEventListener('message',routeGpuFrame);
     surface?.addEventListener('webglcontextlost',contextLost);
     surface?.addEventListener('webglcontextrestored',contextRestored);
+    addEventListener('stage-surface-replacing',contextLost);
     addEventListener('stage-surface-replaced',replaceSurface);
+    addEventListener('pagehide',leaveDocument);
     queueMicrotask(()=>{
       if(pipe.readyState===3)return;
       pipe.readyState=1;pipe.onopen();
-      pipe.onmessage({data:JSON.stringify({sender:'VTubeStudioSpout'})});
-      if(!lost)window.StageGpu.receive(true);
+      pipe.onmessage({data:JSON.stringify({sender:source.name})});
+      if(!lost&&!pipe.retiring)start();
     });
     return pipe;
   }
-  let gpuBounds=null, gpuSeq=0;
+  let gpuBounds=null, gpuSeq=0, portraitU=null;
   function gpuInput(frame,meta){
     const w=frame.displayWidth,h=frame.displayHeight;
-    if(!w||!h||w>8192||h>9216||w*h>33554432){frame.close();return null}
+    if(!validGpuSize(w,h)){frame.close();return null}
     let scanned=false;
     if(meta.grid?.byteLength===SCAN_SIZE*SCAN_SIZE*4){
       const bytes=new Uint8Array(meta.grid.buffer||meta.grid,meta.grid.byteOffset||0,meta.grid.byteLength);
@@ -1020,8 +1226,8 @@
     }
     return scanned?gpuBounds:alignedBounds(baseline);
   }
-  function openTransport(url) {
-    if(window.StageGpu && url==='ws://127.0.0.1:17420/') {gpuBounds=null;gpuSeq=0;return openGpuTransport()}
+  function openTransport(url,source) {
+    if(window.StageGpu && url==='ws://127.0.0.1:17420/') {gpuBounds=null;gpuSeq=0;return openGpuTransport(source)}
     if (typeof Worker === 'undefined' || location.protocol!=='http:' || new URLSearchParams(location.search).has('direct'))
       return new WebSocket(url);
     const blob=URL.createObjectURL(new Blob([expandSpout.toString(),'\n',recoverVtsRGBA.toString(),'\n',isVts.toString(),'\n(',receiveWorker.toString(),')()'],{type:'text/javascript'}));
@@ -1049,13 +1255,28 @@
     const addr = new URL(url);
     if (addr.protocol !== 'ws:' || !['127.0.0.1','localhost','[::1]'].includes(addr.hostname)
         || addr.username || addr.password || addr.hash) throw Error('Spout2 僅接受本機連線');
+    const switching=state.mode==='spout'&&state.ready&&window.StageGpu?.listSenders&&
+      addr.href==='ws://127.0.0.1:17420/'&&(external||selected.name!==defaultSender);
     cleanupActiveStream();
     const token = generation;
+    const source=getSpoutInput();
+    if(window.StageGpu && addr.href==='ws://127.0.0.1:17420/'){
+      sender=source.name;
+      external=sender!==defaultSender;
+    }
+    // On a hosted song reload, let the independent output retain its last
+    // complete frame while VTS reconnects. Never stall on an absent sender.
+    if(window.StageHost?.active&&!window.ready)firstFrameUntil=performance.now()+SPOUT_STALE_MS;
+    // Keep the last complete program while the new texture is in flight.
+    // Never freeze the show indefinitely if the selected app has gone away.
+    else if(switching)firstFrameUntil=performance.now()+350;
     let delay = 400;
     function standby(status, label) {
       clearTimeout(staleTimer);
       staleTimer = 0;
-      if (state.liveTex !== state.defaultTex) restoreDefault();
+      // The demo is a user-selected source, never a Spout placeholder.
+      // Clear the map too: walls and floor reflections sample it directly.
+      swapPlayerTexture(null);
       state.mode = 'spout';
       state.label = label;
       state.ready = false;
@@ -1071,22 +1292,31 @@
       if (token !== generation) return;
       packets = sourceWidth = sourceLeft = gpuDropped = 0;
       let fullWidth=0, offset=null;
-      const ws = state.ws = openTransport(addr.href);
+      const ws = state.ws = openTransport(addr.href,source);
       const current = () => state.ws === ws && token === generation;
       let ack = false;
       const onStale = () => {
-        staleTimer = 0;
         if (!current()) return;
-        const remain = 1500 - (performance.now() - lastFrameAt);
+        staleTimer = 0;
+        // Keep the real frame (and its original timestamp) through the first
+        // verified render. finishScene restarts normal detection on resume.
+        const remain = Math.max(lastFrameAt + SPOUT_STALE_MS, ws.sceneHoldUntil || 0) - performance.now();
         if (remain > 0) { staleTimer = setTimeout(onStale, remain); return; }
         standby('stalled','影格中斷，等候角色恢復');
+      };
+      // Time spent compiling the first scene is not a sender outage.
+      ws.onresume=()=>{
+        if(current()&&state.ready&&staleTimer){
+          clearTimeout(staleTimer);
+          staleTimer=setTimeout(onStale,SPOUT_STALE_MS);
+        }
       };
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => {
         if (!current()) return;
         state.spoutConnected = true;
         delay = 400;
-        standby('waiting','橋接已連線，等候 VTS 影格');
+        standby('waiting',external?'正在等待 Spout2。':'橋接已連線，等候 VTS 影格');
       };
       ws.onmessage = ({data,corrected,native}) => {
         if (!current()) {
@@ -1096,7 +1326,7 @@
         if (typeof data === 'string') {
           try {
             const msg = JSON.parse(data);
-            if (typeof msg.sender === 'string') sender = msg.sender.slice(0,100);
+            if (typeof msg.sender === 'string') sender = msg.sender.slice(0,239);
             if (Number.isInteger(msg.sourceWidth) && msg.sourceWidth>0 && msg.sourceWidth<=8192) {
               fullWidth = msg.sourceWidth;
               offset = Number.isInteger(msg.sourceLeft) && msg.sourceLeft>=0 ? msg.sourceLeft : null;
@@ -1149,9 +1379,13 @@
           } else state.liveTex.image.data = bytes;
           }
           calibrate(b,now);
+          const u = native?.portraitU;
+          portraitU = external && !uncertain && !ignoredCorners && !b.placeholder &&
+            Number.isFinite(u) && u >= 0 && u <= 1 ? u : null;
           copyBounds(state.bounds, b);
           state.liveTex.needsUpdate = true;
           state.ready = true;
+          firstFrameUntil = 0;
           lastFrameAt = now;
           const clipped = b.footV >= 0.999;
           const labelKey = sender + '|' + alphaStatus + '|' + (clipped ? 1 : 0);
@@ -1167,7 +1401,7 @@
             spoutFrameCounter = 0;
             spoutFpsTimer = now;
           }
-          if (!staleTimer) staleTimer = setTimeout(onStale, 1500);
+          if (!staleTimer) staleTimer = setTimeout(onStale, SPOUT_STALE_MS);
           requestLiveRepaint();
         } finally {
           if (ack && ws.readyState === WebSocket.OPEN) ws.send('ack');
@@ -1234,7 +1468,7 @@
       chromaKey: state.chromaKey,
       spoutConnected: state.spoutConnected,
       spoutFps: state.spoutFps,
-      spoutStatus, sender, alphaStatus, received, rejected, packets, gpuSeq:state.liveTex?.userData?.stageGPU?gpuSeq:0, matte:matte?.slice()||null,
+      spoutStatus, sender, external, alphaStatus, received, rejected, packets, gpuSeq:state.liveTex?.userData?.stageGPU?gpuSeq:0, matte:matte?.slice()||null,
       gpuDropped,
       sourceWidth: state.mode === 'spout' && sourceWidth || state.srcW,
       sourceLeft: state.mode === 'spout' && state.ready ? sourceLeft : 0,
@@ -1253,9 +1487,16 @@
     useFile,
     useCamera,
     connectSpout,
+    getSpoutInput,setSpoutInput,
+    get externalSpout(){return external},
+    get prefersExternalSpout(){return selected.name!==defaultSender},
     setSpoutCalibration,
     setStageStability,
     disconnect: useDefault,
+    holdingFirstFrame: () => !!state.ws?.retiring || (firstFrameUntil > 0 && performance.now() < firstFrameUntil),
+    retireInput: () => state.ws?.retire?.(),
+    prepareScene: () => state.ws?.prepareScene?.(),
+    finishScene: () => state.ws?.finishScene?.(),
     setChromaKey(enabled, threshold) {
       state.chromaKey = Boolean(enabled);
       if (typeof threshold === 'number') state.chromaThreshold = Math.max(0.08, Math.min(0.65, threshold));

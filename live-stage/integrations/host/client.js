@@ -1,9 +1,13 @@
 'use strict';
+function stageStandbySource() {
+  return { meta: { id: 'standby', title: '待機', artist: '', duration: 60 }, lyrics: [],
+    beatmap: { bpm: 100, beats: [], duration: 60, energyRate: 10, energy: Array(600).fill(32) } };
+}
 // Read-only view of the main panel's transport. Only interpolate between
 // recent snapshots. Never create a second audio source or advance on pause.
 (() => {
   const bridge = window.StageGpu;
-  if (!bridge?.onPlayback) throw Error('請從聲嶼控台啟動導播台。');
+  if (!bridge?.onPlayback) return;
   const audio = new EventTarget();
   let version, resolve, ended = false, stale = false;
   let clock = { time: 0, duration: 0, rate: 1, playing: false, stamp: 0 };
@@ -50,8 +54,7 @@
     if (!version) {
       version = 'standby';
       clock.duration = 60;
-      resolve({ meta: { id: version, title: '待機', artist: '', duration: 60 }, lyrics: [],
-        beatmap: { bpm: 100, beats: [], duration: 60, energyRate: 10, energy: Array(600).fill(32) } });
+      resolve(stageStandbySource());
     } else if (!ended && window.ready && window.TalkCamera?.settings?.auto && !window.LiveStageAPI?.isRescueBust?.()) {
       window.TalkCamera.set(true);
     }
@@ -143,8 +146,15 @@
         stale = true; failedBlackVersion = null;
         window.cancelPendingReplay?.();
         window.dispatchEvent(new Event('stage-reload'));
-        if (bridge.manualBlackHandoff?.() || (typeof bus !== 'undefined' && bus.manualFtb === true && bus.ftb)) void reloadInBlack(msg.version);
-        else location.reload();
+        const reload = () => {
+          if (bridge.manualBlackHandoff?.() || (typeof bus !== 'undefined' && bus.manualFtb === true && bus.ftb)) void reloadInBlack(msg.version);
+          else location.reload();
+        };
+        // pagehide alone can be too late for Electron to receive the last
+        // VideoFrame release, eventually exhausting the native texture pool.
+        const pending = window.PerformerSource?.retireInput?.();
+        if (pending) pending.then(reload, reload);
+        else reload();
         return;
       }
       // Only this document's own accepted source can make its lyrics current.

@@ -457,7 +457,8 @@ LiveStages.add('celestia',k=>{
      g.y+=arch*.72*max(0.,3.15-g.y);g.z-=arch*.6*max(0.,g.z+4.2);
      vec3 c=mix(hung.xyz,g,k);c.y+=sin(k*3.14159)*1.2;
      c.x+=.018*(1.-k)*sin(sec*.9+hung.y*3.+hung.x);
-     float s=hung.w*mix(1.,1.55,k),q=sec*(.15+orbit.w)*(.25+k)+orbit.w*20.;
+     // A lens upstage would have the spiral hanging right in its face.
+     float s=hung.w*mix(1.,1.55,k)*step(-1.,cameraPosition.z),q=sec*(.15+orbit.w)*(.25+k)+orbit.w*20.;
      mat3 m=mat3(cos(q),0.,-sin(q),0.,1.,0.,sin(q),0.,cos(q));
      vec3 p=m*(position*vec3(s*1.05,s*mix(1.75,1.5,k),s*1.05));
      norm=m*normalize(normal*vec3(1.,.6,1.));worldP=c+p;localP=p;ink=vec3(1.);st=vec2(0.);ao=1.;twinkle=orbit.w;

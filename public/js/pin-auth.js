@@ -187,9 +187,8 @@ const PinAuth = (() => {
         // 卡片預設收合（存取控制設一次很少再動）；但 PIN 目前已啟用時強制展開，
         // 避免使用中的安全設定被藏起來、使用者以為沒設定。
         if (data.hasPin && card.tagName === 'DETAILS') card.open = true;
-        let onboardingSeen = true;
-        try { onboardingSeen = !!localStorage.getItem(ONBOARDING_KEY); } catch (_) { onboardingSeen = false; }
-        if (!data.hasPin && onboardingModal && !onboardingSeen) showPinOnboardingWhenFree();
+        // 首次啟動不再自動彈出 PIN 導引（本機直播非必要，留待「設定 → 安全與隱私」或手機遙控時再設）。
+        delete document.documentElement.dataset.pinOnboarding;
       }).catch(() => { /* 讀不到就維持現狀，不阻擋介面 */ });
     }
 

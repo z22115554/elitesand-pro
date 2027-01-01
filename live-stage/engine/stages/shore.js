@@ -15,7 +15,8 @@ LiveStages.add('shore',kit=>{
  }
  void main(){
   vec3 d=normalize(worldP-cameraPosition);
-  float x=atan(d.x,-d.z),y=d.y;
+  // The wrap sits in the wings, so the view towards the audience has no seam.
+  float x=d.z>0.?2.6+atan(-d.x,d.z):atan(d.x,-d.z),y=d.y;
   float alt=y+.036;
   float offset=x+.244,skyHeight=smoothstep(-.03,.46,y);
   vec3 peach=vec3(1.,.55,.353);

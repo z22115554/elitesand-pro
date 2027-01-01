@@ -56,6 +56,7 @@ class TwitchService {
     this.timers = (timers && typeof timers.setTimeout === 'function' && typeof timers.clearTimeout === 'function')
       ? timers : globalThis;
     this.auth = this.authStore.load();
+    this.authNeedsReauth = false;
     // 保存的登入晚一點才讀到（Windows 桌面版啟動時殼還沒空解密）：見 applySavedLogin。
     this.stopWatchingSavedLogin = typeof this.authStore.onChange === 'function'
       ? this.authStore.onChange((event) => this.applySavedLogin(event))
@@ -161,7 +162,7 @@ class TwitchService {
     return {
       configured: this.configured(),
       connected: !!this.wsSessionId,
-      authorized: !!(this.auth && this.auth.accessToken && this.auth.userId),
+      authorized: !!(this.auth && this.auth.accessToken && this.auth.userId && !this.authNeedsReauth),
       // 之前保存的登入這次打不開時是 'unreadable'，否則 null；只有這個代號，沒有任何內容。
       savedLogin: !this.auth && typeof this.authStore.notice === 'function' && this.authStore.notice() === 'unreadable' ? 'unreadable' : null,
       broadcasterLogin: this.auth && this.auth.userLogin ? this.auth.userLogin : null,
@@ -205,7 +206,7 @@ class TwitchService {
   }
 
   start() {
-    if (!this.configured() || !this.auth) {
+    if (!this.configured() || !this.auth || this.authNeedsReauth) {
       this.connectionState = this.configured() ? 'authorization_required' : 'disabled';
       this.notifyStatusChange();
       return;
@@ -214,8 +215,14 @@ class TwitchService {
     this.notifyStatusChange();
     this.ensureToken().then((ready) => {
       if (ready) this.connectEventSub();
-      else this.scheduleReconnect('Twitch 授權暫時無法更新');
-    }).catch((err) => this.scheduleReconnect(err.message));
+      else if (!this.authNeedsReauth && this.connectionState !== 'authorization_required') {
+        this.scheduleReconnect('Twitch 授權暫時無法更新');
+      }
+    }).catch((err) => {
+      if (!this.authNeedsReauth && this.connectionState !== 'authorization_required') {
+        this.scheduleReconnect(err.message);
+      }
+    });
   }
 
   async shutdown() {

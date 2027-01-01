@@ -24,6 +24,28 @@
       default: return message;
     }
   }
+  // 未連線或尚未掃描裝置時，為空下拉選單補上清楚佔位選項（避免呈現空白框）
+  function ensureEmptySelectPlaceholders() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || typeof Option !== 'function') return;
+    const placeholders = [
+      ['vx-mic', '未偵測到麥克風'],
+      ['vx-talk', '尚未載入音色'],
+      ['vx-sing', '尚未載入音色'],
+      ['vx-pick-a', '尚未選擇'],
+      ['vx-pick-b', '尚未選擇'],
+      ['vx-user', '尚無個人預設'],
+    ];
+    for (const [id, text] of placeholders) {
+      const select = document.getElementById(id);
+      if (select && select.options && select.options.length === 0 && typeof select.append === 'function') {
+        const opt = new Option(text, '');
+        opt.disabled = true;
+        opt.selected = true;
+        select.append(opt);
+      }
+    }
+  }
+  ensureEmptySelectPlaceholders();
   const host = window.electronVocal;
   if (!host) return;
   const lib = window.VocalLibrary, analysis = window.VocalAnalysis;
@@ -502,6 +524,14 @@
       return body;
     },
     prepare:id=>window.PracticePrep.prepare(id),
+    async loadKey(id) {
+      const res=await PinAuth.fetchWithPin('/api/song-keys/'+encodeURIComponent(id));
+      if (res.status===404) return {status:'missing'};
+      if (!res.ok) throw Error('HTTP '+res.status);
+      return res.json();
+    },
+    onFollowing:yes=>window.AppShared?.setAudienceVocalFocus?.(
+      yes && !exclusive && !temporary && !dry && onAir && stateKey==='active'),
     talking:()=>scenes.snapshot().role==='talk',
     // Backing buffered between the player and the exclusive headphones.
     lag:()=>exclusive?.live?.085:0,
@@ -537,6 +567,17 @@
   });
   for (const last of ['pagehide','elitesand:quitting']) window.addEventListener(last,()=>backing.leave());
   const tuneButtons=[...desk.querySelectorAll('[data-tune]')];
+  if (typeof SocketClient!=='undefined') SocketClient.on('song-key:update', update=>{
+    const s=tune.state();
+    if (s.harmony!=='off' && s.track && String(update?.trackId)===s.track) tune.refresh();
+  });
+  const tuneOptions=el('tune-options');
+  tuneOptions.onclick=()=>{
+    tuneOptions.setAttribute('aria-expanded',String(tuneOptions.getAttribute('aria-expanded')!=='true'));
+    paintTune();
+  };
+  el('harmony').onchange=()=>tune.setHarmony(el('harmony').value);
+  el('focus').onchange=()=>tune.setFocus(el('focus').checked);
   for (const b of tuneButtons) b.onclick=()=>{
     tune.setMode(b.dataset.tune);
     void tuneNeedsPlugin();
@@ -563,6 +604,12 @@
     const s=tune.state(), text=(node,value)=>{ if (node.textContent!==value) node.textContent=value; };
     for (const b of tuneButtons) b.setAttribute('aria-pressed',String(b.dataset.tune===s.mode));
     text(el('tune-note'),tuneNote(s));
+    tuneOptions.hidden=s.mode==='off' || !s.supported || !s.extrasSupported;
+    if (tuneOptions.hidden) tuneOptions.setAttribute('aria-expanded','false');
+    tuneOptions.toggleAttribute('data-enabled',s.harmony!=='off' || s.focus);
+    el('tune-extras').hidden=tuneOptions.getAttribute('aria-expanded')!=='true';
+    el('harmony').value=s.harmony;
+    el('focus').checked=s.focus;
     const on=s.live && s.supported && s.mode!=='off';
     const go=el('tune-go'), build=['missing','stale'].includes(s.phase);
     go.hidden=!on || !(build || ['vocals','failed'].includes(s.phase));
@@ -573,6 +620,17 @@
   }
   function paintBacking() {
     const s=tune.state(), ms=s.live && s.supported && s.mode!=='off' ? Math.round(s.latencyMs) : 0;
+    if (!el('tune-extras').hidden) {
+      const notes=[], dual=window.AppShared?.getDualAudioState?.();
+      if (s.chorus==='missing') notes.push(vx('tune.chorusMissing','未辨識出副歌，和聲暫停。'));
+      else if (s.harmony!=='off' && s.phase==='ready' && s.majorPc<0) notes.push(vx('tune.noKey','調性未確定，暫停和聲。'));
+      else if (s.chorus==='waiting') notes.push(vx('tune.chorusWaiting','等待副歌。'));
+      else if (s.chorus==='active') notes.push(vx('tune.chorusActive','副歌和聲已開啟。'));
+      if (s.focus && !exclusive && !(s.playing ? dual?.active : dual?.enabled))
+        notes.push(vx('tune.focusRoute','伴奏讓位只適用雙路輸出或獨佔監聽。'));
+      const message=notes.join(' ') || vx('tune.viewers','只影響觀眾聽到的聲音。');
+      if (el('tune-extras-note').textContent!==message) el('tune-extras-note').textContent=message;
+    }
     backing.update(exclusive?0:ms,onAir);
     const b=backing.state(), delay=el('tune-delay'), row=el('tune-source-row'), pick=el('tune-source');
     const note=()=>{
@@ -650,6 +708,7 @@
   };
   let stateKey='idle';
   function state(key,force=false) {
+    if (stateKey==='active' && key!=='active') window.AppShared?.setAudienceVocalFocus?.(false);
     stateKey=key;
     let label=stateLabels[key]();
     if (exclusive && running) label = vx('scene.exclusive','獨佔監聽') + ' · ' + label;
@@ -665,6 +724,8 @@
     const reconnecting = !!recovery.kind;
     for (const id of ['mic','refresh']) el(id).disabled = running || busy;
     el('start').textContent = running ? (exclusive ? vx('scene.stopExclusive','停止獨佔監聽') : vx('scene.stop','停止引擎')) : vx('scene.start','啟動引擎');
+    el('start').classList?.toggle?.('btn-primary', !running);
+    el('arm').classList?.toggle?.('btn-primary', running && !armed);
     desk.toggleAttribute('data-exclusive',!!exclusive);
     desk.toggleAttribute('data-running',running);
     el('exclusive').hidden = !!exclusive;

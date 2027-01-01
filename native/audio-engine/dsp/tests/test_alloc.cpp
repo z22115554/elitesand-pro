@@ -157,6 +157,8 @@ int main() {
         for (std::size_t off = 0, b = 0; off < sig.size(); off += 480, ++b) {
             if (b == 5) t.setMode(TuneMode::Light);
             if (b == 100) t.setMode(TuneMode::Heavy);
+            if (b == 10) t.setHarmony(Harmony::Upper);
+            if (b == 101) t.setHarmony(Harmony::Lower);
             if (b == 150) t.reset();
             if (b == 180) t.setMode(TuneMode::Off);
             if (b == 250) t.setMode(TuneMode::Light);
@@ -168,6 +170,7 @@ int main() {
             TuneSong song;
             song.active = true;
             song.melodyId = 1;
+            song.majorPc = 0;
             song.position = off / fs;
             t.process(sig.data() + off, static_cast<int>(std::min<std::size_t>(480, sig.size() - off)), song);
         }

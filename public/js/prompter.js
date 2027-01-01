@@ -1361,3 +1361,26 @@ document.getElementById('pt-back-btn')?.addEventListener('click', () => {
   });
   window.addEventListener('i18n:change', () => render(button.getAttribute('aria-pressed') === 'true'));
 })();
+
+// 保護筆記提示中的引號按鈕字樣（如「＋ 筆記」），避免在 280px 窄欄裡於詞中斷行。
+(function keepNotesHintTokenIntact() {
+  const el = document.querySelector('.pt-notes-hint[data-i18n="prompter.notes.lineHint"]');
+  if (!el) return;
+  const apply = () => {
+    const raw = el.textContent || '';
+    const match = raw.match(/(「[^」]+」|“[^”]+”|"[^"]+")/);
+    if (!match || match.index == null) return;
+    const before = raw.slice(0, match.index);
+    const token = match[0];
+    const after = raw.slice(match.index + token.length);
+    el.textContent = '';
+    if (before) el.appendChild(document.createTextNode(before));
+    const span = document.createElement('span');
+    span.className = 'pt-nowrap';
+    span.textContent = token;
+    el.appendChild(span);
+    if (after) el.appendChild(document.createTextNode(after));
+  };
+  apply();
+  window.addEventListener('i18n:change', () => setTimeout(apply, 0));
+})();

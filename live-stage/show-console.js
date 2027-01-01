@@ -4,7 +4,7 @@
 window.ShowConsole=(()=>{
  const P=window.ProShow;
  const tabs={ld:'燈光陣型',arena:'場館',movement:'燈具動態',laser:'雷射與氣氛',banks:'燈區',motion:'運鏡',wall:'VJ',typeStyle:'文字 PV'};
- let hallPage='score';
+ let hallPage='score',cueShow;
  let tab='ld',cameraGroup='',open=false,sceneId=null,lastStamp='',liveStamp='',mount,clipboard=null,less=false;
  const by=(key,v)=>(key==='palette'&&window.StagePalettes?.custom(v)?.label)||
    (key==='motion'?P.cameras():P.catalog[key]||[]).find(x=>x[0]===v)?.[1];
@@ -60,7 +60,8 @@ window.ShowConsole=(()=>{
  function pad(k,v,name,graph=false){
    const b=button(name.replace(/^VJ · /,''),()=>{
      const state=P.snapshot();
-     if(state[k]===v&&!['motion','section','ld','sweep','accent'].includes(k))P.drop(k);
+     const launch=k==='fire'&&v!=='off';
+     if(state[k]===v&&!launch&&!['motion','section','ld','sweep','accent'].includes(k))P.drop(k);
      else P.set(k,v)
    },'ldPad');
    b.dataset.showKey=k;b.dataset.value=v;
@@ -77,7 +78,7 @@ window.ShowConsole=(()=>{
  }
  function range(key,name,min=0,max=2){
    const box=elt('div','ldRange'),label=elt('label','',name),slider=elt('input');
-   slider.type='range';slider.step=5;slider.min=min*100;slider.max=max*100;slider.value=100;
+   slider.type='range';slider.step=key==='passIn'||key==='passOut'?1:5;slider.min=min*100;slider.max=max*100;slider.value=100;
    slider.id='show-'+key;slider.dataset.fader=key;label.htmlFor=slider.id;
    slider.disabled=!P.supported(key,1);
    const out=button('100%',()=>P.drop(key),'ldValue');out.title='交還自動';out.setAttribute('aria-label',name+'交還自動');
@@ -137,8 +138,9 @@ window.ShowConsole=(()=>{
      grid.append(btn)
    }
    const controls=elt('div','ldGrid');controls.style.setProperty('--n',2);
-   controls.append(button('接回自動',()=>P.drop('spark','cryo','confetti','blinder'),'link'),
-     button('停用四項',()=>{for(const k of ['spark','cryo','confetti','blinder'])P.set(k,'off')}));
+   const hits=['spark','cryo','confetti','blinder','fire'];
+   controls.append(button('接回自動',()=>P.drop(...hits),'link'),
+     button(P.supported('fire','off')?'停用五項':'停用四項',()=>{for(const k of hits)P.set(k,'off')}));
    right.append(grid,controls,picker('light','舞台燈色'));
    return right
  }
@@ -155,7 +157,9 @@ window.ShowConsole=(()=>{
      const b=button(name,()=>{cameraGroup=name;paintCenter()});
      press(b,name===cameraGroup);nav.append(b)
    }
-   panel.append(nav,grid('motion',groups.get(cameraGroup)||[],4));
+   const edit=button('編輯目前鏡頭',()=>window.ProCamera?.editCurrent?.(),'link');
+   edit.disabled=!window.ProCamera?.editCurrent;
+   nav.append(edit);panel.append(nav,grid('motion',groups.get(cameraGroup)||[],4));
    return panel
  }
  function zones(){
@@ -178,16 +182,18 @@ window.ShowConsole=(()=>{
  }
  function arenaTab(){
    const box=group('','ldHall'),nav=elt('div','ldNav');
-   const pages={score:'段落收放',shape:'光面與投影',levels:'場館分區'};
-   if(!P.supported('hall','house'))hallPage='shape';
+   const pages={score:'段落收放',shape:'光面與投影',levels:'場館分區',audience:'觀眾動作'};
+   if(hallPage!=='audience'&&!P.supported('hall','house'))hallPage='shape';
    for(const [k,name] of Object.entries(pages)){
      const b=button(name,()=>{hallPage=k;paintCenter()});
-     b.disabled=k!=='shape'&&!P.supported('hall','house');
+     b.disabled=k!=='shape'&&k!=='audience'&&!P.supported('hall','house');
      b.dataset.hallPage=k;press(b,k===hallPage);nav.append(b)
    }
-   const back=button('交還場館',()=>P.drop(...P.arenaKeys),'link');
+   const back=button('交還場館',()=>P.drop(...P.arenaKeys,'crowdAct'),'link');
    back.title='保留其他接管項目';nav.append(back);box.append(nav);
-   if(hallPage==='score'){
+   if(hallPage==='audience'){
+     box.append(grid('crowdAct',P.catalog.crowdAct,4))
+   }else if(hallPage==='score'){
      box.append(grid('hall',P.catalog.hall,4),elt('div','ldCaption','樂句重音 · 觸發一次'),grid('accent',P.catalog.accent,3));
    }else if(hallPage==='shape'){
      for(const [k,label] of [['fan','雷射光面'],['gobo','地面投影']]){
@@ -218,11 +224,16 @@ window.ShowConsole=(()=>{
      body.append(grid('ld',all.ld,4,true))
    }else if(tab==='movement'){
      body.append(elt('div','ldCaption','段落燈光'),grid('section',all.section,4),
-       elt('div','ldCaption','光束走向'),grid('sweep',all.sweep,4))
+       elt('div','ldCaption','光束走向'),grid('sweep',all.sweep,4),
+       elt('div','ldCaption',P.titles.heads),grid('heads',all.heads,2),
+       elt('div','ldCaption',P.titles.backFan),grid('backFan',all.backFan,2))
    }else if(tab==='laser'){
      body.append(grid('laser',all.laser,3,true));
+     const head=elt('div','ldCaption',P.titles.fire);
+     head.append(elt('small','','　'+stageBurstSeconds('fire').toFixed(1)+' s'));
+     body.append(head,grid('fire',all.fire,4));
      const row=elt('div','ldGrid');row.style.setProperty('--n',2);
-     for(const k of ['fog','dust'])row.append(picker(k,P.titles[k]));
+     for(const k of ['fog','dust','dropSeconds'])row.append(picker(k,P.titles[k]));
      body.append(row)
    }else if(tab==='banks'){center.append(zones());return}
    else if(tab==='motion'){center.append(cameraTab());return}
@@ -230,7 +241,16 @@ window.ShowConsole=(()=>{
      body.append(grid('wall',all.wall.slice(4),3,true),grid('wall',all.wall.slice(0,4),4));
      const row=elt('div','ldGrid');row.style.setProperty('--n',2);
      row.append(range('vjSpeed','動態速度',.25),range('vjEnergy','畫面能量'));body.append(row)
-   }else body.append(grid('typeStyle',all.typeStyle,4));
+   }else{
+     const row=grid('screenLyrics',all.screenLyrics,4);
+     const back=button('接回自動',()=>P.drop('screenLyrics'),'link');
+     back.disabled=!P.supported('screenLyrics','front');
+     row.append(back);
+     const timing=elt('div','ldGrid');timing.style.setProperty('--n',2);
+     timing.append(range('passIn',P.titles.passIn,0,1),range('passOut',P.titles.passOut,0,1));
+     body.append(elt('div','ldCaption',P.titles.screenLyrics),row,timing,
+       elt('div','ldCaption',P.titles.typeStyle),grid('typeStyle',all.typeStyle,4))
+   }
    center.append(body)
  }
  function jump(i){
@@ -270,6 +290,8 @@ window.ShowConsole=(()=>{
  }
  // Copy recipes, not a frozen frame. Triggering a moving head, camera or VJ
  // on a different bar re-samples it against the destination song clock.
+ const pvName=look=>look?.type==='side'&&look.insetY!=null?
+    (look.insetY>600?'sideWide':'sideStrong'):look?.type;
  function takeLook(){
    const cue=singerLighting.cue,look=frameLook,cam=window.ProCamera?.onAir?.();
    if(!look)return;
@@ -277,16 +299,31 @@ window.ShowConsole=(()=>{
    const ld=mode&&mode!=='strobeFreeze'?mode:'off';
    const laser=cue?.laser>0?(cue.deep?'laserBreak':({canopy:'flat',cathedral:'pyramid',prism:'prism'})[cue.scan.kind]):'off';
    const stored=look.shot?.cueEdit?.show;
-   clipboard={...stored,...P.memory(),ld,section:cue?.sec,palette:cue?.showPalette,
-      motion:cam?.motion,wall:LiveVJ.current(audio.currentTime),typeStyle:look.type};
+   const cameraTake=window.ProCamera?.capture?.(look.shot,audio.currentTime);
+   const motion=cameraTake?'captured':cam?.motion;
+   clipboard={...stored,...P.memory(),ld,palette:cue?.showPalette,
+      motion,cameraTake,wall:LiveVJ.current(audio.currentTime),typeStyle:pvName(look)};
+   delete clipboard.ldTrack;
+   // The audience pass and the rise belong to the formation. Pinning the
+   // sampled dimmers (or implicit "off" states) disables their next beat.
+   const formation=cue?.ld?.formation;
+   if(!formation)clipboard.section=cue?.choreo?.finale?'finale':cue?.sec;
+   if(!clipboard.screenLyrics){
+     if(look.shot?.rig?.arenaSweep&&look.shot.specialMove==='chorusRelease'&&look.route)clipboard.screenLyrics='chorusPass';
+     else if(look.shot?.rig?.concertLens==='lyricPass'&&look.route)clipboard.screenLyrics='lyricPass';
+     else if(look.route&&P.supported('screenLyrics',look.route))clipboard.screenLyrics=look.route
+   }
+   // A routed phrase can temporarily replace the foreground and wall. Copy
+   // the operator's source choices so recall won't pin that temporary frame.
+   if(clipboard.screenLyrics){clipboard.wall=look.wc;clipboard.typeStyle=look.fc}
    const arena=cue?.arena;
-   if(arena){
+   if(arena&&!formation){
      for(const key of P.arenaKeys){
        if(key!=='accent'&&key!=='wave'&&P.supported(key,arena[key]))clipboard[key]=arena[key]
      }
    }
    if(['iceLattice','emeraldBlades'].includes(ld)||clipboard.fan)delete clipboard.laser;
-   else clipboard.laser=laser;
+   else if(!formation)clipboard.laser=laser;
    $('ldPaste').disabled=false;
    $('ldPaste').title='套用 '+fmt(audio.currentTime)+' 的演出組合，單次特效需另按';
    notice('已複製目前組合，換鏡後按「套用組合」')
@@ -302,7 +339,7 @@ window.ShowConsole=(()=>{
    const cue=singerLighting.cue,cam=window.ProCamera?.onAir?.()||window.ProCamera?.current();
    const current=LiveVJ.current(t,cue,frameLook);
    const ld=by('ld',cue?.ld?.effect)||by('section',cue?.sec);
-   const pv=frameLook?.fc==='stage'&&current==='text'?'stage':frameLook?.type;
+   const pv=frameLook?.fc==='stage'&&current==='text'?'stage':pvName(frameLook);
    const status=[opts.place==='tour'?track.stageName:'',by('palette',cue?.showPalette),ld,by('hall',cue?.arena?.hall),by('fan',cue?.arena?.fan),current==='off'?'':by('wall',current)?.replace('VJ · ',''),cam?.label,
      tab==='typeStyle'&&by('typeStyle',pv)].filter(Boolean);
    print('ldMeter',status.join('　/　'));
@@ -320,14 +357,17 @@ window.ShowConsole=(()=>{
    $('ldPaste').disabled=!clipboard||!!session.play;
    $('ldStage').disabled=!!session.play;
    $('ldBody').disabled=!!session.play;
-   const stamp=[P.version,i,session.play?.index??!!session.play,quickTweaks.lessFx,sceneId,JSON.stringify(edit?.show),edit?.wall,edit?.light,edit?.typeStyle,cam?.motion].join('|');
+   // A captured multi-camera shot can contain hundreds of keys. They are
+   // immutable between edits, so only re-sample its desk state on replacement.
+   if(cueShow!==edit?.show){cueShow=edit?.show;liveStamp='';lastStamp=''}
+   const stamp=[P.version,i,session.play?.index??!!session.play,quickTweaks.lessFx,sceneId,edit?.wall,edit?.light,edit?.typeStyle,cam?.motion].join('|');
    if(liveStamp!==stamp){
      liveStamp=stamp;
      const changes=$('ldChanges');changes.replaceChildren();
      for(const [k,v] of Object.entries(raw)){
-       if(k.endsWith('Start'))continue;
+       if(k.endsWith('Start')||k==='ldSpan'||k==='ldTrack'||k==='cameraTake')continue;
        const title=P.titles[k]||'燈區 '+(1+Number(k.split('_').at(-1)));
-       const name=k==='solo'?String(1+Number(v.split('_').at(-1))):by(k,v)?.replace(/^VJ · /,'')??(typeof v==='number'?Math.round(v*100)+'%':'');
+       const name=k==='solo'?String(1+Number(v.split('_').at(-1))):v==='captured'?'擷取鏡頭':by(k,v)?.replace(/^VJ · /,'')??(typeof v==='number'?Math.round(v*100)+'%':'');
        const b=button(title+' · '+name+' ×',()=>P.drop(k),'ldChip');
        b.title='交還「'+title+'」';changes.append(b)
      }
@@ -336,8 +376,10 @@ window.ShowConsole=(()=>{
    const effective={...edit?.show,wall:edit?.wall,light:edit?.light,typeStyle:edit?.typeStyle,...active};
    if(lastStamp!==stamp){
      lastStamp=stamp;
+     const duration=mount.querySelector?.('[data-show-key="confetti"] small');
+     if(duration)duration.textContent=stageBurstSeconds('confetti',effective).toFixed(1)+' s';
      for(const slider of mount.querySelectorAll('[data-fader]')){
-       const k=slider.dataset.fader,v=effective[k]??1;
+       const k=slider.dataset.fader,v=effective[k]??(k==='passIn'?.26:k==='passOut'?.71:1);
        slider.value=Math.round(v*100);slider.nextSibling.textContent=slider.value+'%';
        slider.nextSibling.classList.toggle('held',raw[k]!=null)
        if(k.startsWith('zone_'))press(slider.previousSibling,raw.solo===k)
@@ -358,8 +400,9 @@ window.ShowConsole=(()=>{
    }
    for(const b of mount.querySelectorAll('[data-show-key]')){
      const k=b.dataset.showKey,v=b.dataset.value;
-     const actual=P.arenaKeys.includes(k)?cue?.arena?.[k]:k==='ld'?cue?.ld?.effect:k==='section'?cue?.sec:k==='palette'?cue?.showPalette:
+     const actual=P.arenaKeys.includes(k)?cue?.arena?.[k]:k==='ld'?cue?.ld?.effect:k==='section'?(cue?.choreo?.finale?'finale':cue?.sec):k==='crowdAct'?cue?.crowdAct:k==='palette'?cue?.showPalette:
        k==='wall'?current:k==='motion'?cam?.motion:k==='typeStyle'?pv:
+       k==='screenLyrics'?frameLook?.route:k==='fire'?cue?.sfx?.fire?.pattern:
        k==='laser'?(cue?.laser>0?(active.laser|| (cue.deep?'laserBreak':'laser')):'off'):
        k==='blinder'?(cue?.blinder>0?'on':'off'):cue?.sfx?.[k]?'on':null;
      b.classList.toggle('lit',actual===v)

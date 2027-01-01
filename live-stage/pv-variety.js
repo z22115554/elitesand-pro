@@ -6,7 +6,7 @@ const PVVariety=(()=>{
  // that will plan and paint them. Load after registering the word-wrap layouts.
  function extendLineChoices(options){
    const methods=options.inkStyle;
-   const more=typeChoices.filter(([id])=>['echo','pulse','orbit','mark','fly','solo'].includes(id));
+   const more=typeChoices.filter(([id])=>['sideWide','sideStrong','echo','pulse','orbit','mark','fly','solo'].includes(id));
    methods[1]=methods[1].concat(more.map(([id])=>id));
    methods[2]+='|'+more.map(([,title])=>title).join('|');
    for(const [name,ids] of Object.entries(parts)){
@@ -223,7 +223,7 @@ const PVVariety=(()=>{
 
  const flat=['side','gleam','tide','print','peel','slats'];
  // Two additional margins for flat type in wide shots.
- const widePlain='side@wide',strongPlain='side@strong';
+ const widePlain='sideWide',strongPlain='sideStrong';
  const wideEmphasis=['columnText',widePlain,'floor','halo','orbit',strongPlain,'mark'];
  // Compile independently of current playback and seek direction. The wall is
  // installed once per song by resolveShowWall; this only chooses its program.
@@ -258,6 +258,14 @@ const PVVariety=(()=>{
        if(hook)wall=screen&&frame==='vistas'?(last?'live':'text'):
          screen&&!last&&salt%3===0?'text':wallPick(['silk','silk','bars','tunnel']);
        if(!hook&&screen&&index&&salt%3===0)wall='live'
+     }
+     // Dense delivery needs one legible text plane. Open the wall on a
+     // measured wide peak, with the existing clearance check as final arbiter.
+     if(!less&&!s.key&&(!s.cueEdit||s.keepDesign)&&opts.typeStyle==='auto'&&opts.wall==='auto'){
+       if(s.focus==='flow'&&!(s.transition==='glyph'&&s.length))
+         return {type:pick('shot',i,['side','gleam','tide','print'],id=>id==='side'?1.6:1),light,wall:stage?'silk':'off'};
+       if(s.focus==='lyrics')return {type:'side',light,wall:stage?'silk':'off'};
+       if(s.focus==='room'&&screen)wall=salt%2?'live':'text'
      }
      const surface=opts.wall==='auto'?wall:opts.wall;
      const hasScreen=['live','text','feed'].includes(surface);

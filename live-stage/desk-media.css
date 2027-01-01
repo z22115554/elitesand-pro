@@ -1,6 +1,11 @@
 .dm-input{display:grid;gap:6px;min-width:0;width:100%;font-size:12px;grid-column:1/-1}
 .dm-input .dm-buttons,.dm-input .dm-row,.dm-input .dm-video{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
 .dm-input .dm-buttons>button{flex:1 0 auto}
+#wallMediaDialog .dm-buttons{gap:8px}
+#wallMediaDialog .dm-buttons>button{flex:none;min-height:32px;height:auto;padding-inline:10px}
+#wallMediaDialog .dm-buttons>button:last-child{margin-inline-start:auto;background:transparent;color:var(--dim);border-color:transparent}
+#wallMediaDialog .dm-buttons>button:last-child:hover:not(:disabled){color:var(--paper);border-color:var(--edge)}
+#wallMediaDialog .seg button{white-space:normal;overflow-wrap:anywhere}
 .dm-input .dm-row select,.dm-input .dm-row input[type=url]{flex:1 1 110px;min-width:0}
 .dm-input .dm-row small{flex:1 0 100%}
 .dm-input .dm-video small{margin-left:auto}

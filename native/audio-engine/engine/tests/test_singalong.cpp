@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "singalong.h"
+#include "backing_focus.h"
 #include "backing_clock.h"
 #include <algorithm>
 #include <cmath>
@@ -90,7 +91,29 @@ static int backingFollowsVoiceLatency() {
   return 0;
 }
 
+static int backingFocus() {
+  for (double fs : {44100., 48000., 96000.}) {
+    es::engine::BackingFocus focus;
+    focus.prepare(fs);
+    double bass = 0, mid = 0, dryBass = 0, dryMid = 0;
+    for (int i = 0; i < fs; ++i) {
+      const double phase = 2 * es::dsp::kPi * i / fs;
+      const float l = float(.25 * std::sin(phase * 100)), r = float(.25 * std::sin(phase * 2400));
+      float bed[2]{l, r};
+      focus.next(bed, i >= fs * .1 && i < fs * .6);
+      if (i < fs * .1 || i > fs * .82) CHECK(bed[0] == l && bed[1] == r);
+      if (i > fs * .2 && i < fs * .55) {
+        bass += bed[0]*bed[0]; mid += bed[1]*bed[1]; dryBass += l*l; dryMid += r*r;
+      }
+    }
+    CHECK(std::abs(10 * std::log10(bass / dryBass)) < .025);
+    CHECK(std::abs(10 * std::log10(mid / dryMid) + 2.5) < .02);
+  }
+  return 0;
+}
+
 int main() {
+  CHECK(backingFocus()==0);
   CHECK(backingFollowsVoiceLatency()==0);
   CHECK(backingClock()==0);
   auto mix = std::make_unique<SingAlong>();

@@ -138,7 +138,7 @@ const VALID_WALLS = new Set(['auto', 'off', 'text', 'live', 'feed', 'silk', 'tun
  'eclipseVortex', 'shutterGrid', 'monolithText', 'radialSunburst', 'kaleidoPrism', 'starfieldWarp']);
 const VALID_ATMO = new Set(['auto', 'off', 'mist', 'dust', 'rays', 'laser', 'laserBreak', 'confetti']);
 const VALID_LYRIC_TYPES = new Set([
-  'auto', 'side', 'solo', 'mark', 'pulse', 'orbit', 'echo', 'fly', 'mask', 'stage',
+  'auto', 'side', 'sideWide', 'sideStrong', 'solo', 'mark', 'pulse', 'orbit', 'echo', 'fly', 'mask', 'stage',
   'gleam', 'peel', 'slats', 'print', 'relay', 'tide', 'sub', 'floor', 'halo', 'columnText'
 ]);
 
@@ -324,6 +324,8 @@ function applyTimelinePatch(patch) {
   }
   const respectLocked = patch.respectLockedCues !== false;
   const caps = sourceCapabilitiesFor();
+  const finishEdit = typeof timelineMonitor === 'function' && timelineMonitor.beginPatch?.();
+  let scoreChanged = false;
 
   for (const op of patch.operations) {
     if (!op || !['cue', 'section'].includes(op.scope) || typeof op.targetId !== 'string' || !op.fields || typeof op.fields !== 'object') {
@@ -362,11 +364,14 @@ function applyTimelinePatch(patch) {
       continue;
     }
     const f = op.fields;
+    const edit = { ...shot.cueEdit };
     let changed = false;
 
     if (typeof f.cam === 'number' && Number.isInteger(f.cam) && f.cam >= 0 && f.cam < rigs.length) {
       shot.id = f.cam;
       if (typeof rigs[f.cam] !== 'undefined') shot.rig = copy(rigs[f.cam]);
+      edit.cam = f.cam;
+      if (edit.locked) edit.lockedRig = copy(shot.rig);
       changed = true;
     }
     if (typeof f.transition === 'string' && VALID_TRANSITIONS.has(f.transition)) {
@@ -377,29 +382,36 @@ function applyTimelinePatch(patch) {
       } else if (!shot.length) {
         shot.length = Math.min(f.transition === 'flash' ? 0.42 : opts.seconds, (shot.end - shot.start) * 0.4);
       }
+      edit.transition = f.transition;
+      if (shot.length) edit.seconds = shot.length;
+      else delete edit.seconds;
       changed = true;
     } else if (typeof f.transitionSec === 'number' && f.transitionSec >= 0 && f.transitionSec <= 10) {
       shot.length = Math.min(f.transitionSec, (shot.end - shot.start) * 0.45);
+      edit.transition = shot.length ? shot.transition : 'cut';
+      if (shot.length) edit.seconds = shot.length;
+      else delete edit.seconds;
       changed = true;
     }
     if (typeof f.lighting === 'string' && VALID_LIGHTS.has(f.lighting)) {
-      shot.cueEdit = { ...(shot.cueEdit || {}), light: f.lighting };
+      edit.light = f.lighting;
       changed = true;
     }
     if (typeof f.wall === 'string' && VALID_WALLS.has(f.wall)) {
-      shot.cueEdit = { ...(shot.cueEdit || {}), wall: f.wall };
+      edit.wall = f.wall;
       changed = true;
     }
     if (typeof f.lyricType === 'string' && VALID_LYRIC_TYPES.has(f.lyricType)) {
-      shot.cueEdit = { ...(shot.cueEdit || {}), typeStyle: f.lyricType };
+      edit.typeStyle = f.lyricType;
       changed = true;
     }
     if (typeof f.atmosphere === 'string' && VALID_ATMO.has(f.atmosphere)) {
-      shot.cueEdit = { ...(shot.cueEdit || {}), atmosphere: f.atmosphere };
+      edit.atmosphere = f.atmosphere;
       changed = true;
     }
     if (typeof f.split1x3 === 'boolean') {
       shot.split1x3 = f.split1x3 && !shot.key && !shot.emptyStage;
+      edit.split1x3 = shot.split1x3;
       if(shot.split1x3)shot.splitRigs=buildSplit1x3Rigs(shot.start,shot.end-shot.start,cueIdx);
       changed = true;
     }
@@ -408,24 +420,31 @@ function applyTimelinePatch(patch) {
       shot.emptyStage = true;
       shot.key = false;
       shot.split1x3 = false;
+      edit.emptyStage = true;
+      edit.split1x3 = false;
+      edit.key = 'off';
+      delete edit.keySrc;
       changed = true;
     }
     if (f.key && typeof f.key === 'object') {
       if (f.key.enabled === false) {
         shot.key = false;
+        edit.key = 'off';
+        delete edit.keySrc;
         changed = true;
       } else if (f.key.enabled === true && caps.allowDoubleExposure && typeof pairClear === 'function') {
         const src = typeof f.key.src === 'number' && rigs[f.key.src] ? f.key.src : (shot.src ?? 2);
         const cand = rigs[src];
         const mid = shot.start + (shot.end - shot.start) * 0.5;
-        if (cand && pairClear(snapshot(shot.rig, mid), snapshot(cand, mid))) {
+        if (cand && !shot.emptyStage && pairClear(snapshot(shot.rig, mid), snapshot(cand, mid))) {
           shot.key = true;
           shot.src = src;
           shot.keyRig = cand;
           shot.split1x3 = false;
-          if (typeof f.key.opacity === 'number') {
-            shot.cueEdit = { ...(shot.cueEdit || {}), opacity: clamp(f.key.opacity, 0, 100) };
-          }
+          edit.key = 'on';
+          edit.keySrc = src;
+          edit.split1x3 = false;
+          if (Number.isFinite(f.key.opacity)) edit.opacity = clamp(f.key.opacity, 0, 100);
           changed = true;
         } else {
           report.fallbackApplied = true;
@@ -434,7 +453,16 @@ function applyTimelinePatch(patch) {
       }
     }
     if (changed) {
+      // Keep the same effective timestamp as editFor() when several authored
+      // cues are grouped at a slower cut rate. Leave earlier anchors intact.
+      let anchor;
+      for (const t of cuesByTime.keys()) {
+        if (t >= shot.start - .001 && t < shot.end - .001 && (anchor == null || t > anchor)) anchor = t;
+      }
+      cuesByTime.set(anchor ?? shot.start, edit);
+      shot.cueEdit = edit;
       shot.overrideBy = 'mcp';
+      scoreChanged = true;
       report.appliedCount++;
     }
   }
@@ -445,7 +473,18 @@ function applyTimelinePatch(patch) {
     report.reason = 'partial_fallback';
   }
   lastMcpPatchReport = report;
-  if (typeof invalidate === 'function') invalidate();
+  if (scoreChanged) {
+    saveScore();
+    paintCues();
+    if ($('scoring')?.open) {
+      listCues();
+      chooseCue(selectedShot, false);
+    }
+  }
+  if (report.appliedCount) {
+    if (finishEdit) finishEdit();
+    if (typeof invalidate === 'function') invalidate();
+  }
   return report;
 }
 

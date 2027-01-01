@@ -92,11 +92,17 @@ function channel(port,password,closed,onEvent){
       }
     }catch{finish('OBS 協定不相容。')}
   });
-  function request(name,args={}){
+  function request(name,args={},poll=false){
     return new Promise((yes,no)=>{
       if(!active||ws.readyState!==1)return no(Error('請先連接 OBS。'));
       const requestId=String(++id);
-      const t=setTimeout(()=>finish('OBS 回應逾時，請重新連線。'),3500);
+      const t=setTimeout(()=>{
+        // Only the background scene poll may retry, once. Drop the old
+        // request ID so a delayed reply cannot win over the fresh one.
+        if(!poll||!name.startsWith('Get'))return finish('OBS 回應逾時，請重新連線。');
+        calls.delete(requestId);
+        request(name,args).then(yes,no);
+      },3500);
       calls.set(requestId,{yes,no,t,name});
       ws.send(JSON.stringify({op:6,d:{requestId,requestType:name,requestData:args}}));
     });
@@ -179,8 +185,8 @@ class ObsDesk{
       previous:onAir&&this.previous?.sceneName||'',canReturn:!!this.previous&&onAir,
       target:target?.sceneName||'',canEnter:!!this.client?.isOpen()&&!!target&&!onAir};
   }
-  async scan(c,scenes,signature){
-    const req=c.request,revision=this.revision;
+  async scan(c,scenes,signature,req=c.request){
+    const revision=this.revision;
     const {inputs}=await req('GetInputList');
     const spout=inputs.filter(i=>i.inputKind===kind||i.unversionedInputKind===kind);
     const owners=(await mapLimit(spout,async i=>{
@@ -206,15 +212,16 @@ class ObsDesk{
     if(c===this.client&&revision===this.revision)this.index=index;
     return index;
   }
-  async refresh(force=false){
+  async refresh(force=false,poll=false){
     const c=this.client;
     if(!c?.isOpen())throw Error('請先連接 OBS。');
     const collection=this.collection;
-    const {scenes,currentProgramSceneName,currentProgramSceneUuid}=await c.request('GetSceneList');
+    const req=poll?(name,args)=>c.request(name,args,true):c.request;
+    const {scenes,currentProgramSceneName,currentProgramSceneUuid}=await req('GetSceneList');
     const current=scenes.find(s=>currentProgramSceneUuid?s.sceneUuid===currentProgramSceneUuid:s.sceneName===currentProgramSceneName);
     if(!current)throw Error('OBS 目前沒有可用的播出場景。');
     const signature=JSON.stringify(scenes.map(s=>[s.sceneUuid,s.sceneName]));
-    const index=!force&&this.index?.signature===signature?this.index:await this.scan(c,scenes,signature);
+    const index=!force&&this.index?.signature===signature?this.index:await this.scan(c,scenes,signature,req);
     if(c!==this.client||collection!==this.collection)throw Error('OBS 連線或場景集合已變更，請重新選擇。');
     const candidates=scenes.filter(s=>dedicated(s)&&!this.attached.has(sceneID(s))&&index.matches.get(sceneID(s))?.enabled);
     const found=candidates.find(s=>same(this.stage,s))||candidates[0]||null;

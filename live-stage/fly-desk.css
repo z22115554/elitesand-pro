@@ -18,6 +18,9 @@
 #panel #keys .keySlot{min-width:0}
 #panel .controlTitle h2{white-space:nowrap}
 #panel #keys .controlTitle{flex-wrap:nowrap}
+#panel #keys #ftb{position:relative;margin-left:10px;flex:none}
+#panel #keys #ftb:not([aria-pressed=true]){border-color:var(--pg);color:var(--pg)}
+#panel #keys #ftb:before{content:"";position:absolute;left:-9px;top:2px;bottom:2px;border-left:1px solid var(--edge);pointer-events:none}
 #memHeader{display:flex;gap:6px;align-items:center}
 #memHeader b{font-weight:550;font-size:13px;white-space:nowrap;margin-right:auto}
 #memPads{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
@@ -50,6 +53,7 @@
 #panel #keys .kAir.live{font-weight:600}
 #panel #keys .kAir:disabled{opacity:1}
 #panel .shortcuts{gap:4px}
+#panel .shortcuts #autoBack{margin-left:7px}
 #panel .shortcuts button{padding:3px 5px}
 #panel .controlTitle select{min-width:0}
 @media(min-width:1600px) and (min-height:940px){

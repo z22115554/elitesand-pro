@@ -8,7 +8,9 @@
  const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<4&&Math.abs(p.y)<4;
  const unit=x=>Number.isFinite(x)&&x>=0&&x<=1;
  const input=()=>window.PerformerSource?.getState?.();
+ const external=()=>window.PerformerSource?.prefersExternalSpout;
  function space(s=input()){
+   if(external())return null;
    if(s?.mode!=='spout'||!s.ready||!s.smooth?.valid||!(s.srcW>0&&s.srcH>0))return null;
    const {footU,footV,faceU,topV}=s.smooth;
    const h=2.01/Math.max(.16,footV-topV), w=h*s.srcW/s.srcH;
@@ -202,6 +204,7 @@
    }catch{ /* Keep the original composition if a source is changing. */ }
  }
  async function connect(port,prompt=true){
+   if(external())return;
    const state=await client.connect(port,prompt);
    if(state.authorized){
      write('port',state.port);
@@ -220,5 +223,5 @@
  window.StagePoints={get,save,clear,connect,disconnect,listen,space,focus,capture,estimate,prime,fromUV,toUV,mapApi,matches,
    subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}};
  // A song reload may reattach to an already active host subscription only.
- try{if(window.StageGpu?.eyeResume&&sessionStorage.getItem(prefix+'resume')==='1')connect(8001,false)}catch{}
+ try{if(!external()&&window.StageGpu?.eyeResume&&sessionStorage.getItem(prefix+'resume')==='1')connect(8001,false)}catch{}
 })();

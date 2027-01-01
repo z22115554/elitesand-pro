@@ -15,7 +15,16 @@
 [data-mode=pro] #library{flex:1;min-width:96px}
 .strip select{margin-left:auto;min-height:24px;padding:0 3px;background:transparent;border:none;color:var(--dim);font-size:12px}
 .strip option{background:var(--box)}
-.strip .stripBtn{margin-left:6px;min-height:22px;padding:1px 7px;font-size:11px;border:1px solid var(--edge);background:var(--raised);color:var(--dim);border-radius:3px}
+.strip .stripBtn{margin-left:4px;min-height:27px;padding:1px 7px;font-size:11px;border:1px solid var(--edge);background:var(--raised);color:var(--dim);border-radius:3px}
+@media(min-width:981px){
+ #deck .strip .stripBtn{flex:none}
+ #deck .strip :is(#pgName,#pvName,#cueName){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #deck .strip #cueName{flex-shrink:4}
+}
+@media(min-width:981px) and (max-width:1440px){
+ #deck .strip{gap:5px;padding-inline:7px}
+ #deck .strip .stripBtn{margin-left:0;padding-inline:5px}
+}
 .strip .stripBtn:hover{color:var(--paper);border-color:#87713c}
 .strip .stripBtn[aria-pressed=true]{color:var(--pv);border-color:var(--pv);background:#16261a}
 #settings .quick{display:grid;grid-template-columns:1fr 1fr;gap:7px}
@@ -24,7 +33,7 @@
 #settings .heading{gap:6px}
 #perf{min-width:104px;text-align:right}
 #tieGroup button.live{box-shadow:inset 0 -2px var(--pg)}
-#operations #sub0,#operations #sub1,#operations #sub2,#operations #sub3{max-width:135px}
+#operations #workFloat :is(#sub0,#sub1,#sub2,#sub3){width:calc(50% - 4px);min-width:135px;max-width:100%;padding-right:6px;text-overflow:ellipsis}
 #operations b{color:var(--dim);font:13px Mono}
 #cueStrip .seg button{flex:auto}
 #operations input[type=range]{vertical-align:middle}
@@ -45,11 +54,13 @@
 #operations input[type=number]{width:78px}
 #operations #recordTab.hot{color:white}
 /* Floating control panel: anchors over lower-left so PVW, PGM, CAM 1-6, and KEY 1-4 stay uncovered & clickable */
-.workFloat{position:fixed;left:22px;bottom:14px;width:min(700px,54vw);max-height:calc(100dvh - 110px);overflow:auto;z-index:24;background:rgba(21,21,19,.97);border:1px solid #6b5424;border-radius:4px;box-shadow:0 14px 40px rgba(0,0,0,.74);backdrop-filter:blur(6px)}
-.workFloatHead{display:flex;align-items:center;gap:10px;padding:7px 12px;background:#1c1b16;border-bottom:1px solid var(--edge);cursor:move;user-select:none}
-.workFloatHead b{color:var(--a);font-size:13px;letter-spacing:.04em}
-.workFloatHead small{margin-right:auto;color:var(--dim);font-size:11px}
-.workFloatHead button{min-height:24px;padding:2px 9px;font-size:12px}
+.workFloat{position:fixed;right:10px;bottom:10px;width:min(700px,var(--work-width,calc(100vw - 20px)));max-height:calc(100dvh - 110px);overflow:auto;scrollbar-width:thin;z-index:24;background:rgba(21,21,19,.97);border:1px solid #6b5424;border-radius:4px;box-shadow:0 14px 40px rgba(0,0,0,.74);backdrop-filter:blur(6px)}
+.workFloatHead{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;padding:7px 12px;background:#1c1b16;border-bottom:1px solid var(--edge);cursor:move;user-select:none}
+#workFloat .workRow>div{gap:6px;padding:5px 7px}
+#workFloat .workRow select{max-width:100%}
+.workFloatHead b{color:var(--a);font-size:13px;letter-spacing:.04em;flex:none}
+.workFloatHead small{margin-right:auto;color:var(--dim);font-size:11px;min-width:0}
+.workFloatHead button{flex:none;min-height:26px;padding:2px 9px;font-size:12px}
 .workFloat .workRow{border-top:0;padding:8px 4px}
 
 /* Direct KEY 1-4 Bus Strip with unmistakable PVW (green) vs ON AIR (red) tally */

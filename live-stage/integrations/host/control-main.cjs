@@ -38,10 +38,11 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(!status?.framesSent||status.stopped)throw Error('舞台輸出狀態已變更，未切換 OBS 場景。請先在 OBS 預覽確認。');
  };
  const fullBody=require('./full-body.cjs');
- const samples=fullBody.sampler();
+ let samples=fullBody.sampler(),vtsInput=true,inputRevision=0;
  // The last size VTS sent, and since when. A resize is over once it holds still.
  let input={size:'',at:0,since:0};
  obs.sampleFrame=item=>{
+   if(!vtsInput)return;
    const size=item.width+'x'+item.height,now=Date.now();
    input={size,at:now,since:size===input.size&&now-input.at<700?input.since:now};
    samples.receive?.(item);
@@ -98,19 +99,23 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    ready:'角色已入鏡',retry:'全身取景未完成，請確認模型後重試。',off:'已停用自動全身取景'
  };
  function framing(){
-   if(!consent)return {phase:'off',status:framingText.off,canRetry:false};
+   if(!vtsInput||!consent)return {phase:'off',status:framingText.off,canRetry:false};
    const available=role.enabled&&role.authorized&&role.live()&&!role.view.manual;
    const phase=!role.enabled||role.view.manual||!auto&&framingPhase==='idle'?'off':framingPhase;
    const status=role.view.manual?'已使用手動校準':phase==='idle'&&role.live()&&!role.authorized?'等待 VTS 授權':framingText[phase];
    return {phase,status,canRetry:!!(available&&!active&&!closing&&phase!=='adjusting'&&phase!=='checking')};
  }
  function setPhase(phase){framingPhase=phase;report('framing',{phase})}
+ function checkVts(revision){
+   if(!vtsInput||revision!==inputRevision)throw Error('已停止全身取景。');
+ }
  async function prepare(choice,refit=false){
-   if(!consent||needsRecovery)throw Error('請先確認本次 VTS 調整。');
+   if(!vtsInput||!consent||needsRecovery)throw Error('請先確認本次 VTS 調整。');
+   const revision=inputRevision;
    const fitEnabled=role.enabled&&!role.view.manual;
    if(!role.authorized||!role.live())throw Error('請先授權 VTS 角色穩定，並確認角色畫面。');
    if(fitEnabled)attempted=true;
-   const cancelled=()=>closing||desk.isDestroyed()||role.closed||!role.enabled||role.view.manual;
+   const cancelled=()=>revision!==inputRevision||closing||desk.isDestroyed()||role.closed||!role.enabled||role.view.manual;
    // A manual maximize can leave the source too small to measure. For
    // an existing preset, reapply its dimensions before sampling the pose.
    // First-time auto-fit still measures before switching to portrait.
@@ -123,12 +128,14 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
        applying=false;
      }
      if(fitEnabled)await fullBody.fit({guard,sample:samples.sample,cancelled,status:setPhase,refit});
+     checkVts(revision);
      if(closing)throw Error('導播台關閉中。');
      if(choice&&!reapply)await resize(choice);
      if(fitEnabled){
        if(cancelled())throw Error('已停止全身取景。');
        // Validate the final sender, including any change in aspect ratio.
        if(!fullBody.clear(await samples.sample()))throw Error('取景後角色仍接近邊界，請確認模型後重試。');
+       checkVts(revision);
        role.release();role.revision++;
        setPhase('ready');
      }
@@ -147,7 +154,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    }
  }
  const view=(e,mode,w,h,safe,manual,planted)=>{
-   if(!consent||needsRecovery||closing||!trusted(e)||![w,h].every(n=>Number.isInteger(n)&&n>=0&&n<=16384))return;
+   if(!vtsInput||!consent||needsRecovery||closing||!trusted(e)||![w,h].every(n=>Number.isInteger(n)&&n>=0&&n<=16384))return;
    if(role.view.mode!==mode||role.view.manual!==manual)
      report('role',{mode,width:w,height:h,safe,manual,planted});
    role.receive({mode,size:w+'x'+h,safe,manual,planted});
@@ -164,13 +171,13 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  // streamer's own scene. Every change happens while Stage is on air with no
  // performer in it, and OBS moves only before or after, never during.
  let wipe=false,away='off',awayToken=0,awayReady=null,parked=null,rescan=false,scanning=false;
- function stage(mode){
+ async function stage(mode){
    away=mode;
    const token=++awayToken;
    awayReady?.(false);awayReady=null;
-   if(desk.isDestroyed()||desk.webContents.isDestroyed())return Promise.reject(Error('導播台關閉中。'));
+   if(desk.isDestroyed()||desk.webContents.isDestroyed())throw Error('導播台關閉中。');
    desk.webContents.send('stage-away',mode,token);
-   if(mode==='parked')return Promise.resolve();
+   if(mode==='parked')return;
    return new Promise((resolve,reject)=>{
      const timer=setTimeout(()=>awayReady?.(false),5000);
      awayReady=(ok,id=token)=>{
@@ -188,7 +195,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  async function steady(limit=4500){
    await delay(350);
    const end=Date.now()+limit;
-   while(Date.now()<end){
+   while(vtsInput&&Date.now()<end){
      const now=Date.now();
      if(now-input.at<600&&now-input.since>=450)return;
      await delay(60);
@@ -198,7 +205,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const end=Date.now()+limit;
    // Stability cannot settle in these phases. The show goes on without it.
    const stuck=new Set(['face','model','framing','offline','denied','conflict','unsupported']);
-   for(let good=0;good<5&&Date.now()<end&&!closing;){
+   for(let good=0;vtsInput&&good<5&&Date.now()<end&&!closing;){
      const v=role.view;
      // A half-body framing is never "safe", and needs no more than a live picture.
      good=v.mode!=='off'&&Date.now()-v.at<1000&&(!role.wanted()||role.blocked||v.manual||v.planted||stuck.has(role.phase))?good+1:0;
@@ -242,9 +249,9 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    return true;
  }
  async function goHome(){
-   // Nothing in VTS is ours yet, so a plain scene change has nothing to hide.
-   const plain=!consent||!guard.pending()&&!role.enabled;
    await obs.refresh(true);
+   // Nothing in VTS is ours yet, so a plain scene change has nothing to hide.
+   const plain=!vtsInput||!consent||!guard.pending()&&!role.enabled;
    if(!obs.state().canReturn)throw Error('沒有可返回的原場景，請確認 OBS 目前正在播出舞台。');
    if(plain){
      // A lost output has no picture left to close. Getting out comes first.
@@ -261,43 +268,50 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    try{
      role.pause(true);
      await role.quiet();
-     if(parked.moved){
+     if(vtsInput&&parked.moved){
        parked.pose=await guard.withModel(async pose=>({...pose})).catch(()=>null);
        // Outside this process, so the live output never waits for Windows.
        if(quality.owned())await adjust(app,'original');
        await resize('original');
        setPhase('idle');
      }
-     await steady();
+     if(vtsInput)await steady();
      await stage('cover');
      landed=await leave();
    }catch(error){
      await enterPerformer().catch(()=>{});
      throw error;
    }
-   if(!obs.onAir&&landed)stage('parked');
+   if(!obs.onAir&&landed)stage('parked').catch(()=>{});
  }
  // Put Stage's own framing back behind an empty stage, then bring the performer on.
  async function enterPerformer(){
    const plan=parked;
    let problem;
    try{
-     if(plan?.moved){
-       const pose=()=>plan.pose&&guard.withModel((_,move)=>move(plan.pose,()=>{}));
+     if(vtsInput&&plan?.moved){
+       const revision=inputRevision,check=()=>checkVts(revision);
+       const pose=()=>plan.pose&&guard.withModel((_,move)=>{check();return move(plan.pose,check)});
        // Pose first. An avatar kept to one side of a wide window is outside a
        // portrait one, and the resize gives up when it finds nobody there.
        await guard.capture();
+       check();
        await pose();
        if(plan.preset!=='original'){
          await delay(255);
+         check();
          await resize(plan.preset);
+         check();
          if(plan.wide&&plan.preset.endsWith('-fit'))await resize(plan.preset,true);
+         check();
          await pose();
        }
        await steady();
-       const cancelled=()=>closing||desk.isDestroyed();
+       check();
+       const cancelled=()=>revision!==inputRevision||closing||desk.isDestroyed();
        if(role.enabled&&!role.view.manual&&(!plan.pose||!fullBody.clear(await samples.sample())))
          await fullBody.fit({guard,sample:samples.sample,cancelled,status:setPhase,refit:true});
+       check();
        setPhase('ready');
      }
    }catch(error){
@@ -325,7 +339,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    // With OBS disconnected the streamer changes scenes there and only needs the performer back.
    if(obs.client?.isOpen()){
      try{if(!await arrive()){await stage('cover');await obs.switchScene(false);await obs.settle()}}
-     catch(error){stage('parked');throw error}
+     catch(error){stage('parked').catch(()=>{});throw error}
      // The stage opens while VTS changes. No performer is in it either way.
      stage('empty').catch(()=>{});
    }else await stage('empty');
@@ -354,7 +368,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  // This channel belongs only to the desk's top-level document. The OBS
  // output and detached monitors are never allowed to consume VTS events.
  ipcMain.handle('stage-eye',(e,action,type,data)=>{
-   if(!trusted(e)||closing||role.closed)return action==='request'?{ok:false,code:'closed'}:false;
+   if(!vtsInput||!trusted(e)||closing||role.closed)return action==='request'?{ok:false,code:'closed'}:false;
    const wc=desk.webContents,frame=e.senderFrame;
    const send=message=>{
     if(!desk.isDestroyed()&&!wc.isDestroyed()&&trusted({sender:wc,senderFrame:frame}))
@@ -390,7 +404,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const status=output();
    const clockRate=status?.clockRate||0;
    const canDiscard=needsRecovery&&checkRecoveryStale();
-   const result={away,consent:{vts:consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.stopped,parked:!!parked,
+   const result={away,consent:{vts:vtsInput&&consent},framing:framing(),stability:role.state(),resizing:widening||!!active,obs:{...obs.state(),outputRequested:outputRequested(),output:!!status?.framesSent&&!status.stopped,parked:!!parked,
      clockRate,receiving:clockRate!==0,captureWindow:!!captureOpen()},vts:{inputIssue:inputIssue(),preset,preferredPreset,auto,canRestore:canRestore()||canDiscard,canDiscard}};
    if(outputGone()){result.obs.output=false;result.obs.outputIssue=goneHint}
    else if(status?.stopped)result.obs.outputIssue='舞台畫面送不進 Spout2。請在不影響直播時重開導播台，或改用下方的「開啟純舞台視窗」。';
@@ -409,7 +423,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    try{quality.savePreset?.(value);preferredPreset=value}catch{throw Error('無法儲存角色畫質偏好。')}
  }
  async function resize(choice,widen=false,reapply=false){
-   if(choice!=='original'&&(!consent||needsRecovery))throw Error('請先確認本次 VTS 調整。');
+   if(choice!=='original'&&(!vtsInput||!consent||needsRecovery))throw Error('請先確認本次 VTS 調整。');
    if(!quality.presets.includes(choice)&&choice!=='original')throw Error('無效的角色畫質。');
    report('resize',{preset:choice,auto});
    if(choice!=='original'||canRestore()){
@@ -417,7 +431,11 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
        if(choice==='original'&&guard.pending()){
          await guard.restore();
        }else{
-         if(choice!=='original')await guard.capture();
+         if(choice!=='original'){
+           const revision=inputRevision;
+           await guard.capture();
+           checkVts(revision);
+         }
          try{await adjust(app,choice,widen)}
          catch(error){
            if(guard.pending()&&!(reapply&&quality.owned()))await guard.restore();
@@ -441,6 +459,9 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(poll)await poll;
    if(closing||desk.isDestroyed())throw Error('導播台關閉中。');
    if(key==='enter'&&outputRequested())checkOutputWindow();
+   // Explicit recovery is still available for a VTS placement we already own.
+   if(!vtsInput&&['allowVtsChanges','preferredQuality','quality','fitFullBody','auto','stability','naturalChat','retryStability'].includes(key))
+     throw Error('請先確認本次 VTS 調整。');
    if(key==='allowVtsChanges'){
      if(needsRecovery)throw Error('已有還原紀錄，請先按「還原上次設定」。');
      if(!consent){
@@ -530,7 +551,11 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    if(!trusted(e))throw Error('Invalid desk');
    if(key==='state'){
      if(!active&&!poll&&obs.client?.isOpen()&&Date.now()-obs.last>1500){
-       poll=obs.refresh().catch(e=>{report('obs-error',{reason:reason(e)});obs.status=e.message;obs.clear()}).finally(()=>{poll=null});
+       const client=obs.client;
+       poll=obs.refresh(false,true).catch(e=>{
+         if(client!==obs.client)return;
+         report('obs-error',{reason:reason(e)});obs.status=e.message;obs.clear()
+       }).finally(()=>{poll=null});
      }
      if(poll)await poll;
      return state();
@@ -566,9 +591,20 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  // A gesture may need more room than the initial pose. Widen once,
  // never zoom the model or keep resizing the window on every movement.
  let edgeHits=0,latched=false;
+ // The VTS grant belongs to this desk. Suspend it without changing the user's
+ // stored preferences or reusing a silhouette across different senders.
+ obs.setVtsInput=on=>{
+   if(vtsInput===on)return;
+   vtsInput=on;inputRevision++;edgeHits=0;
+   samples=fullBody.sampler();input={size:'',at:0,since:0};
+   if(!on){
+     role.eyes?.close();
+     role.receive({mode:'off'});
+   }
+ };
  obs.watchEdges=({height,width,edge})=>{
    const fit=preset===height+'-fit';
-   if(!consent||active||parked||!fit||closing||width*2>=height){edgeHits=0;return}
+   if(!vtsInput||!consent||active||parked||!fit||closing||width*2>=height){edgeHits=0;return}
    if(!edge){edgeHits=0;return}
    if(latched||++edgeHits<2||!canRestore()||!quality.owned())return;
    latched=true;

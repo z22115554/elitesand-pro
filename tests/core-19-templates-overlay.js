@@ -402,11 +402,11 @@ test('觀眾演出：只有桌面面板能改設定／試播，OBS 只收轉播�
   const display = fs.readFileSync(path.join(__dirname, '../public/display.html'), 'utf8');
   ok(display.includes('/js/overlay-show.js') && display.includes('/css/overlay-show.css'));
   const panel = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  ok(/id="overlay-show-card"[^>]*data-new-feature="overlay-show"/.test(panel));
-  ok(/id="overlay-show-title"[^>]*>[^\n]{0,120}data-new-badge-slot/.test(panel), '卡片的 NEW 要放在標題旁，不是卡片最底下');
+  ok(panel.includes('id="overlay-show-card"'));
+  ok(/id="overlay-show-title"[^>]*>[^\n]{0,120}data-new-badge-slot/.test(panel), '標題旁保留 badge 插槽');
   const badges = fs.readFileSync(path.join(__dirname, '../public/js/new-badges.js'), 'utf8');
   ok(badges.includes("'overlay-show':") && badges.includes("'overlay-show-nav':"));
-  ok(/data-nav="overlay-show"[^>]*data-new-feature="alert-show-nav"/.test(panel), '入口導覽項目也要標 NEW，不然沒點進去看不到');
+  ok(/data-nav="overlay-show"[^>]*data-new-feature="alert-show-nav"/.test(panel), '總入口導覽項目標 NEW（不於頁內重複掛子項圓點）');
   ok(panel.includes('id="overlay-show-raid-anchor"') && panel.includes('id="overlay-show-postcard-anchor"'), '揪團與明信片位置各自設定');
   ok(badges.includes("addEventListener('change', seenNow)") && badges.includes(".closest('label')?.control"), '改了設定或用了 label 對應的選單，NEW 也要消失');
 });

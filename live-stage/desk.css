@@ -9,7 +9,8 @@ button{white-space:nowrap}button:hover:not(:disabled),select:hover{border-color:
 button:disabled,select:disabled,input:disabled{cursor:default;opacity:.43}
 button:active{transform:translateY(1px)}:focus-visible{outline:2px solid var(--a);outline-offset:2px}
 button[aria-pressed=true]{color:var(--a);border-color:#79632e;background:#322b19}
-button.primary,button.primary:hover:not(:disabled),.seg button[aria-pressed=true]{background:var(--a);color:#151309;border-color:var(--a);font-weight:700}
+button.primary,button.primary:hover:not(:disabled){background:var(--a);color:#151309;border-color:var(--a);font-weight:700}
+.seg button[aria-pressed=true],.seg button[aria-pressed=true]:hover{background:var(--accent-soft,#322b19);color:var(--a);border-color:var(--a);font-weight:700}
 button.primary:hover{filter:brightness(1.1)}
 svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;vertical-align:middle}
 h2{font-size:16px;font-weight:600;margin:0;white-space:nowrap}
@@ -104,6 +105,8 @@ dialog{width:min(460px,96vw);padding:0 20px 19px;color:inherit;border-color:var(
 dialog::backdrop{background:#050503d9}dialog p{font-size:14px;line-height:1.8}
 dialog .heading{gap:11px}dialog .heading h2{margin-right:auto}
 #editor{width:min(1120px,96vw)}.editorGrid{display:grid;grid-template-columns:minmax(0,1fr) 303px;gap:22px}
+#sliders .slider[hidden]{display:none}
+#editor .editControls .two label{min-width:0}
 #viewer{cursor:grab;touch-action:none;max-height:54vh}#editor .picture:after{display:none}
 #editor .controlTitle{margin:14px 0}#edTime{margin-right:auto}
 .editControls select,.editControls input:not([type=range]){display:block;margin-top:5px;color:var(--paper)}
@@ -132,3 +135,6 @@ dialog .heading{gap:11px}dialog .heading h2{margin-right:auto}
 #bar::-webkit-slider-runnable-track{background:transparent}
 #bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;height:1px;width:50px}
 #bar{appearance:none;-webkit-appearance:none}
+/* 浮動合成面板：至少 540px 寬讓「濃度 33%」不折行，並給足高度讓 M/E 2 與定格送 PVW 完整可見且避開左下 PGM/PVW */
+#operations #workFloat.workFloat{width:min(560px,max(540px,var(--work-width,540px)),calc(100vw - 20px));max-height:min(440px,calc(100dvh - 110px)) !important;overflow-y:auto}
+#operations #workFloat .workRow>div{gap:5px;padding:4px 8px}

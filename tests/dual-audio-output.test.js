@@ -634,6 +634,84 @@ test('重新選裝置要先在設定頁顯示雙路卡片，再捲動並聚焦�
   assert.equal(steps.at(-1), 'focus', '已切到其他頁面時不再捲動');
 });
 
+test('觀眾伴奏避讓只接串流端。切歌、裝置重接與校正會還原，無法排程時維持直通', () => {
+  const wiring = sliceBetween(source, '  function ensureDualAudioRouting()', '  function dualSinkKey(');
+  const expose = sliceBetween(source, '  AppShared.setAudienceVocalFocus =', '  AppShared.setDualAudioHeadphoneVolume');
+  function fixture(failure) {
+    const node = () => ({
+      links: [], connect(dest) { this.links.push(dest); }, disconnect(dest) { this.links = this.links.filter(n => dest && n !== dest); },
+    });
+    const scheduled = [];
+    const eq = { ...node(), frequency: {}, Q: {}, gain: {
+      cancelScheduledValues() { scheduled.length = 0; },
+      setValueAtTime(db, time) { scheduled.push([db, time]); },
+      linearRampToValueAtTime(db, time) {
+        if (failure === 'ramp') throw Error('automation unavailable');
+        scheduled.push([db, time]);
+      },
+    } };
+    const env = {
+      window: new EventTarget(), AppShared: {}, Audio: EventTarget,
+      desktopRouting: failure !== 'web', stInitChain() {}, applyDualSyncOffset() {},
+      dualStreamDelay: null, dualSyncOffsetMs: 0, dualStreamVolume: 0.8, dualHeadphoneVolume: 0.4,
+      dualAudioModeEnabled: true, dualAudioActive: true, dualRoutingWired: true,
+      dualSinkAppliedKey: 'ready', isPlaying: true, isSeeking: false, stActive: () => true,
+      isDualAudioClickTestRunning: () => false, outputFault: null, routeFailure: null,
+      stCtx: { currentTime: 10, state: 'running', destination: {},
+        createDelay: () => ({ ...node(), delayTime: {} }), createGain: () => ({ ...node(), gain: {} }),
+        createMediaStreamDestination: node,
+        createBiquadFilter() { if (failure === 'create') throw Error('unavailable'); return eq; },
+      },
+    };
+    vm.runInNewContext(wiring + expose, env);
+    env.ensureDualAudioRouting();
+    return { env, eq, scheduled, focus: env.AppShared.setAudienceVocalFocus };
+  }
+
+  const { env, eq, scheduled, focus } = fixture();
+  assert.deepEqual(env.dualStreamGain.links, [eq]);
+  assert.deepEqual(eq.links, [env.dualStreamMediaDest]);
+  assert.deepEqual(env.dualHeadphoneGain.links, [env.stCtx.destination]);
+  assert.deepEqual([eq.type, eq.frequency.value, eq.Q.value, eq.gain.value], ['peaking', 2400, 0.9, 0]);
+  focus(false);
+  assert.equal(scheduled.length, 0);
+  focus(true);
+  assert.deepEqual(scheduled.slice(0, 3), [[0, 10], [-2.5, 10.035], [-2.5, 10.65]]);
+  assert.ok(Math.abs(scheduled[3][1] - 10.83) < 1e-6 && scheduled[3][0] === 0);
+  for (const reset of [
+    () => env.window.dispatchEvent(new Event('track:loaded')),
+    () => env.dualStreamAudioEl.dispatchEvent(new Event('pause')),
+    () => { env.isDualAudioClickTestRunning = () => true; focus(true); },
+  ]) {
+    focus(true);
+    reset();
+    assert.deepEqual(scheduled, [[0, 10]]);
+  }
+  env.isDualAudioClickTestRunning = () => false;
+  for (const field of ['dualAudioModeEnabled', 'dualAudioActive', 'dualRoutingWired', 'isPlaying', 'dualSinkAppliedKey']) {
+    env[field] = false;
+    focus(true);
+    assert.deepEqual(scheduled, [[0, 10]]);
+    env[field] = true;
+  }
+  assert.deepEqual([env.dualStreamGain.gain.value, env.dualHeadphoneGain.gain.value], [0.8, 0.4]);
+  focus(true);
+  env.stCtx.currentTime = 10.2;
+  focus(false);
+  const released = scheduled.slice();
+  env.stCtx.currentTime = 10.3;
+  focus(false);
+  assert.ok(Math.abs(released.at(-1)[1] - 10.38) < 1e-6);
+  assert.deepEqual(scheduled, released, '連續停唱通知不拖長釋放');
+  for (const failure of ['create', 'ramp', 'web']) {
+    const f = fixture(failure);
+    f.focus(true);
+    f.focus(true);
+    assert.deepEqual(f.env.dualStreamGain.links, [f.env.dualStreamMediaDest]);
+    assert.deepEqual(f.eq.links, []);
+  }
+});
+
 test('修音對齊只延後觀眾那一路：耳機不變、滑桿與存檔不變、校正兩路時暫停', () => {
   const body = sliceBetween(source, '  // 送給觀眾的歌聲因修音而變晚時', '  // 對外入口（UI 接線在 public/js/nav.js');
   const wiring = sliceBetween(source, '  function ensureDualAudioRouting()', '  function dualSinkKey(');

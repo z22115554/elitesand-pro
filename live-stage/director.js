@@ -16,8 +16,14 @@ const names=['全身主機','半身側移','眼神特寫','舞台全景','升降
 const channels=[0,1,2,3,4,5];
 const transitions={mix:'MIX',flash:'FLASH',wipe:'WIPE',dip:'DIP',dve:'DVE'};
 const switchTimes=[.15,.45,.5,.8,1.2,1.5,1.6,2.4,4,6,8];
-const bounds=[[.14,8],[.22,2.18],[-56,56],[-15,40],[1.98,14],[-.64,.64],[-10,10]];
-const limitAxis=(x,i)=>clamp(x,...bounds[i]);
+const bounds=[[.14,8],[.22,2.18],[-56,56],[-15,40],[1.98,14],[-.64,.64],[-10,10],
+ // Independent stage target (metres). Original seven-axis CAMs stay unchanged.
+ [-14,14],[-1,12],[-14,10]];
+// The long concert moves travel beyond the original editor stops.
+// High spectator rails also aim above the ordinary portrait range. Eye
+// dollies finish inside the usual 1.98 m stop at a constant focal length.
+const longBounds=[[.1,16],[.1,6],[-56,56],[-30,60],[.25,22],[-1,1],[-15,15],...bounds.slice(7)];
+const limitAxis=(x,i,long)=>clamp(x,...(long===true?longBounds:bounds)[i]);
 function shotTemplate(i,choice=presets[i]){
  let points=compositions[choice]?.knots;
  if(routes[choice]){
@@ -76,10 +82,12 @@ let view=params.get('mode')==='pro'?'pro':'basic',dirty=true,thumbTime=-100,init
 function invalidate(){dirty=true;thumbTime=-100}
 function interp(rig,u){
  const keys=rig.keys,k=clamp(u,0,1)*1000;
- if(rig.dolly)return railFrame(keys[0].v,keys.at(-1).v,k*.001,null,rig.eyes);
+ if(rig.dolly&&keys.length===2&&!rig.aimMode&&!keys[0].handles)return railFrame(keys[0].v,keys.at(-1).v,k*.001,null,rig.eyes);
  const i=keys.findLastIndex(frame=>frame.at<=k);
  if(i<0)return keys[0].v.slice();
  if(i>=keys.length-1)return keys[i].v.slice();
+ if(keys[i+1].cut&&globalThis.SoloCamera?.pulseCount(rig.soloLens))return keys[i].v.slice();
+ if(rig.concertLens==='hiddenCut'&&keys[i].at===499&&keys[i+1].at===500)return keys[i].v.slice();
  if(keys[i].handles)return customMotion(rig,i,k);
  return baseMotion(rig,i,k)
 }
@@ -112,17 +120,24 @@ function railFrame(a,b,f,aim,eyes=false){
 }
 function baseMotion(rig,i,k){
  const keys=rig.keys;
- const a=keys[i],b=keys[i+1],f=(k-a.at)/(b.at-a.at);
- if(rig.take||rig.drivePath)return retimeKeys(keys,i,k,u=>u);
+ const a=keys[i],b=keys[i+1];
+ if(b.at<=a.at)return (k>=b.at?b:a).v.slice();
+ const f=(k-a.at)/(b.at-a.at);
+ const long=rig.headline||rig.longLens;
+ if(rig.take||rig.drivePath)return retimeKeys(keys,i,k,u=>u,long);
  const speed=cameraCurves[rig.curve]?.warp;
- if(speed)return retimeKeys(keys,i,k,speed);
+ if(speed)return retimeKeys(keys,i,k,speed,long);
  return a.v.map((av,j)=>{
     const bv=b.v[j];
     if(rig.curve==='smooth'){
        const pre=keys[Math.max(0,i-1)],next=keys[Math.min(i+2,keys.length-1)];
        const m0=i===0?0:(bv-pre.v[j])*(b.at-a.at)/(b.at-pre.at);
        const m1=i+2===keys.length?0:(next.v[j]-av)*(b.at-a.at)/(next.at-a.at);
-       return limitAxis(mix(av,bv,f*f*(3-2*f))+f*(1-f)*(m0*(1-f)-m1*f),j)
+       const value=mix(av,bv,f*f*(3-2*f))+f*(1-f)*(m0*(1-f)-m1*f);
+       // The automatic arena crane extends beyond the desk sliders. Clamp
+       // inside each pair of authored stops so it never jumps at the last key.
+       if((rig.arenaSweep||rig.headline||rig.soloLens)&&!rig.edited)return clamp(value,Math.min(av,bv),Math.max(av,bv));
+       return limitAxis(value,j,long)
     }
     return mix(av,bv,rig.curve==='ease'?f*f*(3-2*f):f)
  })
@@ -153,6 +168,17 @@ function eyeTravelHeight(h,input,outputHeight){
  const progress=clamp((.8-h)/(.8-.15));
  return h+(end-.15)*progress*progress
 }
+// With a moving Spout subject, pan only the built-in close shots. Preserve
+// the operator's planned framing and the subject's actual stage position.
+function followSpoutPortrait(out,input){
+ if(!input?.external||!input.ready||!input.smooth?.valid||input.calibration?.locked)return;
+ const {footU,faceU,footV,topV}=input.smooth;
+ const dx=(faceU-footU)*2.01*input.srcW/(Math.max(.16,footV-topV)*input.srcH);
+ if(!Number.isFinite(dx))return;
+ const depth=out.d-dx*Math.sin(out.yaw)*Math.cos(out.elev);
+ const shift=dx*Math.cos(out.yaw)*out.d/Math.max(.5*out.d,depth);
+ out.x-=2*shift/(ratio*out.h)
+}
 // The demo portrait leans to one side. Live sources are aligned to the
 // performer's feet or head instead. Only correct the eye insert, never
 // reposition the actor, a saved custom shot, the chat lens or a split panel.
@@ -171,7 +197,7 @@ function frameEyes(out){
  }else if(!demo&&input.smooth?.valid){
    const {footU,faceU,footV,topV}=input.smooth;
    const scale=2.01/Math.max(.16,footV-topV);
-   if(!input.calibration?.locked&&Number.isFinite(faceU-footU)){
+   if(!input.external&&!input.calibration?.locked&&Number.isFinite(faceU-footU)){
      x=clamp((faceU-footU)*scale*input.srcW/Math.max(1,input.srcH),-.07,.07)
    }
  }
@@ -180,6 +206,7 @@ function frameEyes(out){
  const stop=Math.max(eyeTravelHeight(out.h,input,H),pair?.height||0);
  out.d*=stop/out.h;
  out.h=stop;
+ followSpoutPortrait(out,input);
  out.x-=weight*2*x/(ratio*out.h);
  out.y+=weight*(y-1.82);
  // Leave a little air above the hair when the fallback includes the head.
@@ -189,10 +216,18 @@ function frameEyes(out){
  out.roll=0
 }
 // Optional marks trim only the stock portrait lenses. Leave custom camera
-// paths, split panels, venue inserts and the chat composition untouched.
+// paths, split panels, venue inserts and the chat composition untouched. An
+// external performer who walks is followed in the split panels as well.
 function framePortrait(out,rig){
  const group=compositions[rig.choice]?.group;
- if(group!=='faces'&&group!=='halves')return;
+ // A split column is a third as wide. One step to the side would leave it empty.
+ const column=/^split[A-Z]/.test(rig.choice);
+ if(!column&&group!=='faces'&&group!=='halves')return;
+ if(window.PerformerSource?.externalSpout){
+   followSpoutPortrait(out,window.PerformerSource.getState());
+   return
+ }
+ if(column)return;
  const target=window.StagePoints?.focus();
  if(!target)return;
  const {head,mouth,shoulders,waist}=target.points;
@@ -203,8 +238,19 @@ function framePortrait(out,rig){
  const dy=(top-2.01+bottom-ref)*.5;
  out.y+=clamp(dy,-.16,.16);
 }
+// Translate the point of interest along the current screen plane. A pan
+// follows the pointer even from a banked, oblique or rear-facing camera.
+function panTarget(target,a,dx,dy){
+ const dir=a.house?-1:1,side=dx*cos(a.roll)-dy*sin(a.roll),up=dx*sin(a.roll)+dy*cos(a.roll);
+ return [
+   target[0]+dir*(side*cos(a.yaw)-up*sin(a.elev)*sin(a.yaw)),
+   target[1]+up*cos(a.elev),
+   target[2]-dir*(side*sin(a.yaw)+up*sin(a.elev)*cos(a.yaw))
+ ].map((v,i)=>limitAxis(v,i+7))
+}
 function poseFor(rig,t,base,u=phase(rig,t)){
- const [h,y,yaw,tilt,d,x,roll]=mountedFrame(rig,u,t);
+ const frame=mountedFrame(rig,u,t);
+ const [h,y,yaw,tilt,d,x,roll]=frame;
  const crane=!!rig.crane||rig.mount==='crane',dolly=!!rig.dolly||rig.mount==='rail';
  const out=safeLens({...base,name:rig.name,yaw:yaw*rad,elev:tilt*rad,d,x,roll:roll*rad,y,crane,dolly,
    h:h*(opts.bounce&&!rig.stationary&&!dolly&&!crane?1-.012*base.pulse:1),side:Math.abs(x)<.18?0:Math.sign(x)},world);
@@ -213,8 +259,15 @@ function poseFor(rig,t,base,u=phase(rig,t)){
    out.fixedFocal=true;
    out.h=h0*out.d/d0;
  }
- if(!rig.edited&&(rig.eyes||rig.choice==='facesTight'))frameEyes(out);
- else if(!rig.edited&&!rig.emptyStage&&!rig.take&&rig.choice&&window.StagePoints)framePortrait(out,rig);
+ if(rig.aimMode){
+   out.target=frame.slice(7,10);
+   out.y=out.target[1];out.elev=tilt*rad;
+   out.freeAim=true
+ }else if(!rig.edited&&(rig.eyes||rig.choice==='facesTight'))frameEyes(out);
+ // Automatic song cues also carry a take clock. They still need to pan
+ // with external actors. Keep the existing VTS timing and edited paths.
+ else if(!rig.edited&&!rig.emptyStage&&!rig.house&&rig.choice&&window.StagePoints&&
+   (!rig.take||window.PerformerSource?.externalSpout))framePortrait(out,rig);
  // Use the whole path to choose a single caption margin, including pushes that
  // start wide. Crossing the centre of the screen must not flip the text mid-line.
  const extent=rig.extent||rig.keys;
@@ -230,13 +283,13 @@ function poseFor(rig,t,base,u=phase(rig,t)){
  }
  if(rig.defocus){
    const {end,rack}=rig.defocus;
-   const f=smooth(end-rack,end-.12,t);
+   const f=smooth(end-rack,end-.12,rig.edited&&!rig.cueClock?u*rig.seconds:t);
    out.focusDist=mix(out.d,.55,f);
    out.aperture=mix(1.2,11.5,f);
    out.bokehBoost=.95*f;
  }
  if(rig.studioPortrait&&world.scene==='studio'){
-   const elapsed=rig.clock?.manualCue?u*rig.cueClock.duration:t-rig.cueClock.start;
+   const elapsed=!rig.cueClock||rig.clock?.manualCue?u*(rig.cueClock?.duration||rig.seconds):t-rig.cueClock.start;
    const blend=rig.studioRack?smooth(1.52,2.72,elapsed):1;
    const eye=out.d-(1.819-out.y)*Math.sin(out.elev);
    const shield=out.d-(1.790-out.y)*Math.sin(out.elev)-.755*Math.cos(out.elev);
@@ -245,22 +298,25 @@ function poseFor(rig,t,base,u=phase(rig,t)){
    out.aperture=mix(5.65,out.h>2.3?2.3:3.25,blend);
    out.bokehBoost=.018;
  }
+ if(rig.house)out.house=true;
+ // A camera that really stands on that side of a 3D performer, if there is one.
+ out.view=window.ViewCameras?.pick(rig)||null;out.take=rig;
  if(rig.emptyStage){
    out.emptyStage=true;
-   if(rig.target)out.target=rig.target;
+   if(!rig.aimMode&&rig.target)out.target=rig.target;
  }
+ if(rig.lampTilt!=null)out.elev=rig.lampTilt*rad;
  if(rig.bokehRack&&rig.lampTilt!=null){
    // Fixed seconds, independent of song tempo, retiming and camera speed.
    // The target is the emitter, not the singer's waist. A ceiling fixture
    // may need a much steeper vertical sight line than a portrait.
-   out.elev=rig.lampTilt*rad;
-   const elapsed=Math.max(0,t-rig.lampStart);
+   const elapsed=rig.aimMode?u*rig.seconds:Math.max(0,t-rig.lampStart);
    const rack=smooth(.14,1.45,elapsed)*(1-smooth(1.96,3.24,elapsed));
    out.focusDist=mix(d,Math.max(.5,d*.16),rack);
    out.aperture=mix(1.1,11.7,rack);
    out.bokehBoost=1.+.5*rack;
  }else if(rig.bokehRack){
-   const rack=smooth(.14,1.45,t-(rig.clock?.at??rig.take?.start??0));
+   const rack=smooth(.14,1.45,rig.aimMode?u*rig.seconds:t-(rig.clock?.at??rig.take?.start??0));
    const sharpD=rig.focusDist||d;
    out.focusDist=mix(sharpD,Math.max(.55,sharpD*.28),rack);
    out.aperture=mix(1.2,9.2,rack);
@@ -269,6 +325,8 @@ function poseFor(rig,t,base,u=phase(rig,t)){
    if(rig.focusDist>0)out.focusDist=rig.focusDist;
    if(rig.aperture!=null&&rig.aperture>=0)out.aperture=rig.aperture;
  }
+ if(rig.soloLens)globalThis.SoloCamera?.pose(out,rig,u);
+ globalThis.ConcertLenses?.pose(out,rig,u,t,frame);
  return out
 }
 // Default cameras may be re-framed between takes. User recordings keep their paths.
@@ -320,20 +378,102 @@ function bustKeyRig(ch,s,seed){
 function snapshot(rig,t){
  const [h,y,yaw,elev,d,x,roll]=mountedFrame(rig,phase(rig,t),t);return {h,y,x,yaw,roll:roll*rad,elev:elev*rad}
 }
+// Recorded paths can travel beyond the CAM sliders. Validate the transport
+// and the complete optical path without re-clamping a working, long lens.
+function validShotRig(r){
+ const finite=Number.isFinite;
+ if(!Array.isArray(r?.keys)||!r.keys.length||r.keys.length>1024||!finite(r.seconds)||r.seconds<=0||
+    typeof r.choice!=='string'||r.choice.length>128||r.dolly&&r.keys.length<2)return false;
+ const axes=r.keys[0]?.v?.length;
+ if(axes!==7&&axes!==10||r.aimMode&&axes!==10)return false;
+ let last=-1;
+ for(const k of r.keys){
+   if(!finite(k?.at)||k.at<0||k.at>1000||k.at<=last||!Array.isArray(k.v)||k.v.length!==axes||
+      !k.v.every(v=>finite(v)&&Math.abs(v)<=1000)||k.v[0]<=0||k.v[4]<=0||
+      k.handles&&!(typeof validHandles==='function'&&validHandles(k.handles)))return false;
+   last=k.at
+ }
+ for(const c of [r.cueClock,r.take])if(c&&(!finite(c.start)||!finite(c.duration)||c.duration<=0))return false;
+ if(r.take&&!finite(r.take.extent))return false;
+ if(r.clock&&![r.clock.at,r.clock.u,r.clock.dir].every(finite))return false;
+ const p=r.cutPan;
+ return !p||[p.start,p.end,p.entry,p.exit,p.cap].every(finite)&&p.end>p.start
+}
+function rebaseRig(rig,from,to,newStart,newEnd){
+ if(!validShotRig(rig)||![from,to,newStart,newEnd].every(Number.isFinite)||to<=from||newEnd<=newStart)return null;
+ const r=copy(rig);
+ if(from===newStart&&to===newEnd)return r;
+ const scale=(newEnd-newStart)/(to-from),at=t=>newStart+(t-from)*scale;
+ for(const c of [r.cueClock,r.take])if(c){c.start=at(c.start);c.duration*=scale}
+ if(r.clock)r.clock.at=at(r.clock.at);
+ if(r.defocus){r.defocus.end=at(r.defocus.end);r.defocus.rack*=scale}
+ if(Number.isFinite(r.lampStart))r.lampStart=at(r.lampStart);
+ if(r.cutPan){r.cutPan.start=at(r.cutPan.start);r.cutPan.end=at(r.cutPan.end)}
+ // Free-running bank cameras have no cue-relative start. Keep the same
+ // phase when the programmed take is pasted later in the song.
+ if(!r.clock&&!r.take&&!r.cueClock)r.clock={at:newStart-from*scale,dir:1,u:0};
+ r.seconds*=scale;
+ return r
+}
+// A stored direction is a self-contained camera take. Keep transient operator
+// overrides separate so editing a light or a subtitle never re-rolls the camera.
+function captureDirection(s){
+ const take=globalThis.ProCamera?.capture?.({...s,cueEdit:null},s.start,true);
+ if(!take)return null;
+ // Each side of a native linked move is already its own editable Cue.
+ if(!s.rig.cameraTake)delete take.pair;
+ const {role,light,focus,venueShot,linkedMotion,emptyStage,specialMove,framePattern,framing}=s;
+ return {...take,role,light,focus,venueShot,linkedMotion,emptyStage,specialMove,framePattern,framing}
+}
+function restoreCueDirection(s,prev){
+ const d=s.cueEdit?.direction;
+ if(!d||d.scene!==track.world.scene||!globalThis.ProCamera?.validTake?.(d))return;
+ const take=d.start===s.start&&d.end===s.end?copy(d):ProCamera.retime(d,s.start,s.end);
+ if(!take)return;
+ s.rig=take.rig;
+ for(const k of ['role','light','focus','venueShot','linkedMotion','emptyStage','specialMove','framePattern','framing'])
+   if(d[k]!=null)s[k]=d[k];
+ s.split1x3=!!take.splitRigs;
+ if(take.splitRigs)s.splitRigs=take.splitRigs;
+ if(take.pair)s.pair=take.pair;
+ if(take.inserts){
+   s.inserts=take.inserts;
+   // One rapid ending can straddle the downbeat. Preserve object identity
+   // across that boundary so the switcher does not take a second cut.
+   if(prev?.inserts&&prev.inserts.at(-1).end>s.start&&JSON.stringify(prev.inserts)===JSON.stringify(s.inserts))
+     s.inserts=prev.inserts
+ }
+ if(take.key&&s.cueEdit.key==='on'&&channels.includes(take.src)&&take.src!==s.id&&
+    sourceCapabilitiesFor().allowDoubleExposure&&track.world.scene!=='studio'){
+   s.key=true;s.src=take.src;s.keyRig=take.keyRig
+ }
+}
 function schedule(){
- const list=storyCameras();
+ // Score a new lock against the same neighbours as it had immediately
+ // before locking. Pinning it must not consume different candidate slots,
+ // alter the other cameras, or shift the subsequent lyric rotation.
+ const pins=new Map(),list=storyCameras(pins);
  let sinceKey=-2;
  for(const [i,s] of list.entries()){
    const next=list[i+1],edit=s.cueEdit;
+   if(edit?.direction)restoreCueDirection(s,list[i-1]);
+   if(edit?.emptyStage){
+     s.rig=emptyCutawayRig(s.id,s.start,s.end-s.start,i+7);
+     s.emptyStage=true;s.key=false;s.split1x3=false
+   }else if(typeof edit?.split1x3==='boolean'){
+     s.split1x3=edit.split1x3&&!s.emptyStage;
+     if(s.split1x3)s.splitRigs=buildSplit1x3Rigs(s.start,s.end-s.start,i)
+   }
    if((edit?.typeStyle||opts.typeStyle)==='mask'&&!edit?.transition&&opts.autoCut!=='cut'){
        s.transition='glyph';s.length=Math.min(opts.seconds,(s.end-s.start)*.34)
    }
    // A single CAM can be the source of two independently cued lenses.
    // Only an explicit transition should dissolve between those two takes.
    if(!next||next.id===s.id&&(!edit?.transition||!window.ProCamera?.distinct(s,next)))s.length=0;
+   if(s.key){sinceKey=i;continue}
    if(!sourceCapabilitiesFor().allowDoubleExposure||track.world.scene==='studio')continue;
    if(!directorRuleFor(s.section).allowDoubleExposure&&edit?.key!=='on')continue;
-   if(s.emptyStage||s.venueShot||s.split1x3||s.section==='ochisabi'||s.rig.defocus||s.specialMove==='coldOpen'||s.specialMove==='mirrorFloor')continue;
+   if(s.emptyStage||s.rig.headline||s.venueShot||s.split1x3||s.section==='ochisabi'||s.rig.defocus||s.specialMove==='coldOpen'||s.specialMove==='mirrorFloor')continue;
    const span=s.end-s.length-s.start;
    if(edit?.key!=='on'&&spatialLetters.has(edit?.typeStyle||opts.typeStyle))continue;
    const sp=typeof activeStylePersonality==='function'?activeStylePersonality():{allowDoubleExposure:true,keyGap:6};
@@ -345,7 +485,9 @@ function schedule(){
    if(habit===0&&opts.frequency==='normal'&&edit?.key!=='on')continue;
    if(edit?.key!=='on'&&(s.arc.quiet||s.arc.hook&&s.arc.lead||s.feel.dense&&opts.frequency!=='often'))continue;
    if(span<DIRECTOR_RULES.constraints.doubleExposureRule.minDurationSec||s.section==='outro'||s.section==='intro'||edit?.key==='off'||(edit?.key!=='on'&&(!opts.fx||opts.frequency==='off'||i-sinceKey<gap)))continue;
-   const order=[2,1,...channels.filter(c=>c!==2&&c!==1)].filter(c=>channels.includes(c)&&c!==s.id);
+   if(edit?.key!=='on'&&globalThis.ShotPlanner&&!ShotPlanner.exposure(s,i))continue;
+   // Prefer an authored source, still checking clearance over the entire shot.
+   const order=[...new Set([edit?.keySrc,2,1,...channels])].filter(c=>channels.includes(c)&&c!==s.id);
    const spanClear=(other)=>{
       const count=Math.max(24,Math.ceil(span*12));
       for(let j=0;j<=count;j++){
@@ -357,6 +499,7 @@ function schedule(){
    let paired=false;
    for(const c of order){
       const other=c===next?.id?next.rig:rigs[c];
+      if(other.emptyStage||other.aimMode)continue;
       // The base stays opaque. Never put a full/three-quarter figure on KEY.
       if(!spanClear(other))continue;
       s.key=true;s.src=c;s.keyRig=other;sinceKey=i;paired=true;break
@@ -371,22 +514,31 @@ function schedule(){
       }
    }
  }
+ if(globalThis.SoloCamera&&globalThis.ShotPlanner)SoloCamera.assign(list,activeStylePersonality(),ShotPlanner);
+ for(const [i,q] of pins){
+   const s=list[i];
+   s.cueEdit=q;s.keepDesign=true;
+   if(channels.includes(q.cam))s.id=q.cam;
+   restoreCueDirection(s,list[i-1])
+ }
  return list
 }
 function programRig(c,t){
  if(bus.mode!=='auto'||bus.locked)return busRig.get(c)||rigs[c];
  if(dispatch.next?.i===c&&t<dispatch.next.end)return rigs[c];
  const i=atShot(t),s=plan[i],next=plan[i+1];
- return s.id===c?s.rig:s.key&&s.src===c?s.keyRig:next?.id===c?next.rig:rigs[c]
+ if(s.id===c)return globalThis.SoloCamera?.at(s,t)?.rig||s.rig;
+ if(s.key&&s.src===c)return s.keyRig;
+ return next?.id===c?(globalThis.SoloCamera?.at(next,next.start)?.rig||next.rig):rigs[c]
 }
-function makeShow(rebuild=false){
+function makeShow(rebuild=false,defer=false){
  const previous=track;
  track=LivePV.plan({...songSource,settings:{...opts,meter:pulseSetting()}});
  prepareShow();
  if(previous?.meta.url){track.meta.url=previous.meta.url;track.meta.title=previous.meta.title}
  if(rebuild)arrange();else world=track.world;
  resolveShowWall();
- plan=schedule();
+ if(!defer)plan=schedule();
  invalidate()
 }
 function atShot(t){return Math.max(0,plan.findLastIndex(p=>p.start<=t))}
@@ -401,6 +553,8 @@ function planNext(t){
 function follow(t){
  if(bus.mode!=='auto'||bus.locked||bus.run)return;
  const i=atShot(t),s=plan[i],next=plan[i+1];
+ if(globalThis.ShotPlanner&&window.ready&&!audio.paused&&!bus.ftb&&!window.TalkCamera?.active&&!window.ProShow?.active)
+   ShotPlanner.broadcast(s,i,t);
  bus.pg=s.id;bus.pv=s.length&&next?.id===s.id?s.id:planNext(t);
  bus.level=next&&s.length?smooth(s.end-s.length,s.end,t):0;
  if(bus.level){

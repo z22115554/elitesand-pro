@@ -52,8 +52,38 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px;
+  padding: 5px 10px;
   font-size: 12px;
+}
+
+.pc-topbar-tabs .segmented button[data-pc-group="manage"] {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+.pc-topbar-tabs .segmented button[data-pc-group="manage"]:hover {
+  color: var(--text);
+}
+.pc-topbar-tabs .segmented button[data-pc-group="manage"].active {
+  color: var(--accent-text);
+}
+.pc-topbar-tabs .segmented button[data-pc-group-start="manage"] {
+  position: relative;
+  margin-left: 10px;
+}
+.pc-topbar-tabs .segmented button[data-pc-group-start="manage"]::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 5px;
+  bottom: 5px;
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+@media (max-width: 1340px) {
+  .pc-topbar { padding: 8px 12px; gap: 8px 12px; }
+  .pc-topbar-tabs .segmented button { padding: 4px 8px; font-size: 11.5px; }
+  .pc-topbar-meta { gap: 10px; }
 }
 
 .pc-tab-count {
@@ -304,6 +334,46 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 12px;
+}
+
+.pc-grid--catalog {
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 10px;
+}
+.pc-grid--catalog .pc-card-trigger {
+  padding: 8px 8px 7px;
+  gap: 6px;
+}
+.pc-grid--catalog .pc-card-cell.is-locked {
+  position: relative;
+}
+.pc-grid--catalog .pc-card-cell.is-locked .pc-card-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  justify-content: center;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--bg-raised) 95%, transparent);
+  border-top: 1px solid var(--border);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.pc-grid--catalog .pc-card-cell.is-locked:hover .pc-card-foot,
+.pc-grid--catalog .pc-card-cell.is-locked:focus-within .pc-card-foot {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .pc-grid--catalog .pc-card-cell.is-locked .pc-card-foot {
+    position: static;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
 }
 
 .pc-card-cell {
@@ -1315,6 +1385,27 @@ html.electron-shell .pc-theatre {
 }
 
 /* ── OBS 排版模式（16:9 透明預覽畫布＋拖曳／四角縮放＋參考線吸附）── */
+.pc-layout-controls {
+  gap: 6px;
+}
+.pc-layout-controls .btn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.pc-layout-mode-seg button {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+.pc-layout-mode-seg button.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--btn-border);
+}
+@media (max-height: 760px) {
+  .pc-layout-card-panel { padding: 10px 14px; gap: 8px; }
+  .pc-layout-canvas { width: min(100%, 600px); }
+}
 .pc-layout-card-panel {
   background: var(--bg-surface);
   border: 1px solid var(--border);

@@ -6,7 +6,22 @@ const { createLogger } = require('../utils/logger');
 const { dataDir } = require('../utils/app-paths');
 const log = createLogger('RetiredEvents');
 const ID = /^[a-z0-9-]{8,80}$/i;
-const RETRY_MS = 20000;
+const RETRY_BASE_MS = 20000;
+const RETRY_MAX_MS = 5 * 60 * 1000;
+
+function isPermanentAuthError(twitch, error) {
+  if (error?.permanentAuthFailure) return true;
+  if (error?.code === 'TWITCH_AUTH_INVALID' || error?.code === 'TWITCH_SCOPE_MISSING') return true;
+  if (twitch?.authNeedsReauth) return true;
+  if (twitch?.connectionState === 'authorization_required' || twitch?.connectionState === 'disabled') return true;
+  return /授權已失效|沒有可更新的 Twitch 授權|授權忠誠點數管理權限|Invalid refresh token/i.test(String(error?.message || ''));
+}
+
+function isTwitchDisconnected(twitch) {
+  if (typeof twitch?.status !== 'function') return false;
+  const s = twitch.status();
+  return !!(s && (s.connected === false || s.authorized === false));
+}
 
 function readArchive(file) {
   for (const candidate of [file, `${file}.last-good`]) {
@@ -69,11 +84,18 @@ async function pauseAndRefundReward(twitch, broadcaster, rewardId, isStopped = (
 
 function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globalThis }) {
   const ids = new Set(retiredRewardIds(directory));
-  let inFlight = null, timer = null, complete = false, stopped = false;
+  let inFlight = null, timer = null, complete = false, stopped = false, retryAttempt = 0;
+
+  function clearTimer() {
+    if (timer) timers.clearTimeout(timer);
+    timer = null;
+  }
 
   function retry() {
-    if (stopped || timer || !ids.size) return;
-    timer = timers.setTimeout(() => { timer = null; run(); }, RETRY_MS);
+    if (stopped || timer || !ids.size || twitch?.authNeedsReauth || isTwitchDisconnected(twitch)) return;
+    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * (2 ** retryAttempt));
+    retryAttempt += 1;
+    timer = timers.setTimeout(() => { timer = null; run(); }, delay);
     timer?.unref?.();
   }
 
@@ -83,15 +105,25 @@ function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globa
     for (const rewardId of ids) {
       await pauseAndRefundReward(twitch, broadcaster, rewardId, () => stopped);
     }
+    retryAttempt = 0;
     complete = !stopped;
   }
 
   function run() {
     if (stopped || complete || !ids.size) return Promise.resolve();
+    if (twitch?.authNeedsReauth || isTwitchDisconnected(twitch)) {
+      clearTimer();
+      retryAttempt = 0;
+      return Promise.resolve();
+    }
     if (inFlight) return inFlight;
-    if (timer) timers.clearTimeout(timer);
-    timer = null;
+    clearTimer();
     inFlight = reconcile().catch(error => {
+      if (isPermanentAuthError(twitch, error)) {
+        retryAttempt = 0;
+        log.warn(`已到期活動清理暫停，等待重新連接 Twitch：${error.message}`);
+        return;
+      }
       log.warn(`已到期活動清理稍後重試：${error.message}`);
       retry();
     }).finally(() => { inFlight = null; });
@@ -108,13 +140,22 @@ function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globa
       const result = await twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED');
       if (!result?.confirmed) throw new Error('已到期兌換結算狀態尚未確認');
     }
-    catch (error) { complete = false; log.warn(`已到期兌換退款稍後重試：${error.message}`); retry(); }
+    catch (error) {
+      complete = false;
+      if (isPermanentAuthError(twitch, error)) {
+        retryAttempt = 0;
+        log.warn(`已到期兌換退款暫停，等待重新連接 Twitch：${error.message}`);
+      } else {
+        log.warn(`已到期兌換退款稍後重試：${error.message}`);
+        retry();
+      }
+    }
     return true;
   }
 
   return {
     run, handleRedemption, start: retry,
-    stop() { stopped = true; if (timer) timers.clearTimeout(timer); timer = null; },
+    stop() { stopped = true; clearTimer(); retryAttempt = 0; },
     hasRewards: () => ids.size > 0,
   };
 }

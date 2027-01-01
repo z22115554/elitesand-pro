@@ -38,6 +38,7 @@ std::unique_ptr<TuneMelody> melodyOf(const std::vector<double>& midi, std::uint3
 struct Song {
     bool active = true;
     double key = 0.0, start = 0.0;
+    int majorPc = -1;
 };
 std::vector<float> run(Tuner& t, std::vector<float> x, double fs, int block, Song s = {}, std::uint64_t seed = 0) {
     Rng r(seed + 1);
@@ -48,6 +49,7 @@ std::vector<float> run(Tuner& t, std::vector<float> x, double fs, int block, Son
         song.active = s.active;
         song.melodyId = 7;
         song.key = s.key;
+        song.majorPc = s.majorPc;
         song.position = s.start + i / fs;
         t.process(x.data() + i, n, song);
         i += static_cast<std::size_t>(n);
@@ -96,7 +98,172 @@ double maxStep(const std::vector<float>& x, std::size_t a, std::size_t b) {
     return m;
 }
 const std::vector<double> kSong{57, 59, 60, 62, 64, 62, 60, 55};
+
+// Independent of YIN and the tuner's own meter. Track the phase of the
+// fundamental over a Hann window, then measure the excursion over one second.
+double phaseAt(const std::vector<float>& x, double fs, double hz, double t) {
+    double a = 0, b = 0;
+    const int at = static_cast<int>(std::round(t * fs)), half = static_cast<int>(.015 * fs);
+    for (int i = -half; i <= half; i += 2) {
+        const double angle = 2 * kPi * hz * (at + i) / fs;
+        const double v = (1 + std::cos(kPi * i / half)) * x[static_cast<std::size_t>(at + i)];
+        a += v * std::cos(angle);
+        b -= v * std::sin(angle);
+    }
+    return std::atan2(b, a);
+}
+double centsAt(const std::vector<float>& x, double fs, double t) {
+    const double angle = phaseAt(x, fs, 220, t + .003) - phaseAt(x, fs, 220, t - .003);
+    const double wrapped = std::atan2(std::sin(angle), std::cos(angle));
+    return 1200 * std::log2(1 + wrapped / (2 * kPi * 220 * .006));
+}
+double magnitudeAt(const std::vector<float>& x, double fs, double hz) {
+    double a = 0, b = 0;
+    for (int i = 0; i < fs / 4; ++i) {
+        const double angle = 2 * kPi * hz * i / fs;
+        const double v = x[static_cast<std::size_t>(fs / 4 + i)] * (1 - std::cos(8 * kPi * i / fs));
+        a += v * std::cos(angle);
+        b += v * std::sin(angle);
+    }
+    return std::hypot(a, b) * 8 / fs;
+}
 }  // namespace
+
+TEST_CASE("修音 tuner｜重修收準長音中心，保留不同速率的顫音") {
+    const double fs = 48000;
+    for (double rate : {4.0, 5.5, 7.0}) {
+        std::vector<float> x(96000);
+        double ph = 0;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            const double cents = 35 + 20 * std::sin(2 * kPi * rate * i / fs);
+            ph += 2 * kPi * 220 * std::exp2(cents / 1200) / fs;
+            x[i] = static_cast<float>(.2 * std::sin(ph) + .08 * std::sin(2 * ph));
+        }
+        Tuner t;
+        t.setMode(TuneMode::Heavy);
+        t.prepare(fs);
+        t.setMelody(melodyOf({57, 57, 57, 57}));
+        const auto y = run(t, x, fs, 128);
+        double sum = 0, a = 0, b = 0;
+        const int frames = static_cast<int>(std::floor(rate) * 200 / rate);
+        for (int j = 0; j < frames; ++j) {
+            const double v = centsAt(y, fs, .7 + j / 200.0 + .035);
+            sum += v;
+            a += v * std::cos(2 * kPi * rate * j / 200);
+            b += v * std::sin(2 * kPi * rate * j / 200);
+        }
+        const double amp = 2 * std::hypot(a, b) / frames;
+        METRIC("%.1f Hz 中心 %+.1f 音分，顫音 ±%.1f", rate, sum / frames, amp);
+        CHECK(std::abs(sum / frames) < 2 && amp > 17 && amp < 23, "長音中心或顫音失真");
+        CHECK(t.latencyFrames() == 1680 && !t.lateGrains(), "顫音處理影響時序");
+    }
+}
+
+TEST_CASE("修音 tuner｜字頭滑入、穩定後收準、尾音滑出") {
+    const double fs = 48000;
+    std::vector<float> x(48000);
+    double ph = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        const double t = i / fs;
+        const double cents = 35 - 1900 * (std::max(0.0, .1 - t) + std::max(0.0, t - .8));
+        ph += 2 * kPi * 220 * std::exp2(cents / 1200) / fs;
+        x[i] = static_cast<float>(.2 * std::sin(ph));
+    }
+    Tuner t;
+    t.setMode(TuneMode::Heavy);
+    t.prepare(fs);
+    t.setMelody(melodyOf({57, 57}));
+    const auto y = run(t, x, fs, 144);
+    const double start = centsAt(y, fs, .05 + .035), mid = centsAt(y, fs, .5 + .035), end = centsAt(y, fs, .88 + .035);
+    METRIC("滑入 %+.1f、落音 %+.1f、滑出 %+.1f 音分", start, mid, end);
+    CHECK(start < -45 && std::abs(mid) < 2 && end < -95, "滑音被拉平或落音未收準");
+}
+
+TEST_CASE("修音 tuner｜滑回正音後不沿用字頭偏差把落音拉過頭") {
+    const double fs = 48000;
+    for (double direction : {-1., 1.}) {
+        std::vector<float> x(28800);
+        double ph = 0;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            const double cents = direction * 85 * std::clamp((.16 - i / fs) / .095, 0., 1.);
+            ph += 2 * kPi * 220 * std::exp2(cents / 1200) / fs;
+            x[i] = static_cast<float>(.2 * std::sin(ph) + .08 * std::sin(2 * ph));
+        }
+        for (auto mode : {TuneMode::Light, TuneMode::Heavy}) {
+            Tuner t;
+            t.setMode(mode);
+            t.prepare(fs);
+            t.setMelody(melodyOf({57}));
+            const auto y = run(t, x, fs, 144);
+            double worst = 0;
+            for (double sec = .18; sec < .35; sec += .005)
+                worst = std::max(worst, std::abs(centsAt(y, fs, sec + Tuner::kLookSeconds)));
+            METRIC("落音後最大偏差 %.1f 音分", worst);
+            CHECK(worst < 15, "唱回正音後仍沿用前段偏差");
+            CHECK(!t.lateGrains() && t.latencyFrames() == 1680, "落音處理改變時序");
+        }
+    }
+}
+
+TEST_CASE("修音 tuner｜只在可信旋律加入調內三度，換調不重複移調") {
+    for (double fs : {44100., 48000., 96000.}) {
+        const auto x = voice(fs, {57}, 0, 0);
+        auto render = [&](Harmony h, int pc, int shift, bool hold, int block) {
+            Tuner t;
+            t.setMode(TuneMode::Heavy);
+            t.setHarmony(h);
+            t.setHold(hold);
+            t.prepare(fs);
+            t.setMelody(melodyOf({57.0 - shift}));
+            Song song;
+            song.majorPc = pc;
+            song.key = shift;
+            auto y = run(t, x, fs, block, song);
+            CHECK(!t.lateGrains() && t.latencyFrames() == static_cast<int>(.035 * fs), "和聲逾時");
+            return y;
+        };
+        const auto dry = render(Harmony::Off, 0, 0, false, 480);
+        CHECK(render(Harmony::Upper, -1, 0, false, 480) == dry, "未知調性有和聲");
+        CHECK(render(Harmony::Lower, 4, 0, true, 480) == render(Harmony::Off, 4, 0, true, 480), "旁通有和聲");
+        CHECK(render(Harmony::Upper, 1, 0, false, 480) == dry, "音階外的音有和聲");
+        for (Harmony h : {Harmony::Upper, Harmony::Lower}) {
+            const auto y = render(h, 0, 0, false, 144);
+            CHECK(y == render(h, 0, 0, false, 819), "和聲受區塊大小影響");
+            const double hz = 220 * std::exp2((h == Harmony::Upper ? 3.0 : -4.0) / 12);
+            const double lead = magnitudeAt(y, fs, 220), third = magnitudeAt(y, fs, hz);
+            CHECK(lead > .11 && third > .007 && third < .027, "能量異常，主聲 %.4f 和聲 %.4f", lead, third);
+        }
+        const auto shifted = render(Harmony::Upper, 0, -3, false, 480);  // C 移至 A，上三度為 C#
+        CHECK(magnitudeAt(shifted, fs, 220 * std::exp2(4.0 / 12)) > .009, "和聲套用錯誤調性");
+    }
+}
+
+TEST_CASE("修音 tuner｜和聲高低音不逾時，暫停或清空不漏舊聲") {
+    for (double fs : {44100., 48000., 96000., 192000.}) {
+        for (const double note : {43., 57., 72., 77.}) {
+            const auto x = voice(fs, {note, note}, .2, .16);
+            for (auto direction : {Harmony::Upper, Harmony::Lower}) {
+                Tuner tuner;
+                tuner.setMode(TuneMode::Heavy);
+                tuner.setHarmony(direction);
+                tuner.prepare(fs);
+                tuner.setMelody(melodyOf({note, note}));
+                Song song;
+                song.majorPc = 0;
+                const auto y = run(tuner, x, fs, 499, song, 13);
+                CHECK(!tuner.lateGrains(), "%.0f Hz MIDI %.0f 逾時", fs, note);
+                CHECK(rmsDb(y, y.size()/3, y.size()/2) > -40, "歌聲中斷");
+                CHECK(std::all_of(y.begin(), y.end(), [](float v){return std::abs(v) < .6f;}), "和聲峰值異常");
+                song.active = false;
+                const auto stop = run(tuner, std::vector<float>(static_cast<std::size_t>(fs * .16)), fs, 128, song);
+                CHECK(std::all_of(stop.begin()+stop.size()/2, stop.end(), [](float v){return v == 0;}), "暫停漏出先前的歌聲");
+                tuner.reset();
+                const auto clear = run(tuner, std::vector<float>(4096), fs, 512, song);
+                CHECK(std::all_of(clear.begin(), clear.end(), [](float v){return v == 0;}), "重置後有殘音");
+            }
+        }
+    }
+}
 
 TEST_CASE("修音 tuner｜關閉時逐位元不變、延遲 0") {
     Tuner t;

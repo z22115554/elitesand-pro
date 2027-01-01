@@ -431,9 +431,14 @@
     dualHeadphoneGain.gain.value = dualHeadphoneVolume;
     dualBackingMix = connectDualBacking();
     dualStreamMediaDest = stCtx.createMediaStreamDestination();
-    dualStreamGain.connect(dualStreamMediaDest);
+    connectAudienceOutput();
     dualStreamAudioEl = new Audio();
     dualStreamAudioEl.srcObject = dualStreamMediaDest.stream;
+    if (audienceEq) {
+      const reset = () => scheduleAudienceFocus(false, true);
+      dualStreamAudioEl.addEventListener('pause', reset);
+      window.addEventListener('track:loaded', reset);
+    }
     if (desktopRouting) {
       dualStreamAudioEl.addEventListener('error', () => {
         if (dualSinkAppliedKey && isPlaying) {
@@ -485,6 +490,65 @@
         }
       },
     };
+  }
+
+  // 只在兩條串流伴奏匯合之後避開歌聲，不改手動偏移、耳機、導唱或 OBS 的整個音訊來源。
+  // 失去歌聲通知（例如面板暫停執行）時，AudioContext 也會自行把增益還原。
+  let audienceEq = null, focusUntil = 0;
+  function connectAudienceOutput() {
+    if (desktopRouting && stCtx.createBiquadFilter) {
+      let eq;
+      try {
+        eq = stCtx.createBiquadFilter();
+        if (eq.gain?.cancelScheduledValues && eq.gain.setValueAtTime && eq.gain.linearRampToValueAtTime) {
+          eq.type = 'peaking';
+          eq.frequency.value = 2400;
+          eq.Q.value = 0.9;
+          eq.gain.value = 0;
+          eq.connect(dualStreamMediaDest);
+          dualStreamGain.connect(eq);
+          audienceEq = eq;
+          return;
+        }
+      } catch (_) {
+        try { eq?.disconnect(); } catch (_) {}
+      }
+    }
+    dualStreamGain.connect(dualStreamMediaDest);
+  }
+
+  function scheduleAudienceFocus(active, reset = false) {
+    if (!audienceEq) return;
+    const now = stCtx.currentTime;
+    const holdUntil = active ? now + 0.65 : now;
+    const end = reset ? now : holdUntil + 0.18;
+    if (!active && end >= focusUntil) return; // 連續收到停唱通知也不能拖長釋放時間
+    const gain = audienceEq.gain;
+    try {
+      const from = gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(reset ? 0 : from, now);
+      if (active) {
+        gain.linearRampToValueAtTime(-2.5, now + 0.035);
+        gain.setValueAtTime(-2.5, holdUntil);
+      }
+      focusUntil = end;
+      if (!reset) gain.linearRampToValueAtTime(0, focusUntil);
+    } catch (_) {
+      // 自動化失敗時保留原本的直通接線，不能讓伴奏消失或一直被壓低。
+      try { dualStreamGain.disconnect(audienceEq); } catch (_) {}
+      try { audienceEq.disconnect(); } catch (_) {}
+      audienceEq = null;
+      dualStreamGain.connect(dualStreamMediaDest);
+    }
+  }
+
+  function setAudienceVocalFocus(active) {
+    if (!audienceEq) return;
+    const ready = dualAudioModeEnabled && dualAudioActive && dualRoutingWired && isPlaying && stActive()
+      && !isSeeking && !isDualAudioClickTestRunning() && !outputFault && !routeFailure && dualSinkAppliedKey
+      && !dualStreamAudioEl.paused && !dualStreamAudioEl.muted && stCtx.state === 'running';
+    scheduleAudienceFocus(active === true && ready, !ready);
   }
 
   function dualSinkKey() {
@@ -726,8 +790,9 @@
     try { dualClickGain.disconnect(); } catch (e) { /* 靜默 */ }
     try { dualClickGain.connect(stGain); } catch (e) { /* 靜默 */ }
     if (dualBackingDelayMs) dualBackingMix.set(0);
-    _emitDualClick();
     dualClickTimer = setInterval(_emitDualClick, 1000);
+    window.AppShared?.setAudienceVocalFocus?.(false);
+    _emitDualClick();
     return true;
   }
   function stopDualAudioClickTest() {
@@ -1217,6 +1282,7 @@
     currentPlaybackRate = Math.max(0.5, Math.min(1.5, r));
     if (dom.pitchSlider) dom.pitchSlider.value = currentPitchShift;
     if (dom.pitchValue) dom.pitchValue.textContent = (currentPitchShift >= 0 ? '+' : '') + currentPitchShift;
+    if (dom.pitchReset) dom.pitchReset.hidden = currentPitchShift === 0;
     if (dom.speedSlider) dom.speedSlider.value = currentPlaybackRate;
     if (dom.speedValue) dom.speedValue.textContent = currentPlaybackRate.toFixed(2) + 'x';
     applyPitchAndSpeed();
@@ -2626,16 +2692,19 @@
         const sign = currentPitchShift >= 0 ? '+' : '';
         dom.pitchValue.textContent = sign + currentPitchShift;
       }
+      if (dom.pitchReset) dom.pitchReset.hidden = currentPitchShift === 0;
       applyPitchAndSpeed();
       sendPitchChange(currentPitchShift);
     });
   }
 
   if (dom.pitchReset) {
+    dom.pitchReset.hidden = currentPitchShift === 0;
     dom.pitchReset.addEventListener('click', () => {
       currentPitchShift = 0;
       if (dom.pitchSlider) dom.pitchSlider.value = 0;
       if (dom.pitchValue) dom.pitchValue.textContent = '0';
+      dom.pitchReset.hidden = true;
       applyPitchAndSpeed();
       sendPitchChange(0, true);
       AppShared.showToast('變調已重置', 'info');
@@ -3018,6 +3087,7 @@
       const sign = semitones >= 0 ? '+' : '';
       dom.pitchValue.textContent = sign + semitones;
     }
+    if (dom.pitchReset) dom.pitchReset.hidden = semitones === 0;
     applyPitchAndSpeed();
   });
 
@@ -3281,6 +3351,7 @@
   AppShared.rememberAudioOutputLabels = rememberAudioOutputLabels;
   AppShared.setDualAudioSyncOffset = setDualAudioSyncOffset;
   AppShared.setAudienceBackingDelay = setAudienceBackingDelay;
+  AppShared.setAudienceVocalFocus = setAudienceVocalFocus;
   AppShared.setDualAudioHeadphoneVolume = setDualAudioHeadphoneVolume;
   AppShared.setDualAudioStreamVolume = setDualAudioStreamVolume;
   AppShared.getDualAudioState = getDualAudioState;

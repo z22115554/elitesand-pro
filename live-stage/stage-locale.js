@@ -76,7 +76,7 @@ window.StageLocale = (() => {
     if(!last&&!han.test(source)&&!phrases.has(source.trim()))return;
     const key=source.trim();
     if(!key)return;
-    const close=key==='關閉'&&!attr&&node.parentElement?.matches('[data-close],.close,[aria-label="關閉"]');
+    const close=key==='關閉'&&(attr?node:node.parentElement)?.matches('[data-close],.close,#workFloatClose,.qualityClose,[aria-label="關閉"]');
     const shown=source.replace(key,()=>close&&index>=0?['Close','閉じる','닫기','关闭'][index]:lookup(key));
     if(shown===value)return;
     if(!map)original.set(node,map=Object.create(null));

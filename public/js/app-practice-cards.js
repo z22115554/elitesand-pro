@@ -957,6 +957,28 @@
     ui('view-tabs').append(tab);
   }
 
+  // 分群整理頂部分頁：高頻瀏覽／試抽在前，管理與 OBS 設定在後並加視覺分隔（保留所有既有 ID 與鍵盤順序）
+  (function groupViewTabs() {
+    const tabsEl = ui('view-tabs');
+    if (!tabsEl || typeof tabsEl.querySelector !== 'function') return;
+    const historyBtn = tabsEl.querySelector('[data-pc-page="history"]');
+    const demoBtn = tabsEl.querySelector('[data-pc-page="demo"]');
+    if (historyBtn && demoBtn && historyBtn.nextElementSibling !== demoBtn) {
+      historyBtn.after(demoBtn);
+    }
+    const managePages = ['profiles', 'artpool', 'layout', 'shows'];
+    let markedStart = false;
+    for (const key of managePages) {
+      const btn = tabsEl.querySelector(`[data-pc-page="${key}"]`);
+      if (!btn) continue;
+      btn.dataset.pcGroup = 'manage';
+      if (!markedStart) {
+        btn.dataset.pcGroupStart = 'manage';
+        markedStart = true;
+      }
+    }
+  })();
+
   function acceptShows(state) {
     if (!state?.settings || !Array.isArray(state.queue)) return;
     if (showCount) {
@@ -1413,7 +1435,7 @@
           el('h3', '', s.title),
           el('span', '', ownedCount + ' / ' + designsHere.length),
         ));
-        const grid = el('div', 'pc-grid');
+        const grid = el('div', 'pc-grid pc-grid--catalog');
         for (const d of designsHere) {
           const card = h.topByDesign.get(d.code);
           const canvas = makeThumbCanvas(async (cv) => {
@@ -2544,7 +2566,7 @@
     const rightPreset = makeBtn(t('layoutRight'), () => applyPreset(28, 0, 85), 'btn btn-sm btn-ghost');
     const resetBtn = makeBtn(t('layoutReset'), () => applyPreset(0, 0, 100), 'btn btn-sm btn-ghost');
 
-    const modeSeg = el('div', 'segmented');
+    const modeSeg = el('div', 'segmented pc-layout-mode-seg');
     const cardModeBtn = el('button', layoutPreviewMode === 'card' ? 'active' : '', t('layoutModeCard'));
     const packModeBtn = el('button', layoutPreviewMode === 'pack' ? 'active' : '', t('layoutModePack'));
     cardModeBtn.type = packModeBtn.type = 'button';
@@ -2591,7 +2613,7 @@
         el('h3', 'pc-section-title', t('navLayout')),
         readoutEl,
       ),
-      el('div', 'pc-controls-row', leftPreset, centerPreset, rightPreset, undoBtn, redoBtn, resetBtn, modeSeg, testObsBtn),
+      el('div', 'pc-controls-row pc-layout-controls', leftPreset, centerPreset, rightPreset, undoBtn, redoBtn, resetBtn, modeSeg, testObsBtn),
     ));
 
     // 16:9 預覽畫布

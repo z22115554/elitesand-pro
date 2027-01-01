@@ -98,6 +98,7 @@ window.StageKeys=(()=>{
    section='燈光陣型';
    add('release','燈控與演出 · 交還全部',P.release);
    function choices(key,list=P.catalog[key]){
+     if(!list)return;
      const title=P.titles[key];
      add(key+'.auto',title+' · 交還自動',()=>P.drop(key));
      for(const [value,name] of list){
@@ -132,13 +133,13 @@ window.StageKeys=(()=>{
    section='色票與燈色';
    choices('palette');choices('light');
    section='雷射與特效';
-   choices('laser');
+   choices('laser');choices('fire');
    for(const key of ['spark','cryo','confetti','blinder','fog','dust'])
      choices(key,[['on',['fog','dust'].includes(key)?'開啟':'觸發'],['off','停用']]);
    section='VJ 背景';choices('wall');
    section='運鏡';
    choices('motion',ProCamera.all().map(([key,label])=>[key,ProCamera.group(key)+' · '+label]));
-   section='文字 PV';choices('typeStyle')
+   section='文字 PV';choices('typeStyle');choices('screenLyrics')
  }
  // The physical key code distinguishes e.g. top-row 1 from numeric keypad 1.
  const display={Space:'空白鍵',ArrowUp:'↑',ArrowDown:'↓',ArrowRight:'→',ArrowLeft:'←',Slash:'/',Backslash:'\\',
@@ -405,8 +406,10 @@ window.StageKeys=(()=>{
  }
  function open(){
    if(!panel)mount();
+   const guide=$('guide');
+   if(guide?.open)guide.close();
    if(panel.open)return;
-   cancel();group='';$('hkFind').value='';
+   cancel();group=document.body.dataset.mode==='basic'?'bound':'';$('hkFind').value='';
    render();panel.showModal();
    $('bindings').scrollTop=$('hkSections').scrollTop=0
  }

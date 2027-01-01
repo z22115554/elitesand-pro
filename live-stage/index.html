@@ -2,6 +2,21 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
+<link rel="stage-model" data-stage="aurora" href="engine/stages/aurora/model.js">
+<link rel="stage-model" data-stage="shore" href="engine/stages/shore/model.js">
+<link rel="stage-model" data-stage="abyss" href="engine/stages/abyss/model.js">
+<link rel="stage-model" data-stage="foundry" href="engine/stages/foundry/model.js">
+<link rel="stage-model" data-stage="pocket" href="engine/stages/pocket/model.js">
+<link rel="stage-model" data-stage="philharmonic" href="engine/stages/philharmonic/model.js">
+<link rel="stage-model" data-stage="nocturne" href="engine/stages/nocturne/model.js">
+<link rel="stage-model" data-stage="kagura" href="engine/stages/kagura/model.js">
+<link rel="stage-model" data-stage="lumen" href="engine/stages/lumen/model.js">
+<link rel="stage-model" data-stage="studio" href="engine/stages/studio/model.js">
+<link rel="stage-model" data-stage="vermilion" href="engine/stages/vermilion/model.js">
+<link rel="stage-model" data-stage="glacier" href="engine/stages/glacier/model.js">
+<link rel="stage-model" data-stage="tidal" href="engine/stages/tidal/model.js">
+<link rel="stage-model" data-stage="celestia" href="engine/stages/celestia/model.js">
+<script src="engine/stages/stage-mesh.js"></script>
 <link rel="stylesheet" href="pro-show.css">
 <link rel="stylesheet" href="../../../public/css/font-picker.css">
 <title>聲嶼 Live Stage · 導播台</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="bank.css"><link rel="stylesheet" href="score.css"><link rel="stylesheet" href="booth.css"><link rel="stylesheet" href="timeline.css"><link rel="stylesheet" href="basic-ui.css"><link rel="stylesheet" href="lyric-controls.css"><link rel="stylesheet" href="fly-desk.css"><link rel="stylesheet" href="desk-media.css">
@@ -40,7 +55,7 @@
      <button id="talkCamera" class="stripBtn" aria-pressed="false" title="切換為聊天鏡頭與柔光，保留播放狀態" disabled>聊天模式</button>
      <button id="full" title="全螢幕輸出" aria-label="全螢幕輸出"><svg viewBox="0 0 20 20"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg></button>
     </div>
-    <div class="picture"><canvas id="pg" aria-label="節目輸出"></canvas><div id="load">建立舞台與機位…</div></div>
+    <div class="picture" id="pgPicture"><canvas id="pg" aria-label="節目輸出"></canvas><div id="load">建立舞台與機位…</div></div>
    </section>
   </div>
   <div id="sources" class="proOnly"></div>
@@ -181,7 +196,9 @@
     </section>
    </div>
   </div>
-  <div class="editControls"><label>機位名稱<input id="camTitle" maxlength="10"></label><label>載入運鏡<select id="preset"></select></label>
+  <div class="editControls"><div class="two"><label>機位名稱<input id="camTitle" maxlength="10"></label>
+   <label>取景<select id="aimMode"><option value="actor">人物</option><option value="free">自由取景</option><option value="empty">空景</option></select></label></div>
+   <label>載入運鏡<select id="preset"></select></label>
    <div class="two"><label>秒數<input type="number" id="length" min="2" max="60" step=".5"></label><label>預設速度曲線<select id="curve"></select></label></div>
    <label>結束行為<select id="after"><option value="ping">來回</option><option value="hold">停留</option><option value="loop">循環</option></select></label>
    <div id="sliders"></div>
@@ -245,13 +262,27 @@
  <div id="liveNative" hidden>
   <section aria-labelledby="liveVtsTitle">
    <div class="liveRow"><h3 id="liveVtsTitle">VTS 角色畫面</h3><span id="vtsSignal" class="mono"></span></div>
+   <div class="liveRow" id="spoutSourceRow" hidden>
+    <label for="spoutSender" data-new-feature="stage-spout-source">Spout2 來源</label>
+    <select id="spoutSender" translate="no"><option value="VTubeStudioSpout">VTube Studio</option></select>
+    <button id="spoutRefresh" type="button">重新整理</button>
+   </div>
+   <div class="liveRow" id="spoutAlphaRow" hidden>
+    <label for="spoutAlpha">透明度格式</label><select id="spoutAlpha"><option value="auto">自動</option><option value="straight">直通 Alpha</option><option value="premultiplied">預乘 Alpha</option></select>
+   </div>
+   <div id="spoutViews" role="group" aria-label="其他角度" hidden>
+    <div class="liveRow"><label for="spoutLeft">左前相機</label><select id="spoutLeft"><option value="">不使用</option></select></div>
+    <div class="liveRow"><label for="spoutRight">右前相機</label><select id="spoutRight"><option value="">不使用</option></select></div>
+    <div class="liveRow"><label for="spoutBack">背後相機</label><select id="spoutBack"><option value="">不使用</option></select></div>
+    <p class="liveNote" id="spoutViewsHint"></p>
+   </div>
    <figure id="vtsSource" hidden>
     <canvas id="vtsSnapshot" aria-label="VTS 角色取景快照"></canvas>
     <figcaption>VTS 取景快照</figcaption>
    </figure>
    <p id="vtsInputHint" class="liveNote" hidden>在 VTS 載入模型，開啟 Spout2 和透明背景。收到畫面後會自動更新。</p>
-   <div class="liveRow" id="trialInput"><button id="trialLink" class="primary" disabled>連接 VTS</button><span id="trialInputHelp">僅接收 Spout2 畫面</span></div>
-   <label class="liveAuto" id="vtsRememberRow" hidden><input id="vtsRemember" type="checkbox">下次開啟導播台自動接收 VTS 畫面</label>
+   <div class="liveRow" id="trialInput"><button id="trialLink" disabled>連接 VTS</button><span id="trialInputHelp">僅接收 Spout2 畫面</span></div>
+   <label class="liveAuto" id="vtsRememberRow" hidden><input id="vtsRemember" type="checkbox"><span id="spoutRememberLabel">下次開啟導播台自動接收 VTS 畫面</span></label>
    <div class="liveRow" id="vtsAccess">
     <span id="vtsAccessStatus">只接收畫面</span>
     <button id="vtsManage" hidden>設定畫質與取景</button>
@@ -296,7 +327,7 @@
   <section aria-labelledby="liveObsTitle">
    <div class="liveRow"><h3 id="liveObsTitle">舞台畫面輸出</h3><span id="obsOutput" role="status"></span></div>
    <div class="liveRow" id="trialOutput"><button id="trialSend" class="primary" aria-describedby="obsOutputHelp">開始輸出舞台</button><span id="obsOutputHelp"></span></div>
-   <div class="liveRow" id="captureOutput"><button id="captureWindowBtn" aria-describedby="captureOutputHelp">開啟純舞台視窗</button><span id="captureOutputHelp" class="liveNote">免裝 Spout2 外掛：開一個純淨視窗，在 OBS 用「視窗擷取」直接抓。</span></div>
+   <div class="liveRow" id="captureOutput"><button id="captureWindowBtn" aria-describedby="captureOutputHelp">開啟純舞台視窗</button><span id="captureOutputHelp" class="liveNote">或在 OBS 用「視窗擷取」，不需要 Spout2 外掛。</span></div>
    <details id="obsClock"><summary>影格同步<span id="obsReceiving"></span></summary>
     <p class="liveNote">輸出舞台並按「連接 OBS」後，導播台會自動配合 OBS 的 60 或 59.94 FPS，不需安裝腳本。</p>
     <p class="liveNote">未連接或節奏不穩時，Spout2 仍會獨立送出畫面。請在 OBS 預覽確認收圖。</p>
@@ -320,7 +351,7 @@
     <p id="obsAddHint" class="liveNote">舞台會放在最下層，保留既有疊加。若被背景遮住，請在 OBS 調整來源順序。</p>
     <div class="liveRow liveSwitch">
      <button id="obsCreate" title="建立獨立舞台場景並掛上 Spout 來源，保留目前場景">建立獨立場景</button>
-     <button id="obsEnter" class="primary" aria-describedby="obsEnterHint">切到舞台</button>
+     <button id="obsEnter" aria-describedby="obsEnterHint">切到舞台</button>
      <button id="obsReturn">返回原場景</button>
     </div>
     <p id="obsEnterHint" class="liveNote" hidden></p>
@@ -376,29 +407,21 @@ addEventListener('error',e=>fail(e.message||'載入失敗，請重新整理或�
 <script src="../../../public/js/jizura-part-tables.js"></script>
 <script src="../../../public/js/lyric-template-jizura.js"></script>
 <script src="../../../public/js/font-picker.js"></script>
+<script src="engine/lyric-preparation.js"></script>
+<script src="engine/lyric-copies.js"></script>
 <script src="lyric-controls.js"></script><script src="engine/lyrics.js"></script><script src="pv-labels.js"></script><script src="pv-variety.js"></script><script src="engine/singer.js"></script>
 <script src="engine/stages/lighting.js"></script><script src="engine/stages/stage.js"></script><script src="engine/stages/finery.js"></script><script src="engine/stages/aurora.js"></script><script src="engine/stages/philharmonic.js"></script><script src="engine/stages/shore.js"></script><script src="engine/stages/atelier-kit.js"></script><script src="engine/stages/nocturne.js"></script><script src="engine/stages/kagura.js"></script><script src="engine/stages/lumen.js"></script><script src="engine/stages/ocean-life.js"></script><script src="engine/stages/abyss.js"></script><script src="engine/stages/foundry.js"></script><script src="engine/stages/pocket.js"></script><script src="engine/stages/noel.js"></script>
-<script src="engine/ocean.js"></script><script src="engine/upscale.js"></script><script src="engine/theatre.js"></script><script src="engine/craft.js"></script><script src="engine/venue.js"></script><script src="engine/stagecraft.js"></script><script src="engine/gardens.js"></script><script src="engine/city.js"></script><script src="engine/buildings.js"></script><script src="engine/perform.js"></script><script src="ink.js"></script><script src="engine/caption.js"></script>
+<script src="engine/ocean.js"></script><script src="engine/upscale.js"></script><script src="engine/theatre.js"></script><script src="engine/craft.js"></script><script src="engine/venue.js"></script><script src="engine/stagecraft.js"></script><script src="engine/gardens.js"></script><script src="engine/city.js"></script><script src="engine/buildings.js"></script><script src="engine/perform.js"></script><script src="engine/crowd.js"></script><script src="ink.js"></script><script src="engine/caption.js"></script>
 
-<script src="engine/stages/stage-mesh.js"></script>
-<script src="engine/stages/aurora/model.js"></script>
-<script src="engine/stages/shore/model.js"></script>
-<script src="engine/stages/abyss/model.js"></script>
-<script src="engine/stages/foundry/model.js"></script>
-<script src="engine/stages/pocket/model.js"></script>
-<script src="engine/stages/philharmonic/model.js"></script>
-<script src="engine/stages/nocturne/model.js"></script>
-<script src="engine/stages/kagura/model.js"></script>
-<script src="engine/stages/lumen/model.js"></script>
-<script src="schema/live-stage-defaults.js"></script><script src="direction.js"></script>
-<script src="engine/stages/studio/model.js"></script><script src="engine/stages/studio/studio.js"></script>
-<script src="engine/stages/vermilion/model.js"></script><script src="engine/stages/vermilion/vermilion.js"></script>
-<script src="engine/stages/glacier/model.js"></script><script src="engine/stages/glacier/glacier.js"></script>
-<script src="engine/stages/tidal/model.js"></script><script src="engine/stages/tidal/tidal.js"></script>
-<link rel="stage-model" data-stage="celestia" href="engine/stages/celestia/model.js"><script src="stage-quality.js"></script><script src="stage-quality-ui.js"></script><script src="engine/stages/celestia/celestia.js"></script>
+<script src="schema/live-stage-defaults.js"></script><script src="concert-lenses.js"></script><script src="solo-camera.js"></script><script src="shot-planner.js"></script><script src="direction.js"></script>
+<script src="engine/stages/studio/studio.js"></script>
+<script src="engine/stages/vermilion/vermilion.js"></script>
+<script src="engine/stages/glacier/glacier.js"></script>
+<script src="engine/stages/tidal/tidal.js"></script>
+<script src="stage-quality.js"></script><script src="stage-quality-ui.js"></script><script src="engine/stages/celestia/celestia.js"></script>
 <script src="palettes.js"></script>
 <script src="engine/stages/arena.js"></script>
-<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="performer.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
+<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="performer.js"></script><script src="view-cameras.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
 <script src="integrations/host/stage-controls.js"></script>
 <script src="hotkeys.js"></script><script src="control.js"></script><script src="pro-camera.js"></script><script src="pro-show.js"></script><script src="show-console.js"></script>
 <script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="stinger.js"></script>

@@ -12,6 +12,7 @@ function initTimeline(){
   <div class="tlHead">
    <h2 id="tlTitle">演出時間軸</h2><span id="tlSong" translate="no"></span>
    <small id="tlStats"></small>
+   <button id="tlAdopt" title="保留每鏡走法、切點和演出設定，轉為可調整的 Cue">全曲轉 Cue</button>
    <button id="tlReroll" title="保留鎖定與手動指定的內容，重新編排其餘鏡頭">換一版演出</button>
    <button id="tlClose">回導播台</button>
   </div>
@@ -32,6 +33,7 @@ function initTimeline(){
    <section id="tlShotPanel">
     <div class="tlGroup">
      <strong id="tlSelection"></strong>
+     <button id="tlVary" title="保留取景手法和切點，改變鏡內的轉折與角度">換個走法</button>
      <button id="tlLock" title="鎖住這一鏡的時間、機位與演出設定 (L)">鎖定</button>
      <button id="tlReset" title="移除這一鏡的手動指定">還原自動</button>
     </div>
@@ -174,11 +176,8 @@ function initTimeline(){
  function capture(){
    const overrides=[...cuesByTime];
    let lastCam=-1;
-   for(const [,edit] of overrides){
-     const current=edit?.cam,original=edit?.lockedOriginal?.cam;
-     if(Number.isInteger(current))lastCam=Math.max(lastCam,current);
-     if(Number.isInteger(original))lastCam=Math.max(lastCam,original)
-   }
+   for(const [,edit] of overrides)for(const id of [edit?.cam,edit?.keySrc,edit?.lockedOriginal?.cam,edit?.lockedOriginal?.keySrc])
+     if(Number.isInteger(id))lastCam=Math.max(lastCam,id);
    return {data:JSON.stringify({list:cues,overrides,seed:showSeed}),lastCam,index,t:audio.currentTime}
  }
  // Camera slots after a deletion refer to different rigs. Keep the contiguous
@@ -188,7 +187,12 @@ function initTimeline(){
      const last=stack.findLastIndex(s=>s.lastCam>=i);
      if(last>=0)stack.splice(0,last+1)
    }
-   if(Number.isInteger(clipboard?.cam)&&clipboard.cam>=i)clipboard=null
+   if([clipboard?.cam,clipboard?.keySrc].some(id=>Number.isInteger(id)&&id>=i))clipboard=null
+ };
+ timelineMonitor.beginPatch=()=>{
+   if(!panel.open)return;
+   const before=capture();
+   return ()=>{record(before);render()}
  };
  function record(before){
    anchor=capture().data;
@@ -216,6 +220,11 @@ function initTimeline(){
  function update(change,target=index,at=null){
    const before=capture(),edits=plan.map(s=>s.cueEdit?copy(s.cueEdit):{});
    change(edits);
+   // A variation initially borrows the automatic transition and key. Once
+   // they are edited, schedule the explicit Cue instead of that old exit.
+   const prior=plan[target]?.cueEdit,after=edits[target];
+   if(prior?.direction?.onlyMove&&after?.direction?.onlyMove&&
+      ['key','transition','seconds'].some(k=>prior[k]!==after[k]))delete after.direction.onlyMove;
    const changedCuts=cues.length!==plan.length||cues.some((c,i)=>c[0]!==plan[i].start);
    if(changedCuts){
      cuesByTime.clear();
@@ -240,7 +249,16 @@ function initTimeline(){
  }
  function assign(k,v){
    if(locked(index))return;
-   update(edits=>{const edit=edits[index];if(v==null)delete edit[k];else edit[k]=v});
+   update(edits=>{
+     const edit=edits[index];
+     if(v==null)delete edit[k];else edit[k]=v;
+     if(k==='cam')delete edit.direction;
+     if(k==='transition'&&edit.direction)delete edit.direction.studioWipe;
+     if(k==='cam'&&v!=null&&edit.show?.motion){
+       edit.show={...edit.show};delete edit.show.motion;delete edit.show.cameraTake;
+       if(!Object.keys(edit.show).length)delete edit.show
+     }
+   });
    if(k==='key'&&v==='on'&&!shot().key)info('此鏡找不到可用的全身與半身配對，播出時會略過疊影')
  }
  function resolve(i){
@@ -250,16 +268,31 @@ function initTimeline(){
    const light=LiveLighting.score(at,{h:3},look);
    const wall=LiveVJ.current(at,light,look);
    return {effect:light?.ld?.effect,arena:light?.arena,settings:{cam:s.id,transition:s.length?s.transition:'cut',seconds:s.length,
-     typeStyle:look.type,light:look.light,wall,key:s.key?'on':'off',
+     typeStyle:look.type==='side'&&look.insetY!=null?(look.insetY>600?'sideWide':'sideStrong'):look.type,
+     light:look.light,wall,key:s.key?'on':'off',
      opacity:s.cueEdit?.opacity??opts.opacity,keyEnvelope:envelope(s),
      atmosphere:resolvedAtmosphere(s)}}
  }
- function captureShot(){
-   const q=shot().cueEdit,view={...views[index]};
+ function captureShot(){return captureAt(index,shot())}
+ function captureAt(i,s=plan[i]){
+   const q=s.cueEdit,view={...views[i]};
    // A derived "rays" or "dust" label is not a manual atmosphere command.
    // Pinning it would also turn off the automatic LD score.
    if((q?.atmosphere||opts.atmosphere||'auto')==='auto')view.atmosphere='auto';
    if(q?.wall&&q.wall!=='auto')view.wall=q.wall;
+   if(q?.show?.screenLyrics){
+     view.wall=q.wall||opts.wall||'auto';
+     view.typeStyle=q.typeStyle||opts.typeStyle||'auto'
+   }
+   Object.assign(view,globalThis.ProShow?.capture?.(s,i));
+   const d=typeof captureDirection==='function'&&captureDirection(s);
+   if(d){
+     const next=plan[i+1];
+     if(q?.direction?.studioWipe||s.rig.studioPortrait&&next?.rig.studioPortrait&&s.section!==next.section&&
+        !s.length&&!q?.transition&&!q?.locked&&!next.cueEdit?.locked&&q?.cam==null&&next.cueEdit?.cam==null&&
+        opts.autoCut==='style'&&!quickTweaks.lessFx)d.studioWipe=true;
+     view.direction=d
+   }
    return view
  }
  function lockShot(){
@@ -269,7 +302,12 @@ function initTimeline(){
      if(unlock){
        if(old.lockedOriginal)edits[index]=old.lockedOriginal;
        else {delete old.locked;delete old.lockedRig}
-     }else edits[index]={...old,...captureShot(),lockedOriginal:old,locked:true,lockedRig:copy(shot().rig)}
+     }else{
+       const view=captureShot();
+       edits[index]={...old,...view,lockedOriginal:old,locked:true};
+       if(!view.direction)edits[index].lockedRig=copy(shot().rig);
+       else if(!old.direction||old.direction.onlyMove&&old.direction.seed===showSeed)view.direction.seed=showSeed
+     }
    });
    info(unlock?'已解除鎖定':'已鎖定，換一版演出時保留這一鏡')
  }
@@ -309,11 +347,12 @@ function initTimeline(){
  }
  function copyShot(){
    const q=shot().cueEdit;
-   clipboard=copy({...captureShot(),show:q?.show,showBase:q?.showBase});
+   clipboard=copy({show:q?.show,showBase:q?.showBase,...captureShot()});
    // Copy held looks, never re-fire a momentary accent, flash or jet.
    if(clipboard.show){
      for(const key of ['spark','cryo','confetti','blinder'])if(clipboard.show[key]==='on')delete clipboard.show[key];
      if(clipboard.show.accent!=='off')delete clipboard.show.accent;
+     if(clipboard.show.fire!=='off')delete clipboard.show.fire;
      if(clipboard.show.ld==='strobeFreeze')delete clipboard.show.ld;
      if(!Object.keys(clipboard.show).length)delete clipboard.show
    }
@@ -341,14 +380,15 @@ function initTimeline(){
    const x=scroll.scrollLeft,w=scroll.clientWidth,h=row.wave.clientHeight,rh=row.ruler.clientHeight;
    const ctx=canvas2d(wave,w,h),r=canvas2d(ruler,w,rh);
    wave.style.left=ruler.style.left=x+'px';
-   const {energy,energyRate:hz,beats}=track.audio;
+   const {beats}=track.audio,{energy,energyRate:hz}=track.waveform||track.audio;
+   const amplitude=(h-4)/(track.waveform?1:255);
    const from=x/pps,to=(x+w)/pps;
    const barsize=pps>=65?3:2;
    for(let j=0;j<w;j+=barsize){
      const start=Math.floor((x+j)*hz/pps),end=Math.ceil((x+j+barsize)*hz/pps);
      let peak=0;
      for(let k=start;k<end;k++)peak=Math.max(peak,energy[k]||0);
-     const a=Math.max(1,peak/255*(h-4));
+     const a=Math.max(1,peak*amplitude);
      ctx.fillStyle=track.hooks.some(s=>s.start<=(x+j)/pps&&s.end>(x+j)/pps)?'#d4a848':'#918b78';
      ctx.fillRect(j,(h-a)/2,barsize-1,a)
    }
@@ -422,7 +462,8 @@ function initTimeline(){
  const cueFields={
    light:['ld','hall','accent','gobo','palette','section','sweep','master','haze','speed',
      ...Object.keys(ArenaLD.banks).filter(k=>k!=='fanPower')],
-   atmosphere:['fan','fanPower','laser','spark','cryo','confetti','blinder','dust','fog'],
+   atmosphere:['fan','fanPower','laser','spark','cryo','confetti','blinder','fire','dust','fog'],
+   typeStyle:['screenLyrics'],
    wall:['vjSpeed','vjEnergy']
  };
  function showLabel(key,value){
@@ -505,6 +546,8 @@ function initTimeline(){
    print('tlRange',ss(s.start)+' – '+ss(s.end)+'　 '+distance(s).toFixed(2)+' s');
    print('tlStats',plan.length+' 鏡　'+track.audio.bpm+' BPM');
    press('tlLock',frozen);print('tlLock',frozen?'解鎖':'鎖定');
+   $('tlVary').hidden=!canVary(s);
+   $('tlAdopt').disabled=!!(session.play||session.capture||plan.every((_,i)=>locked(i)));
    for(const [k,options] of Object.entries(controls)){
      const input=$('tl-'+k),name=k==='cam'?'CAM '+(s.id+1):k==='key'&&s.key?'半身':nameOf(k,f[k]);
      fill(input,[['','自動 · '+name],...options.filter(([k])=>k!=='auto')]);
@@ -657,6 +700,7 @@ function initTimeline(){
    if(k==='transition'){
      update(edits=>{
        const q=edits[index];
+       if(q.direction)delete q.direction.studioWipe;
        if(v)q.transition=v;else delete q.transition;
        if(!v||v==='cut'||!q.seconds)delete q.seconds
      });
@@ -706,6 +750,49 @@ function initTimeline(){
      }
    }
  };
+ // Materialise the whole programme in one undo step. Keep every hidden
+ // timestamp under a grouped cue, every lock and the operator's show fields.
+ function adoptShow(){
+   if(session.play||session.capture)return info('請先結束錄製或回放');
+   const before=capture(),next=new Map(cuesByTime);
+   let count=0;
+   for(const [i,s] of plan.entries()){
+     if(locked(i))continue;
+     const q=s.cueEdit||{},v=captureAt(i);
+     if(!v.direction)return info('有鏡頭無法完整保存，未更動原編排');
+     let time=s.start;
+     for(const [t,old] of cuesByTime)if(old===s.cueEdit&&t>=s.start-.001&&t<s.end-.001)time=t;
+     next.set(time,{...q,...v});
+     count++
+   }
+   if(!count)return info('所有鏡頭已鎖定');
+   if(!saveCuts(next))return info('本機儲存空間不足，未更動原編排');
+   cuesByTime.clear();for(const [t,v] of next)cuesByTime.set(t,v);
+   plan=schedule();release();syncControls();invalidate();
+   record(before);render();
+   info(params.has('demo')?'已轉為本次可編輯的 Cue':'全曲已轉為可編輯的 Cue，可逐鏡調整或復原')
+ }
+ function canVary(s){
+   return !s.cueEdit?.show?.motion&&!s.key&&!s.inserts&&!s.split1x3&&!s.linkedMotion&&
+     globalThis.ShotPlanner?.canVary?.(s.rig,s)
+ }
+ function varyShot(){
+   const s=shot();
+   if(!canVary(s))return;
+   const view=captureShot(),d=view.direction;
+   if(!d)return info('有鏡頭無法完整保存，未更動原編排');
+   const old=s.cueEdit?.direction;
+   // Reroll from the same source every time. Do not accumulate offsets.
+   const base=old?.baseRig&&validShotRig(old.baseRig)&&old.start===s.start&&old.end===s.end?old.baseRig:d.rig;
+   const version=(old?.variation||0)+1;
+   const rig=ShotPlanner.variation(base,s,undefined,version);
+   if(rig===base||!validShotRig(rig))return info('這一鏡保留原運動');
+   d.rig=rig;d.baseRig=base;d.variation=version;
+   if(!s.cueEdit||old?.onlyMove){d.seed=showSeed;d.onlyMove=true}
+   update(edits=>{edits[index]={...edits[index],...view}});
+   info('已更換鏡內走法，保留原切點')
+ }
+ on('tlAdopt',adoptShow);on('tlVary',varyShot);
  on('tlReroll',()=>{
    const before=capture();
    rerollShow();record(before);render();

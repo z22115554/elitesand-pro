@@ -88,6 +88,7 @@ test('Live Stage sync keeps the client and build inputs without local device dat
     'engine/theatre.js', 'engine/stages/lighting.js', 'engine/stages/tidal/model.js',
     'integrations/host/stage-gpu.cjs', 'integrations/host/client.js', 'integrations/obs/live-stage-clock.lua',
     'integrations/spout/gpu.cpp', 'integrations/spout/pgm-output.h', 'integrations/spout/build-native.cmd',
+    'integrations/spout/gpu-source-id.cjs',
   ];
   const omit = [
     'notes.txt', 'session.json', '.env', 'logs/stage.log', 'output/recording.mp4', 'output/preview.js',

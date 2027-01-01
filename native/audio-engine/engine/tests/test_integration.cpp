@@ -533,13 +533,24 @@ TEST(tune_split_stream_does_not_queue_muted_capture) {
 
 TEST(tune_rejects_bad_requests) {
   Dual d(baseConfig(), sameClockMonitor(baseConfig()));
+  const auto extras = d.cmd(R"("cmd":"set_tune","mode":"heavy","harmony":"lower","focus":true)");
+  CHECK(d.ok(extras));
+  CHECK(extras.get("result")->get("harmony")->asString() == "lower");
+  CHECK(extras.get("result")->get("focus")->asBool());
+  CHECK(d.ok(d.cmd(R"("cmd":"tune_clock","melody":5,"majorPc":11)")));
   for (const char* bad : {R"("cmd":"set_tune")", R"("cmd":"set_tune","mode":"max")", R"("cmd":"tune_melody","melody":0,"runs":[])",
+                          R"("cmd":"set_tune","mode":"heavy","focus":1)", R"("cmd":"set_tune","mode":"light","harmony":"max")",
+                          R"("cmd":"tune_clock","melody":5,"majorPc":-2)", R"("cmd":"tune_clock","melody":5,"majorPc":12)",
+                          R"("cmd":"tune_clock","melody":5,"majorPc":1.1)", R"("cmd":"tune_clock","melody":5,"majorPc":null)",
                           R"("cmd":"tune_melody","melody":1)", R"("cmd":"tune_melody","melody":1,"runs":[0,5])",
                           R"("cmd":"tune_melody","melody":1,"runs":[10,5,6000,12,5,6000])", R"("cmd":"tune_melody","melody":1,"runs":[0,5,0])",
                           R"("cmd":"tune_melody","melody":1,"runs":[0,900000,6000])", R"("cmd":"tune_melody","melody":1,"runs":["a",5,6000])",
                           R"("cmd":"tune_clock")", R"("cmd":"tune_clock","melody":1,"rate":0,"playing":true)",
                           R"("cmd":"tune_clock","melody":1,"key":99,"playing":true)", R"("cmd":"tune_clock","melody":-1)"})
     CHECK_MSG(d.code(d.cmd(bad)) == "bad_request", "%s", bad);
+  const auto legacy = d.cmd(R"("cmd":"set_tune","mode":"light")");
+  CHECK(legacy.get("result")->get("harmony")->asString() == "off");
+  CHECK(!legacy.get("result")->get("focus")->asBool());
   CHECK(d.code(d.cmd(R"("cmd":"tune_melody","melody":3,"first":false,"last":true,"runs":[0,5,6000])")) == "invalid_state");
   const Json hello = d.cmd(R"("cmd":"hello","protocol":1)");
   bool found = false;

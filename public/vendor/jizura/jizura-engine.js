@@ -397,13 +397,21 @@ class GlyphCache {
 J.glyphs = new GlyphCache();
 let _pid = 0;
 
-function decompose(fontKey, ch, res) {
+/* Elitesand Pro: the desktop stage can prepare the same masks off thread.
+   Keep piece IDs on the drawing thread in first-use order for seeded shatter. */
+J.glyphs.raster = rasterGlyph;
+J.glyphs.buildMasks = glyphMasks;
+function rasterGlyph(fontKey, ch, res) {
   const S = Math.ceil(res * 1.45), half = S / 2;
   const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
   const x = cv.getContext('2d', { willReadFrequently: true });
   x.font = J.fontCSS(fontKey, res); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
   x.fillText(ch, half, half);
-  const img = x.getImageData(0, 0, S, S).data;
+  return x.getImageData(0, 0, S, S);
+}
+
+function glyphMasks({ data: img }, res, createCanvas) {
+  const S = Math.ceil(res * 1.45), half = S / 2;
   const N = S * S, A = new Uint8Array(N);
   for (let i = 0; i < N; i++) A[i] = img[i * 4 + 3];
   const L = new Int32Array(N), TH = 60;
@@ -458,21 +466,29 @@ function decompose(fontKey, ch, res) {
   for (let l = 1; l <= nl; l++) {
     if (remap[l] !== l) continue;
     const b = boxes[l]; const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1;
-    const pc = document.createElement('canvas'); pc.width = w; pc.height = h;
-    const px = pc.getContext('2d'); const id = px.createImageData(w, h); const d = id.data;
+    const pc = createCanvas?.();
+    if (pc) { pc.width = w; pc.height = h; }
+    const px = pc?.getContext('2d'); const id = px ? px.createImageData(w, h) : new ImageData(w, h); const d = id.data;
     for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
       const p = (b.y0 + yy) * S + (b.x0 + xx);
       if (remap[L[p]] === l && L[p]) { const o = (yy * w + xx) * 4; d[o] = d[o + 1] = d[o + 2] = 255; d[o + 3] = A[p]; }
     }
-    px.putImageData(id, 0, 0);
+    px?.putImageData(id, 0, 0);
     pieces.push({
-      id: ++_pid, cv: pc, res,
+      id: 0, cv: pc || id, res,
       // centre & size in em units, relative to glyph centre
       cx: ((b.x0 + b.x1 + 1) / 2 - half) / res, cy: ((b.y0 + b.y1 + 1) / 2 - half) / res,
       w: w / res, h: h / res, area: b.area / (res * res),
       frags: null,
     });
   }
+  return pieces;
+}
+
+function decompose(fontKey, ch, res) {
+  const pieces = J.glyphs.takeMasks?.(fontKey, ch, res) ||
+    glyphMasks(rasterGlyph(fontKey, ch, res), res, () => document.createElement('canvas'));
+  for (const piece of pieces) piece.id = ++_pid;
   pieces.sort((a, b) => b.area - a.area);
   return { ch, res, pieces };
 }
@@ -906,6 +922,8 @@ J.drawItem = (env, it) => {
   const dash = it.dash != null && it.dash < 1 ? it.dash : null;
   const boxes = [];
   const pxScale = size * Math.max(sx, sy) * (env.scale || 1);
+  // Elitesand Pro: only the hosted stage can supply stamps for redundant decorative copies.
+  const copies = !ghostPass && !wg && J.glyphs.repeated?.(env, it, fq);
   for (const g of lay) {
     if (g.ch === ' ' || g.ch === '　') continue;
     const c = it.charFn ? it.charFn(g.i, g, lay.N) : null;
@@ -947,10 +965,20 @@ J.drawItem = (env, it) => {
     if (ext && !outlineOnly) {
       ctx.fillStyle = ext.color || '#000';
       const ea = ext.a ?? 1;
-      for (let k = ext.n; k >= 1; k--) { ctx.globalAlpha = a * ea * (ext.fade ? 1 - (k - 1) / ext.n * 0.85 : 1); ctx.fillText(ch, ext.dx * k / ext.n / (csx * fk), ext.dy * k / ext.n / (csy * fk)); }
+      const wall = copies && copies(ch, 'wall');
+      for (let k = ext.n; k >= 1; k--) {
+        ctx.globalAlpha = a * ea * (ext.fade ? 1 - (k - 1) / ext.n * 0.85 : 1);
+        const dx = ext.dx * k / ext.n / (csx * fk), dy = ext.dy * k / ext.n / (csy * fk);
+        if (wall) wall(dx, dy); else ctx.fillText(ch, dx, dy);
+      }
       ctx.globalAlpha = a;
     }
-    if (fill && !outlineOnly && fillA > 0.002 && dash == null) { ctx.globalAlpha = a * fillA; ctx.fillStyle = grad || gcol; ctx.fillText(ch, 0, 0); ctx.globalAlpha = a; }
+    if (fill && !outlineOnly && fillA > 0.002 && dash == null) {
+      ctx.globalAlpha = a * fillA; ctx.fillStyle = grad || gcol;
+      const face = copies && copies(ch, 'fill');
+      if (face) face(0, 0); else ctx.fillText(ch, 0, 0);
+      ctx.globalAlpha = a;
+    }
     if (it.stroke > 0 || outlineOnly || dash != null) {
       if (shadow && fill) { ctx.shadowColor = 'rgba(0,0,0,0)'; }
       ctx.lineJoin = 'round'; ctx.miterLimit = 2;
@@ -958,7 +986,8 @@ J.drawItem = (env, it) => {
       ctx.strokeStyle = (!ghostPass && c && c.color) || sCol;
       if (dash != null) { const L = size * 3.2 / fk; ctx.setLineDash([Math.max(0.01, L * dash), L]); ctx.lineDashOffset = 0; }
       else if (it.strokeDash) ctx.setLineDash(fk === 1 ? it.strokeDash : it.strokeDash.map(v => v / fk));
-      ctx.strokeText(ch, 0, 0);
+      const edge = copies && copies(ch, 'stroke');
+      if (edge) edge(0, 0); else ctx.strokeText(ch, 0, 0);
       ctx.setLineDash([]);
       if (fill && !outlineOnly && (it.strokeUnder || (dash != null && fillA > 0.002))) { ctx.globalAlpha = a * (dash != null ? fillA : 1); ctx.fillStyle = grad || gcol; ctx.fillText(ch, 0, 0); }
     }

@@ -238,7 +238,7 @@ void main(){
  gl_FragColor=vec4(c,1.);
 }
 `;
-function build(name,root,renderer){
+function build(name,root,renderer,primeSurfaces){
  const batches=new Map(),geoCache=new Map(),materials=new Map(),hooks=[],studio=new T.Group(),glowGroup=new T.Group();
  let seed=407;
  const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
@@ -782,6 +782,7 @@ function build(name,root,renderer){
  }`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending});
  const made={T,stageBeams,fixtureGlow,root,studio,glowGroup,V,Q,Y,Z,halves,rand,PI,tau,cos,sin,sqrt,abs,pow,rgb,U,hooks,mat,mood,shader,place,geom,box,tube,drum,ball,ring,pipe,shell,cable,glow,spot,floorSpot,movingHead,flyHead,ledFaceMat,gantry,arraySpeaker,reflectedPatch,foot,ink,iron,black,grille};
  made.hallAim=hallAim;
+ made.primeSurfaces=primeSurfaces;
  productions[name](made);
  if(typeof LiveLighting!=='undefined')LiveLighting.install(name,made);
  if(['aurora','shore','abyss','pocket','foundry'].includes(name)&&typeof StageMesh!=='undefined'&&StageMesh.has(name)){

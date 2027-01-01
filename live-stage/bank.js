@@ -80,7 +80,8 @@ function removeCamera(){
  // A replacement PVW is not the camera the operator asked AUTO to take.
  if(preRoll&&bus.run===preRoll&&bus.level===0&&bus.pv===i)bus.run=null;
  const move=(id,fallback)=>id===i?fallback:id>i?id-1:id;
- if(i===bus.pv&&typeof FlyDesk!=='undefined')FlyDesk.removedCamera(i);
+ if(typeof FlyDesk!=='undefined')FlyDesk.removedCamera?.(i,move);
+ if(typeof remapWallFocus==='function')remapWallFocus(i,move);
  bus.pg=move(bus.pg,bus.pv===0?1:0);
  bus.pv=move(bus.pv,bus.pg===0?1:0);
  if(onAir){bus.level=0;bus.run=null}

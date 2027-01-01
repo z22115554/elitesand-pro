@@ -138,6 +138,31 @@ test('pictures never queue more than two deep on a saturated graphics card', () 
   assert.equal(Q.busy(gl, 3), false);
 });
 
+test('a held programme resumes without polling syncs from the lost context', () => {
+  const { Q } = boot();
+  const gl = Object.assign(fakeGL(), { canvas: new EventTarget() });
+  Q.busy(gl, 1);
+  Q.sent(gl, 1);
+  Q.sent(gl, 1);
+  gl.lost = true;
+  gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+  // The held desk skips busy() until after recovery.
+  gl.live.clear();
+  gl.lost = false;
+  gl.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  gl.getSyncParameter = gl.deleteSync = () => assert.fail('used a stale WebGLSync');
+  assert.equal(Q.busy(gl, 1.2), false);
+
+  const next = Object.assign(fakeGL(), { canvas: new EventTarget() });
+  Q.busy(next, 2);
+  Q.sent(next, 2);
+  Q.sent(next, 2);
+  gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.equal(Q.busy(next, 2.1), true, 'retired surfaces cannot drop current work');
+  next.canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.equal(Q.busy(next, 2.2), false);
+});
+
 test('slow frame warnings and automatic quality do not carry across a hidden or held frame gap', () => {
   for (const auto of [false, true]) for (const recovered of [false, true]) {
     const { Q, context } = boot(JSON.stringify({mode:'full',adapt:auto,seen:true}));
@@ -205,12 +230,67 @@ test('a report is followed by a quiet period', () => {
   assert.equal(play(Q, 20, 30, 60, 112), null);
 });
 
-test('large stage models are declared for packaging but loaded on demand', () => {
+test('every local stage model is declared for packaging and only the chosen venue loads', () => {
   const html = read('index.html');
-  assert.match(html, /<link rel="stage-model" data-stage="celestia" href="engine\/stages\/celestia\/model\.js">/);
-  assert.doesNotMatch(html, /<script[^>]+celestia\/model\.js/);
+  const stages = path.join(root,'engine','stages');
+  const ids = fs.readdirSync(stages).filter(id => fs.existsSync(path.join(stages,id,'model.js')));
+  const links = Array.from(html.matchAll(/<link rel="stage-model" data-stage="(\w+)" href="engine\/stages\/\1\/model\.js">/g),m=>m[1]);
+  assert.ok(ids.includes('tidal') && ids.includes('celestia'));
+  assert.deepEqual(links.sort(),ids.sort());
+  assert.doesNotMatch(html, /<script[^>]+\/model\.js/);
   const { Q } = boot();
   for (const id of Q.heavy) assert.match(read('engine/sets.js'), new RegExp(`\\b${id}:'`));
+});
+
+test('a song reload can hint one declared model, never execute it or choose the next venue',async()=>{
+  const html=read('index.html');
+  assert.ok(html.lastIndexOf('rel="stage-model"')<html.indexOf('src="engine/stages/stage-mesh.js"'));
+  const nodes=[],values=new Map();
+  const sessionStorage={getItem:key=>values.get(key),removeItem:key=>values.delete(key),setItem:(key,v)=>values.set(key,v)};
+  const document={
+    querySelector:q=>q==='link[rel="stage-model"][data-stage="tidal"]'?{getAttribute:()=>'/tidal.js'}:null,
+    createElement:tag=>({tag}),head:{append:el=>nodes.push(el)}
+  };
+  const start=(store=sessionStorage)=>vm.runInNewContext(read('engine/stages/stage-mesh.js')+'\nStageMesh',{document,sessionStorage:store});
+  const original=start();
+  original.hintNext('tour');
+  assert.equal(values.size,0);
+  original.hintNext('tidal');
+  assert.equal(nodes.length,0);
+  const [key]=values.keys();
+  const next=start();
+  assert.deepEqual({...nodes[0]},{tag:'link',rel:'preload',as:'script',href:'/tidal.js'});
+  assert.equal(next.has('tidal'),false);
+  assert.equal(next.pending('tidal'),true);
+  assert.equal(values.size,0);
+  start();
+  for(const id of ['removed','../other','tidal"],script,[data-stage="tidal']){
+    values.set(key,id);start();assert.equal(values.size,0);
+  }
+  assert.equal(nodes.length,1);
+  const blocked=start({getItem(){throw Error('storage disabled')}});
+  blocked.hintNext('tidal');
+  const load=blocked.load('tidal');
+  assert.equal(nodes.at(-1).tag,'script');
+  blocked.define('tidal',[]);
+  nodes.at(-1).onload();
+  await load;
+  assert.equal(blocked.has('tidal'),true);
+});
+
+test('model decoding keeps the byte layout in modern and legacy renderers',()=>{
+  const mesh=read('engine/stages/stage-mesh.js');
+  const source=mesh.slice(mesh.indexOf('function bytes('),mesh.indexOf('function parts('));
+  const raw=Buffer.from(Array.from({length:257},(_,i)=>i&255));
+  for(const native of [false,true]){
+    class Bytes extends Uint8Array {}
+    let calls=0;
+    Bytes.fromBase64=native ? s=>{calls++;return Bytes.from(Buffer.from(s,'base64'))} : undefined;
+    const decode=vm.runInNewContext(source+'\nbytes',{atob,Uint8Array:Bytes});
+    const value=decode(raw.toString('base64'));
+    assert.deepEqual(Buffer.from(value.buffer),raw);
+    assert.equal(calls,Number(native));
+  }
 });
 
 test('quality wording is translated in every language', () => {
@@ -227,6 +307,183 @@ test('quality wording is translated in every language', () => {
   for (const phrase of phrases) assert.equal(rows[phrase]?.length, 4, phrase);
 });
 
+
+test('on-air shader preparation queues only the venue and relevant passes without a draw', () => {
+  const setup=read('engine/theatre.js');
+  const code=setup.slice(setup.indexOf('function prepareStagePrograms(){'),setup.indexOf('function fetchModel(scene)'));
+  const calls=[];
+  const env={program60:true,world:{scene:'tidal'},scenery:{},environment:{},lens:{},prepareStageEffects:()=>false,
+    renderer:{extensions:{has:name=>name==='KHR_parallel_shader_compile'},
+      compile:(group,camera,scene)=>{
+        assert.equal(group,env.scenery);assert.equal(camera,env.lens);assert.equal(scene,env.environment);
+        calls.push('venue');
+      }},
+    filterGlow:{prepare:()=>calls.push('bloom')},grade:{prepare:()=>calls.push('grade')},water:{prepare:()=>calls.push('water')}};
+  const prepare=vm.runInNewContext(code+'\nprepareStagePrograms',env);
+  for(const scene of ['tidal','celestia','noel','glacier']){
+    env.world.scene=scene;prepare();
+    assert.deepEqual(calls.splice(0),['venue','bloom','grade',...(scene==='glacier'?['water']:[])]);
+  }
+  env.program60=false;prepare();
+  env.program60=true;env.renderer.extensions.has=()=>false;prepare();
+  assert.deepEqual(calls,[],'standalone and unsupported renderers still compile on demand');
+});
+
+test('chat warms only ready venue materials and keeps the exact opening rig hidden until playback', () => {
+  const setup=read('engine/theatre.js'), space=read('space.js');
+  const code=setup.slice(setup.indexOf('function prepareStagePrograms(){'),setup.indexOf('function fetchModel(scene)'))+
+    space.slice(space.indexOf('function setupProjection('),space.indexOf('function stageProjection('));
+  const calls=[],roots=[],pass={prepare(){}};
+  let ready=false;
+  const pending={program:{},isReady:()=>ready,getUniforms:()=>calls.push('linked')};
+  const stale={program:undefined,isReady(){assert.fail('retired program');}};
+  const env={
+    program60:true,world:{scene:'tidal'},environment:{},lens:{},lettering:{},session:{},
+    scenery:{userData:{lampGains:[1]},add:g=>roots.push(g)},T:{Group:class{}},
+    opts:{style:'auto',atmosphere:'auto',fx:1},quickTweaks:{lessFx:false},
+    frameLook:{talk:true,shot:{}},airFX:{airGain:{value:1}},resolvedAtmosphere:()=> 'mist',
+    stageProjection:(g,prepare)=>{calls.push(prepare?'prepare':'live');return ()=>assert.fail('preparation ran a cue');},
+    LiveVJ:{prepareSilk:()=>calls.push('LED')},
+    renderer:{extensions:{has:()=>true},compile:()=>[pending,pending,stale,undefined],
+      properties:{get:p=>({currentProgram:p})}},
+    filterGlow:pass,grade:pass,water:pass
+  };
+  const api=vm.runInNewContext(code+'\n({prepareStagePrograms,stageShow,prepareStageEffects})',env);
+  env.quickTweaks.lessFx=true;api.prepareStagePrograms();
+  env.quickTweaks.lessFx=false;env.world.scene='studio';api.prepareStagePrograms();
+  assert.deepEqual(calls,[]);
+  env.world.scene='tidal';env.opts.atmosphere='off';api.prepareStagePrograms();
+  assert.equal(roots.length,0);
+  env.opts.atmosphere='auto';api.prepareStagePrograms();api.stageShow();
+  assert.equal(roots.length,1);
+  assert.equal(roots[0].visible,false);
+  assert.equal(env.airFX.airGain.value,0);
+  assert.deepEqual(calls,['LED','LED','prepare']);
+  ready=true;api.stageShow();api.stageShow();
+  assert.equal(env.lettering.pending,null);
+  env.frameLook.talk=false;api.stageShow();
+  assert.deepEqual(calls,['LED','LED','prepare','linked']);
+  assert.equal(roots.length,1);
+  assert.equal(roots[0].visible,true);
+  env.frameLook.talk=true;api.stageShow();
+  assert.equal(roots[0].visible,false);
+  // The user can open the stage mid-song with no chat shot.
+  const waiting = new Set([pending, {...pending}, {...pending}]);
+  env.lettering.pending=waiting;
+  env.frameLook.talk=false;ready=false;api.stageShow();
+  assert.equal(waiting.size,3);
+  assert.equal(roots[0].visible,true);
+  ready=true;api.stageShow();
+  assert.equal(waiting.size,1);
+  api.stageShow();
+  assert.equal(env.lettering.pending,null);
+  assert.equal(calls.filter(c=>c==='linked').length,4);
+});
+
+test('hosted 60 fps warmup uses only the requested lyric masks and light paths off air', () => {
+  const setup=read('obs-sync.js');
+  const env={
+    window:{StageHost:{active:true}},program60:true,tau:Math.PI*2,
+    track:{world:{scene:'tidal'}},opts:{wall:'auto',fx:true},quickTweaks:{},
+    J:{ENTER:{split:{pieces:true}},EXIT:{shatter:{pieces:true}}},authored:[{cut:{enter:'split'}}]
+  };
+  const warm=vm.runInNewContext(setup.slice(setup.indexOf('function warmCutMasks('),
+    setup.indexOf('function warmNativeGraphics('))+'\nwarmCutMasks',env);
+  function exercise(){
+    const layer={},calls=new Set();
+    let depth=0;
+    const g={
+      save(){depth++},restore(){assert.ok(depth>0);depth--},
+      beginPath(){},closePath(){},translate(){},rotate(){},scale(){},lineTo(){},arc(){},
+      clip(){calls.add('clip')},stroke(){calls.add('light')},
+      drawImage(source){assert.equal(source,layer);assert.ok(depth>0)}
+    };
+    warm(g,layer);
+    assert.equal(depth,0);
+    return [...calls].sort();
+  }
+  assert.deepEqual(exercise(),['clip','light']);
+  env.program60=false;assert.deepEqual(exercise(),[]);
+  env.program60=true;env.window.StageHost.active=false;assert.deepEqual(exercise(),[]);
+  env.window.StageHost.active=true;env.quickTweaks.lessFx=true;assert.deepEqual(exercise(),['clip']);
+  env.authored=[{cut:{exit:'shatter'}}];assert.deepEqual(exercise(),['clip']);
+  env.authored=[];assert.deepEqual(exercise(),[]);
+  env.quickTweaks.lessFx=false;assert.deepEqual(exercise(),['light']);
+  env.track.world.scene='studio';assert.deepEqual(exercise(),[]);
+  env.track.world.scene='tidal';env.opts.fx=false;assert.deepEqual(exercise(),[]);
+  env.opts.wall='tunnel';assert.deepEqual(exercise(),['light']);
+});
+
+test('wipe warmup checks parallel completion before link status and stops when in use or lost', () => {
+  function open(parallel=true) {
+    const queue=[],calls=[];
+    let ready=false,lost;
+    const noop=()=>{};
+    const gl={
+      LINK_STATUS:42,getExtension:name=>parallel&&name==='KHR_parallel_shader_compile'?{COMPLETION_STATUS_KHR:41}:null,
+      createShader:()=>({}),deleteShader:noop,shaderSource:noop,compileShader:noop,createProgram:()=>({}),deleteProgram:noop,attachShader:noop,detachShader:noop,
+      linkProgram(){calls.push('link');},
+      getProgramParameter(_id,key){if(key===41)return ready;assert.equal(key,42);calls.push('status');return true;},
+      getUniformLocation:()=>({}),useProgram:noop,viewport:noop,uniform2f:noop,uniform1f:noop,uniform1fv:noop,
+      drawArrays(){calls.push('draw');}
+    };
+    const canvas={getContext:()=>gl,addEventListener(name,fn){if(name==='webglcontextlost')lost=fn;}};
+    const env={window:{},document:{createElement:()=>canvas},setTimeout:fn=>queue.push(fn)};
+    vm.runInNewContext(read('stinger.js'),env);
+    const wipe=env.window.StageStinger;
+    wipe.prepare('tide');wipe.prepare('tide');
+    assert.deepEqual(calls,['link']);
+    assert.equal(queue.length,1);
+    return {calls,queue,complete(){ready=true;},lose:()=>lost({preventDefault:noop}),run:()=>queue.shift()(),
+      draw:()=>wipe.draw({canvas:{width:1920,height:1080},save:noop,restore:noop,setTransform:noop,drawImage:noop},'tide',1,0,.5)};
+  }
+  const q=open();q.run();assert.deepEqual(q.calls,['link']);
+  q.complete();q.run();assert.deepEqual(q.calls,['link','status','draw']);assert.equal(q.queue.length,0);
+  const taken=open();taken.complete();taken.draw();taken.run();assert.deepEqual(taken.calls,['link','status','draw']);
+  const lost=open();lost.run();lost.lose();lost.run();assert.deepEqual(lost.calls,['link']);assert.equal(lost.queue.length,0);
+  const slow=open();
+  for(let n=0;n<160&&slow.queue.length;n++)slow.run();
+  assert.equal(slow.queue.length,0);assert.deepEqual(slow.calls,['link']);
+  slow.complete();slow.draw();assert.deepEqual(slow.calls,['link','status','draw']);
+  const fallback=open(false);fallback.run();assert.deepEqual(fallback.calls,['link','status','draw']);
+});
+
+test('switching venues retires pending shader variants without blocking the next build', () => {
+  const src = read('engine/theatre.js');
+  const code = src.slice(src.indexOf('function retireMaterials('), src.indexOf('function releaseScenery('));
+  for (const finish of ['linked', 'lost', 'replaced']) {
+    const events = [], tasks = [];
+    let ready = false, lost = false, checks = 0;
+    const active = { dispose: () => events.push('active') };
+    const early = { dispose: () => events.push('early') };
+    const fresh = { dispose: () => events.push('fresh') };
+    const pending = { program: {}, isReady() { checks++; return ready; } };
+    const linked = { program: {}, isReady: () => true };
+    const renderer = { properties: new Map([
+      [active, { programs: new Map([[1,linked]]) }],
+      [early, { programs: new Map([[1,linked], [2,pending]]) }]
+    ]) };
+    const cleanup = vm.runInNewContext(code+'\ncleanup', {
+      renderer, gl:{isContextLost:()=>lost}, setTimeout:fn=>tasks.push(fn)
+    });
+    const geometry = { dispose: () => events.push('geometry') };
+    cleanup({traverse(fn) {
+      fn({geometry,material:[active,early]});fn({geometry,material:early});fn({material:fresh});
+    }, removeFromParent(){events.push('detached');}});
+    assert.deepEqual(events, ['active','fresh','geometry','detached']);
+    assert.equal(tasks.length, 1);
+    tasks.shift()();
+    assert.equal(tasks.length, 1);
+    assert.equal(checks, 2);
+    if (finish==='linked') ready = true;
+    if (finish==='lost') lost = true;
+    if (finish==='replaced') renderer.properties = new Map();
+    tasks.shift()();
+    assert.equal(checks, finish==='linked' ? 3 : 2);
+    assert.deepEqual(events, ['active','fresh','geometry','detached','early']);
+    assert.equal(tasks.length, 0);
+  }
+});
 
 test('rapid venue selections only build or report failure for the latest model request', async () => {
   // Keep the scene picker, planner dispatch and script-loader deduplication real.
@@ -368,6 +625,139 @@ test('real stage batches retain every instance and only fixed geometry uses nati
   assert.equal(inView(0),false);
   assert.equal(fixed.count,2);
   set.dispose();
+});
+
+test('silk LED ribbons keep their on-screen path, weight and intensity as the clock advances', () => {
+  const wall = read('wall.js');
+  const vj = wall.slice(wall.indexOf('window.LiveVJ='), wall.indexOf('return {feed,sample,'));
+  const { sin, cos } = Math;
+  const env = {
+    window: {}, sin, cos, clamp: x => x, blend: (_a, _b, u) => [u, 0, 0]
+  };
+  const draw = vm.runInNewContext(vj + 'return classic})()', env);
+  let probes = 0;
+  const adapter = name => ({
+    getExtension(key) {
+      probes++;
+      return key === 'WEBGL_debug_renderer_info' && name ? { UNMASKED_RENDERER_WEBGL: 7 } : null;
+    },
+    getParameter(id) { return id === 7 ? name : ''; }
+  });
+  const uhd = adapter('ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)');
+  let scratchRequests = 0;
+  env.paper = () => { scratchRequests++; return null; };
+  for (const [clock, power, gl, diagonal] of [
+    [0, 0, undefined, false],
+    [23.617, .83, uhd, true],
+    [194.1, 1, uhd, true],
+    [1.28, .12, adapter('ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)'), false],
+    [1.28, .12, adapter('ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Vulkan)'), false],
+    [1.28, .12, adapter('ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 D3D11)'), false],
+    [3.9, .3, adapter('ANGLE (Intel, Intel(R) HD Graphics 630, D3D11)'), true],
+    [23.617, .83, adapter('ANGLE (Intel, Intel(R) UHD Graphics 630, Metal)'), false],
+    [1.28, .12, adapter('ANGLE (Intel, Intel(R) Arc(TM) A750 Graphics, D3D11)'), false],
+    [194.1, 1, adapter(null), false],
+    [2, .5, { getExtension() { throw Error('restricted'); } }, false]
+  ]) {
+    env.gl = gl;
+    let row = 0, column, matrix = [1, 0, 0, 1, 0, 0];
+    draw({
+      transform(...m) { matrix = m; },
+      beginPath() { column = 0; },
+      lineTo(x, y) {
+        const [a, b, c, d, e, f] = matrix;
+        const px = column++ * 8 - 520, u = row / 43;
+        const py = 104 * sin(.006 * px - clock * .81 + 1.5 * u)
+          + (45 + power * 45) * cos(.0094 * px + clock * .42 - 2 * u)
+          + (u - .5) * 154 * cos(.008 * px + clock * .76);
+        assert.ok(Math.abs(a * x + c * y + e - px) < 1e-9);
+        assert.ok(Math.abs(b * x + d * y + f - py) < 1e-9);
+      },
+      stroke() {
+        const [a, b, c, d] = matrix, bright = row % 11 === 0;
+        assert.equal(column, 131);
+        assert.equal(a * c + b * d, 0);
+        assert.equal(Math.hypot(a, b), Math.hypot(c, d));
+        assert.ok(Math.abs(this.lineWidth * Math.hypot(a, b) - (bright ? 1.9 : 1.05)) < 1e-9);
+        assert.equal(this.strokeStyle, `rgba(${Math.round(255 * row / 43)},0,0,${bright ? .75 : .29})`);
+        row++;
+      }
+    }, { mode: 'silk', clock, power });
+    assert.equal(row, 44);
+    assert.equal(matrix[1] !== 0, diagonal);
+  }
+  assert.equal(probes, 8, 'a repeated frame on the same WebGL context needs no device query');
+  assert.equal(scratchRequests, 1, 'only RTX on D3D11 opts into the auxiliary layer');
+});
+
+test('the RTX silk layer covers the same 44 curves, including pixel edges, crossings and flat segments', () => {
+  const wall = read('wall.js');
+  const vj = wall.slice(wall.indexOf('window.LiveVJ='), wall.indexOf('return {feed,sample,'));
+  const { sin, cos } = Math;
+  let canvases = 0, probes = 0, images = 0, uploads = 0, lost = false, black = false;
+  const image = { data: new Uint8ClampedArray(1024 * 512 * 4) };
+  const layer = {
+    canvas: {}, isContextLost() { return lost; },
+    createImageData(w,h) { assert.deepEqual([w,h],[1024,512]); return image; },
+    putImageData(frame,x,y) {
+      assert.equal(frame,image);
+      assert.deepEqual([x,y],[0,0]);
+      uploads++;
+    }
+  };
+  const env = {
+    window: {}, sin, cos, clamp: x => Math.max(0,Math.min(1,x)),
+    blend: (_a,_b,u) => black ? [0,0,0] : [u,.6,1-u],
+    gl: {
+      getExtension() { probes++; return { UNMASKED_RENDERER_WEBGL: 7 }; },
+      getParameter() { return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)'; }
+    },
+    paper(w,h) { canvases++; assert.deepEqual([w,h], [1024,512]); return layer; }
+  };
+  const { classic, silkArea } = vm.runInNewContext(vj + 'return {classic,silkArea}})()', env);
+  assert.equal(silkArea(.25,0),.25);
+  assert.equal(silkArea(.5,2),.5);
+  const ctx = { drawImage(canvas,...rect) {
+    images++;
+    assert.equal(canvas,layer.canvas);
+    assert.deepEqual(rect,[-512,-256]);
+  }};
+  for (const [clock,power] of [[0,0], [23.61,.8], [195,1]]) {
+    classic(ctx, { mode:'silk', clock, power });
+    // Independently sample each eight-pixel segment. Test first/last
+    // columns, both sides of a join, and points inside the segment.
+    for (const col of [0,7,8,201,511,512,743,1023]) {
+      const rgb = new Uint8ClampedArray(512*3);
+      for (let i=0;i<44;i++) {
+        const u=i/43,bright=i%11===0,alpha=bright?.75:.29;
+        const wave=x=>256+104*sin(.006*x-clock*.81+1.5*u)
+          +(45+power*45)*cos(.0094*x+clock*.42-2*u)+154*cos(.008*x+clock*.76)*(u-.5);
+        const x=(col&~7)-512, slope=(wave(x+8)-wave(x))/8;
+        const center=wave(x)+(col%8+.5)*slope,radius=(bright?.95:.525)*Math.hypot(1,slope);
+        for(let y=Math.max(0,Math.floor(center-6)); y<=Math.min(511,center+6); y++) {
+          let fraction=0;
+          for(let n=0;n<128;n++) {
+            const z=center+slope*((n+.5)/128-.5)-y;
+            fraction+=Math.max(0,Math.min(1,z+radius)-Math.max(0,z-radius))/128;
+          }
+          [u,.6,1-u].forEach((v,k)=>{rgb[3*y+k]+=Math.round(255*v)*alpha*fraction;});
+        }
+      }
+      for(let y=0;y<512;y++) {
+        const p=4*(y*1024+col);
+        assert.equal(image.data[p+3],255);
+        for(let k=0;k<3;k++)assert.ok(Math.abs(image.data[p+k]-rgb[3*y+k])<=1);
+      }
+    }
+  }
+  black=true;
+  classic(ctx,{mode:'silk',clock:1,power:1});
+  assert.ok(image.data.every((v,k)=>v===(k%4===3?255:0)), 'no stale colour from the previous frame');
+  lost=true;
+  let strokes=0;
+  classic({beginPath() {}, lineTo() {}, stroke() { strokes++; }}, {mode:'silk',clock:1,power:0});
+  assert.equal(strokes,44,'no missing ribbons when the auxiliary canvas is lost');
+  assert.deepEqual([canvases,probes,images,uploads],[1,1,4,4]);
 });
 
 test('the theatre and its post-processing scripts parse as browser scripts', () => {

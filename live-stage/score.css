@@ -10,6 +10,12 @@
 }
 .scorePlay,#looks,#shotList{display:flex;align-items:center;gap:8px}
 .scorePlay{margin:10px 0;justify-content:space-between}
+#scoring .scorePlay:has(#cuePlay[hidden]){justify-content:flex-end;gap:12px;margin:3px 0}
+@media(min-width:1190px){
+ #scoring .scorePlay:has(#cuePlay[hidden]){float:right;margin:5px 0 6px 14px;padding-left:14px;border-left:1px solid var(--line)}
+ #scoring .scorePlay:has(#cuePlay[hidden])+.controlTitle{padding-top:5px}
+ #scoring #looks{clear:both}
+}
 #shotInfo{color:var(--paper);text-align:center;font-size:14px;font-weight:500}
 #looks,.options{display:grid;gap:6px 10px}
 #looks{grid-template-columns:repeat(3,1fr)}

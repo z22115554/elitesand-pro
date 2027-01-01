@@ -18,7 +18,8 @@
      <div id="eyePoints"></div>
      <div class="eyeLine"><span id="eyeStep" role="status"></span><button id="eyeEstimate" data-new-feature="stage-eye-estimate">重估雙眼</button><button id="eyeClear" class="link">清除標記</button></div>
      <div class="eyeApi">
-      <div class="eyeLine"><strong>即時眼位</strong><input id="eyePort" aria-label="VTS 連接埠" type="number" min="1" max="65535" value="8001"><button id="eyeConnect">啟用追蹤</button></div>
+      <div class="eyeLine"><strong>即時眼位</strong><button id="eyeConnect">啟用追蹤</button></div>
+      <label class="eyeLine" for="eyePort">VTS 連接埠<input id="eyePort" type="number" min="1" max="65535" value="8001"></label>
       <p id="eyeAccess"></p>
       <p id="eyeState" role="status"></p>
       <label class="eyeLine" id="eyeFlip" hidden><input type="checkbox" id="eyeMirror">左右鏡像 VTS 座標</label>
@@ -42,6 +43,7 @@
    el('Estimate').disabled=!shot;
    el('Zoom').disabled=!shot;
    el('Empty').hidden=!!shot;
+   preview.tabIndex=shot?0:-1;
    if(!shot){crop=null;return}
    const s=shot.space,img=shot.canvas;
    // The full view always includes the entire source. In face view keep
@@ -91,7 +93,6 @@
    const shared=window.StageGpu&&Number(el('Port').value)===8001;
    const access=window.StageControls?.getState?.()?.stability;
    el('Connect').textContent=busy?'取消連線':api.connected?'停止追蹤':'啟用追蹤';
-   el('Connect').classList.toggle('primary',!api.connected&&!busy);
    el('Access').textContent=shared?
      (access?.authorized||access?.hasGrant||api.authorized?'與角色穩定共用 VTS 授權。':'首次使用請在 VTS 允許「聲嶼 Live Stage 穩定」。')+
      '如果授權後角色沒有全身入鏡，請退出 VTS 全螢幕，再到「直播連線」按「重新取景」。':
@@ -111,6 +112,7 @@
    el('Clear').disabled=!Object.keys(draft.points).length&&!draft.reset;
    el('Save').disabled=!both()&&!draft.reset;
    for(const [name,b] of Object.entries(buttons)){
+     b.disabled=!shot&&!linked;
      b.setAttribute('aria-pressed',String(selected===name));
      b.dataset.set=String(!!draft.points[name]);
      b.setAttribute('aria-label',names[name]+(draft.points[name]?'，已標記':'，未標記'))
@@ -201,7 +203,7 @@
  };
  async function capture(){
    const tag=++request;
-   shot=null;drag=null;draw();error('');
+   shot=null;drag=null;draw();update();error('');
    if(!stage.space())return;
    try{
      const frame=await stage.capture();
@@ -232,7 +234,7 @@
    const state=stage.get();
    draft=state.profile;key=state.key;hitList={};selected='leftEye';full=false;suggestion='';
    el('Port').value=state.api.port;
-   panel.showModal();update();capture();
+   panel.showModal();capture();
    unsub=stage.subscribe(refresh);
    let last=state.space?.key;
    refreshTimer=setInterval(()=>{

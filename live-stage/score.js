@@ -1,5 +1,5 @@
 'use strict';
-const typeChoices=[['auto','自動編排'],['side','留白排版'],['solo','文字主畫面'],['mark','巨型後景字'],['pulse','關鍵字推近'],['orbit','環繞字帶'],['echo','上句殘影'],['fly','前景穿越'],['mask','字形轉場'],['stage','螢幕合演'],['gleam','光筆掃字'],['peel','立體翻頁'],['slats','交錯百葉'],['print','雙色套印'],['relay','上下句接唱'],['tide','波紋字浪'],['sub','只留字幕'],...spatialChoices];
+const typeChoices=[['auto','自動編排'],['side','留白排版'],['sideWide','寬景低位留白'],['sideStrong','寬景中位留白'],['solo','文字主畫面'],['mark','巨型後景字'],['pulse','關鍵字推近'],['orbit','環繞字帶'],['echo','上句殘影'],['fly','前景穿越'],['mask','字形轉場'],['stage','螢幕合演'],['gleam','光筆掃字'],['peel','立體翻頁'],['slats','交錯百葉'],['print','雙色套印'],['relay','上下句接唱'],['tide','波紋字浪'],['sub','只留字幕'],...spatialChoices];
 const wallChoices=[['auto','跟隨演出'],['off','關閉'],['text','歌詞 PV'],['live','人物特寫'],['feed','指定機位'],['silk','VJ · 流光'],['tunnel','VJ · 星門'],['bars','VJ · 音浪'],
  ['eclipseVortex','VJ · 星雲漩渦'],['shutterGrid','VJ · 幾何光柵'],['monolithText','VJ · 巨幅字牆'],['radialSunburst','VJ · 放射光帶'],['kaleidoPrism','VJ · 稜鏡萬花筒'],['starfieldWarp','VJ · 星軌躍遷']];
 const lightChoices=[['auto','跟隨段落'],['venue','原舞台'],['blue','冷色月光'],['warm','暖色聚光'],['violet','紫色逆光'],['show','節奏追光']];
@@ -42,9 +42,11 @@ function remapShowCams(i=null){
  }
  bus.autoSrc=opts.keySrc;
  for(const raw of cuesByTime.values())for(const edit of [raw,raw.lockedOriginal].filter(Boolean)){
-   if(i!=null&&edit.cam===i)delete edit.cam;
-   if(i!=null&&edit.cam>i)edit.cam--;
-   if(!channels.includes(edit.cam))delete edit.cam
+   for(const field of ['cam','keySrc']){
+     if(i!=null&&edit[field]===i)delete edit[field];
+     if(i!=null&&edit[field]>i)edit[field]--;
+     if(!channels.includes(edit[field]))delete edit[field]
+   }
  }
  saveScore()
 }
@@ -74,8 +76,11 @@ function sceneIntent(t,s=plan[atShot(t)],i=plan.indexOf(s),live=liveLook){
  const frame=roleAt(s.rig,s.start+(s.end-s.start)*.46);
  const far=frame==='vistas'||frame==='figures';
  const serial=(track.world.seed>>>0)%31+i;
- const style=storyLook(s,i,frame);
+ const saved=edit?.show?.ldTrack;
+ const style=saved?.scene===track.world.scene&&opts.fx&&!quickTweaks.lessFx&&saved.visual||storyLook(s,i,frame);
  let type=fc==='auto'?style.type:fc;
+ const height=fc==='sideWide'?695:fc==='sideStrong'?435:undefined;
+ if(height)type='side';
  let wall=wc==='auto'?(showHasWall?(style.wall==='off'?'silk':style.wall):'off'):wc;
  if(wc==='auto'&&fc!=='auto'&&['mark','orbit','solo','mask',...spatialLetters].includes(type))wall=showHasWall?'silk':'off';
  if(wc==='auto'&&type==='stage')wall=showHasWall?'text':'off';
@@ -89,7 +94,7 @@ function sceneIntent(t,s=plan[atShot(t)],i=plan.indexOf(s),live=liveLook){
  const light=lc!=='auto'?lc:s.light||style.light;
  const blend=opts.keyBlend==='auto'?'normal':opts.keyBlend;
  const intensity=lightAtTime(t,s,i,light);
- const insetY=fc==='auto'&&type==='side'?style.insetY:undefined;
+ const insetY=type==='side'?(height??(fc==='auto'?style.insetY:undefined)):undefined;
  return {type,light,intensity,wall,blend,active,phrase,sec,chorus,final,fc,wc,serial,shot:s,i,insetY}
 }
 function paintCues(reuse=false){
@@ -137,7 +142,20 @@ function commitCue(clear=false){
  if(!clear)for(const k of ['cam','typeStyle','light','wall','transition','key','atmosphere']){
    const v=$('q-'+k).value;delete edit[k];if(v)edit[k]=k==='cam'?+v:v
  }
- if(edit.cam!==s.cueEdit?.cam)delete edit.lockedRig;
+ if(edit.transition!==s.cueEdit?.transition){
+   if(!edit.transition||edit.transition==='cut'||!edit.seconds)delete edit.seconds;
+   if(edit.direction){edit.direction={...edit.direction};delete edit.direction.studioWipe}
+ }
+ if(edit.direction?.onlyMove&&(edit.transition!==s.cueEdit.transition||edit.key!==s.cueEdit.key)){
+   edit.direction={...edit.direction};delete edit.direction.onlyMove
+ }
+ if(edit.cam!==s.cueEdit?.cam){
+   delete edit.lockedRig;delete edit.direction;
+   if(edit.cam!=null&&edit.show?.motion){
+     edit.show={...edit.show};delete edit.show.motion;delete edit.show.cameraTake;
+     if(!Object.keys(edit.show).length)delete edit.show
+   }
+ }
  // A slower cut rate can group authored Cues. Write at editFor's effective
  // anchor; only a clear (including an empty form) resets the whole shot.
  const write=Object.keys(edit).length>0;

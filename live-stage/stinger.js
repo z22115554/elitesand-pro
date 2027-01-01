@@ -283,44 +283,69 @@ void scene(vec2 p){
  }
 }`}
  };
- let gl=null,sheet=null,broken=false;
- const programs={};
- function shader(type,text){
-   const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);return s
+ let gl=null,sheet=null,parallel=null,broken=false;
+ let programs={};
+ function attach(id,type,text,shaders){
+   const s=gl.createShader(type);
+   if(!s)throw Error('Shader unavailable');
+   shaders.push(s);
+   gl.shaderSource(s,text);gl.compileShader(s);gl.attachShader(id,s)
  }
  function open(kind){
    if(broken)return null;
    if(!gl){
      sheet=document.createElement('canvas');
      // Without a graphics context the quiet transition takes over.
-     sheet.addEventListener('webglcontextlost',()=>{broken=true});
+     sheet.addEventListener('webglcontextlost',e=>{e.preventDefault();broken=true});
+     sheet.addEventListener('webglcontextrestored',()=>{
+       // All cached programs and uniform locations belong to the old context.
+       const warm=Object.keys(programs);
+       programs={};broken=false;
+       for(const kind of warm)prepare(kind)
+     });
      gl=sheet.getContext('webgl2',{alpha:true,antialias:false,depth:false,stencil:false});
      if(!gl){broken=true;return null}
+     parallel=gl.getExtension('KHR_parallel_shader_compile');
    }
    if(programs[kind])return programs[kind];
-   const id=gl.createProgram();
-   gl.attachShader(id,shader(gl.VERTEX_SHADER,'#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.),0.,1.);}'));
-   gl.attachShader(id,shader(gl.FRAGMENT_SHADER,head+kinds[kind].glsl+tail));
-   gl.linkProgram(id);
+   const id=gl.createProgram(),shaders=[];
+   if(!id){broken=true;return null}
+   try{
+     attach(id,gl.VERTEX_SHADER,'#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.),0.,1.);}',shaders);
+     attach(id,gl.FRAGMENT_SHADER,head+kinds[kind].glsl+tail,shaders);
+     gl.linkProgram(id);
+     for(const s of shaders)gl.detachShader(id,s)
+   }catch{gl.deleteProgram(id);broken=true;return null}
+   finally{for(const s of shaders)gl.deleteShader(s)}
    return programs[kind]={id,at:null}
  }
  function linked(kind){
    const program=open(kind);
    if(!program||program.at)return program;
    if(!gl.getProgramParameter(program.id,gl.LINK_STATUS)){
-     console.error('Stage wipe',kind,gl.getProgramInfoLog(program.id));broken=true;return null
+     console.error('Stage wipe',kind,gl.getProgramInfoLog(program.id));
+     gl.deleteProgram(program.id);delete programs[kind];broken=true;return null
    }
    program.at=Object.fromEntries(['size','a','b','t','A','B','C'].map(n=>[n,gl.getUniformLocation(program.id,n)]));
    return program
  }
- // Compile before the first use, so a transition never waits for the driver.
+ // Collect the linked program as soon as the driver reports completion.
+ // If a real wipe already used it, avoid a late 1x1 draw during that wipe.
  function prepare(kind){
-   if(!Object.hasOwn(kinds,kind)||programs[kind]||!open(kind))return;
-   setTimeout(()=>{
+   if(!Object.hasOwn(kinds,kind)||programs[kind])return;
+   const pending=open(kind);
+   if(!pending)return;
+   let checks=128; // Give up after about four seconds. draw() can still link on demand.
+   setTimeout(function prime(){
+     if(broken||programs[kind]!==pending||pending.at)return;
+     if(parallel&&!gl.getProgramParameter(pending.id,parallel.COMPLETION_STATUS_KHR)){
+       if(--checks)setTimeout(prime,32);
+       return
+     }
      const program=linked(kind);
      if(!program)return;
      gl.useProgram(program.id);gl.viewport(0,0,1,1);gl.drawArrays(gl.TRIANGLES,0,3)
-   },600)
+   },parallel?16:600)
  }
  function draw(ctx,kind,closing,opening,seconds){
    if(closing<=0||opening>=1)return;

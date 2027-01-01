@@ -26,6 +26,7 @@
 #include "../dsp/dsp_common.h"
 #include "../dsp/limiter.h"
 #include "../dsp/tuner.h"
+#include "backing_focus.h"
 #include "backing_delay.h"
 #include "chain.h"
 #include "device.h"
@@ -71,6 +72,7 @@ struct SongClock {
   double key = 0.0;            // 升降調（半音）
   bool playing = false;
   double at = 0.0;             // 收到的時間（引擎時鐘；由 setSongClock 填）
+  int majorPc = -1;           // 和聲用原調，-1 表示不確定
 };
 
 // gate 旗標：任何一個成立，輸出就淡出到靜音。
@@ -105,6 +107,8 @@ class VocalEngine final : public StreamCallbacks {
   EngineRole role() const noexcept { return settings_.role; }
   // 即時修音（只有 program 使用；監聽永遠是原音）
   dsp::Tuner& tuner() noexcept { return tuner_; }
+  void setFocus(bool on) noexcept { focus_.store(on, std::memory_order_release); }
+  bool focus() const noexcept { return focus_.load(std::memory_order_acquire); }
   const dsp::Tuner& tuner() const noexcept { return tuner_; }
   void setSongClock(SongClock c) noexcept {
     c.at = now();
@@ -197,6 +201,8 @@ class VocalEngine final : public StreamCallbacks {
   dsp::Limiter finalLimiter_;
   dsp::Tuner tuner_;
   BackingDelay backing_;
+  BackingFocus backingFocus_;
+  std::atomic<bool> focus_{false};
   dsp::ParamMailbox<SongClock> songClockMail_;
   SongClock songClock_;
   double blockTime_ = -1.0;  // 平滑後的「這個區塊的收音時間」

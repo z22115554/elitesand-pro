@@ -25,8 +25,8 @@ const fields = new Map(Object.entries({
   update_preview: ['preset','gain','loop'],
   start_monitor: [], stop_monitor: [], set_monitor_mix: ['dry', 'processed', 'wet'],
   select_exclusive: ['output', 'dry'], exclusive_gain: ['dry'], exclusive_music: ['pcm'],
-  set_tune: ['mode'], tune_melody: ['melody', 'runs', 'first', 'last'],
-  tune_clock: ['melody', 'position', 'rate', 'key', 'playing'],
+  set_tune: ['mode', 'harmony', 'focus'], tune_melody: ['melody', 'runs', 'first', 'last'],
+  tune_clock: ['melody', 'position', 'rate', 'key', 'playing', 'majorPc'],
 }));
 
 const musicBytes = 480 * 2 * 2; // 10 ms, 48 kHz stereo s16le
@@ -89,7 +89,9 @@ function validArgs(cmd, args) {
     return (types.isArrayBuffer(pcm) || (types.isUint8Array(pcm) && types.isArrayBuffer(pcm.buffer))) &&
       pcm.byteLength === musicBytes;
   }
-  if (cmd === 'set_tune') return ['off', 'light', 'heavy'].includes(args.mode);
+  if (cmd === 'set_tune') return ['off', 'light', 'heavy'].includes(args.mode) &&
+    (!Object.hasOwn(args,'harmony') || ['off', 'upper', 'lower'].includes(args.harmony)) &&
+    (!Object.hasOwn(args,'focus') || typeof args.focus === 'boolean');
   if (cmd === 'tune_melody') {
     const { melody, runs, first, last } = args;
     return Number.isInteger(melody) && melody >= 1 && melody <= 0xffffffff &&
@@ -101,7 +103,8 @@ function validArgs(cmd, args) {
     const within = (n, low, high) => Number.isFinite(n) && n >= low && n <= high;
     return Number.isInteger(args.melody) && within(args.melody, 0, 0xffffffff) &&
       within(args.position, -360000, 360000) && within(args.rate, .25, 4) && within(args.key, -24, 24) &&
-      typeof args.playing === 'boolean';
+      typeof args.playing === 'boolean' &&
+      (!Object.hasOwn(args,'majorPc') || (Number.isInteger(args.majorPc) && within(args.majorPc, -1, 11)));
   }
   if (cmd === 'set_bypass' && args.target !== 'chain') return false;
   if (cmd === 'set_effect' || cmd === 'set_effect_enabled') {

@@ -55,5 +55,5 @@ test('haze cones never print a cut edge on a lit screen', () => {
   assert.equal(cones.length, 5);
   const wall = read('wall.js');
   assert.match(wall, /HazeWall\.set\(null,false\)/);
-  assert.match(wall, /HazeWall\.set\(stageProfile\(\)\.wallPos,true\)/);
+  assert.match(wall, /HazeWall\.set\(stageProfile\(\)\.wallPos,true,mode==='text'&&look.active\)/);
 });

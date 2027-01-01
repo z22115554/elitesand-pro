@@ -68,125 +68,21 @@
     </button>
   </div>
 
-  <button id="btn-emergency" class="ctrl-emergency" type="button" data-i18n="controller.emergency">緊急隱藏</button>
-
   <div class="ctrl-card" data-live-only>
-    <p class="eyebrow" data-i18n="controller.offset">歌詞時間偏移</p>
-    <div class="ctrl-offset">
-      <button id="offset-minus05" type="button">−0.5s</button>
-      <button id="offset-minus01" type="button">−0.1s</button>
-      <button id="offset-reset" type="button" data-i18n="common.resetZero">歸零</button>
-      <button id="offset-plus01" type="button">+0.1s</button>
-      <button id="offset-plus05" type="button">+0.5s</button>
-      <span id="offset-display" class="disp">0.0s</span>
+    <button id="playlist-toggle" class="ctrl-playlist-toggle" type="button" aria-controls="playlist" aria-expanded="false">
+      <span data-i18n="controller.playlist">播放清單</span>
+      <span id="toggle-arrow" class="arrow">▾</span>
+    </button>
+    <div id="playlist" class="ctrl-playlist">
+      <div class="ctrl-playlist-empty"><div data-i18n="controller.emptyPlaylist">尚無歌曲</div><div class="hint" data-i18n="controller.addFromPanel">請從控制面板新增歌曲</div></div>
     </div>
   </div>
 
-  <div class="ctrl-card">
-    <p class="eyebrow" data-i18n="controller.languageDisplay">語言顯示</p>
-    <div class="ctrl-chips">
-      <button class="ctrl-mode-btn active" data-mode="original" type="button" data-i18n="controller.original">原文</button>
-      <button class="ctrl-mode-btn" data-mode="romanized" type="button" data-i18n="controller.romanized">拼音</button>
-      <button class="ctrl-mode-btn" data-mode="both" type="button" data-i18n="controller.originalRomanized">原文+拼音</button>
-      <button class="ctrl-mode-btn" data-mode="xieyin" type="button" data-i18n="controller.originalPhonetic">原文+諧音</button>
-      <button class="ctrl-mode-btn" data-mode="full" type="button" data-i18n="common.all">全部</button>
-    </div>
-  </div>
-
-  <div class="ctrl-card">
-    <p class="eyebrow" data-i18n="controller.lyricTemplate">歌詞模板</p>
-    <div class="ctrl-chips ctrl-template-chips">
-      <button class="ctrl-template-btn active" data-template="classic" type="button" data-i18n="template.classic">經典疊層</button>
-      <button class="ctrl-template-btn" data-template="pulse" type="button" data-i18n="template.pulse">星砂流光</button>
-      <button class="ctrl-template-btn" data-template="facet" type="button" data-i18n="template.facet">折光階梯</button>
-      <button class="ctrl-template-btn" data-template="drift" type="button" hidden aria-hidden="true" data-i18n="template.drift">斜拍告白</button>
-      <button class="ctrl-template-btn" data-template="aura" type="button" data-i18n="template.aura">潮汐心景</button>
-      <button class="ctrl-template-btn" data-template="ktv" type="button" data-i18n="template.ktv">霓彩伴唱</button>
-      <button class="ctrl-template-btn" data-template="columnflow" type="button" data-i18n="template.columnflow">直書句流</button>
-      <button class="ctrl-template-btn" data-template="paperstrip" type="button" data-i18n="template.paperstrip">紙帶逐字</button>
-      <button class="ctrl-template-btn" data-template="mirror" type="button" hidden aria-hidden="true" data-i18n="template.mirror">虛實鏡書</button>
-      <button class="ctrl-template-btn" data-template="typewriter" type="button" data-i18n="template.typewriter">對話氣泡</button>
-          <button class="ctrl-template-btn" data-template="lightboard" type="button" data-i18n="template.lightboard">跑馬燈牌</button>
-          <button class="ctrl-template-btn" data-template="particle" type="button" data-i18n="template.particle">風息成字</button>
-          <button class="ctrl-template-btn" data-template="dewdrop" type="button" data-i18n="template.dewdrop">露珠匯流</button>
-          <button class="ctrl-template-btn" data-template="beatblocks" type="button" data-i18n="template.beatblocks">撞拍積木</button>
-          <button class="ctrl-template-btn" data-template="spellbook" data-seasonal-off hidden type="button" data-i18n="template.spellbook">萬聖咒字</button>
-    </div>
-    <div id="ctrl-lyric-position-group">
-      <p class="ctrl-sub-label" data-i18n="controller.position">位置</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-position-btn active" data-position="center" type="button" data-i18n="controller.center">置中</button>
-        <button class="ctrl-position-btn" data-position="left" type="button" data-i18n="controller.left">偏左</button>
-        <button class="ctrl-position-btn" data-position="right" type="button" data-i18n="controller.right">偏右</button>
-        <button class="ctrl-position-btn" data-position="split" type="button" data-i18n="controller.split">左右分散</button>
-      </div>
-    </div>
-    <div id="ctrl-columnflow-variant-group" hidden>
-      <p class="ctrl-sub-label" data-i18n="controller.columnStyle">直書句流樣式</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-columnflow-variant-btn active" data-columnflow-variant="sen" type="button" data-i18n="template.columnSen">素筆直書</button>
-        <button class="ctrl-columnflow-variant-btn" data-columnflow-variant="fuda" type="button" data-i18n="template.columnFuda">字札直書</button>
-      </div>
-    </div>
-    <div id="ctrl-columnflow-entrance-group" hidden>
-      <p class="ctrl-sub-label" data-i18n="controller.columnEntrance">逐字進場</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-columnflow-entrance-btn active" data-columnflow-entrance="native" type="button" data-i18n="template.columnEntranceNative">原樣</button>
-        <button class="ctrl-columnflow-entrance-btn" data-columnflow-entrance="drift" type="button" data-i18n="template.columnEntranceDrift">四相漂字</button>
-      </div>
-    </div>
-    <div id="ctrl-columnflow-placement-group" hidden>
-      <p class="ctrl-sub-label" data-i18n="controller.columnPosition">直書位置</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-columnflow-placement-btn" data-columnflow-placement="left" type="button" data-i18n="controller.left">偏左</button>
-        <button class="ctrl-columnflow-placement-btn" data-columnflow-placement="right" type="button" data-i18n="controller.right">偏右</button>
-        <button class="ctrl-columnflow-placement-btn active" data-columnflow-placement="split" type="button" data-i18n="controller.split">左右分散</button>
-      </div>
-    </div>
-    <div id="ctrl-columnflow-max-lines-group" hidden>
-      <p class="ctrl-sub-label" data-i18n="controller.retainedLines">同時保留句數</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="1" type="button">1</button>
-        <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="2" type="button">2</button>
-        <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="3" type="button">3</button>
-        <button class="ctrl-columnflow-max-lines-btn active" data-columnflow-max-lines="4" type="button">4</button>
-        <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="5" type="button">5</button>
-        <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="6" type="button">6</button>
-      </div>
-    </div>
-    <div id="ctrl-intensity-group">
-      <p class="ctrl-sub-label" data-i18n="controller.intensity">動態強度</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-intensity-btn" data-intensity="calm" type="button" data-i18n="controller.calm">靜</button>
-        <button class="ctrl-intensity-btn active" data-intensity="normal" type="button" data-i18n="controller.normal">中</button>
-        <button class="ctrl-intensity-btn" data-intensity="chaotic" type="button" data-i18n="controller.strong">強</button>
-      </div>
-    </div>
-    <div id="ctrl-particle-options-group" hidden>
-      <p class="ctrl-sub-label" data-i18n="particle.orientLabel">排向</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-particle-orient-btn" data-particle-orient="horizontal" type="button" data-i18n="particle.orientHorizontal">橫排</button>
-        <button class="ctrl-particle-orient-btn active" data-particle-orient="vertical" type="button" data-i18n="particle.orientVertical">直書</button>
-      </div>
-      <p class="ctrl-sub-label" data-i18n="controller.columnEntrance">逐字進場</p>
-      <div class="ctrl-chips">
-        <button class="ctrl-particle-entrance-btn active" data-particle-entrance="auto" type="button" data-i18n="template.columnEntranceNative">原樣</button>
-        <button class="ctrl-particle-entrance-btn" data-particle-entrance="quaddrift" type="button" data-i18n="template.columnEntranceDrift">四相漂字</button>
-      </div>
-    </div>
-    <div class="ctrl-preset-row">
-      <select id="ctrl-lyric-preset" class="input" aria-label="歌詞外觀預設" data-i18n-aria-label="controller.lyricPresetLabel"><option value="" data-i18n="controller.noPreset">尚未保存預設</option></select>
-      <button id="ctrl-lyric-preset-apply" class="btn btn-sm" type="button" data-i18n="common.apply">套用</button>
-    </div>
-  </div>
-
-  <div class="ctrl-card" id="ctrl-classic-style-group">
-    <p class="eyebrow" data-i18n="controller.classicPalette">配色風格（經典疊層）</p>
-    <div class="ctrl-chips">
-      <button class="ctrl-style-btn active" data-style="cute" type="button" data-i18n="controller.cute">可愛</button>
-      <button class="ctrl-style-btn" data-style="rock" type="button" data-i18n="controller.rock">搖滾</button>
-      <button class="ctrl-style-btn" data-style="ballad" type="button" data-i18n="controller.ballad">抒情</button>
-    </div>
+  <!-- 收藏歌單：只做「載入到播放清單」，建立／編輯留在桌面面板。兩段式點擊代替確認視窗（手機沒有 PanelConfirm）。 -->
+  <div class="ctrl-card" id="ctrl-collections-card" data-live-only hidden>
+    <p class="eyebrow" data-i18n="library.playlists.ariaLabel">收藏歌單</p>
+    <div class="ctrl-chips" id="ctrl-collections"></div>
+    <p class="ctrl-collections-hint" data-i18n="controller.collectionsHint">點一下選擇、再點一次就依順序加到播放清單末端。音檔已不在的歌要回桌面面板重新下載。</p>
   </div>
 
   <div class="ctrl-card" data-live-only>
@@ -228,6 +124,133 @@
     </div>
   </div>
 
+  <div class="ctrl-card" data-live-only>
+    <p class="eyebrow" data-i18n="controller.offset">歌詞時間偏移</p>
+    <div class="ctrl-offset">
+      <button id="offset-minus05" type="button">−0.5s</button>
+      <button id="offset-minus01" type="button">−0.1s</button>
+      <button id="offset-reset" type="button" data-i18n="common.resetZero">歸零</button>
+      <button id="offset-plus01" type="button">+0.1s</button>
+      <button id="offset-plus05" type="button">+0.5s</button>
+      <span id="offset-display" class="disp">0.0s</span>
+    </div>
+  </div>
+
+  <div class="ctrl-emergency-zone">
+    <button id="btn-emergency" class="ctrl-emergency" type="button" data-i18n="controller.emergency">緊急隱藏</button>
+  </div>
+
+  <div class="ctrl-card">
+    <p class="eyebrow" data-i18n="controller.languageDisplay">語言顯示</p>
+    <div class="ctrl-chips">
+      <button class="ctrl-mode-btn active" data-mode="original" type="button" data-i18n="controller.original">原文</button>
+      <button class="ctrl-mode-btn" data-mode="romanized" type="button" data-i18n="controller.romanized">拼音</button>
+      <button class="ctrl-mode-btn" data-mode="both" type="button" data-i18n="controller.originalRomanized">原文+拼音</button>
+      <button class="ctrl-mode-btn" data-mode="xieyin" type="button" data-i18n="controller.originalPhonetic">原文+諧音</button>
+      <button class="ctrl-mode-btn" data-mode="full" type="button" data-i18n="common.all">全部</button>
+    </div>
+  </div>
+
+  <details class="ctrl-card ctrl-disclosure" id="ctrl-appearance-disclosure">
+    <summary class="ctrl-disclosure-summary">
+      <span data-i18n="controller.lyricTemplate">歌詞模板</span>
+      <span class="arrow" aria-hidden="true">▾</span>
+    </summary>
+    <div class="ctrl-disclosure-body">
+      <div class="ctrl-chips ctrl-template-chips">
+        <button class="ctrl-template-btn active" data-template="classic" type="button" data-i18n="template.classic">經典疊層</button>
+        <button class="ctrl-template-btn" data-template="pulse" type="button" data-i18n="template.pulse">星砂流光</button>
+        <button class="ctrl-template-btn" data-template="facet" type="button" data-i18n="template.facet">折光階梯</button>
+        <button class="ctrl-template-btn" data-template="drift" type="button" hidden aria-hidden="true" data-i18n="template.drift">斜拍告白</button>
+        <button class="ctrl-template-btn" data-template="aura" type="button" data-i18n="template.aura">潮汐心景</button>
+        <button class="ctrl-template-btn" data-template="ktv" type="button" data-i18n="template.ktv">霓彩伴唱</button>
+        <button class="ctrl-template-btn" data-template="columnflow" type="button" data-i18n="template.columnflow">直書句流</button>
+        <button class="ctrl-template-btn" data-template="paperstrip" type="button" data-i18n="template.paperstrip">紙帶逐字</button>
+        <button class="ctrl-template-btn" data-template="mirror" type="button" hidden aria-hidden="true" data-i18n="template.mirror">虛實鏡書</button>
+        <button class="ctrl-template-btn" data-template="typewriter" type="button" data-i18n="template.typewriter">對話氣泡</button>
+        <button class="ctrl-template-btn" data-template="lightboard" type="button" data-i18n="template.lightboard">跑馬燈牌</button>
+        <button class="ctrl-template-btn" data-template="particle" type="button" data-i18n="template.particle">風息成字</button>
+        <button class="ctrl-template-btn" data-template="dewdrop" type="button" data-i18n="template.dewdrop">露珠匯流</button>
+        <button class="ctrl-template-btn" data-template="beatblocks" type="button" data-i18n="template.beatblocks">撞拍積木</button>
+        <button class="ctrl-template-btn" data-template="spellbook" data-seasonal-off hidden type="button" data-i18n="template.spellbook">萬聖咒字</button>
+      </div>
+      <div id="ctrl-lyric-position-group">
+        <p class="ctrl-sub-label" data-i18n="controller.position">位置</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-position-btn active" data-position="center" type="button" data-i18n="controller.center">置中</button>
+          <button class="ctrl-position-btn" data-position="left" type="button" data-i18n="controller.left">偏左</button>
+          <button class="ctrl-position-btn" data-position="right" type="button" data-i18n="controller.right">偏右</button>
+          <button class="ctrl-position-btn" data-position="split" type="button" data-i18n="controller.split">左右分散</button>
+        </div>
+      </div>
+      <div id="ctrl-columnflow-variant-group" hidden>
+        <p class="ctrl-sub-label" data-i18n="controller.columnStyle">直書句流樣式</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-columnflow-variant-btn active" data-columnflow-variant="sen" type="button" data-i18n="template.columnSen">素筆直書</button>
+          <button class="ctrl-columnflow-variant-btn" data-columnflow-variant="fuda" type="button" data-i18n="template.columnFuda">字札直書</button>
+        </div>
+      </div>
+      <div id="ctrl-columnflow-entrance-group" hidden>
+        <p class="ctrl-sub-label" data-i18n="controller.columnEntrance">逐字進場</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-columnflow-entrance-btn active" data-columnflow-entrance="native" type="button" data-i18n="template.columnEntranceNative">原樣</button>
+          <button class="ctrl-columnflow-entrance-btn" data-columnflow-entrance="drift" type="button" data-i18n="template.columnEntranceDrift">四相漂字</button>
+        </div>
+      </div>
+      <div id="ctrl-columnflow-placement-group" hidden>
+        <p class="ctrl-sub-label" data-i18n="controller.columnPosition">直書位置</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-columnflow-placement-btn" data-columnflow-placement="left" type="button" data-i18n="controller.left">偏左</button>
+          <button class="ctrl-columnflow-placement-btn" data-columnflow-placement="right" type="button" data-i18n="controller.right">偏右</button>
+          <button class="ctrl-columnflow-placement-btn active" data-columnflow-placement="split" type="button" data-i18n="controller.split">左右分散</button>
+        </div>
+      </div>
+      <div id="ctrl-columnflow-max-lines-group" hidden>
+        <p class="ctrl-sub-label" data-i18n="controller.retainedLines">同時保留句數</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="1" type="button">1</button>
+          <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="2" type="button">2</button>
+          <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="3" type="button">3</button>
+          <button class="ctrl-columnflow-max-lines-btn active" data-columnflow-max-lines="4" type="button">4</button>
+          <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="5" type="button">5</button>
+          <button class="ctrl-columnflow-max-lines-btn" data-columnflow-max-lines="6" type="button">6</button>
+        </div>
+      </div>
+      <div id="ctrl-intensity-group">
+        <p class="ctrl-sub-label" data-i18n="controller.intensity">動態強度</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-intensity-btn" data-intensity="calm" type="button" data-i18n="controller.calm">靜</button>
+          <button class="ctrl-intensity-btn active" data-intensity="normal" type="button" data-i18n="controller.normal">中</button>
+          <button class="ctrl-intensity-btn" data-intensity="chaotic" type="button" data-i18n="controller.strong">強</button>
+        </div>
+      </div>
+      <div id="ctrl-particle-options-group" hidden>
+        <p class="ctrl-sub-label" data-i18n="particle.orientLabel">排向</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-particle-orient-btn" data-particle-orient="horizontal" type="button" data-i18n="particle.orientHorizontal">橫排</button>
+          <button class="ctrl-particle-orient-btn active" data-particle-orient="vertical" type="button" data-i18n="particle.orientVertical">直書</button>
+        </div>
+        <p class="ctrl-sub-label" data-i18n="controller.columnEntrance">逐字進場</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-particle-entrance-btn active" data-particle-entrance="auto" type="button" data-i18n="template.columnEntranceNative">原樣</button>
+          <button class="ctrl-particle-entrance-btn" data-particle-entrance="quaddrift" type="button" data-i18n="template.columnEntranceDrift">四相漂字</button>
+        </div>
+      </div>
+      <div class="ctrl-preset-row">
+        <select id="ctrl-lyric-preset" class="input" aria-label="歌詞外觀預設" data-i18n-aria-label="controller.lyricPresetLabel"><option value="" data-i18n="controller.noPreset">尚未保存預設</option></select>
+        <button id="ctrl-lyric-preset-apply" class="btn btn-sm" type="button" data-i18n="common.apply">套用</button>
+      </div>
+      <div id="ctrl-classic-style-group" class="ctrl-classic-style-sub">
+        <p class="ctrl-sub-label" data-i18n="controller.classicPalette">配色風格（經典疊層）</p>
+        <div class="ctrl-chips">
+          <button class="ctrl-style-btn active" data-style="cute" type="button" data-i18n="controller.cute">可愛</button>
+          <button class="ctrl-style-btn" data-style="rock" type="button" data-i18n="controller.rock">搖滾</button>
+          <button class="ctrl-style-btn" data-style="ballad" type="button" data-i18n="controller.ballad">抒情</button>
+        </div>
+      </div>
+    </div>
+  </details>
+
   <div class="ctrl-card">
     <div class="ctrl-switch-row">
       <span data-i18n="bgm.title">BGM 待機音樂</span>
@@ -242,23 +265,6 @@
       <button id="btn-lyrics-paste" class="btn" type="button" data-i18n="controller.pasteLyrics">貼上歌詞</button>
       <button id="btn-lyrics-drop" class="btn btn-ghost" type="button" data-i18n="controller.uploadFile">上傳檔案</button>
       <input id="lyrics-file-input" type="file" accept=".lrc,.srt,.vtt,.txt,.krc" hidden>
-    </div>
-  </div>
-
-  <!-- 收藏歌單：只做「載入到播放清單」，建立／編輯留在桌面面板。兩段式點擊代替確認視窗（手機沒有 PanelConfirm）。 -->
-  <div class="ctrl-card" id="ctrl-collections-card" data-live-only hidden>
-    <p class="eyebrow" data-i18n="library.playlists.ariaLabel">收藏歌單</p>
-    <div class="ctrl-chips" id="ctrl-collections"></div>
-    <p class="ctrl-collections-hint" data-i18n="controller.collectionsHint">點一下選擇、再點一次就依順序加到播放清單末端。音檔已不在的歌要回桌面面板重新下載。</p>
-  </div>
-
-  <div class="ctrl-card" data-live-only>
-    <button id="playlist-toggle" class="ctrl-playlist-toggle" type="button" aria-controls="playlist" aria-expanded="false">
-      <span data-i18n="controller.playlist">播放清單</span>
-      <span id="toggle-arrow" class="arrow">▾</span>
-    </button>
-    <div id="playlist" class="ctrl-playlist">
-      <div class="ctrl-playlist-empty"><div data-i18n="controller.emptyPlaylist">尚無歌曲</div><div class="hint" data-i18n="controller.addFromPanel">請從控制面板新增歌曲</div></div>
     </div>
   </div>
 

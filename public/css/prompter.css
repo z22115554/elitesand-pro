@@ -136,7 +136,7 @@ body.prompter {
 .pt-line {
   font-family: var(--pt-font);
   line-height: 1.7;
-  padding: 6px 8px;
+  padding: 6px 72px 6px 8px;
   margin: 0 -8px;
   border-radius: var(--r-sm);
   cursor: pointer;
@@ -311,7 +311,7 @@ body.prompter {
   content: '';
   position: absolute;
   top: -6px;
-  right: 22px;
+  right: 56px;
   width: 12px;
   height: 12px;
   background: var(--bg-surface);
@@ -322,8 +322,19 @@ body.prompter {
 .pt-settings-popover .modal-card {
   width: 100%;
   max-width: none;
-  max-height: min(72vh, 560px);
+  max-height: min(78vh, 620px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   animation: pt-popover-in .14s ease-out;
+}
+.pt-settings-popover .modal-head { flex: 0 0 auto; }
+.pt-settings-popover .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(min(78vh, 620px) - 54px);
+  overflow-y: auto;
+  padding-bottom: 18px;
 }
 @keyframes pt-popover-in {
   from { opacity: 0; transform: translateY(-6px); }
@@ -342,10 +353,10 @@ body.prompter {
   .pt-np { display: none; }
 }
 
-/* 新功能標記（new-badges.js）：跟控制面板同一個樣子（紅色小圓點，按鈕裡疊在右上角不佔版面） */
+/* 新功能標記（new-badges.js）：跟控制面板同一個樣子（低干擾琥珀小圓點，紅只留給 ON AIR／緊急） */
 .new-badge {
   display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; padding: 0; margin-left: 6px;
-  border-radius: 50%; background: #b42318; color: transparent;
+  border-radius: 50%; background: var(--accent); color: transparent;
   font-size: 0; line-height: 0; vertical-align: middle; overflow: hidden; cursor: pointer;
 }
 :where(button, [role="tab"], [role="button"]):has(> .new-badge) { position: relative; }
@@ -387,7 +398,8 @@ body.pt-notes-open .pt-notes { display: flex; }
 }
 .pt-notes-song:focus { outline: none; border-color: var(--accent); }
 .pt-notes-song:disabled { opacity: .6; }
-.pt-notes-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-faint); }
+.pt-notes-hint { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-faint); text-wrap: pretty; }
+.pt-nowrap { white-space: nowrap; }
 .pt-notes-sub { font-size: 12px; font-weight: 700; color: var(--warn); margin-bottom: 6px; }
 .pt-notes-orphan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .pt-notes-orphan { position: relative; padding: 8px 30px 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); }
@@ -425,8 +437,8 @@ body.pt-notes-open .pt-notes { display: flex; }
 .pt-line { position: relative; }
 .pt-line-note-add {
   position: absolute;
-  top: 2px;
-  right: 0;
+  top: 8px;
+  right: 8px;
   opacity: 0;
   border: 1px dashed var(--border);
   background: var(--bg-surface);
@@ -434,7 +446,7 @@ body.pt-notes-open .pt-notes { display: flex; }
   font-size: 12px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   transition: opacity .12s ease;
 }
@@ -442,8 +454,17 @@ body.pt-notes-open .pt-notes { display: flex; }
 .pt-line-note-add:hover { color: var(--accent); border-color: var(--accent); }
 @media (hover: none) { .pt-line-note-add { opacity: .55; } }
 
-/* 窄視窗（例如置頂縮小）：筆記欄改成浮在歌詞右側，不擠掉歌詞 */
+/* 窄視窗（800px 級副螢幕）：展開筆記時自動收起左側播放清單，讓歌詞與筆記並排不互蓋 */
 @media (max-width: 900px) {
+  body.pt-notes-open .pt-side { display: none; }
+  body.pt-notes-open .pt-notes {
+    position: static;
+    flex: 0 0 min(280px, 42vw);
+    width: auto;
+    box-shadow: none;
+  }
+}
+@media (max-width: 560px) {
   body.pt-notes-open .pt-notes {
     position: absolute;
     top: 0; right: 0; bottom: 0;

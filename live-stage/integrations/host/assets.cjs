@@ -5,10 +5,16 @@ const fs = require('node:fs'), path = require('node:path');
 const site = 'http://127.0.0.1:17420';
 const root = path.resolve(__dirname, '../..');
 const appRoot = path.dirname(root);
-const types = { '.png':'image/png', '.woff2':'font/woff2', '.html':'text/html;charset=utf-8', '.js':'text/javascript;charset=utf-8', '.css':'text/css;charset=utf-8' };
+const types = { '.png':'image/png', '.jpg':'image/jpeg', '.woff2':'font/woff2', '.html':'text/html;charset=utf-8', '.js':'text/javascript;charset=utf-8', '.css':'text/css;charset=utf-8' };
 function resources(packaged) {
   const files = new Map();
   files.set('/public/img/logo-icon.png',path.join(appRoot,'public/img/logo-icon.png'));
+  const gallery=path.join(appRoot,'public/img/live-stage');
+  if(fs.existsSync(gallery)){
+    for(const item of fs.readdirSync(gallery,{withFileTypes:true})){
+      if(item.isFile()&&/^[a-z]+\.jpg$/.test(item.name))files.set('/public/img/live-stage/'+item.name,path.join(gallery,item.name));
+    }
+  }
   files.set('/integrations/obs/live-stage-clock.lua',path.join(root,'integrations/obs/live-stage-clock.lua'));
   for (const name of ['index.html','obs.html']) {
     const file = path.join(root, name);

@@ -514,7 +514,8 @@ LiveStages.add('noel',kit=>{
  }
  void main(){
    vec3 d=normalize(worldP-vec3(0.,2.9,2.));
-   float az=atan(d.x,-d.z),el=asin(clamp(d.y,-1.,1.));
+   // The wrap sits in the wings, so the view towards the audience has no seam.
+   float az=d.z>0.?2.6+atan(-d.x,d.z):atan(d.x,-d.z),el=asin(clamp(d.y,-1.,1.));
    float lift=sat(el/1.2);
    vec3 c=mix(vec3(.085,.135,.305),vec3(.010,.018,.062),pow(lift,.55));
    c+=vec3(.16,.105,.13)*exp(-max(0.,el)*13.);
@@ -574,6 +575,8 @@ LiveStages.add('noel',kit=>{
    gl_FragColor=vec4(c*(.40+.60*min(1.15,show))*step(.0005,showLight),1.);
  }`,{},{depthWrite:false});
  behind(new T.SphereGeometry(78,48,28),heavens).renderOrder=.6;
+ // These three programs can link while the courtyard geometry is built.
+ kit.primeSurfaces?.(solid,deck,heavens);
 
  // ---------------------------------------------------------------- terrace and stairs
  const R0=7,R1=8.9,FOOT=1.082,HEAD=.49,STEPS=14,rise=DECK/STEPS,run=(FOOT-HEAD)/STEPS;

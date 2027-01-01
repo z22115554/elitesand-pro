@@ -13,13 +13,14 @@ test.beforeEach(async({page})=>{
   await page.route('**/panel',route=>route.fulfill({contentType:'text/html',body:html}));
   // As in production, PinAuth is a top-level const: a global name, but not a window property.
   await page.route('**/pin-auth-fixture.js',route=>route.fulfill({contentType:'text/javascript',body:`const PinAuth={async fetchWithPin(url){
+    if (url.startsWith('/api/song-keys/')) return {ok:true,json:async()=>window.keyResult};
     const g=window.guides[decodeURIComponent(url.split('/').pop())] || {code:'GUIDE_NOT_FOUND'};
     return {ok:!g.code,status:g.code?404:200,json:async()=>g};
   }};`}));
   await page.addInitScript(()=>{
     localStorage.setItem('elitesand.vocal.setup.1','1'); // The first-time steps have their own spec.
     const ok=result=>({ok:true,result});
-    const engine={mode:'off',melody:0};
+    const engine={mode:'off',melody:0,harmony:'off',focus:false};
     window.commands=[];
     window.guides={};
     const report=()=>({...engine,following:false,cents:0,latencyMs:engine.mode==='off'?0:35});
@@ -27,7 +28,8 @@ test.beforeEach(async({page})=>{
       window.commands.push([cmd,args]);
       if (cmd==='open') return ok({channel:'fixture'});
       if (cmd==='list_devices') return ok({inputs:[{id:'wasapi:mic',name:'Mic'}],outputs:[{id:'wasapi:out',name:'Phones',isDefault:true}]});
-      if (cmd==='set_tune') { engine.mode=args.mode; return ok(report()); }
+      if (cmd==='set_tune') { Object.assign(engine,args); return ok(report()); }
+      if (cmd==='tune_clock') return ok({...report(),following:args.playing});
       if (cmd==='tune_melody') { if (args.last) engine.melody=args.melody; return ok(report()); }
       if (cmd==='shutdown') Object.assign(engine,{mode:'off',melody:0});
       if (cmd==='status') return ok({state:'running',gate:{},monitor:{state:'stopped'},previewState:'idle',previewTake:false,generation:1,tune:report()});
@@ -71,6 +73,43 @@ test.beforeEach(async({page})=>{
 });
 const shot=(page,name)=>process.env.VOCAL_TUNE_SHOTS
   ? page.screenshot({path:path.join(process.env.VOCAL_TUNE_SHOTS,name+'.png')}) : null;
+
+test('harmony follows a confirmed key and backing focus stays on the audience route',async({page})=>{
+  const q=id=>page.locator('#vx-'+id);
+  await expect(q('tune-options')).toBeHidden();
+  await q('start').click();
+  await expect(q('start')).toHaveText('停止引擎');
+  await page.locator('[data-tune="heavy"]').click();
+  await page.evaluate(()=>{
+    window.guides.a=window.guides.b=window.ready;
+    window.keyResult={status:'ready',result:{mode:'minor',tonicPc:9,confidence:'high',modulation:false}};
+    window.play('a');
+  });
+  await q('tune-options').click();
+  await expect(q('harmony')).toHaveValue('off');
+  await expect(q('focus')).not.toBeChecked();
+  await q('harmony').selectOption('upper');
+  const last=cmd=>page.evaluate(cmd=>window.commands.filter(([c])=>c===cmd).at(-1)?.[1],cmd);
+  await expect.poll(()=>last('set_tune')).toMatchObject({mode:'heavy',harmony:'upper'});
+  await expect.poll(()=>last('tune_clock')).toMatchObject({majorPc:0,playing:true});
+  await q('focus').check();
+  await expect(q('tune-extras-note')).toContainText('雙路輸出');
+  await expect.poll(()=>last('set_tune')).toMatchObject({focus:true});
+  await page.evaluate(()=>{ window.AppShared.getDualAudioState=()=>({enabled:true,active:true}); });
+  await q('harmony').selectOption('lower');
+  await expect(q('tune-extras-note')).toContainText('只影響觀眾');
+  await expect.poll(()=>last('set_tune')).toMatchObject({harmony:'lower'});
+  await shot(page,'harmony');
+  await page.evaluate(()=>{ window.keyResult.result.modulation=true; window.play('b'); });
+  await expect(q('tune-extras-note')).toContainText('調性未確定');
+  await expect.poll(()=>last('tune_clock')).toMatchObject({majorPc:-1,melody:2});
+  await page.setViewportSize({width:992,height:740});
+  await shot(page,'harmony-small');
+  await expect(q('harmony')).toBeInViewport();
+  await page.locator('[data-tune="off"]').click();
+  await expect(q('tune-extras')).toBeHidden();
+  await expect.poll(()=>last('set_tune')).toMatchObject({mode:'off',harmony:'off',focus:false});
+});
 
 test('correction is off by default and names every reason it is not working',async({page})=>{
   const q=id=>page.locator('#vx-'+id), mode=name=>page.locator('[data-tune="'+name+'"]');
@@ -122,9 +161,16 @@ test('correction is off by default and names every reason it is not working',asy
 
 test('the row fits narrow windows and every language, and its NEW dot is reachable from the mixer button',async({page})=>{
   const row=page.locator('#vx-tune');
-  await expect(row.locator('.new-badge')).toHaveCount(1);
+  const main=row.locator('.new-badge[data-feature="vocal-tune"]');
+  const extras=row.locator('.new-badge[data-feature="vocal-harmony"]');
+  await expect(main).toBeVisible();
+  await expect(extras).toBeHidden();
   await page.locator('[data-tune="light"]').click();
-  await expect(row.locator('.new-badge')).toHaveCount(0);
+  await expect(main).toHaveCount(0);
+  await expect(extras).toBeVisible();
+  await page.locator('#vx-tune-options').click();
+  await expect(extras).toHaveCount(0);
+  await expect(page.locator('#vx-tune-extras')).toBeVisible();
   await page.locator('#vx-start').click();
   await page.evaluate(()=>window.play('song'));
   await expect(page.locator('#vx-tune-go')).toBeVisible();

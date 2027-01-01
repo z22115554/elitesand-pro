@@ -844,8 +844,7 @@ app.locals.getFeedbackAppSummary = () => {
     youtubeAccountBackup: yt?.signedIn ? 'active' : 'inactive',
   };
 };
-// 活動已結束（啟動時判斷）：等 Twitch 連上後把大鍋的兌換項目暫停，觀眾不會再看到能兌換的項目。
-retiredEventCleanup.start();
+// 活動已結束：僅於 Twitch 完成授權並連線時（上方 onStatusChange）執行舊獎勵暫停與退款，避免未連線或授權失效時背景輪詢。
 require('./utils/exit-hooks').onExit(() => { retiredEventCleanup.stop(); christmasReward.stop(); twitch.stop(); });
 
 // ─── 公開點歌頁：向外連到 Cloudflare 中繼（docs/PUBLIC-SONG-REQUEST-PLAN.md）───

@@ -557,7 +557,7 @@
 
   function playlistExtrasMarkup(track, i) {
     const readiness = lyricsReadiness(track);
-    const manualBadge = track.manualLyrics ? '<span class="pi-badge">已選歌詞</span>' : '';
+    const manualBadge = track.manualLyrics ? '<span class="pi-badge pi-badge--manual">已選歌詞</span>' : '';
     const offsetMs = track.offset || 0;
     const offsetBadge = offsetMs !== 0
       ? `<span class="pi-badge">${offsetMs > 0 ? '+' : ''}${(offsetMs / 1000).toFixed(1)}s</span>`
@@ -569,15 +569,9 @@
     const separatedBadge = track.separationStatus === 'done'
       ? `<span class="pi-badge pi-badge--separated" title="${escapeHtml(t('playlist.separatedAutoTitle'))}">已分離</span>`
       : '';
-    // 歌詞是找到了，但沒有任何來源驗到官方時長吻合（可能是剪輯過的影片），時間軸可能對不上。
-    // 可點擊：跟旁邊的歌詞狀態徽章共用同一個 data-lyrics-fix 開歌詞選擇器，讓使用者直接挑一個
-    // 時長更吻合的候選（選擇器本身就會顯示每個候選的時長差），不用先切到這首歌才能處理。
-    // 一旦這首歌已經有非零 offset（不管是用「對齊第一句」還是手動微調出來的），就代表使用者已經
-    // 處理過時間軸了，不該讓警示一直釘在那裡沒有消除的辦法——用 offset 當「已處理」的訊號。
     const durationWarningBadge = track.lyricsDurationVerified === false && offsetMs === 0
       ? `<span class="pi-badge pi-badge--warning" data-lyrics-fix="${i}" role="button" tabindex="0" title="找到的歌詞沒有驗到官方時長吻合，影片可能含額外片段。點擊挑選時長更吻合的歌詞來源；如果就是目前播放中的這首，也可以到下方「歌詞時間偏移」手動校正起始點——校正後（offset 不為 0）這個警示會自動消失">時長未驗證</span>`
       : '';
-    // 已對時：直播頁準備區按「標記已對時」後才出現；點一下取消（伺服器 sync:confirm）
     const syncBadge = track.syncConfirmed
       ? `<button type="button" class="pi-badge pi-badge--synced" data-sync-toggle="${i}" title="${escapeHtml(t('ready.sync.ok'))}">${escapeHtml(t('ready.syncBadge'))}</button>`
       : '';

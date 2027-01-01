@@ -17,7 +17,7 @@
   document.querySelectorAll('[data-official-links]').forEach((row) => {
     sites.forEach((label, url) => {
       const link = document.createElement('a');
-      link.className = 'btn btn-sm' + (url === downloads ? ' btn-primary' : '');
+      link.className = 'btn btn-sm btn-ghost';
       link.href = url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';

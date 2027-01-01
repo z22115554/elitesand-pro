@@ -691,6 +691,44 @@
     button.addEventListener('click', showSampleLyricsInPreview);
   });
 
+  // 「畫面 → 歌詞畫面」未播歌時預設開啟示範歌詞預覽，讓使用者直接看得到調整效果。
+  // 等 iframe 回傳 lyrics-preview:sample-ready 才停重試，避免 iframe 剛設 src 尚未載完 display.js 就吃掉訊息。
+  let autoSampleTimer = 0;
+  let autoSampleConfirmed = false;
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    if (event.data && event.data.type === 'lyrics-preview:sample-ready') {
+      autoSampleConfirmed = true;
+      if (autoSampleTimer) { clearTimeout(autoSampleTimer); autoSampleTimer = 0; }
+    }
+  });
+  document.addEventListener('view:change', (event) => {
+    if (autoSampleTimer) { clearTimeout(autoSampleTimer); autoSampleTimer = 0; }
+    if (event.detail?.view !== 'settings') return;
+    if (window.AppShared?.state?.currentTrack) return;
+    autoSampleConfirmed = false;
+    const settingsFrames = () => document.querySelectorAll('[data-view="settings"] iframe.obs-preview');
+    settingsFrames().forEach((frame) => {
+      if (!frame.dataset.autoSampleLoadBound) {
+        frame.dataset.autoSampleLoadBound = '1';
+        frame.addEventListener('load', () => {
+          if (document.querySelector('.view.is-active[data-view]')?.dataset.view !== 'settings') return;
+          if (window.AppShared?.state?.currentTrack) return;
+          postSampleToPreviewFrames();
+        });
+      }
+    });
+    let tries = 0;
+    const trySend = () => {
+      autoSampleTimer = 0;
+      if (autoSampleConfirmed || window.AppShared?.state?.currentTrack) return;
+      if (document.querySelector('.view.is-active[data-view]')?.dataset.view !== 'settings') return;
+      postSampleToPreviewFrames();
+      if (++tries < 25) autoSampleTimer = setTimeout(trySend, 200);
+    };
+    autoSampleTimer = setTimeout(trySend, 120);
+  });
+
   // 把單一設定值套到對應的 UI 控制項顯示
   function bindControl(id, key, opts = {}) {
     const el = document.getElementById(id);

@@ -357,7 +357,7 @@ test("斗內演出上線：斗內分頁與觀眾演出卡片的開關都看得�
   const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   const tab = html.match(/<button[^>]*data-group="donation"[^>]*>/);
   assert.ok(tab && !tab[0].includes("data-held-feature"), "斗內分頁要看得到");
-  const cardSwitch = html.match(/<div class="switch-row"[^>]*data-new-feature="donation-show"[^>]*>/);
+  const cardSwitch = html.match(/<div class="switch-row"[^>]*>[^\n]*id="donation-show-enabled"[^>]*>/);
   assert.ok(cardSwitch && !cardSwitch[0].includes("data-held-feature"), "觀眾演出卡片的斗內開關要看得到");
   const WhatsNew = require("../public/js/whats-new-data");
   const allItems = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)];

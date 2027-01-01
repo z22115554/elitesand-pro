@@ -93,7 +93,7 @@ function concertAccents(){
  const hot=enabled&&pace!=='slow'&&(sp.key==='rock'||pace==='fast');
  const first=track.phrases[0]?.start??Infinity;
  const cold=DIRECTOR_RULES.sections.intro.coldOpen;
- return {hot,cold:hot&&!track.musicOnly&&first<=cold.introMax?cold:null,
+ return {hot,cold:hot&&!track.musicOnly&&first<=cold.introMax&&globalThis.ShotPlanner?.feature('coldOpen',0,0)!==false?cold:null,
    beams:enabled&&pace!=='slow'&&(hot||sp.key==='concert')&&!quickTweaks.moreSinger&&
      sp.allowVenueWide!==false&&sp.maxVenueWide>0&&opts.atmosphere!=='off'}
 }
@@ -217,8 +217,9 @@ function adaptiveCuts(parts){
    const secMin=Math.max(hold.min,minimum,profile.holdRangeSec.min,white?5:0);
    const secMax=Math.max(secMin,breathing?Math.max(hold.max,profile.holdRangeSec.max):Math.min(hold.max,profile.holdRangeSec.max));
    const phraseFirst=!track.musicOnly&&!hook&&p.label!=='interlude';
+   const phrasing=globalThis.ShotPlanner?.hold(t,p,breathing)??1;
    const target=clamp(
-     secBase*peakPace*(.64/opts.rate)**.68*(1.14-.22*feel)*
+     secBase*peakPace*phrasing*(.64/opts.rate)**.68*(1.14-.22*feel)*
      (sp.holdScale||1)*
      (steady?1.35:1)*(signature?.selected?signature.durationScale:1),
      secMin,
@@ -236,7 +237,8 @@ function adaptiveCuts(parts){
       const sustained=!track.musicOnly&&track.phrases.some(l=>l.start+.45<x&&x<l.end-.45&&l.words.some(w=>w.duration>800&&x>l.start+w.start/1000&&x<l.start+(w.start+w.duration)/1000));
       if(phraseFirst&&sustained&&value<4)continue;
       const phrasePriority=phraseFirst&&value===1.35?1.65:0;
-      const score=value+phrasePriority-4.8*Math.abs(len/target-1)-(sustained?2.4:0)-Math.max(0,len-secMax)*.72;
+      const musical=globalThis.ShotPlanner?.boundary(x,target,len,value)??0;
+      const score=value+phrasePriority+musical-4.8*Math.abs(len/target-1)-(sustained?2.4:0)-Math.max(0,len-secMax)*.72;
       if(score>best){best=score;next=x}
    }
    if(next===D&&D-t>target*1.75){
@@ -309,14 +311,37 @@ function restoreShots(){
  try{
    const data=JSON.parse(localStorage.getItem(cueKey+'.cutmap')||'{}');
    if(Number.isSafeInteger(data.seed))showSeed=data.seed;
+   globalThis.ShotPlanner?.restore?.(data.planner);
    const a=data.starts;
    if(Array.isArray(a)&&a.length&&a.length<5000&&a[0]===0&&a.every((t,i)=>Number.isFinite(t)&&t<track.meta.duration&&(!i||t>a[i-1]+.05))){
-     editedStarts=a;cues=cutMap(a);syncMap()
+     // A saved automatic clock is also used to reopen individual pins.
+     // Marking it as hand-cut would disable all unedited rapid sequences.
+     editedStarts=JSON.stringify(a)===JSON.stringify(sourceShots.starts)?null:a;
+     cues=cutMap(a);syncMap()
    }
  }catch{}
 }
-function saveCuts(){
- if(!params.has('demo'))try{localStorage.setItem(cueKey+'.cutmap',JSON.stringify({seed:showSeed,starts:editedStarts}))}catch{notice('本機無法保存時間軸')}
+function saveCuts(overrides){
+ if(params.has('demo'))return true;
+ const key=cueKey+'.cutmap';
+ const all=overrides||cuesByTime;
+ // Save the song clock along with a converted show. Lowering the auto rate
+ // later must not merge separate, already authored inserts on reload.
+ const starts=editedStarts||([...all.values()].some(q=>q.direction)?cues.map(c=>c[0]):null);
+ let old;
+ try{
+   old=localStorage.getItem(key);
+   const next=JSON.stringify({seed:showSeed,starts,planner:globalThis.ShotPlanner?.snapshot?.()});
+   localStorage.setItem(key,next);
+   if(overrides){
+     try{localStorage.setItem(cueKey,JSON.stringify([...overrides]))}
+     catch(error){
+       if(old==null)localStorage.removeItem(key);else localStorage.setItem(key,old);
+       throw error
+     }
+   }
+   return true
+ }catch{notice('本機無法保存時間軸');return false}
 }
 function rebuildShots(){
  const ts=cues.map(c=>c[0]);editedStarts=JSON.stringify(ts)===JSON.stringify(sourceShots.starts)?null:ts;
@@ -628,9 +653,9 @@ function phraseView(part,group,history,random,fx=1){
  }).sort((a,b)=>b.score-a.score);
  return pool[0]?.name||routeGroups[group][0];
 }
-function storyCameras(){
+function storyCameras(pins){
  if(typeof motionNames!=='undefined'&&!motionNames.emptyStage)motionNames.emptyStage='舞台空景';
- const seed=track.world.seed^0x3163^Math.imul(7919,showSeed);
+ const seed=track.world.seed^0x3163^Math.imul(7919,showSeed)^(globalThis.ShotPlanner?.salt()||0);
  const sp=typeof activeStylePersonality==='function'?activeStylePersonality():styles[opts.style]||styles.studio;
  const style=sp,list=[],history=[],paths=[],bigrams=new Map(),openers=new Map();
  const steady=typeof quickTweaks!=='undefined'&&quickTweaks.steady;
@@ -657,16 +682,26 @@ function storyCameras(){
    const start=c[0],arc=arcAt(i),{end}=arc,duration=end-start,feel=track.expression.shots[i];
    const nextStart=cues[i+1]?.[0];
    const nextPart=nextStart!=null?cameraPartAt(nextStart):null;
-   const rule=directorRuleFor(arc.part),edit=editFor(start,end),last=history.at(-1);
+   const rule=directorRuleFor(arc.part),last=history.at(-1);
+   let edit=editFor(start,end);
+   const pinned=edit?.direction;
+   if(pins&&pinned&&pinned.seed===showSeed&&pinned.start===start&&pinned.end===end&&
+      pinned.scene===track.world.scene&&(edit.locked||pinned.onlyMove)){
+     pins.set(i,edit);
+     const original=edit.lockedOriginal;
+     // A lock on a varied shot still occupies the original automatic slot.
+     edit=original&&!original.direction?.onlyMove&&Object.keys(original).length?original:null
+   }
    // Intro faces and outro figures are reserved for the two timed accents.
    const reserved=arc.part==='intro'?'faces':arc.part==='outro'?'figures':null;
-   const pool=rule.shotPool.filter(g=>g!==reserved);
+   const pool=rule.shotPool.filter(g=>g!==reserved&&!(arc.part==='verse'&&g==='vistas'&&(moreSinger||white||steady||!opts.fx||!sp.allowVenueWide)));
    const ordinary=pool.some(g=>g!=='emptyStage')?pool:rule.shotPool;
    const goal=groupForShot({shotPool:ordinary},storyGoal(arc,feel,random),list.at(-1)?.role,random);
    const previous=list.at(-1),opener=openers.get(arc.part);
    let best=-Infinity,id=0;
    for(const ch of channels){
-     if(ch===last)continue;
+     // Off-centre inserts are opt-in. A selected Cue below can still use them.
+     if(ch===last||rigs[ch].aimMode||rigs[ch].emptyStage)continue;
      const role=roleAt(rigs[ch],start+duration*.5);
      let w=style.weights[ch]??style.weights[['figures','halves','faces','vistas'].indexOf(role)];
      if(!w)continue;
@@ -678,6 +713,7 @@ function storyCameras(){
        -(arc.lead&&opener===ch?3:0)-(arc.quiet&&ch===4?2:0);
      if(score>best){best=score;id=ch}
    }
+   if(best===-Infinity)id=channels.find(c=>!rigs[c].aimMode&&!rigs[c].emptyStage)??0;
    if(edit?.cam!=null&&rigs[edit.cam])id=edit.cam;
    const pair=last+'-'+id;bigrams.set(pair,(bigrams.get(pair)||0)+1);
    if(arc.lead)openers.set(arc.part,id);
@@ -703,14 +739,20 @@ function storyCameras(){
      specialMove='coldReveal';
      rig=rule.shotPool.includes('vistas')?chorusReleaseRig(start,duration,seed):
        accentTake(specialMove,start,end)
-   }else if(automatic&&hot&&arc.part==='outro'&&i===cues.length-1&&duration>=2.2&&rule.shotPool.includes('figures')){
+   }else if(automatic&&hot&&arc.part==='outro'&&i===cues.length-1&&duration>=2.2&&rule.shotPool.includes('figures')&&
+       globalThis.ShotPlanner?.feature('eyePush',i,start)!==false){
      specialMove='eyePush';
      rig=accentTake(specialMove,start,end)
-   }else if(mirror){
+   }else if(mirror&&globalThis.ShotPlanner?.feature('mirrorFloor',i,start)!==false){
      specialMove='mirrorFloor';mirrorUsed=true;
      rig=mirrorFloorRig(start,duration)
    }else if(!white&&canAutoRig&&!locks[opts.frame]&&arc.part==='ochisabi'&&rule.shotPool.includes('faces')){
-     rig=ochisabiLockRig(start,duration);specialMove='ochisabiLock'
+     // On a long quiet refrain a second identical lock would jump back
+     // to the start of the same close-up. Keep the singer in the light.
+     const stepBack=automatic&&!moreSinger&&opts.fx&&previous?.specialMove==='ochisabiLock'&&
+       previous.arc.partObj===arc.partObj&&rule.shotPool.includes('vistas');
+     rig=stepBack?singerWideRig(start,duration,(seed+i)%2?1:-1,false):ochisabiLockRig(start,duration);
+     specialMove=rig.choice
    }else if(!white&&canAutoRig&&!locks[opts.frame]&&isPreChorusFinalPush){
      const prevX=previous?.rig.keys.at(-1).v[5]||.3;
      const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
@@ -732,7 +774,7 @@ function storyCameras(){
        rig.seconds=snappyPeak?Math.max(3.6,(rig.seconds||12)*.74):Math.max(4.5,(rig.seconds||12)*.82);
      }
      const pos=previous?.rig.keys.at(-1).v[5]||.4;
-     const side=group==='figures'?1:group==='halves'?-1:Math.sign(pos)*(random()<.59?-1:1);
+     const side=Math.sign(pos)*(random()<.59?-1:1);
      for(const k of rig.keys){
        const v=k.v;
        v[5]=group==='vistas'&&['vistasHall','vistasRise','vistasBack'].includes(name)?0:side*Math.abs(v[5]);
@@ -826,6 +868,7 @@ function storyCameras(){
      start,end,id,rig,role,length,transition,arc,key:false,
      section:arc.part,cueEdit:edit,specialMove,split1x3:false,overrideBy:'auto'
    };
+   if(rig.emptyStage){shot.emptyStage=true;shot.specialMove='emptyStage'}
    // Keep the instrumental slots and their lighting cues, but always show the singer.
    const pureInstrumental=!hasVocalDuring(start,end)&&['interlude','intro','outro'].includes(arc.part);
    const {min:beamMin,max:beamMax}=DIRECTOR_RULES.sections.interlude.beamOnly;
@@ -837,6 +880,7 @@ function storyCameras(){
      (arc.part==='outro'&&i===cues.length-1&&duration>=7.5));
    // Tasteful architectural detail cutaways (max 1-2 per song, fx>=2, pure instrumental only).
    const canEmptyDetail=!white&&!specialMove&&!previous?.emptyStage&&!previous?.venueShot&&
+     globalThis.ShotPlanner?.feature('emptyStage',i,start)!==false&&
      rule.allowVenueWide!==false&&sp.allowVenueWide!==false&&canAutoRig&&!locks[opts.frame]&&
      pureInstrumental&&emptyViewCount<maxEmptyViews&&(i-lastEmptyShot)>=3&&
      !beam&&!arc.partObj.beamOnly&&duration>=3.2&&duration<=9.5&&
@@ -859,18 +903,18 @@ function storyCameras(){
    }else if(!white&&!specialMove&&!(arc.part==='intro'&&nextPart?.label!=='intro')&&
       rule.allowVenueWide&&rule.shotPool.includes('vistas')&&sp.allowVenueWide!==false&&opts.fx>0&&
       venueCount<maxVenue-reserve&&!moreSinger&&pureInstrumental&&canAutoRig&&!locks[opts.frame]&&
-      !previous?.venueShot&&(regular||beam||laser&&duration>=2.35)){
+      !previous?.venueShot&&(regular&&globalThis.ShotPlanner?.feature('venueWide',i,start)!==false||beam||laser&&duration>=2.35)){
      shot.rig=singerWideRig(start,duration,(seed+i)%2?1:-1,laser||beam);
      shot.specialMove=shot.rig.choice;
      shot.venueShot=true;shot.role='vistas';
      venueCount++
    }
-   // 1x3 Vertical Tri-Split upgrade: 1番 sequential -> 2番+ Chorus mid-shots (never steals Pre-Chorus final push-in!)
+   // The profile only grants permission. A single frame remains a valid choice.
    const maxSplits=sp.maxSplits??2;
    const eligible1x3=canAutoRig&&!white&&rule.allowSplit1x3&&Boolean(sp.allowSplit1x3)&&!lessFx&&!steady&&opts.fx>0&&!shot.emptyStage&&!edit?.locked&&!locks[opts.frame]&&
      duration>=3.0&&splitCount<maxSplits&&(i-lastSplitShot)>=5&&
      arc.part==='chorus'&&arc.index>=(rule.split1x3MinChorusIndex??1)&&!arc.lead&&!specialMove;
-   if(eligible1x3&&(splitCount===0||random()<.55)){
+   if(eligible1x3&&globalThis.ShotPlanner?.split(shot,i,splitCount)){
      shot.split1x3=true;
      shot.splitRigs=buildSplit1x3Rigs(start,duration,(seed>>>5)+i*3);
      splitCount++;lastSplitShot=i

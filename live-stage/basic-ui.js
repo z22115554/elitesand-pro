@@ -157,7 +157,7 @@
 
   function resolvePrimaryState() {
     const isPlaying = typeof audio !== 'undefined' && audio ? !audio.paused : false;
-    if (window.StageHost?.active && !deskHasSong()) return { playing: false, label: '前往選歌' };
+    if (typeof deskHasSong === 'function' && !deskHasSong()) return { playing: false, label: '前往選歌' };
     const isAuto = typeof bus !== 'undefined' && bus ? bus.mode === 'auto' && !bus.locked : true;
     if (isAuto) {
       return {
@@ -170,6 +170,57 @@
       playing: isPlaying,
       label: resumeText || (isPlaying ? '暫停演出' : '開始自動演出')
     };
+  }
+
+  function setupStageMenus() {
+    let pending;
+    for (const menu of [byId('pref-place'), byId('ldStage')]) {
+      if (!menu?.onchange) continue;
+      // Customizable selects keep native keyboard handling and option values.
+      if (window.CSS?.supports('appearance', 'base-select')) {
+        menu.classList.add('stagePicker');
+        for (const option of menu.options) {
+          if (option.value === 'tour' || !/^[a-z]+$/.test(option.value)) continue;
+          const image = new Image(72, 40);
+          image.alt = '';
+          image.loading = 'lazy';
+          image.decoding = 'async';
+          image.onerror = () => image.remove();
+          image.src = '../public/img/live-stage/' + option.value + '.jpg';
+          option.prepend(image);
+        }
+      }
+      const change = menu.onchange;
+      menu.onchange = event => {
+        if (pending) pending.menu.removeAttribute('aria-busy');
+        pending = null;
+        if (event?.type !== 'change') return change.call(menu, event);
+        const key = menu.value, previous = opts.place;
+        const request = pending = { menu };
+        const message = '正在切換舞台…';
+        notice(message);
+        menu.setAttribute('aria-busy', 'true');
+        // Let the browser present feedback before synchronous scene creation.
+        requestAnimationFrame(() => setTimeout(() => {
+          if (pending !== request) return;
+          try {
+            if (menu.disabled || opts.place !== previous || (typeof session !== 'undefined' && session.play)) {
+              menu.value = opts.place;
+              return;
+            }
+            menu.value = key;
+            change.call(menu, event);
+          } finally {
+            if (pending === request) {
+              pending = null;
+              const status = byId('msg');
+              if (status?.textContent === (window.StageLocale?.t(message) || message)) status.hidden = true;
+              menu.removeAttribute('aria-busy');
+            }
+          }
+        }, 0));
+      };
+    }
   }
 
   function buildUI() {
@@ -188,8 +239,10 @@
     const readyMeta = makeEl('div', undefined, 'basicReadyMeta');
     const readyDot = makeEl('span', undefined, 'basicReadyDot');
     readyDot.setAttribute('aria-hidden', 'true');
-    const readyBadge = makeEl('span', '就緒', undefined);
+    const readyBadge = makeEl('span');
     readyBadge.id = 'basicReadyBadge';
+    const readyStage = makeEl('span'), readyTempo = makeEl('span'), readyStyle = makeEl('span');
+    readyBadge.append(readyStage, readyTempo, readyStyle);
     readyMeta.append(readyDot, readyBadge);
 
     const primaryPlay = makeEl('button', '開始自動演出', 'primary wide');
@@ -315,7 +368,8 @@
     obsBtn.title = '開啟純 16:9 PGM 輸出頁（可直接貼進 OBS 瀏覽器來源）';
     obsBtn.onclick = () => {
       const id = (typeof track !== 'undefined' && track?.meta?.id) ? track.meta.id : 'Yjo_NQUyBa8';
-      window.open('obs.html?id=' + encodeURIComponent(id) + '&stats=1', '_blank');
+      const lang = window.StageLocale?.current?.() || 'zh-TW';
+      window.open('obs.html?id=' + encodeURIComponent(id) + '&stats=1&lang=' + encodeURIComponent(lang), '_blank');
     };
     const performerFileInput = document.createElement('input');
     performerFileInput.type = 'file';
@@ -328,7 +382,7 @@
       try {
         await window.PerformerSource.useFile(f, result => {
           if (!result.applied) return;
-          if(window.StageHost?.active){window.clearStageInput?.();obsBtn.textContent='連接 VTS'}
+          if(window.StageHost?.active){window.clearStageInput?.();obsBtn.textContent=window.PerformerSource.prefersExternalSpout?'連接來源':'連接 VTS'}
           if (typeof notice === 'function') notice('已套用動態／透明人物並自動對齊腳底與頭頂');
         });
       } catch (e) {
@@ -350,17 +404,17 @@
         if (typeof notice === 'function') notice('已切回預設示範立繪');
       } else {
         if (location.protocol === 'file:') {
-          notice('請先執行 integrations/spout/Start.cmd，再從本機測試頁連接 Spout2');
+          notice('請從 Elitesand Pro 開啟 Live Stage，再連接 Spout2。');
           return;
         }
         window.PerformerSource.connectSpout('ws://127.0.0.1:17420');
-        notice('正在連接 Spout2，請確認已啟動 integrations/spout/Start.cmd');
+        notice('正在連接 Spout2，請確認 Live Stage 已啟動。');
       }
       syncBasicOneClick();
     };
     if (window.StageHost?.active) {
       obsBtn.id = 'stageQuickVts';
-      obsBtn.textContent = '連接 VTS';
+      obsBtn.textContent = window.PerformerSource?.prefersExternalSpout?'連接來源':'連接 VTS';
       obsBtn.title = '切回 VTube Studio 的 Spout2 輸入，查看連線狀態';
       obsBtn.onclick = () => {
         if (window.PerformerSource?.getState().mode !== 'spout') window.connectTrialInput?.();
@@ -412,7 +466,9 @@
 
     refs = {
       readyCard,
-      readyBadge,
+      readyStage,
+      readyTempo,
+      readyStyle,
       primaryPlay,
       rescueBtn,
       styleSelect,
@@ -434,10 +490,10 @@
     const tempoTag = resolveTempoTag(rawBpm, mult);
     const apiState = readApiState();
     const styleTitle = apiState?.resolvedStyleTitle || '';
-    const styleTag = styleTitle ? ' · ' + styleTitle : '';
-    setText(refs.readyBadge, window.StageHost?.active && !deskHasSong()
-      ? '待機 · ' + stageName
-      : '就緒 · ' + stageName + ' · ' + bpmText + ' · ' + tempoTag + styleTag);
+    const idle = typeof deskHasSong === 'function' && !deskHasSong();
+    setText(refs.readyStage, (idle ? '待機 · ' : '就緒 · ') + stageName);
+    setText(refs.readyTempo, idle ? '' : bpmText + ' · ' + tempoTag);
+    setText(refs.readyStyle, idle ? '' : styleTitle);
 
     if (refs.styleSelect) {
       const curStyle = apiState?.style || (typeof opts !== 'undefined' ? opts.style : 'auto') || 'auto';
@@ -484,6 +540,7 @@
       return;
     }
     if (!buildUI()) return;
+    setupStageMenus();
     localState.initialized = true;
     syncBasicOneClick();
   }

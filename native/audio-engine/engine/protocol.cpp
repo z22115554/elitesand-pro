@@ -376,6 +376,8 @@ Json Protocol::tuneJson() {
   const double fs = session_.engine().outputFormat().sampleRate;
   Json j = Json::makeObject();
   j.set("mode", t.mode() == dsp::TuneMode::Heavy ? "heavy" : t.mode() == dsp::TuneMode::Light ? "light" : "off");
+  j.set("harmony", t.harmony() == dsp::Harmony::Upper ? "upper" : t.harmony() == dsp::Harmony::Lower ? "lower" : "off");
+  j.set("focus", session_.engine().focus());
   j.set("melody", static_cast<double>(melodyId_));
   j.set("following", t.following());
   j.set("cents", r2(t.correctionCents()));
@@ -727,7 +729,18 @@ void Protocol::dispatch(const Json& msg, const Json* id, const std::string& cmd)
       respondError(id, "bad_request", "mode must be off, light or heavy");
       return;
     }
-    session_.engine().tuner().setMode(*m == "heavy" ? dsp::TuneMode::Heavy : *m == "light" ? dsp::TuneMode::Light : dsp::TuneMode::Off);
+    const auto* h = str("harmony");
+    bool focus = false;
+    if ((msg.get("harmony") && (!h || (*h != "off" && *h != "upper" && *h != "lower"))) ||
+        (msg.get("focus") && !boolean("focus", focus))) {
+      respondError(id, "bad_request", "expected harmony off/upper/lower and boolean focus");
+      return;
+    }
+    auto& engine = session_.engine();
+    engine.setFocus(*m != "off" && focus);
+    engine.tuner().setHarmony(*m == "off" || !h ? dsp::Harmony::Off :
+        *h == "upper" ? dsp::Harmony::Upper : *h == "lower" ? dsp::Harmony::Lower : dsp::Harmony::Off);
+    engine.tuner().setMode(*m == "heavy" ? dsp::TuneMode::Heavy : *m == "light" ? dsp::TuneMode::Light : dsp::TuneMode::Off);
     respondOk(id, tuneJson());
   } else if (cmd == "tune_melody") {
     double mid = 0;
@@ -775,6 +788,12 @@ void Protocol::dispatch(const Json& msg, const Json* id, const std::string& cmd)
       return;
     }
     c.melodyId = static_cast<std::uint32_t>(mid);
+    double pc = -1;
+    if (msg.get("majorPc") && (!num("majorPc", pc) || !(pc >= -1 && pc <= 11) || std::floor(pc) != pc)) {
+      respondError(id, "bad_request", "majorPc must be an integer from -1 to 11");
+      return;
+    }
+    c.majorPc = static_cast<int>(pc);
     num("position", c.position);
     num("rate", c.rate);
     num("key", c.key);

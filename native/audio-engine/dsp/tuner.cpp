@@ -23,6 +23,19 @@ struct Style {
 constexpr Style kLight{0.65, 0.140, 0.060};
 constexpr Style kHeavy{1.0, 0.018, 0.050};
 
+// 關係大小調共用自然音階。傳入未移調的旋律，移調只在主唱目標套一次。
+int thirdFor(double note, int majorPc, Harmony direction) noexcept {
+    if (direction == Harmony::Off || majorPc < 0 || majorPc > 11) return 0;
+    constexpr int scale[] = {0, 2, 4, 5, 7, 9, 11};
+    const int pc = (static_cast<int>(std::lround(note)) - majorPc + 120) % 12;
+    for (int i = 0; i < 7; ++i) {
+        if (scale[i] != pc) continue;
+        const int j = i + (direction == Harmony::Upper ? 2 : -2);
+        return scale[(j + 7) % 7] - pc + (j < 0 ? -12 : j >= 7 ? 12 : 0);
+    }
+    return 0;  // 音階外的音不猜
+}
+
 inline std::int64_t roundTo(double v) noexcept { return static_cast<std::int64_t>(std::floor(v + 0.5)); }
 }  // namespace
 
@@ -51,8 +64,11 @@ void Tuner::prepare(double sampleRate) {
     while (size < static_cast<std::int64_t>(0.25 * fs_)) size <<= 1;
     mask_ = size - 1;
     in_.assign(static_cast<std::size_t>(size), 0.0f);
-    sum_.assign(static_cast<std::size_t>(size), 0.0f);
-    weight_.assign(static_cast<std::size_t>(size), 0.0f);
+    for (Voice* v : {&lead_, &third_}) {
+        v->sum.assign(in_.size(), 0.0f);
+        v->weight.assign(in_.size(), 0.0f);
+    }
+    harmonyStep_ = static_cast<float>(1.0 / (fs_ * 0.015));
 
     // 降取樣低通：Hamming 視窗 sinc，截止 0.4 × 降取樣後的取樣率，群延遲 4 × dec_ 個樣本
     const int half = 4 * dec_;
@@ -85,8 +101,14 @@ void Tuner::collect() { delete retired_.exchange(nullptr, std::memory_order_acq_
 
 void Tuner::resetCore() noexcept {
     std::fill(in_.begin(), in_.end(), 0.0f);
-    std::fill(sum_.begin(), sum_.end(), 0.0f);
-    std::fill(weight_.begin(), weight_.end(), 0.0f);
+    for (Voice* v : {&lead_, &third_}) {
+        std::fill(v->sum.begin(), v->sum.end(), 0.0f);
+        std::fill(v->weight.begin(), v->weight.end(), 0.0f);
+        v->next = 1;
+        v->at = uv_;
+        v->rightHalf = false;
+    }
+    harmonyGain_ = 0.0f;
     std::fill(low_.begin(), low_.end(), 0.0f);
     n_ = lowCount_ = frameCount_ = 0;
     for (auto& f : frames_) f = Frame{};
@@ -95,9 +117,9 @@ void Tuner::resetCore() noexcept {
     marks_[0] = Mark{0, static_cast<double>(uv_), 0.0, false};
     markCount_ = 1;
     nextPos_ = uv_;
-    synth_ = 1;
-    synthAt_ = uv_;
-    rightHalf_ = false;
+    lastMelody_ = 0;
+    count_ = write_ = 0;
+    offsetSum_ = 0.0;
     meterCents_.store(0.0f, std::memory_order_relaxed);
     meterFollowing_.store(false, std::memory_order_relaxed);
 }
@@ -116,10 +138,14 @@ void Tuner::process(float* io, int n, const TuneSong& song) noexcept {
         TuneMelody* old = melody_;
         melody_ = pending_.exchange(nullptr, std::memory_order_acq_rel);
         retired_.store(old, std::memory_order_release);
+        count_ = 0;
+        lastTarget_ = 0.0;
+        lastTargeted_ = -1000;
     }
     const int wanted = mode_.load(std::memory_order_acquire);
     activeHold_ = hold_.load(std::memory_order_acquire);
     const bool on = wanted != 0;
+    activeHarmony_ = on && !activeHold_ ? harmony() : Harmony::Off;
     if (on) activeMode_ = wanted;  // 關閉時沿用原本的力道，直到淡出結束
     if (!on && !running_) return;
     if (on && !running_) {
@@ -170,16 +196,23 @@ float Tuner::tick(float x, const TuneSong& song, std::int64_t blockStart) noexce
     }
     while (n_ >= nextPos_ + need_) {
         placeMark();
-        synthesize();
+        synthesize(lead_, false);
+        synthesize(third_, true);
     }
     const std::int64_t o = at - look_;
     if (o < 0) return 0.0f;
     const auto k = static_cast<std::size_t>(o & mask_);
-    const float w = weight_[k];
+    const float w = lead_.weight[k];
     // 權重不足（剛開始、標記跳動的縫隙）時保留原值，不硬放大
-    const float y = w > 0.25f ? sum_[k] / w : sum_[k];
-    sum_[k] = weight_[k] = 0.0f;
-    return y;
+    const float y = w > 0.25f ? lead_.sum[k] / w : lead_.sum[k];
+    lead_.sum[k] = lead_.weight[k] = 0.0f;
+    // 和聲約 -16 dB，開始、結束時保留音粒的淡化，避免把縫隙放大。
+    const float h = third_.sum[k] / std::max(1.0f, third_.weight[k]);
+    third_.sum[k] = third_.weight[k] = 0.0f;
+    const bool sing = activeHarmony_ != Harmony::Off && song.active && song.majorPc >= 0 &&
+                      melody_ && melody_->id == song.melodyId && frameCount_ - lastTargeted_ < 5;
+    harmonyGain_ = std::clamp(harmonyGain_ + (sing ? harmonyStep_ : -harmonyStep_), 0.0f, 1.0f);
+    return y + 0.16f * harmonyGain_ * h;
 }
 
 void Tuner::pitchFrame(const TuneSong& song, std::int64_t blockStart) noexcept {
@@ -240,10 +273,39 @@ double Tuner::yin(const float* x, double& clarity) noexcept {
     return rate_ / (best + shift);
 }
 
-double Tuner::correct(const Frame& f, const TuneSong& song, std::int64_t blockStart) noexcept {
+// 快速通過字頭與轉音。穩定後只修最近一段的中心，不逐格抵消顫音。
+// 使用已經到達的分析格，固定容量，不增加前瞻或改變 OBS 的同步補償。
+double Tuner::expression(double error, bool newNote) noexcept {
+    // 30 ms 內超過 48 音分的單向位移通常是滑音，先放手，等落音再收準。
+    if (newNote || (count_ >= 6 && std::abs(error - offsets_[(write_ + kCenterFrames - 6) % kCenterFrames]) > 0.48)) {
+        count_ = write_ = 0;
+        offsetSum_ = 0.0;
+    }
+    if (count_ == kCenterFrames) offsetSum_ -= offsets_[write_];
+    else ++count_;
+    offsets_[write_] = error;
+    offsetSum_ += error;
+    write_ = (write_ + 1) % kCenterFrames;
+    // 慢慢滑回正音時，30 ms 的變化可能很小，整段平均卻還停在字頭。
+    // 最近 15 ms 已往目標移動超過一般顫音的幅度時，捨去過時的偏差。
+    if (count_ >= 10) {
+        const double recent = (error + offsets_[(write_ + kCenterFrames - 2) % kCenterFrames]
+                                     + offsets_[(write_ + kCenterFrames - 3) % kCenterFrames]) / 3;
+        const double center = offsetSum_ / count_;
+        if (std::abs(center - recent) > 0.33 && std::abs(recent) < std::abs(center)) {
+            count_ = 1;
+            offsetSum_ = error;
+        }
+    }
+    const double onset = std::clamp((count_ - 4) / 6.0, 0.0, 1.0);
+    return onset * offsetSum_ / count_;
+}
+
+double Tuner::correct(Frame& f, const TuneSong& song, std::int64_t blockStart) noexcept {
     const Style& style = activeMode_ == static_cast<int>(TuneMode::Heavy) ? kHeavy : kLight;
     double want = 0.0;
     bool acting = false;
+    bool returning = false;
     if (f.voiced) {
         const bool usable = song.active && melody_ && melody_->id == song.melodyId && !melody_->cents.empty();
         if (usable && !activeHold_) {
@@ -270,19 +332,33 @@ double Tuner::correct(const Frame& f, const TuneSong& song, std::int64_t blockSt
                 }
             }
             if (best > 0.0) {
-                lastTarget_ = best;
                 const double e = best - pitch, off = std::fabs(e);
                 const double w = off < kFullRange ? 1.0 : std::max(0.0, 1.0 - (off - kFullRange) / kFadeRange);
-                want = style.strength * e * w;
-                acting = true;
-                if (w > 0.0) lastTargeted_ = frameCount_;
+                if (w > 0.0) {
+                    const bool newNote = !count_ || lastMelody_ != song.melodyId || std::abs(best - lastTarget_) > 0.01;
+                    want = style.strength * expression(e, newNote) * w;
+                    returning = count_ <= 8 && (cur_ * e < 0 || std::abs(cur_) > std::abs(e));
+                    acting = true;
+                    lastTargeted_ = frameCount_;
+                    lastMelody_ = song.melodyId;
+                    lastTarget_ = best;
+                    if (count_ >= 9 && off < 0.85) f.third = thirdFor(best - song.key, song.majorPc, activeHarmony_);
+                }
             }
         }
         if (frameCount_ - lastVoiced_ > 16) cur_ = 0.0;  // 新的一句從 0 開始
         lastVoiced_ = frameCount_;
     }
+    if (!acting) {
+        count_ = 0;
+        lastTarget_ = 0.0;
+    }
     const double dt = hop_ / rate_;
-    cur_ += (1.0 - std::exp(-dt / (acting ? style.attack : style.release))) * (want - cur_);
+    // 長音放慢控制，仍保留重修落音時的快速收準。
+    const double attack = count_ >= kCenterFrames ? std::max(0.085, style.attack) : style.attack;
+    // 切音或滑音時快速退回原聲，避免上一個偏差跨進落音。
+    const double time = returning ? 0.012 : (acting ? attack : style.release);
+    cur_ += (1.0 - std::exp(-dt / time)) * (want - cur_);
     if (!acting && std::fabs(cur_) < 1e-4) cur_ = 0.0;
     return cur_;
 }
@@ -342,42 +418,48 @@ void Tuner::placeMark() noexcept {
         pos = best;
     }
     if (pos <= prev.at) pos = prev.at + minStep_;
-    mark(markCount_) = Mark{pos, period, voiced ? f.cor : 0.0, voiced};
+    mark(markCount_) = Mark{pos, period, voiced ? f.cor : 0.0, voiced, voiced ? f.third : 0};
     ++markCount_;
     nextPos_ = roundTo(static_cast<double>(pos) + period);
 }
 
 // 合成：每個輸出週期挑最近的分析標記，把那一段（左右各到相鄰標記）搬到新的位置。
 // 左半邊先放、右半邊等下一個標記出來再放，這樣低音也趕得上固定延遲。
-void Tuner::synthesize() noexcept {
+void Tuner::synthesize(Voice& v, bool harmony) noexcept {
     for (;;) {
-        if (!rightHalf_) {
-            if (synth_ >= markCount_) return;
-            while (synth_ + 1 < markCount_ && std::fabs(static_cast<double>(mark(synth_ + 1).at) - synthAt_) <=
-                                                  std::fabs(static_cast<double>(mark(synth_).at) - synthAt_))
-                ++synth_;
-            const Mark& m = mark(synth_);
-            if (synth_ + 1 >= markCount_ && synthAt_ - static_cast<double>(m.at) > kRoom * m.period) return;
-            if (!m.voiced) synthAt_ = static_cast<double>(m.at);
-            const std::int64_t left = m.at - mark(synth_ - 1).at;
-            addGrain(m.at, roundTo(synthAt_), -left + 1, 0, static_cast<double>(left));
-            rightHalf_ = true;
+        if (!v.rightHalf) {
+            if (v.next >= markCount_) return;
+            while (v.next + 1 < markCount_ && std::fabs(static_cast<double>(mark(v.next + 1).at) - v.at) <=
+                                               std::fabs(static_cast<double>(mark(v.next).at) - v.at))
+                ++v.next;
+            const Mark& m = mark(v.next);
+            if (harmony && !m.third) {
+                ++v.next;
+                v.at = static_cast<double>(m.at) + m.period;
+                continue;
+            }
+            if (v.next + 1 >= markCount_ && v.at - static_cast<double>(m.at) > kRoom * m.period) return;
+            if (!m.voiced) v.at = static_cast<double>(m.at);
+            const std::int64_t left = m.at - mark(v.next - 1).at;
+            addGrain(v, m.at, roundTo(v.at), -left + 1, 0, static_cast<double>(left));
+            v.rightHalf = true;
         }
-        if (synth_ + 1 >= markCount_) return;
-        const Mark& m = mark(synth_);
-        const std::int64_t right = mark(synth_ + 1).at - m.at;
-        addGrain(m.at, roundTo(synthAt_), 0, right, static_cast<double>(right));
-        rightHalf_ = false;
+        if (v.next + 1 >= markCount_) return;
+        const Mark& m = mark(v.next);
+        const std::int64_t right = mark(v.next + 1).at - m.at;
+        addGrain(v, m.at, roundTo(v.at), 0, right, static_cast<double>(right));
+        v.rightHalf = false;
         if (m.voiced) {
-            synthAt_ += m.cor == 0.0 ? static_cast<double>(right) : right / std::exp2(m.cor / 12.0);
+            const double shift = m.cor + (harmony ? m.third : 0);
+            v.at += shift == 0.0 ? static_cast<double>(right) : right / std::exp2(shift / 12.0);
         } else {
-            ++synth_;
-            synthAt_ = static_cast<double>(mark(synth_).at);
+            ++v.next;
+            v.at = static_cast<double>(mark(v.next).at);
         }
     }
 }
 
-void Tuner::addGrain(std::int64_t src, std::int64_t dst, std::int64_t from, std::int64_t to, double width) noexcept {
+void Tuner::addGrain(Voice& v, std::int64_t src, std::int64_t dst, std::int64_t from, std::int64_t to, double width) noexcept {
     const std::int64_t emitted = n_ - 1 - look_;  // 這個位置（含）以後還沒送出
     if (dst + from < emitted) {
         if (dst + from >= 0) late_.fetch_add(1, std::memory_order_relaxed);
@@ -386,8 +468,8 @@ void Tuner::addGrain(std::int64_t src, std::int64_t dst, std::int64_t from, std:
     for (std::int64_t q = from; q < to; ++q) {
         const float w = static_cast<float>(0.5 + 0.5 * std::cos(kPi * static_cast<double>(q) / width));
         const auto b = static_cast<std::size_t>((dst + q) & mask_);
-        sum_[b] += w * in(src + q);
-        weight_[b] += w;
+        v.sum[b] += w * in(src + q);
+        v.weight[b] += w;
     }
 }
 

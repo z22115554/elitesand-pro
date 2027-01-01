@@ -1,6 +1,14 @@
 #livePanel{width:min(608px,95vw);padding:0 21px 18px;overflow:auto;scroll-padding-block:62px 16px}
 #livePanel #trialInputHelp,#livePanel #trialOutput span,#livePanel #obsClock{color:var(--dim);font-size:13px;line-height:1.55}
 #livePanel #trialInput,#livePanel #trialOutput{align-items:center}
+#livePanel #spoutSender{flex:1;min-width:110px;text-overflow:ellipsis}
+#livePanel #spoutSourceRow,#livePanel #spoutAlphaRow,#livePanel #spoutViews .liveRow{flex-wrap:wrap}
+#livePanel #spoutViews{display:grid;gap:inherit}
+#livePanel #spoutViews[hidden]{display:none}
+#livePanel #spoutViews select{flex:1;min-width:110px;text-overflow:ellipsis}
+#livePanel #spoutViews select[aria-invalid=true]{border-color:#e9b949}
+#livePanel #spoutViewsHint{margin:0}
+#livePanel #spoutAlpha{max-width:100%}
 #livePanel #trialInput button,#livePanel #trialOutput button{flex:none}
 #livePanel #trialSend{min-height:38px;padding-inline:18px;font-size:14px}
 #livePanel #obsClock{border:0;margin:0;padding:0}
@@ -25,7 +33,9 @@
 #livePanel #vtsFraming{flex-wrap:wrap;gap:6px 12px;font-size:13px}
 #vtsFramingStatus{flex:1 1 180px;font-size:12px;overflow-wrap:anywhere}
 #livePanel #vtsFit{color:var(--a);border-color:var(--a)}
-#livePanel #vtsFit.primary{color:var(--bg,#12110f)}
+#liveVtsTitle::before,#liveObsTitle::before{display:inline-grid;place-items:center;width:1.5em;height:1.5em;margin-inline-end:8px;border:1px solid var(--edge);border-radius:3px;color:var(--a);font:13px Mono,monospace}
+#liveVtsTitle::before{content:"1"}
+#liveObsTitle::before{content:"2"}
 #livePanel #vtsAuthorization,#livePanel #vtsInputHint{margin:0}
 #livePanel #vtsCameraHint{margin-bottom:0}
 #livePanel:has(#vtsSource:not([hidden])){width:min(664px,95vw)}

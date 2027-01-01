@@ -112,6 +112,7 @@ void VocalEngine::prepare(const StreamFormat& in, const StreamFormat& out, bool 
   finalLimiter_.prepare(spec);
   if (settings_.role == EngineRole::program) {
     tuner_.prepare(out_.sampleRate);
+    backingFocus_.prepare(out_.sampleRate);
     if (duplex_) backing_.prepare(out_.sampleRate, FxHost::kMaxLatencyFrames + static_cast<int>(0.05 * out_.sampleRate));
   }
   monDryBuf_.assign(static_cast<std::size_t>(maxBlock_) * 2, 0.0f);
@@ -149,6 +150,7 @@ void VocalEngine::arm() noexcept {
   if (settings_.role == EngineRole::program) {
     tuner_.reset();
     backing_.reset();
+    backingFocus_.reset();
   }
   blockTime_ = -1.0;
   monDryG_.snapTo(0.0f);
@@ -491,6 +493,7 @@ dsp::TuneSong VocalEngine::songAt(double age, int n) noexcept {
   s.melodyId = songClock_.melodyId;
   s.rate = songClock_.rate;
   s.key = songClock_.key;
+  s.majorPc = songClock_.majorPc;
   s.position = songClock_.position + (blockTime_ - songClock_.at) * songClock_.rate;
   // 介面關閉、當掉或換頁後不會再更新：超過 1.5 秒就停止修音，不可以拿舊位置繼續修
   s.active = songClock_.playing && songClock_.melodyId != 0 && t - songClock_.at < 1.5;
@@ -512,15 +515,19 @@ void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, s
     if ((flags & kGateUser) && gateClosed() && tuner_.buffering())
       std::memset(planarPtrs_[0], 0, sizeof(float) * static_cast<std::size_t>(n));
     tuner_.setHold(fx_.chainBypassed());
-    tuner_.process(planarPtrs_[0], n, songAt(age, n));
+    const auto song = songAt(age, n);
+    tuner_.process(planarPtrs_[0], n, song);
     if (chainCh_ == 2) std::memcpy(planarPtrs_[1], planarPtrs_[0], sizeof(float) * static_cast<std::size_t>(n));
     fx_.process(planarPtrs_, chainCh_, n, nullptr);
     // Already post-fader: leave music out of vocal FX, but limit and gate the sum.
     if (stereoMusic && !hardStop) {
       backing_.setDelay(tuner_.latencyFrames() + fx_.latencyFrames());
+      const bool duck = focus() && song.active && !flags && !fx_.chainBypassed() &&
+                        tuner_.mode() != dsp::TuneMode::Off && tuner_.following();
       for (int i = 0; i < n; ++i) {
         float bed[2];
         backing_.next(sanitize(stereoMusic[2*i]), sanitize(stereoMusic[2*i+1]), bed);
+        backingFocus_.next(bed, duck);
         for (int c = 0; c < chainCh_; ++c) planarPtrs_[c][i] += bed[c];
       }
     }
@@ -592,6 +599,7 @@ void VocalEngine::renderBlock(const float* mono, float* out, int n, int outCh, s
     if (settings_.role == EngineRole::program) {
       tuner_.reset();
       backing_.reset();
+      backingFocus_.reset();
     }
     resampler_.reset();
     ring_.clear();

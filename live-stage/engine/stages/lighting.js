@@ -5,7 +5,7 @@
 const HazeWall={
  uniform:{value:new THREE.Vector4(0,0,1,0)},
  clock:{value:0},
- set(pos,on){this.uniform.value.set(pos?.y||0,pos?.z||0,pos?.s||1,on?1:0)},
+ set(pos,on,lyrics=false){this.uniform.value.set(pos?.y||0,pos?.z||0,pos?.s||1,on?(lyrics?2:1):0)},
  vertex:'varying vec3 hazeAt;',
  clear:`uniform vec4 hazeWall;
  uniform float hazeClock;
@@ -31,10 +31,17 @@ const HazeWall={
    vec3 q=(at-vec3(0.,hazeWall.xy))/hazeWall.z;
    float off=q.z-.041*q.x*q.x;
    float inside=(1.-smoothstep(5.2,5.9,abs(q.x)))*(1.-smoothstep(2.17,2.8,abs(q.y)));
-   return 1.-inside*(1.-smoothstep(.05,1.5,off));
+   float gain=1.-inside*(1.-smoothstep(.05,1.5,off));
+   // Only thin the portion of a beam that the lens sees against the text.
+   // The rays on either side keep their intensity and physical direction.
+   if(hazeWall.w>1.5&&cameraPosition.z>at.z+.05&&q.z>0.){
+     vec2 xy=q.xy+(at.xy-cameraPosition.xy)*(q.z/(cameraPosition.z-at.z));
+     gain*=.16+.84*smoothstep(.64,1.20,length(xy/vec2(5.2,1.86)));
+   }
+   return gain;
  }
 `,
- // hazeClear() on the CPU, for one point of a shaft.
+ // Evaluate the physical clearance only. Lens-dependent dimming belongs to the shader.
  clearAt(x,y,z){
    const w=this.uniform.value,ramp=(a,b,v)=>{v=Math.min(1,Math.max(0,(v-a)/(b-a)));return v*v*(3-2*v)};
    const qx=x/w.z,qy=(y-w.x)/w.z,qz=(z-w.y)/w.z;
@@ -275,19 +282,20 @@ const LiveLighting=(()=>{
  }
  // Cue sheets are immutable over the life of a song. A seek (or a second
  // camera in preview) simply samples the same sheet, including the freezes.
- let cachedSheet;
+ const sheets=new Map();
  // User colours travel with the cue. Keep the built-in song draw unchanged.
  function swatch(id){
    const book=LiveStageDefaults.lighting.palettes;
    return Object.hasOwn(book,id)?book[id]:globalThis.StagePalettes?.custom(id)
  }
- function showPlan(parts,name,beat){
+ function showPlan(parts,name,beat,run){
    const {library:cfg,automaticLaserVenues}=LiveStageDefaults.lighting;
    const style=resolveEffectiveStyle(opts.style,track.audio,name);
    const pin=swatch(opts.showPalette)?opts.showPalette:null;
    const reduced=quickTweaks.lessFx||!opts.fx||style==='minimal';
-   const zero=track.zero||0,stamp=[name,style,pin,beat,zero,track.world.seed,reduced].join('/');
-   if(cachedSheet?.song===track&&cachedSheet.parts===parts&&cachedSheet.stamp===stamp)return cachedSheet.plan;
+   const zero=track.zero||0,stamp=[name,style,pin,beat,zero,track.world.seed,reduced,run].join('/');
+   const cached=sheets.get(stamp);
+   if(cached?.song===track&&cached.parts===parts)return cached.plan;
    const dark=automaticLaserVenues.includes(name);
    const fast=style==='fast'||track.audio?.visualPace==='fast',rock=style==='rock';
    const slow=reduced||['ballad','cinema','studio'].includes(style);
@@ -401,6 +409,31 @@ const LiveLighting=(()=>{
    let sequence=salt%chorusOrder.length;
    const lastChorusIdx=Math.max(0,choruses.length-1);
    const finalSpecials=['grandFinale','phoenixRise','prismWave','budokanHalo','starburstBloom','crownFan','horizonBurst','skySearch'];
+   // Give a distinct phrase to one bank at a time. A rise needs room
+   // to finish and a held ballad gets less machinery than an up-tempo show.
+   const picked=new Set();
+   const chooseLook=(list,key)=>{
+     const eligible=list.filter(k=>supports(name,'ld',k)&&!picked.has(k));
+     if(!eligible.length)return null;
+     const choice=eligible[(take+key) % eligible.length];
+     picked.add(choice);return choice
+   };
+   const take=(salt^Math.imul(run,0x9e3779b1))>>>0;
+   if(!reduced){
+     const quiet=by('verse').filter(p=>p.end-p.start>=4*bar);
+     if(quiet.length){
+       const p=quiet[take%quiet.length],at=down(p.start+bar);
+       const k=chooseLook((p.energy??.5)<.48||slow?['poolWaltz','rimDuet','screenFrame']:
+         ['sideAisle','screenFrame','poolWaltz','rimDuet'],3);
+       if(k)add(k,at,Math.min(p.end,at+4*bar))
+     }
+   }
+   const clear=p=>!freezes.some(at=>at<p.end&&at+cfg.freezeDuration>p.start);
+   const replies=phrases.filter(p=>clear(p)&&(p.chorus<0||p.chorus<lastChorusIdx&&p.index>0));
+   const response=replies[take%Math.max(1,replies.length)];
+   const finales=phrases.filter(p=>p.chorus===lastChorusIdx&&clear(p));
+   const finish=finales.at(-1);
+   const release=finales.length>1?finales[0]:null;
    for(const slot of phrases){
      const first=!slot.index,hook=slot.chorus>=0;
      // Keep a clean attack, then answer it on a bar boundary. Slow songs
@@ -418,6 +451,21 @@ const LiveLighting=(()=>{
        : slow
        ? slowPool[(salt+sequence)%slowPool.length]
        : chorusOrder[sequence%chorusOrder.length];
+     const length=end-start;
+     const hot=(sections.find(p=>p.start<=slot.start&&p.end>slot.start)?.energy??.6)>.56||read(start)>.65*255;
+     // Don't break a staged build across a reserved white hit.
+     if(length>=1.7*bar&&clear(slot)){
+       let list;
+       if(slot===finish&&hot&&!slow)
+         list=['silverRise','irisBloom','houseRelay'];
+       else if(slot===response&&!slow)
+         list=hot?['splitCross','houseRelay','sideAisle','screenFrame']:['screenFrame','sideAisle'];
+       else if(slot===release&&hot&&!slow)
+         list=['houseRelay','splitCross','irisBloom'];
+       else if(slow&&first&&slot.chorus===0)
+         list=['poolWaltz','rimDuet','screenFrame'];
+       if(list)select=chooseLook(list,slot.index+sequence)||select
+     }
      if(isFinalHook&&parked(select))select=finalSpecials[(salt+slot.index)%finalSpecials.length];
      sequence++;
      const effect=moves.length<cfg.moveLimit||moves.includes(select)?select:
@@ -438,6 +486,7 @@ const LiveLighting=(()=>{
      const buildChoices=['heartbeatPulse','layerBuild','phoenixRise','dominoDrop','horizonBurst'];
      builds.slice(0,2).forEach((build,idx)=>{
        let pick=buildChoices[(salt+idx)%buildChoices.length];
+       if((!idx&&!slow)||build.label==='pre_chorus')pick=chooseLook(['goldSteps','rearColumns','irisBloom'],idx)||pick;
        if(pick==='layerBuild'&&!supports(name,'ld','layerBuild'))pick='heartbeatPulse';
        add(pick,build.start,Math.min(build.end,build.start+bar*cfg.barsPerLook));
      });
@@ -458,9 +507,11 @@ const LiveLighting=(()=>{
      const solo=by('intro')[0]||by('ochisabi')[0]||by('verse').at(-1);
      if(moves.length<2&&solo)add('soloFollow',solo.start,Math.min(solo.end,solo.start+2*bar))
    }
-   const plan={style,palette,moves,snaps,punches,phrases,events:events.sort((a,b)=>a.start-b.start),side:salt&1?1:-1};
+   const plan={scene:name,run,style,palette,moves,snaps,punches,phrases,events:events.sort((a,b)=>a.start-b.start),side:salt&1?1:-1};
    if(dark&&globalThis.ArenaLD)plan.arena=ArenaLD.compile(sections,style,beat,salt,name);
-   cachedSheet={song:track,parts,stamp,plan};
+   // PVW may sample a neighbouring shot locked against another performance.
+   if(sheets.size>=4)sheets.delete(sheets.keys().next().value);
+   sheets.set(stamp,{song:track,parts,plan});
    return plan
  }
  // Slot numbers in a DMX bank are often mirrored. Index physical apertures
@@ -476,13 +527,19 @@ const LiveLighting=(()=>{
    const rank=all.slice().sort((a,b)=>order(a)-order(b)||b.y-a.y||a.x-b.x);
    for(const high of [false,true]){
      const row=all.filter(p=>(p.y>2)===high).sort((a,b)=>a.x-b.x||a.z-b.z);
-     row.forEach((p,i)=>addresses.set(p,{slot:i,pair:row.length===2,x:i/Math.max(1,row.length-1),centre,rank:rank.indexOf(p)}))
+     row.forEach((p,i)=>{
+       const lane=Math.abs(i-(row.length-1)/2),j=Math.max(0,Math.ceil(lane)-1);
+       addresses.set(p,{slot:i,pair:row.length===2,x:i/Math.max(1,row.length-1),centre,rank:rank.indexOf(p),
+         row:j,radial:j/Math.max(1,Math.floor(row.length/2)-1)})
+     })
    }
    // Reserve an actual overhead pair for backlight. Do not steal the
    // follow spot, the gobo apertures, or the row behind the Aurora wall.
    for(const side of [-1,1]){
      const p=rank.find(p=>p.y>2.8&&p.x*side>.1&&(!front.size||front.has(p))&&!projectors.has(p));
-     if(p)addresses.get(p).inner=true
+     if(p)addresses.get(p).inner=true;
+     const key=rank.find(p=>p.y>2&&p.x*side>.1);
+     if(key)addresses.get(key).keyPair=true
    }
    // Three teams of mirrored pairs take turns to move: the floor, then the
    // inner and outer overheads. Neighbours stay together so a wave still reads.
@@ -525,17 +582,98 @@ const LiveLighting=(()=>{
    'crownFan','crossSlash','skySearch','heartbeatPulse','prismWave','ballyhoo','strobeCascade','cathedralBeams',
    'budokanHalo','scissorSweep','dominoDrop','helixTwirl','horizonBurst','vortexSpin',
    'lightningSplit','pendulumSwing','starburstBloom','laserCage','tidalSwell','mirrorPulse',
-   'phoenixRise','cyberGrid','spotlightDuel','fireflyDrift','thunderStomp','grandFinale'
+   'phoenixRise','cyberGrid','spotlightDuel','fireflyDrift','thunderStomp','grandFinale',
+   'rearColumns','irisBloom','splitCross','rimDuet','goldSteps','sideAisle','houseRelay','silverRise','screenFrame','poolWaltz'
  ]);
+ // The apron, rear row and fly grid use real fixture positions. Light levels
+ // and targets deliberately share the same clock, even during seeks and PVW.
+ const arrangements=new Set(['rearColumns','irisBloom','splitCross','rimDuet','goldSteps',
+   'sideAisle','houseRelay','silverRise','screenFrame','poolWaltz']);
+ function arrange(effect,clock,span){
+   const beats=Math.min(16,Math.max(4,span));
+   const u=clock/beats,phase=u-Math.floor(u),breath=.5-.5*cos(2*Math.PI*phase);
+   const rise=fade((u-.12)/.76),trail=fade((u-.57)/.41);
+   const iris=1-fade(phase/.38)+fade((phase-.44)/.39);
+   const sparse=effect==='rimDuet'||effect==='poolWaltz';
+   const haze=effect==='poolWaltz'?.47:effect==='goldSteps'?.73:effect==='houseRelay'?1.22:
+     effect==='silverRise'?1.08+.41*rise:effect==='rimDuet'?1.69:1.34;
+   const screen=effect==='screenFrame'?1:effect==='rimDuet'?.075:sparse?.31:
+     effect==='goldSteps'?.24+.37*rise:effect==='houseRelay'?.33:.59;
+   const deck=effect==='goldSteps'?1:effect==='rimDuet'?.09:sparse?.45:.65;
+   const crowd=effect==='houseRelay'?1:effect==='silverRise'?trail:0;
+   const wings=effect==='rimDuet'?.1:effect==='poolWaltz'?.34:1;
+   const follow=effect==='rimDuet'?.74:effect==='goldSteps'?.36:0;
+   function level(p,a){
+     const high=p.y>2,side=p.x>=0?1:-1,x=a.radial;
+     if(Math.abs(p.x)<.01)return 0;
+     switch(effect){
+       case 'rearColumns':
+         return high?.08:1.18*fade((u*1.22-x*.88+.055)/.115);
+       case 'irisBloom':
+         return high?(.65+.45*iris)*(a.pair||a.row%2===0?1:.28):.13+.27*iris;
+       case 'splitCross':
+         return (.6+.51*(high?1:-1)*side*sin(clock*Math.PI/2))*(a.row%2?.45:1.16);
+       case 'rimDuet':return a.keyPair?1.38:0;
+       case 'goldSteps':
+         return high?.15+.68*rise:(.27+.77*fade((rise-x*.7)/.29));
+       case 'sideAisle':
+         return x<.31&&!a.pair?0:.61+.52*(.5+.5*cos(clock*Math.PI/4-x*3));
+       case 'houseRelay':
+         return high?.12:.12+.42*fade(1-Math.abs((a.x-.5)*1.6-.82*sin(clock*Math.PI/4)));
+       case 'silverRise':
+         return high?(.19+.84*fade((rise-.23-.34*x)/.39))*(a.row%2?.54:1):
+           1.08*fade((u-.29*x+.09)/.29);
+       case 'screenFrame':return x<.44&&!a.pair?0:.76+.27*breath;
+       case 'poolWaltz':return a.keyPair?1.72:0
+     }
+   }
+   function aim(out,p,base,floor=false){
+     const a=addresses.get(p),x=a?.radial??.5,side=Math.sign(p.x)||1;
+     switch(effect){
+       case 'rearColumns':
+         return out.set(p.x,floor?p.y+7:0,p.z+(floor?-.24:.12));
+       case 'irisBloom':{
+         const arc=(x-.5)*Math.PI*.92,r=1.48+3.21*iris;
+         return out.set(side*(.97+r*.74*cos(arc)),floor?5.4:0,-.73+r*.61*sin(arc))
+       }
+       case 'splitCross':{
+         const inside=!!(a?.row%2)!==floor;
+         return out.set(side*(inside?1.24+x*.52:5.2+x*3.85),floor?6.36:0,-1.04+.45*x)
+       }
+       case 'rimDuet':return out.set(side*.69,0,-.93);
+       case 'goldSteps':return out.set(side*(1.5+x*2.85),floor?1.34+rise*4.2:0,1.8-rise*4.91);
+       case 'sideAisle':return out.set(p.x+side*(floor?-.21:.21),floor?6.84:0,p.z+(floor?-1:1)*(.56+.46*breath));
+       case 'houseRelay':return out.set(p.x+side*1.16,floor?4.9:0,p.z+.88);
+       case 'silverRise':{
+         const lift=fade((u-.22*x)/.54);
+         return out.set(p.x+side*(.17+trail*2.29),floor?.84+lift*7.6:0,
+            floor?p.z-2.36*(1-lift):-1.02+trail*(3.72+x*.92))
+       }
+       case 'screenFrame':return out.set(side*(4.26+x*2.18),floor?6.1:0,-1.56+.94*x);
+       case 'poolWaltz':{
+         const ang=clock*Math.PI/12;
+         return out.set(side*1.76*cos(ang),0,-.29+side*1.57*sin(ang))
+       }
+     }
+   }
+   return {level,aim,clock,haze,screen,deck,crowd,wings,follow,rise,trail,iris}
+ }
+
  const _cyberL=Object.freeze([.04,.94,1]),_cyberR=Object.freeze([1,.08,.58]);
  const _boltL=Object.freeze([.88,.96,1]),_boltR=Object.freeze([.45,.72,1]);
- function samplePlan(plan,t,beat,event,palette){
+ function samplePlan(plan,t,beat,event,palette,spanBeat=beat){
    const cfg=LiveStageDefaults.lighting.library;
    const effect=event?.effect||'',dt=event?t-event.start:0;
    const hard=['whiteMatrix','eclipsePillars','strobeFreeze'].includes(effect);
    const baseSwatch=swatch(palette);
    let {left,right,back}=baseSwatch;
-   if(effect==='prismWave'||effect==='grandFinale'){
+   if(effect==='goldSteps'){
+     left=[1,.47,.06];right=[1,.69,.21];back=[.14,.043,.012]
+   }else if(effect==='silverRise'){
+     left=[.67,.84,1];right=[.91,.97,1];back=[.19,.26,.36]
+   }else if(effect==='rimDuet'){
+     left=[1,.57,.24];right=[.46,.73,1];back=[.018,.016,.036]
+   }else if(effect==='prismWave'||effect==='grandFinale'){
      const h=t*(effect==='grandFinale'?.24:.16);
      left=prismHue(h,_prismL);
      right=prismHue(h+.33,_prismR);
@@ -548,6 +686,7 @@ const LiveLighting=(()=>{
    const envelope=effect==='magentaOutro'?1-fade(dt/(event.end-event.start)):
      freeze?fade(dt/.045)*fade((event.end-t)/.085):1;
    const clock=dt/beat,n=Math.floor(clock),edge=fade((dt-n*beat)/cfg.checkerEdge);
+   const formation=arrangements.has(effect)?arrange(effect,clock,(event.span??event.end-event.start)/spanBeat):null;
    const count=cfg.buildBars[Math.floor(clock/4)]??Infinity;
    const centreFollow=effect==='layerBuild'&&count===1&&track.world.scene!=='tidal';
    function level(value,pivot){
@@ -556,6 +695,7 @@ const LiveLighting=(()=>{
      if(freeze)return value+(1.25-value)*envelope;
      const addr=addresses.get(pivot);
      if(!addr)return value;
+     if(formation)return formation.level(pivot,addr);
      if(effect==='checkerBeat')return value*(.055+1.22*((addr.slot+n)%2?1-edge:edge));
      if(effect==='layerBuild'){
        // On a truss with a solo centre head, trade it for symmetric pairs.
@@ -679,16 +819,18 @@ const LiveLighting=(()=>{
      }
      return value
    }
-   return {plan,palette,effect,centreFollow,side:plan.side,left,right,back,laserLeft:left,laserRight:right,hard,envelope,level}
+   return {plan,palette,effect,formation,centreFollow,side:plan.side,left,right,back,laserLeft:left,laserRight:right,hard,envelope,level}
  }
- function timeline(){
+ function timeline(run=globalThis.ShotPlanner?.salt?.()||0){
    if(!track?.world||track.world.scene==='studio')return null;
+   const sheet=typeof session!=='undefined'&&session.play?.lightSheet;
+   if(sheet&&sheet.scene===track.world.scene&&sheet.run===run&&Array.isArray(sheet.events))return sheet;
    return showPlan(typeof sourceShots==='undefined'?null:sourceShots?.parts,
-     track.world.scene,Math.max(.26,track.beat||.5))
+     track.world.scene,Math.max(.26,track.beat||.5),run)
  }
  // Share the same patch list with the desk and the renderer. Small venues
  // have two wing heads and a floor ILDA pair, but no overhead projectors.
- const sections=['intro','verse','pre_chorus','chorus','ochisabi','bridge','interlude','outro'];
+ const sections=['intro','verse','pre_chorus','chorus','finale','ochisabi','bridge','interlude','outro'];
  const sweepBanks={fan:0,parallel:1,cross:2};
  function supports(name,key,value){
    if(!Object.hasOwn(rig,name))return false;
@@ -696,6 +838,10 @@ const LiveLighting=(()=>{
    if(!value||value==='auto'||value==='off')return true;
    if(key==='ld'){
      switch(value){
+       case 'goldSteps':return name==='tidal';
+       case 'splitCross':case 'silverRise':case 'rearColumns':return ['tidal','aurora','noel'].includes(name);
+       case 'screenFrame':return LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
+       case 'sideAisle':case 'irisBloom':return !['abyss','kagura','pocket'].includes(name);
        case 'iceLattice':case 'emeraldBlades':return !!rig[name].truss;
        case 'eclipsePillars':case 'magentaOutro':return LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
        case 'whiteMatrix':case 'layerBuild':return !['abyss','kagura','pocket'].includes(name);
@@ -723,7 +869,7 @@ const LiveLighting=(()=>{
    const end=effect==='strobeFreeze'?start+LiveStageDefaults.lighting.library.freezeDuration:
      patch.ldEnd>start?patch.ldEnd:tail?start+beat*16:Infinity;
    if(t<start||t>=end)return null;
-   return {effect,start,end}
+   return {effect,start,end,span:patch.ldSpan??end-start}
  }
  // A separate render pass can still be showing the song on PVW. Keep the
  // conversation wash independent of song time, desk faders and the LD cache.
@@ -813,25 +959,42 @@ const LiveLighting=(()=>{
    const requested=laserOpt||atmosphere;
    const manual=manualLaser||requested==='laser'||requested==='laserBreak';
    const auto=requested==='auto'&&fx>0&&LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
-   const plan=timeline();
+   const saved=patch.ldTrack?.scene===name?patch.ldTrack:null;
+   const locked=s.cueEdit?.locked&&!saved;
+   const plan=timeline(saved?.run);
    const manualFan=hasPatch&&!less&&patch.fan&&patch.fan!=='off'&&!laserOpt;
    const pin=globalThis.StagePalettes?.preview||(hasPatch&&swatch(patch.palette)?patch.palette:null)||
      (globalThis.StagePalettes?.custom(plan.palette)?plan.palette:null);
    const palette=pin||findLastSnapPalette(plan.snaps,t,plan.palette);
    const override=ldMode&&manualEvent(patch,s,t,beat);
-   let event=override||((!ldMode||ldMode==='strobeFreeze')&&!manualLaser&&
-     atmosphere==='auto'&&fx>0?findEventAt(plan.events,t):null);
+   const airCompatible=override&&['mist','dust','rays','confetti'].includes(atmosphere);
+   const shift=saved?s.start-saved.origin:0;
+   let event=override;
+   if(!event&&(!ldMode||ldMode==='strobeFreeze')&&!manualLaser&&atmosphere==='auto'&&fx>0){
+     event=findEventAt(plan.events,t-shift);
+     // Keep a copied motor phase without relocating single white flashes.
+     if(shift){
+       const local=findEventAt(plan.events,t);
+       if(local?.effect==='strobeFreeze')event=local;
+       else if(event)event=event.effect==='strobeFreeze'?null:{...event,start:event.start+shift,end:event.end+shift}
+     }
+   }
+   if(arrangements.has(event?.effect)&&(!fx||atmosphere!=='auto'&&!airCompatible||manualLaser||patch.solo||
+     !override&&(locked||sweep||secOverride||patch.hall||manualFan||blinderMode)))event=null;
    if(event&&lineEffect(event.effect)&&(laserOpt==='off'||hasPatch&&patch.fan))event=null;
    if(manualFan&&!override)event=null;
    // Keep odd/even and flashes on the actual beat even when movers slow down.
-   const ld=samplePlan(plan,t,event?.effect==='checkerBeat'?beat:motionBeat,event,palette);
+   // Rate scales elapsed time only. Scaling the duration as well cancels the fader.
+   const ld=samplePlan(plan,t,event?.effect==='checkerBeat'?beat:motionBeat,event,palette,beat);
+   const shape=ld.formation;
    const effect=ld.effect,ice=effect==='iceLattice',green=effect==='emeraldBlades';
    const coda=effect==='magentaOutro',build=effect==='layerBuild';
    const dance=effect==='checkerBeat'||effect==='rippleChase'||concertShows.has(effect);
    const solo=effect==='soloFollow';
    const special=ice||green||ld.hard||coda||build||dance||solo;
    const tail=override&&(effect==='warmOutro'||coda);
-   const section=tail?'outro':secOverride;
+   const finale=secOverride==='finale';
+   const section=tail?'outro':finale?'chorus':secOverride;
    let bounds=part&&t<=part.end+.001?part:sectionBoundsFor(s);
    if(section){
      const start=tail?override.start:patch.sectionStart??s.start;
@@ -841,13 +1004,16 @@ const LiveLighting=(()=>{
    const sec=bounds.label||s.arc?.part||s.section||'verse';
    const dt=t-bounds.start,left=bounds.end-t;
    const isChorus=sec==='chorus';
-   const isFinalChorus=isChorus&&(bounds.last===true||bounds.climax?.isFinal===true);
+   const isFinalChorus=isChorus&&(finale||bounds.last===true||bounds.climax?.isFinal===true);
    const inClimaxPeak=!!(isChorus&&bounds.climax&&t>=bounds.climax.start&&t<=bounds.climax.end);
    const isFinalDownbeat=isFinalChorus&&dt>=0&&dt<Math.max(beat*2,1.2);
    const climax=fx>0&&isChorus?(isFinalChorus?(inClimaxPeak||isFinalDownbeat?1:.5):(inClimaxPeak&&rich?.35:0))*(rich?1:.55):0;
    const choreo=directLights(sec,bounds,t,motionBeat,energy,fx,section?null:parts?.[index-1]?.label,
      !section&&s.specialMove==='crashPush',section==='outro',climax),row=choreo.frame;
-   if(concertShows.has(effect)){
+   if(shape){
+     choreo.aim=shape.aim;
+     choreo.outerDim=1
+   }else if(concertShows.has(effect)){
      const evDt=event?t-event.start:dt;
      const evClk=evDt/motionBeat;
      const evPh=evClk*Math.PI*.5;
@@ -989,11 +1155,14 @@ const LiveLighting=(()=>{
    }
    // The operator's own picks always use the whole rig. Otherwise the last
    // refrain is the only one where every head moves at once.
-   const relay=!override&&!section&&!sweep&&!patch.hall&&!patch.accent;
+   const lastRefrain=isChorus&&(finale||!parts?.some((p,i)=>i>index&&p.label==='chorus'));
+   const turns=patch.heads==='turns'&&!less&&fx&&!patch.solo;
+   const relay=!sweep&&!patch.hall&&!patch.accent&&(turns||
+     !patch.heads&&(!shape||isChorus&&!lastRefrain)&&!override&&!section);
    if(relay)choreo.anchor=directLights(sec,bounds,t,motionBeat,energy,fx,parts?.[index-1]?.label,
      s.specialMove==='crashPush',false,climax,true);
    // Venues with moving scenery save their largest picture for the last refrain.
-   choreo.finale=!section&&sec==='chorus'&&index>0&&
+   choreo.finale=finale||!section&&sec==='chorus'&&index>0&&
      parts.some((p,i)=>i<index&&p.label==='chorus')&&!parts.some((p,i)=>i>index&&p.label==='chorus');
    if(override&&!tail){
      // A take during a sparse intro or fading outro must also bring up
@@ -1010,10 +1179,14 @@ const LiveLighting=(()=>{
        }
      }
    }
+   if(shape){
+     choreo.follow=shape.follow;
+     if(effect==='rimDuet'){choreo.key=.86;choreo.rim=.82}
+   }
    const drive=sat(.52*choreo.outerDim+.36*energy+.12*hit);
    const dense=isBreakCue(bounds);
-   const autoMotion=(isChorus||dense||sec==='interlude')&&fx>0&&!section&&!ldMode&&!sweep&&!manual&&
-     !s.cueEdit?.locked&&requested==='auto'&&!['ballad','studio','cinema'].includes(plan.style);
+   const autoMotion=!shape&&(isChorus||dense||sec==='interlude')&&fx>0&&!section&&!ldMode&&!sweep&&!manual&&
+     !locked&&requested==='auto'&&!['ballad','studio','cinema'].includes(plan.style);
    const livePeak=autoMotion&&(isChorus||dense);
    const festival=livePeak&&!LiveStageDefaults.lighting.automaticLaserVenues.includes(name);
    if(festival&&!ld.hard){
@@ -1067,7 +1240,7 @@ const LiveLighting=(()=>{
    const burst=blinderMode==='on';
    const punch=livePeak&&concert?findLastPunch(plan.punches,t):undefined;
    const age=burst?t-(patch.blinderStart??s.start):punch!=null?t-punch:dt;
-   const autoBurst=!section&&!blinderMode&&(!special||dance)&&fx&&!less&&requested!=='off'&&!deep&&
+   const autoBurst=!shape&&!section&&!blinderMode&&(!special||dance)&&fx&&!less&&requested!=='off'&&!deep&&
      (isChorus||dense&&punch!=null);
    const climaxBlinder=isFinalChorus&&(isFinalDownbeat||inClimaxPeak)?(rich?1.16:1.08):1;
    const blinder=concert&&age>=0&&(burst||autoBurst)?
@@ -1082,7 +1255,7 @@ const LiveLighting=(()=>{
      isChorus?.93:choreo.still?1:.75;
    function color(arr,side){
      const i=side>0?1:0;
-     const pal=ld.hard?WHITE_RGB:coda?CODA_RGB:green?GREEN_RGB:
+     const pal=shape?(i?ld.right:ld.left):ld.hard?WHITE_RGB:coda?CODA_RGB:green?GREEN_RGB:
        tail||choreo.still&&!build&&!pin?(i?row.right:row.left):(i?ld.right:ld.left);
      const wash=optics.laserBreak.redWash[i],bi=base[i];
      const mixAmt=pin||special||isChorus?1:tint;
@@ -1104,7 +1277,7 @@ const LiveLighting=(()=>{
    }
    const rimLeft=color([1,1,1],-1),rimRight=color([1,1,1],1);
    const gain=choreo.still?1:fx===0?.77:rich?.86+.19*drive:.85+.09*drive;
-   const master=ice?.42:green?.51:coda?.23*ld.envelope:build||dance?.88:
+   const master=shape?(effect==='rimDuet'?.64:effect==='silverRise'?.69+.23*shape.rise:.83):ice?.42:green?.51:coda?.23*ld.envelope:build||dance?.88:
      ld.hard?.94:choreo.master*gain*(1-(1-optics.laserBreak.exposure)*dark-.18*laser*(1-dark));
    // The atmosphere selector drives the existing heads, before the stage
    // update. Only scatter changes. All angles and footprints stay on the rig.
@@ -1113,11 +1286,14 @@ const LiveLighting=(()=>{
      const rise=look.manualAir?1:fade((dt+.1)/1.25)*fade((left+.1)/1.25);
      rays=rise*(.68+.32*energy)*(.90+.1*hit)*(1-.56*choreo.focusWeight)*(1-.5*laser)
    }
-   let haze=ice||coda?0:green?2.2:effect==='cathedralBeams'||effect==='skySearch'||effect==='budokanHalo'||effect==='grandFinale'||effect==='phoenixRise'?1.96:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
+   let haze=shape?shape.haze:ice||coda?0:green?2.2:effect==='cathedralBeams'||effect==='skySearch'||effect==='budokanHalo'||effect==='grandFinale'||effect==='phoenixRise'?1.96:ld.hard?1.75:build||dance?1.63:(row.haze*(fx===0?.31:rich?1:.8)*(1-.20*laser+.28*dark)+blinder*.27)*(1+.65*rays);
    if(festival)haze*=1.26+.26*hit;
    const result={fx,ld,showPalette:ld.palette,scan,phase,drive,energy,hit,spread,laser,blinder,blinderBurst:blinder,dark,haze,rays,color,master,
      autoMotion:autoMotion&&!(hasPatch&&(patch.hall||patch.solo)),
-     backFan:auto&&!(hasPatch&&patch.fan)&&!override&&!section&&!s.cueEdit?.locked,
+     backFan:patch.backFan?patch.backFan==='on'&&!less&&fx&&!patch.solo:
+       auto&&!(hasPatch&&patch.fan)&&!override&&!section&&!locked,
+     crowdAct:patch.crowdAct||secOverride,crowdPalette:patch.palette,
+     crowdStart:patch.crowdActStart??patch.sectionStart??s.start,crowdEnd:patch.crowdActEnd??patch.sectionEnd??s.end,
      group:choreo.group,deep,sec,beat,choreo,rimLeft,rimRight};
    // Let the venue lamps fade independently of the singer. Apply manual
    // dimmers afterwards so the operator can still take the key to zero.
@@ -1129,7 +1305,7 @@ const LiveLighting=(()=>{
    if(!less&&!(hasPatch&&patch.solo)&&globalThis.ArenaLD){
      const active=auto&&!section&&!override&&!sweep;
      const controllable=hasPatch&&(patch.fan||patch.hall||patch.accent||patch.gobo||hasArenaBankPatch(patch));
-     if(active||controllable)ArenaLD.sample(result,t,s,patch,name,active,!!(manualFan||active&&!laserOpt));
+     if(active||controllable||shape)ArenaLD.sample(result,t,s,patch,name,active,!!(manualFan||active&&!laserOpt));
    }
    if(result.autoMotion&&(!special||dance||green)){
      // Aim two real beams just upstage of the shoulders. Project each
@@ -1144,8 +1320,7 @@ const LiveLighting=(()=>{
    }
    if(relay){
      const free=choreo.aim,hold=choreo.anchor.aim;
-     const lastRefrain=isChorus&&!parts?.some((p,i)=>i>index&&p.label==='chorus');
-     const turn=takeTurns(plan,event,bounds,effect==='strobeFreeze'?event.start:t,beat,lastRefrain||effect==='cathedralBeams');
+     const turn=takeTurns(plan,event,bounds,effect==='strobeFreeze'?event.start:t,beat,!turns&&(lastRefrain||effect==='cathedralBeams'));
      choreo.turn=pivot=>turn(addresses.get(pivot));
      choreo.aim=(out,pivot,base,floor=false)=>{
        const w=choreo.turn(pivot);
@@ -1166,6 +1341,23 @@ const LiveLighting=(()=>{
    if(hazeTrim!==1){
      result.haze*=hazeTrim;
      result.hazeTrim=hazeTrim
+   }
+   // Keep local light on the house separate from blinders and lasers.
+   // A programmed blackout, solo, freeze or manual look owns the stage.
+   const house=patch.hall||(!shape&&result.arena?.hall);
+   if(rig[name]&&fx&&(requested==='auto'||airCompatible&&!laserOpt)&&(!locked||override)&&!patch.solo&&(!ldMode||shape)&&!sweep&&!section&&
+      !manualFan&&!blinderMode&&!deep&&!ice&&!green&&!coda&&!solo&&!ld.hard&&(!choreo.still||shape)&&
+      !['isolate','rest','off'].includes(house)&&result.master>0){
+     if(shape){
+       if(shape.crowd)result.houseSweep={clock:shape.clock,relay:effect==='houseRelay',final:true,
+         level:(rich?1:.77)*(.82+.31*energy+.32*hit)*(result.arena?1:shape.crowd)};
+       return result
+     }
+     const final=isFinalChorus||isChorus&&!parts?.some((p,j)=>j>index&&p.label==='chorus');
+     const pressure=isChorus?(final?1.18:.93):dense||sec==='interlude'?.74:
+       sec==='pre_chorus'?.26+.48*fade(dt/Math.max(.5,bounds.end-bounds.start)):.18;
+     result.houseSweep={clock:(t-bounds.start)/motionBeat,final,
+       level:pressure*(rich?1:.73)*(.58+.52*energy)*(.84+.36*hit)*(1-sat(result.dark))}
    }
    return result
  }
@@ -1524,6 +1716,15 @@ const LiveLighting=(()=>{
            void main(){vec3 reflection=vec3(.042,.055,.085)*(.32+.68*facing);
              gl_FragColor=vec4(reflection+colour*pulse*(.16+.52*v*v),1.);}`}));
      lip.position.copy(at(.071));lip.quaternion.copy(lens.quaternion);glowGroup.add(lip);
+     // Submit just one pair on the opening shot, even if a close-up would
+     // cull every footlight. The GPU clips them as usual and the first wide
+     // shot no longer has to initialise their shaders and buffers on air.
+     if(kind==='foot'&&side===-1&&typeof program60!=='undefined'&&program60){
+       for(const mesh of [lens,lip]){
+         mesh.frustumCulled=false;
+         mesh.onAfterRender=function(){this.frustumCulled=true;delete this.onAfterRender}
+       }
+     }
      tube(at(.081),at(.086),.082,black,1,24);
      const axle=V(-dir.z,0,dir.x).normalize();
      for(const sign of [-1,1]){
@@ -1595,6 +1796,19 @@ const LiveLighting=(()=>{
    }
    patchRows([...stageBeams,...wings,...root.userData.specialFixtures.filter(l=>l.kind==='back')],
      new Set(stageBeams.filter(l=>l.goboAperture).map(l=>l.pivot)));
+   // Reuse the paired aperture positions and their faders. Small halls
+   // without dedicated blinders use the outer face of the footlight case.
+   const circuits=apron[name]||({kagura:[0,3],nocturne:[0,3],philharmonic:[0,3],noel:[0,4]})[name]||[0,1];
+   const ports=[];
+   for(const side of [-1,1]){
+     const i=+(side>0),channel=circuits[i];
+     const eye=blinders[i]?.origin||V(side*(suit.x+.10),y+.15,suit.z+.19);
+     ports.push({origin:eye,channel,side});
+     if(root.userData.houseRail){
+       for(const [x,h,d] of root.userData.houseRail)ports.push({origin:V(side*x,h,d),channel,side,wing:h>.5})
+     }
+   }
+   root.userData.houseRig={ports,level:U.showLight,crowd:name==='tidal'?8:null};
    const vector=V();
    hooks.push((t,en,c)=>{
      const a=c?.choreo,gain=root.userData.lampGains;
@@ -1786,6 +2000,9 @@ const LiveLighting=(()=>{
    rays.instanceMatrix.setUsage(T.DynamicDrawUsage);
    rays.renderOrder=8;rays.frustumCulled=false;rays.visible=false;glowGroup.add(rays);
    const mat=new T.Matrix4(),tint=new T.Color(),origin=new T.Vector3();
+   // Three selects the instanced colour shader during venue preparation,
+   // before the score emits its first laser.
+   rays.setColorAt(0,tint);
    const paths=root.userData.opticalPaths=stageBeams.slice();
    const pool=Array.from({length:capacity},()=>({origin:new T.Vector3(),dir:new T.Vector3(),color:[0,0,0]}));
    root.userData.laser=rays;

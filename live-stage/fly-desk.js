@@ -4,8 +4,6 @@
 const FlyDesk=(()=>{
  const slotsKey='live-stage.memories.v2';
  const loadedKeyInputs=new Set();
- // Only camera-only recalls have no inherited AUX/trim to disambiguate from later manual edits.
- const recalledCameras=new WeakMap();
  const state={drafts:{},pending:null,preview:null,program:null,record:false,editKey:false,interlude:false};
  const optsForMemory=['transition','seconds','opacity','keySrc','keyBlend','light','wall','led','ledSrc','showPalette','fx','atmosphere','typeStyle','wallSrc'];
  const names=['疊影','前景','歌詞','外部'];
@@ -20,7 +18,11 @@ const FlyDesk=(()=>{
 
  function adjust(a,trim){
    if(!trim)return a;
-   const h=clamp(a.h*trim.zoom,Math.min(.4,a.h),8);
+   const h=clamp(a.h*trim.zoom,Math.min(.4,a.h),Math.max(8,a.h));
+   if(trim.pan||a.freeAim){
+     const target=panTarget(a.target||[0,a.y,0],a,-trim.dx*(trim.panHeight||h)*ratio*.5,trim.dy);
+     return {...a,h,target,y:target[1],freeAim:true,roll:trim.level?0:clamp(a.roll+trim.roll,-.52,.52)}
+   }
    // Eye compensation can exceed one frame on an off-centre Live2D input.
    // Clamp only the operator's offset, preserving the optical centre on zoom.
    const x=a.eyeAnchor?a.x*a.h/h+clamp(trim.dx,-.86,.86):clamp(a.x+trim.dx,-.86,.86);
@@ -91,17 +93,24 @@ const FlyDesk=(()=>{
    if(!hasStill&&[1,3].some(j=>p.fx[j].value>0&&p.fx[j].alpha>0&&p.fx[j].src==='still')){
      notice('這個記憶格用到定格畫面，請先按「擷取 PGM」再叫用。');return
    }
-   if(!channels.includes(p.cam)||!p.fx.every((l,j)=>!l.value||l.src!=='media'||videos()?.get(j)||j===3&&videos()?.hasPage())||
+   if(!channels.includes(p.cam)||p.aux==='me'&&!mixReady(p.me,id=>channels.includes(id))||
+      !p.fx.every((l,j)=>!l.value||l.src!=='media'||videos()?.get(j)||j===3&&videos()?.hasPage())||
       p.fx[0].value&&p.fx[0].src!=='media'&&!channels.includes(p.settings.keySrc)||
       p.fx.some((l,j)=>l.value&&j>0&&typeof l.src==='number'&&!channels.includes(l.src))||
       p.aux==='still'&&!hasStill){notice('記憶來源尚未就緒，請先補齊機位或外部素材');return}
    if(dispatch.once)dispatch.once=false;
    state.drafts={};assignCamera(true,p.cam);
    state.pending=copy(p);state.pending.slot=i;state.preview=copy(p.trim);
-   if(!p.aux&&!p.trim)recalledCameras.set(state.pending,rigs[bus.pv]);
    layers.auxPV=p.aux;layers.preview='raw';layers.next=baseLayers().next;
    bus.transition=p.settings.transition;readLayer();update();invalidate();
    if($('memoryMode').value==='auto')take(true)
+ }
+ function mixReady(me,available){
+   const {mode,src,level}=me||{};
+   if(!Array.isArray(src))return false;
+   // A mix at either stop uses just one input. Hidden quad slots do not block PIP.
+   if(mode==='mix')return (level===1||available(src[0]))&&(level===0||available(src[1]));
+   return available(src[0])&&available(src[1])&&(mode!=='quad'||available(src[2])&&available(src[3]))
  }
  function update(){
    if(!$('memPads'))return;
@@ -120,10 +129,29 @@ const FlyDesk=(()=>{
  function cancelPending(){
    if(state.pending){state.pending=null;bus.transition=opts.transition;update()}
  }
- function removedCamera(i){
+ function removedCamera(i,move){
    const p=state.pending;
-   if(!p||session.play||bus.pv!==i||recalledCameras.get(p)!==rigs[i])return;
+   if(!p||session.play)return;
+   const keep=id=>id!==i;
+   const usesRemoved=
+     p.cam===i||
+     p.aux==='me'&&!mixReady(p.me,keep)||
+     p.fx[0]?.value>0&&p.fx[0].src!=='media'&&p.settings.keySrc===i||
+     p.fx.some((l,j)=>j>0&&l.value>0&&typeof l.src==='number'&&l.src===i)||
+     p.settings.led&&p.settings.ledSrc===i||
+     p.settings.wall==='feed'&&p.settings.wallSrc===i;
+   if(!usesRemoved){
+     // Only the loaded preview follows physical cameras. The saved slot is immutable.
+     p.cam=move(p.cam);
+     for(const k of ['keySrc','ledSrc','wallSrc'])if(Number.isInteger(p.settings[k]))p.settings[k]=move(p.settings[k],0);
+     for(const layer of p.fx)if(Number.isInteger(layer.src))layer.src=move(layer.src,0);
+     if(Array.isArray(p.me?.src))p.me.src=p.me.src.map(id=>move(id,0));
+     return
+   }
    state.pending=null;
+   if(layers.auxPV===p.aux)layers.auxPV='';
+   if(p.trim&&Object.keys(p.trim).every(k=>state.preview?.[k]===p.trim[k]))state.preview=null;
+   if(layers.next[0]){bus.run=null;bus.level=0}
    if(bus.transition===p.settings.transition)bus.transition=opts.transition;
    update()
  }
@@ -217,7 +245,8 @@ const FlyDesk=(()=>{
        // A click only selects/focuses the canvas. Take over only for a drag on the same preview.
        if(Math.max(Math.abs(e.clientX-start.x),Math.abs(e.clientY-start.y))<3)return;
        if(!start.current()||!prep()){start=null;return}
-       start.current=null;start.ref=copy(state.preview);start.l=copy(staged(layers.index))
+       start.current=null;start.ref=copy(state.preview);start.l=copy(staged(layers.index));
+       if(!state.editKey)start.height=previewBase()
      }
      const dx=(e.clientX-start.x)/start.w,dy=(e.clientY-start.y)*16/9/start.w;
      if(state.editKey){
@@ -225,7 +254,15 @@ const FlyDesk=(()=>{
        l.x=clamp(start.l.x+100*dx,-100,100);l.y=clamp(start.l.y+100*dy,-100,100)
      }else if(state.preview&&start.ref){
        if(start.alt){state.preview.roll=clamp(start.ref.roll+dx*.91,-.52,.52);state.preview.level=false}
-       else{state.preview.dx=clamp(start.ref.dx+2*dx,-1.5,1.5);state.preview.dy=clamp(start.ref.dy+dy*previewBase(),-2,2)}
+       else{
+         state.preview.pan=true;
+         // Keep horizontal trim in the original NDC units for scene memories.
+         // Anchor its scale when the drag begins so a zoom cannot move the target.
+         state.preview.panHeight=start.height;
+         const oldX=start.ref.dx*(start.ref.panHeight||start.height)/start.height;
+         state.preview.dx=clamp(oldX+2*dx,-32,32);
+         state.preview.dy=clamp(start.ref.dy+dy*start.height,-12,12)
+       }
      }
      invalidate()
    };
@@ -276,7 +313,7 @@ const FlyDesk=(()=>{
    try{
      const saved=JSON.parse(localStorage.getItem(slotsKey));
      if(Array.isArray(saved))saved.slice(0,8).forEach((p,i)=>{
-       if(p&&Number.isInteger(p.cam)&&Array.isArray(p.rig?.keys)&&p.rig.keys.length&&p.rig.keys.every(k=>k.v?.length===7&&k.v.every(Number.isFinite))&&p.fx?.length===6&&p.settings&&p.me)memory[i]=p
+       if(p&&Number.isInteger(p.cam)&&Array.isArray(p.rig?.keys)&&p.rig.keys.length&&p.rig.keys.every(k=>k.v?.length===(p.rig.aimMode?10:7)&&k.v.every(Number.isFinite))&&p.fx?.length===6&&p.settings&&p.me)memory[i]=p
      })
    }catch{}
    $('pvMode').before(Object.assign(el('button','0°','stripBtn'),{id:'zeroRoll',title:'預覽傾角回正'}),Object.assign(el('button','復位','stripBtn'),{id:'resetPv',title:'還原預覽構圖'}));
@@ -380,9 +417,15 @@ const FlyDesk=(()=>{
        if(y!==r.top)pop.style.top=y+'px'
      }
      const space=Math.max(177,innerHeight-$('sources').getBoundingClientRect().bottom-23);
-     $('workFloat').style.maxHeight=space+'px'
+     const work=$('workFloat'),keys=$('keys').getBoundingClientRect();
+     work.style.maxHeight=space+'px';
+     if(keys.width)work.style.setProperty('--work-width',Math.min(keys.width,innerWidth-keys.left-12)+'px');
+     if(work.style.left&&!work.hidden){
+       work.style.left=clamp(work.offsetLeft,8,Math.max(8,innerWidth-work.offsetWidth-8))+'px';
+       work.style.top=clamp(work.offsetTop,8,Math.max(8,innerHeight-work.offsetHeight-8))+'px'
+     }
    };
-   const ro=new ResizeObserver(sizePanel);ro.observe($('deck'));window.addEventListener('resize',sizePanel);
+   const ro=new ResizeObserver(sizePanel);ro.observe($('deck'));ro.observe($('keys'));ro.observe($('workFloat'));window.addEventListener('resize',sizePanel);
    $('deskRescue').addEventListener('click',()=>{if(rescueBust.active){state.interlude=false;press('cover',false);print('cover','全螢幕插播')}});
    $('pvMode').addEventListener('change',()=>{state.editKey=false});
    $('autoBack').textContent='交還自動';

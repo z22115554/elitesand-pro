@@ -8,7 +8,7 @@ const pg=screen('pg'),pvw=screen('pv'),viewer=screen('viewer'),A=paper(W,H),B=pa
 const smallFeeds=[];
 // Soften only the scenery behind a second face. Never crop the performer.
 const softStage=paper(48,27),faceBackdrop=paper(W,H);
-function easeKeyBackdrop(composite,x,y,h,alpha){
+function easeKeyBackdrop(composite,x,y,h,opacity){
  const c=faceBackdrop,r=H*clamp(.38/h,.29,.68);
  blit(softStage,composite.canvas);blit(c,softStage.canvas);
  c.save();c.globalAlpha=world.scene==='lumen'?.48:.2;
@@ -17,8 +17,12 @@ function easeKeyBackdrop(composite,x,y,h,alpha){
  const g=c.createRadialGradient(x,y,r*.12,x,y,r);
  g.addColorStop(0,'#000');g.addColorStop(.5,'#000c');g.addColorStop(1,'#0000');
  c.fillStyle=g;c.fillRect(0,0,W,H);c.restore();
- composite.save();composite.globalAlpha=clamp(alpha/.28)*.93;
- composite.drawImage(c.canvas,0,0);composite.restore()
+ composite.save();composite.globalAlpha=clamp(opacity/100/.28)*.93;
+ composite.drawImage(c.canvas,0,0);composite.restore();
+ const pool=composite.createRadialGradient(x,y,H*.04,x,y,H*.56);
+ pool.addColorStop(0,'#0406147a');pool.addColorStop(.55,'#0607183c');pool.addColorStop(1,'#09081f00');
+ composite.globalAlpha=clamp(opacity/42)*(h>2.3?.42:.82);composite.fillStyle=pool;
+ composite.fillRect(0,0,W,H)
 }
 let thumbsNext=0;
 function blit(out,el,clear=true){
@@ -76,7 +80,7 @@ function cutToNext(effect,f){
  return effect==='flash'&&f>=.45||effect==='dip'&&f>.5
 }
 function wipeEdge(f){return mix(-wipeSkew-3,W+3,f)}
-function drawSplit1x3(t,shot,out,base){
+function drawSplit1x3(t,shot,out,base,clock=t){
  const colW=Math.floor(W/3),sx=Math.floor((W-colW)/2);
  const splitRigs=shot.splitRigs;
  if(!Array.isArray(splitRigs)||splitRigs.length<3)return false;
@@ -86,7 +90,7 @@ function drawSplit1x3(t,shot,out,base){
  try{
    for(let col=0;col<3;col++){
      const rig=splitRigs[col];
-     const p=poseFor(rig,t,base);
+     const p=poseFor(rig,clock,base);
      // Same live input and timestamp in all three cameras, including the wings.
      render(t,p,false,[sx,sx+colW]);
      const dx=col===2?colW*2:col*colW;
@@ -118,8 +122,10 @@ function studioObjectWipe(t,base,program){
  const j=incoming?index:index+1;
  const prev=plan[j-1],next=plan[j];
  if(!prev||!next||prev.section===next.section||prev.length||Math.abs(t-next.start)>=.33)return false;
- if(!prev.rig.studioPortrait||!next.rig.studioPortrait||prev.cueEdit?.transition||
-    prev.cueEdit?.locked||next.cueEdit?.locked||prev.cueEdit?.cam!=null||next.cueEdit?.cam!=null)return false;
+ if(!prev.rig.studioPortrait||!next.rig.studioPortrait)return false;
+ // A saved automatic boundary carries its own wipe through the two CAM pins.
+ if(!prev.cueEdit?.direction?.studioWipe&&(prev.cueEdit?.transition||prev.cueEdit?.locked||
+    next.cueEdit?.locked||prev.cueEdit?.cam!=null||next.cueEdit?.cam!=null))return false;
  const alternative=poseFor(incoming?prev.rig:next.rig,t,base);
  const p=(t-next.start+.33)/.66;
  const forward=j%2===1;
@@ -127,27 +133,43 @@ function studioObjectWipe(t,base,program){
  drawStandWipe(t,program,alternative,x,incoming===forward);
  return true
 }
-function drawStandWipe(t,program,alternative,x,right){
+function drawStandWipe(t,program,alternative,x,right,out=A,other=B){
  const split=Math.round(W*clamp(x));
  const leftPart=[0,split],rightPart=[split,W];
- feedCamera(t,{...program,studioWipeX:x},A,false,right?leftPart:rightPart);
- feedCamera(t,{...alternative,studioWipeX:x},B,false,right?rightPart:leftPart);
- A.save();A.beginPath();
- if(right)A.rect(split,0,W-split,H);
- else A.rect(0,0,split,H);
- A.clip();A.drawImage(B.canvas,0,0);A.restore()
+ feedCamera(t,{...program,studioWipeX:x},out,false,right?leftPart:rightPart);
+ feedCamera(t,{...alternative,studioWipeX:x},other,false,right?rightPart:leftPart);
+ out.save();out.beginPath();
+ if(right)out.rect(split,0,W-split,H);
+ else out.rect(0,0,split,H);
+ out.clip();out.drawImage(other.canvas,0,0);out.restore()
 }
 // Build a paired motion upstream of the ordinary buses. B is free until
 // the preview pass below and the two images share one set of lyrics.
-function drawCameraPair(t,base,pgm,pair){
- if(!pair||t<pair.from||t>=pair.to)return false;
- const next=FlyDesk.adjust(poseFor(pair.rig,t,base),FlyDesk.state.program);
- if(pair.wipe)drawStandWipe(t,pgm,next,.5+((t-pair.from)/(pair.to-pair.from)-.5)*1.64,false);
+function drawCameraPair(t,base,pgm,pair,clock=t,out=A,other=B){
+ if(!pair||clock<pair.from||clock>=pair.to)return false;
+ const pose=poseFor(pair.rig,clock,base);
+ const next=out===viewer?pose:FlyDesk.adjust(pose,out===A?FlyDesk.state.program:FlyDesk.state.preview);
+ if(pair.wipe)drawStandWipe(t,pgm,next,.5+((clock-pair.from)/(pair.to-pair.from)-.5)*1.64,false,out,other);
  else{
-   feedCamera(t,pgm,A);feedCamera(t,next,B);
-   A.save();A.globalAlpha=smooth(pair.from,pair.to,t);blit(A,B.canvas,false);A.restore()
+   feedCamera(t,pgm,out);feedCamera(t,next,other);
+   out.save();out.globalAlpha=smooth(pair.from,pair.to,clock);blit(out,other.canvas,false);out.restore()
  }
  return true
+}
+// The auxiliary surface is reused by the final mix only after preview has
+// finished. Keep the program image intact when previewing a whole sequence.
+function previewTake(t,move,base,out,pose=poseFor(move.shot.rig,move.time,base)){
+ if(move.splitRigs)return drawSplit1x3(t,move.shot,out,base,move.time);
+ if(drawCameraPair(t,base,pose,move.pair,move.time,out,matte))return;
+ feedCamera(t,pose,out);
+ if(move.key&&move.keyRig){
+   const p=poseFor(move.keyRig,move.time,base);
+   if(!pairClear(pose,p))return;
+   feedCamera(t,p,matte,true);
+   out.save();out.globalAlpha=(move.opacity??opts.opacity)/100;
+   if(move.blend==='screen')out.globalCompositeOperation='screen';
+   blit(out,matte.canvas,false);out.restore()
+ }
 }
 // Only the confidence monitors are sampled at a slower rate. Never cache
 // B across frames as a source for the programme, including same-camera cuts.
@@ -224,42 +246,49 @@ function redraw(t,now,still=null){
  const talk=!still&&window.TalkCamera?.active;
  if(!still)window.TalkCamera?.hold?.(pg.canvas);
  const rescue=talk?window.TalkCamera.rig:typeof rescueBust!=='undefined'&&rescueBust.active&&rescueBust.rig;
- const index=atShot(t),shot=plan[index];
+ // A recorded AUTO mix owns its recorded bus instead of running follow()
+ // again. It still needs the original split, dip and preview-camera rules.
+ const replay=typeof session!=='undefined'?session.play:null,replayAuto=!still&&replay?.auto;
+ const index=atShot(t),slot=replayAuto?replay.slot:index,shot=plan[slot];
  const move=window.ProCamera?.begin(shot,t,rescue,still);
- const following=plan[index+1];
- const incoming=window.ProCamera?.incoming(following);
- const sameCam=bus.mode==='auto'&&!bus.locked&&!dispatch.next&&shot.length&&following?.id===shot.id;
+ const following=plan[slot+1];
+ const incoming=window.ProCamera?.incoming(following,t);
+ const sameCam=(bus.mode==='auto'||replayAuto)&&!bus.locked&&!dispatch.next&&shot.length&&following?.id===shot.id;
  const pvShot=incoming?.shot||(sameCam?following:null);
  const activeShot=move?.shot||shot;
  // Intro lighting opens on the performer. Never fade the subject out separately.
  player.material.opacity=1;
  const base=camera(t),poses=channels.map(i=>poseFor(programRig(i,t),t,base));
- const pgPose=move?poseFor(activeShot.rig,t,base):poses[bus.pg];
- const pvPose=pvShot?poseFor(pvShot.rig,t,base):poses[bus.pv];
+ const pgPose=move?poseFor(activeShot.rig,move.time??t,base):poses[bus.pg];
+ const pvPose=pvShot?poseFor(pvShot.rig,incoming?.time??t,base):poses[bus.pv];
  const pgm=rescue?poseFor(rescue,t,base):FlyDesk.adjust(pgPose,FlyDesk.state.program),next=FlyDesk.preview(pvPose,t,base),pro=view==='pro'&&!still;
- const manual=bus.mode!=='auto',level=rescue||move?.live&&!manual?0:mixLevel(),source=manual?opts.keySrc:bus.autoSrc;
+ const manual=bus.mode!=='auto'&&!replayAuto,level=rescue||move?.live&&!manual?0:mixLevel(),source=manual?opts.keySrc:bus.autoSrc;
  const monitor=pro&&(!program60||previewDue(now,index,t));
  const auxOnly=layers.auxPV==='me'||layers.auxPV==='still'&&hasStill;
  const standby=layers.preview==='raw'||layers.preview==='full'||layers.preview==='rehearse'||
    layers.preview==='still'&&!hasStill||layers.preview==='next'&&(bus.mode!=='auto'||!previewShot||dispatch.next);
  const composite=program60&&!still&&!bus.frozen?cleanFeed:mixScratch;
  const customKey=manual&&(layers.fx[0].src==='media'||layers.fx[0].pin);
- const keyed=rescue||customKey||!poses[source]||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
-   (manual?opacityOf(0):bus.autoKey&&pairClear(pgm,poses[source])?bus.autoKey:0);
- const keyAlpha=manual?opts.opacity:activeShot?.cueEdit?.opacity??opts.opacity;
+ const keyPose=move?.key&&move.keyRig?poseFor(move.keyRig,move.time,base):poses[source];
+ const keyed=rescue||customKey||pgm.emptyStage||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
+   move?.key&&move.keyRig?+pairClear(pgm,keyPose):!poses[source]||poses[source].emptyStage?0:
+   (manual?opacityOf(0):bus.autoKey&&pairClear(pgm,keyPose)?bus.autoKey:0);
+ const keyAlpha=move?.opacity??(manual?opts.opacity:activeShot?.cueEdit?.opacity??opts.opacity);
  const muteTalk=talk&&(window.TalkCamera.settings.hideLyrics||window.TalkCamera.away!=='off');
  const muteUnloaded=!still&&window.StageHost?.active&&window.StageHost.hasTrack===false;
  // Don't submit the lyric animation or build full-frame artwork for a silent chat.
  frameLook=muteTalk?{shot:activeShot,i:index,active:false,time:t}:
-   planFrame(t,level>.5?next:pgm,keyAlpha?keyed:0,poses[source],move?.shot);
- const useSplit1x3=!rescue&&(!manual||move)&&!keyed&&activeShot?.split1x3&&Array.isArray(activeShot.splitRigs);
+   planFrame(t,level>.5?next:pgm,keyAlpha?keyed:0,keyPose,move?.shot);
+ const useSplit1x3=!pgm.emptyStage&&!rescue&&(!manual||move)&&!keyed&&activeShot?.split1x3&&Array.isArray(activeShot.splitRigs);
  // Keep singer's face completely unobstructed by kinetic lyrics during Rescue Bust and 1x3 Tri-Split (clean bottom subtitle only).
  const directed=(!manual&&!bus.locked||move)&&!rescue&&!bus.frozen;
  const wipe=level>0&&bus.transition==='wipe';
  const dip=level>0&&bus.transition==='dip';
  if(talk)frameLook={...frameLook,talk:true,chat:window.TalkCamera.lightClock||0,unlit:window.TalkCamera.settings.light==='off',type:opts.lyricLayout==='art'?'side':'sub',
    spatial:false,glyph:false,light:'venue',intensity:1,wall:'off',wc:'off',atmosphere:'off',manualAir:false};
- else if(rescue||useSplit1x3||wipe||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion'].includes(activeShot?.specialMove))
+ else if(pgm.bodyDetail&&opts.lyricLayout!=='art'&&!frameLook.editedLine&&!talk)
+   frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
+ else if(rescue||useSplit1x3||wipe||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion','houseView'].includes(activeShot?.specialMove))
    frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
  // Keep the scene's camera and lighting intent but omit the departed song
  // from the foreground and any stage surfaces carrying the same lyrics.
@@ -278,16 +307,33 @@ function redraw(t,now,still=null){
  const needsB=program60?(!oneSide&&level>0)||monitor&&(standby||thumbnailVisible()):pro||(!rescue&&bus.level>0);
  const holdLyrics=muteTalk||muteUnloaded||directed&&(activeShot?.specialMove==='beamOnly'||
    wipe&&track.phrases.some(p=>p.start>t&&p.start<=t+.16));
+ if(!rescue&&!holdLyrics&&!talk&&!wipe&&!useSplit1x3){
+   const shot=replay?.shot||frameLook.shot;
+   const patch=globalThis.ProShow?.read?.(shot,t),route=patch?.screenLyrics;
+   const lensPass=pgm.take?.concertLens==='lyricPass';
+   const follow=lensPass&&frameLook.fc==='auto'&&frameLook.wc==='auto'&&!shot?.cueEdit?.locked;
+   if(route==='lyricPass'||!route&&follow){
+     // The automatic lens uses its fitted clock. Other cameras can hand a
+     // bounded interval of their shot to the screens from the same desk.
+     if(!frameLook.hasKey&&!frameLook.glyph&&!frameLook.editedLine&&!quickTweaks.lessFx&&opts.fx&&!stageLyricsHidden()){
+       const u=lensPass?phase(pgm.take,t):clamp((t-shot.start)/Math.max(.01,shot.end-shot.start));
+       const open=u>=(patch?.passIn??.26)&&u<(patch?.passOut??.71)&&pgm.h>=2.55&&Math.abs(pgm.yaw)<.59;
+       const screen=showHasWall?'centre':opts.led&&stageProfile().sides?'wings':'front';
+       SideScreens.direct(frameLook,open?screen:'front')
+     }
+   }else if(route||directed&&shot?.rig?.arenaSweep)SideScreens.direct(frameLook,route);
+ }
  if(program60&&!still&&!holdLyrics)prepareDSK(t,level>.5?next:pgm,frameLook);
  updateWall(t,poses);
- updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0));
+ updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0),
+   (directed||frameLook.emptyStage)&&!holdLyrics&&!talk?(level>.5?next:pgm):null);
  stageShow(t,poses,pgm,keyed);
  if(oneSide){
    feedCamera(t,cutToNext(bus.transition,level)?next:pgm,A)
  }else if(useSplit1x3){
-   drawSplit1x3(t,activeShot,A,base);
+   drawSplit1x3(t,activeShot,A,base,move?.time??t);
  }else if(move){
-   if(!drawCameraPair(t,base,pgm,move.pair))feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A)
+   if(!drawCameraPair(t,base,pgm,move.pair,move.time??t))feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A)
  }else if(world.scene!=='studio'||incoming||manual||rescue||level||keyed||!studioObjectWipe(t,base,pgm)){
    feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A,false,stripA);
  }
@@ -299,7 +345,8 @@ function redraw(t,now,still=null){
      frameLook={...original,light,intensity:lightAtTime(t,activeShot,atShot(t),light)}
    }
    if(program60&&manual&&pgm===next&&!pending&&!wipe&&!move&&!useSplit1x3)blit(B,A.canvas);
-   else if(pvShot?.split1x3)drawSplit1x3(t,pvShot,B,base);
+   else if(!pending&&incoming&&(incoming.pair||incoming.key||incoming.splitRigs))previewTake(t,incoming,base,B,next);
+   else if(!pending&&pvShot?.split1x3)drawSplit1x3(t,pvShot,B,base);
    else feedCamera(t,wipe?wipePose(next,level,true):next,B,false,stripB);
    frameLook=original
  }
@@ -308,17 +355,13 @@ function redraw(t,now,still=null){
  if(needsB)FlyDesk.memoryFeed(t,poses);
  mixCameras(composite,frameLook.glyph?'glyph':bus.transition,oneSide?0:level,dip);
  if(keyed>0&&keyAlpha>0){
-   const p=poses[source];
+   const p=move?.key?keyPose:poses[source];
    feedCamera(t,p,keyFill,true);
    composite.save();
    // Subtle contrast vignette behind the bust so bright stage lamps don't wash out the face.
    if(bus.pg!==source && Math.abs(pgm.x-p.x)>.53){
      const x=(1+p.x)*W*.5, y=H*clamp(.5-(1.78-p.y)/p.h,.19,.61);
-     easeKeyBackdrop(composite,x,y,p.h,keyed*keyAlpha/100);
-     const pool=composite.createRadialGradient(x,y,H*.04,x,y,H*.56);
-     pool.addColorStop(0,'#0406147a');pool.addColorStop(.55,'#0607183c');pool.addColorStop(1,'#09081f00');
-     composite.globalAlpha=clamp(keyed*keyAlpha/42)*(p.h>2.3?.42:.82);composite.fillStyle=pool;
-     composite.fillRect(0,0,W,H);
+     easeKeyBackdrop(composite,x,y,p.h,keyed*keyAlpha);
    }
    shadeKey(p,frameLook.blend);
    // Half-body framing comes from true camera optics, never a leg-erasing gradient mask.
@@ -334,7 +377,7 @@ function redraw(t,now,still=null){
  // The last fraction of the rack falls to black after captions, on both
  // program and offline output. Leave manual FTB and the clean feed untouched.
  const tailEnd=move?.end??activeShot.end;
- const tail=directed&&activeShot?.rig.defocus?smooth(tailEnd-.29,tailEnd-.035,t):0;
+ const tail=directed&&activeShot?.rig.defocus?smooth(tailEnd-.29,tailEnd-.035,move?.time??t):0;
  // In auto, dip to a readable silhouette. Explicit dips and FTB stay full black.
  const autoTransition=directed&&!manual&&!move&&!shot.cueEdit?.transition&&opts.autoCut==='style';
  const black=dip?smooth(0,.4,Math.min(level,1-level))*(autoTransition?.56:1):tail;

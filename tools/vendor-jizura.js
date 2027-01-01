@@ -260,6 +260,28 @@ const PATCHES = [
   },
   // 02_fonts：J.fontPx 定義，接在 J.fontCSS 之後
   { file: '02_fonts.js', insertAfterBlock: 'J.fontCSS = (key, px) => {', text: FONT_PX_DEF },
+  // Live Stage 在背景建立遮罩。碎片編號會影響隨機種子，留到繪製實際使用時才分配。
+  ...[
+    ['function decompose(fontKey, ch, res) {',
+      '/* Elitesand Pro: the desktop stage can prepare the same masks off thread.\n'
+      + '   Keep piece IDs on the drawing thread in first-use order for seeded shatter. */\n'
+      + 'J.glyphs.raster = rasterGlyph;\nJ.glyphs.buildMasks = glyphMasks;\nfunction rasterGlyph(fontKey, ch, res) {'],
+    ['  const img = x.getImageData(0, 0, S, S).data;',
+      '  return x.getImageData(0, 0, S, S);\n}\n\n'
+      + 'function glyphMasks({ data: img }, res, createCanvas) {\n  const S = Math.ceil(res * 1.45), half = S / 2;'],
+    ["    const pc = document.createElement('canvas'); pc.width = w; pc.height = h;",
+      '    const pc = createCanvas?.();\n    if (pc) { pc.width = w; pc.height = h; }'],
+    ["    const px = pc.getContext('2d'); const id = px.createImageData(w, h); const d = id.data;",
+      "    const px = pc?.getContext('2d'); const id = px ? px.createImageData(w, h) : new ImageData(w, h); const d = id.data;"],
+    ['    px.putImageData(id, 0, 0);\n    pieces.push({\n      id: ++_pid, cv: pc, res,',
+      '    px?.putImageData(id, 0, 0);\n    pieces.push({\n      id: 0, cv: pc || id, res,'],
+    ['  pieces.sort((a, b) => b.area - a.area);',
+      '  return pieces;\n}\n\nfunction decompose(fontKey, ch, res) {\n'
+      + '  const pieces = J.glyphs.takeMasks?.(fontKey, ch, res) ||\n'
+      + "    glyphMasks(rasterGlyph(fontKey, ch, res), res, () => document.createElement('canvas'));\n"
+      + '  for (const piece of pieces) piece.id = ++_pid;\n'
+      + '  pieces.sort((a, b) => b.area - a.area);'],
+  ].map(([find, replace]) => ({ file: '02_fonts.js', find, replace })),
   {
     file: '02_fonts.js',
     find: '  clear() { this.m.clear(); },',
@@ -351,6 +373,32 @@ const PATCHES = [
     replace: '      if (dash != null) { const L = size * 3.2 / fk; ctx.setLineDash([Math.max(0.01, L * dash), L]); ctx.lineDashOffset = 0; }\n'
       + '      else if (it.strokeDash) ctx.setLineDash(fk === 1 ? it.strokeDash : it.strokeDash.map(v => v / fk));',
   },
+
+  // Live Stage 只暫存重複的裝飾字。一般歌詞逐字照原樣繪製。
+  ...[
+    ["  const pxScale = size * Math.max(sx, sy) * (env.scale || 1);",
+      "  const pxScale = size * Math.max(sx, sy) * (env.scale || 1);\n"
+      + "  // Elitesand Pro: only the hosted stage can supply stamps for redundant decorative copies.\n"
+      + "  const copies = !ghostPass && !wg && J.glyphs.repeated?.(env, it, fq);"],
+    ["      for (let k = ext.n; k >= 1; k--) { ctx.globalAlpha = a * ea * (ext.fade ? 1 - (k - 1) / ext.n * 0.85 : 1); ctx.fillText(ch, ext.dx * k / ext.n / (csx * fk), ext.dy * k / ext.n / (csy * fk)); }",
+      "      const wall = copies && copies(ch, 'wall');\n"
+      + "      for (let k = ext.n; k >= 1; k--) {\n"
+      + "        ctx.globalAlpha = a * ea * (ext.fade ? 1 - (k - 1) / ext.n * 0.85 : 1);\n"
+      + "        const dx = ext.dx * k / ext.n / (csx * fk), dy = ext.dy * k / ext.n / (csy * fk);\n"
+      + "        if (wall) wall(dx, dy); else ctx.fillText(ch, dx, dy);\n"
+      + "      }"],
+    ["    if (fill && !outlineOnly && fillA > 0.002 && dash == null) { ctx.globalAlpha = a * fillA; ctx.fillStyle = grad || gcol; ctx.fillText(ch, 0, 0); ctx.globalAlpha = a; }",
+      "    if (fill && !outlineOnly && fillA > 0.002 && dash == null) {\n"
+      + "      ctx.globalAlpha = a * fillA; ctx.fillStyle = grad || gcol;\n"
+      + "      const face = copies && copies(ch, 'fill');\n"
+      + "      if (face) face(0, 0); else ctx.fillText(ch, 0, 0);\n"
+      + "      ctx.globalAlpha = a;\n"
+      + "    }"],
+    ["      ctx.strokeText(ch, 0, 0);\n      ctx.setLineDash([]);",
+      "      const edge = copies && copies(ch, 'stroke');\n"
+      + "      if (edge) edge(0, 0); else ctx.strokeText(ch, 0, 0);\n"
+      + "      ctx.setLineDash([]);"],
+  ].map(([find, replace]) => ({ file: '03_text.js', find, replace })),
 
   // 後景字（depth 部件）：後景頁要知道「這一刻每個歌詞字在哪裡」但不畫出來（跟モーフ同一套 glyphLog／hideText）。
   // 字的記錄多帶它屬於哪個 cut（兩側模式的左右兩半各自對逐字時間）；layer:'glyphs' 只排版面、不畫裝飾。

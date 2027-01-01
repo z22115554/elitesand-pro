@@ -123,11 +123,12 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       clearTimeout(session.timer);
       // If the GPU child crashed, its close handler could never run.
       if (session.ready && recover && session.ownsPlacement) {
-        try { await recover(trace); }
-        catch { trace?.record('restore-error',{target:'host'}); incident(session, 'stage_restore_failed'); session.reason = 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。'; }
+        try { await recover(trace); session.restoreFailed = false; }
+        catch { trace?.record('restore-error',{target:'host'}); incident(session, 'stage_restore_failed'); session.restoreFailed = true; }
       }
       instance = null;
-      const error = session.reason || (!session.closing && (code !== 0 || !session.ready) ? 'Live Stage 已意外關閉，請再試一次。' : '');
+      const error = session.restoreFailed ? 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。'
+        : session.reason || (!session.closing && (code !== 0 || !session.ready) ? 'Live Stage 已意外關閉，請再試一次。' : '');
       trace?.record('exit',{code,ok:!error && code===0});
       const crashed = session.closing ? session.failure === 'crashed' : code !== 0 || !session.ready;
       if (!session.ready) {
@@ -159,7 +160,7 @@ function createLiveStage({ app, platform = process.platform, start = spawn, noti
       if (msg?.type === 'restoreFailed') {
         trace?.record('restore-error',{target:'gpu'});
         incident(session, 'stage_restore_failed');
-        session.reason = 'VTS 設定尚未還原，請保持 VTS 開啟，重新開台後按「還原上次設定」。';
+        session.restoreFailed = true;
         return;
       }
       if (session.closing) return;

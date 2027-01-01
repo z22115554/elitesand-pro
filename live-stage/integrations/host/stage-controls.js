@@ -48,7 +48,7 @@
   async function launchGpu(){
     if(native||current.busy)return getState();
     if(location.origin!=='http://127.0.0.1:17420')
-      return update({error:'請從本機的「聲嶼 Live Stage.exe」開啟 GPU 導播台。'});
+      return update({error:'請從 Elitesand Pro 的 Live Stage 開啟 GPU 導播台。'});
     if(!navigator.userActivation?.isActive)
       return update({error:'請按「開啟 GPU 導播台」。'});
     if(!window.StageHost?.active&&typeof audio!=='undefined'&&!audio.paused)
@@ -67,6 +67,8 @@
   }
   window.StageControls=Object.freeze({
     getState,subscribe(fn){listeners.add(fn);fn(getState());return ()=>listeners.delete(fn)},
+    // Clear the previous signal even if the next sender has identical size and FPS.
+    resetInputSignal:()=>update({vts:{...current.vts,inputIssue:''}}),
     startOutput:()=>call('startOutput'),openCaptureWindow:()=>call('openCapture'),closeCaptureWindow:()=>call('closeCapture'),allowVtsChanges:()=>call('allowVtsChanges'),
     setStability:value=>call('stability',value),setNaturalChat:value=>call('naturalChat',value),
     retryStability:()=>call('retryStability'),fitFullBody:()=>call('fitFullBody'),

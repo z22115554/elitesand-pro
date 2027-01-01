@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>歌手監看器</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><h1>歌手監看器</h1><span class="dim">只記錄數值，不錄聲音和影像，不影響直播畫面。</span></header>
+
+<div class="grid">
+  <section><h2>VTube Studio</h2><p class="state" id="vts">連線中</p><p class="dim" id="vtsHelp"></p><button id="allow" hidden>重新要求允許</button></section>
+  <section><h2>麥克風</h2><p class="state" id="mic">還沒開</p>
+    <div class="row"><select id="device" aria-label="麥克風" style="max-width:100%"><option value="">系統預設</option></select><button id="listen">開始收音</button></div>
+    <div class="meter"><i id="level"></i></div></section>
+  <section><h2>聲嶼</h2><p class="state" id="app">連線中</p><p id="song"></p><p class="dim" id="line"></p></section>
+</div>
+
+<section style="margin-top:16px"><h2>現在的判斷</h2>
+  <div class="lamps"><div class="lamp" id="l-eyes"><b>閉眼</b><span id="v-eyes"></span></div><div class="lamp" id="l-away"><b>轉頭或低頭</b><span id="v-away"></span></div>
+    <div class="lamp" id="l-sing"><b>正在唱</b><span id="v-sing"></span></div><div class="lamp" id="l-hold"><b>拉長音</b><span id="v-hold"></span></div></div></section>
+
+<section><h2>錄製</h2>
+  <div class="row"><button class="main" id="record">開始錄製</button><button id="guide">跟著做測試（約 50 秒）</button><span class="mono" id="time"></span><a id="done" hidden>已存好，打開報告</a><span id="why" class="dim"></span></div>
+  <ol class="dim" style="margin:14px 0 0;padding-left:22px"><li>選好唱歌用的麥克風，按「開始收音」。</li><li>用 OBS 錄影（MP4），事後才有畫面可以核對。</li><li>開始錄製，先做一次「跟著做測試」。</li><li>在聲嶼播一首慢歌、一首快歌，照平常的方式唱。</li><li>停掉歌曲，看著聊天室講話一分鐘。</li><li>先停 OBS 錄影，再停止錄製，打開報告。</li></ol></section>
+
+<section><h2>錄過的紀錄</h2><div id="list" class="dim">還沒有紀錄。</div></section>
+</main>
+<div id="cue" hidden><b id="cueText"></b><span id="cueHelp"></span></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+let ws, status = null, audio = null, guiding = false;
+const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/live`);
+  ws.onopen = () => { if (audio) send({ k: 'mic', on: true, label: audio.label }); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.k === 'status') { status = m; paint(); } else if (m.k === 'saved') { $('done').href = `/report?id=${m.id}`; $('done').hidden = false; loadList(); } };
+  ws.onclose = () => { status = null; paint(); setTimeout(connect, 1500); };
+}
+const VTS = {
+  offline: ['沒連上', '請開啟 VTube Studio，並在設定裡打開「啟動 API」。連上後會自動繼續。'], connecting: ['連線中', ''],
+  authorize: ['等你允許', '請到 VTube Studio 視窗按「允許」。'], denied: ['沒有取得允許', ''],
+};
+function paint() {
+  const s = status, v = s?.sense || {};
+  const [name, help] = !s ? ['監看器沒在執行', ''] : s.vts === 'ready' ? (s.found && !s.eyes ? ['有讀到臉，但沒有眼睛的數值', '請確認 VTube Studio 的臉部追蹤有追蹤眼睛。'] : s.found ? ['有讀到臉', `每次讀取 ${s.rtt} 毫秒`] : ['已連上，但沒偵測到臉', '請確認 VTube Studio 的臉部追蹤正在運作。']) : VTS[s.vts];
+  text($('vts'), name); text($('vtsHelp'), help); $('vts').className = `state ${s?.vts === 'ready' && s.found && s.eyes ? 'ok' : 'bad'}`; $('allow').hidden = s?.vts !== 'denied';
+  text($('app'), !s || s.app !== 'ready' ? '沒連上，請開啟聲嶼' : s.song ? (s.song.playing ? '播放中' : '已暫停') : '已連上，還沒放歌'); $('app').className = `state ${s?.app === 'ready' ? 'ok' : 'bad'}`;
+  text($('song'), s?.song ? `${s.song.title}  ${clock(s.song.pos * 1000)}` : ''); text($('line'), s?.song?.line || '');
+  if (audio) { text($('mic'), s?.mic ? '收音中' : '沒收到聲音資料'); $('mic').className = `state ${s?.mic ? 'ok' : 'bad'}`; }
+  for (const k of ['eyes', 'away', 'sing', 'hold']) $(`l-${k}`).classList.toggle('on', !!v[k]);
+  text($('v-eyes'), Number.isFinite(v.eyeRatio) ? `睜開 ${Math.round(v.eyeRatio * 100)}%` : '等待臉部資料');
+  text($('v-away'), s?.vts === 'ready' && s.found ? `左右 ${Math.round(v.yaw || 0)} 度，上下 ${Math.round(v.pitch || 0)} 度` : '等待臉部資料');
+  text($('v-sing'), v.sing ? '有聲音' : '沒聲音'); text($('v-hold'), v.note ? noteName(v.note) : '沒有音高');
+  const rec = s?.recording, missing = [s?.vts === 'ready' && s.found && s.eyes ? '' : 'VTube Studio 的眼睛資料', s?.mic ? '' : '麥克風'].filter(Boolean);
+  $('record').className = rec ? 'live' : 'main'; text($('record'), rec ? '停止錄製' : '開始錄製'); $('record').disabled = !s || guiding || (!rec && missing.length > 0);
+  $('listen').className = audio ? '' : 'main'; if (rec) $('done').hidden = true;
+  $('guide').disabled = !rec || guiding; text($('time'), rec ? clock(rec.ms) : '');
+  text($('why'), !s ? '監看器已經關閉，請重新啟動。' : missing.length ? (rec ? `注意：現在沒收到${missing.join('和')}。` : `還缺${missing.join('和')}，準備好才能錄。`) : rec ? '' : '錄製中才能做「跟著做測試」。');
+}
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = (m) => { const n = Math.round(m); return NOTES[n % 12] + (Math.floor(n / 12) - 1); };
+
+async function devices() {
+  const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const keep = $('device').value;
+  $('device').replaceChildren(new Option('系統預設', ''), ...list.filter((d) => d.label).map((d) => new Option(d.label, d.deviceId)));
+  $('device').value = [...$('device').options].some((o) => o.value === keep) ? keep : '';
+}
+function stopMic() {
+  if (!audio) return;
+  audio.stream.getTracks().forEach((t) => t.stop()); audio.ctx.close(); audio = null; send({ k: 'mic', on: false });
+  $('level').style.width = 0; text($('mic'), '已停止'); $('mic').className = 'state'; text($('listen'), '開始收音');
+}
+async function startMic() {
+  const id = $('device').value;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const ctx = new AudioContext(); await ctx.audioWorklet.addModule('/worklet.js');
+    const node = new AudioWorkletNode(ctx, 'practice-pitch-detector', { numberOfInputs: 1, numberOfOutputs: 1 }), mute = ctx.createGain();
+    mute.gain.value = 0; ctx.createMediaStreamSource(stream).connect(node).connect(mute).connect(ctx.destination);
+    const me = audio = { stream, ctx, label: stream.getAudioTracks()[0].label, batch: [], offsets: [] };
+    // 音訊時鐘換成電腦時間：主執行緒偶爾會晚收到，取最近 10 秒的最小差值就不會被拖慢
+    const offset = () => {
+      const now = performance.now(); me.offsets.push([now, Date.now() - ctx.currentTime * 1000]);
+      while (now - me.offsets[0][0] > 10000) me.offsets.shift();
+      return Math.min(...me.offsets.map((o) => o[1]));
+    };
+    // 跟著聲音資料送出，不用計時器：分頁被直播軟體蓋住時，瀏覽器會把計時器降到一秒一次
+    node.port.onmessage = ({ data }) => {
+      if (me.batch.push([data.time, data.f0, data.clarity, data.rms, data.localClarity]) < 3) return;
+      const base = offset(), f = me.batch.splice(0).map((x) => [Math.round((x[0] * 1000 + base) * 10) / 10, Math.round(x[1] * 100) / 100, Math.round(x[2] * 1000) / 1000, Math.round(x[3] * 1e5) / 1e5, Math.round(x[4] * 1000) / 1000]);
+      send({ k: 'voice', f });
+      $('level').style.width = `${Math.max(0, Math.min(100, (20 * Math.log10(Math.max(...f.map((x) => x[3]), 1e-5)) + 60) / 0.6))}%`;
+    };
+    stream.getAudioTracks()[0].onended = () => { if (audio === me) { stopMic(); text($('mic'), '麥克風斷線了'); $('mic').className = 'state bad'; } };
+    send({ k: 'mic', on: true, label: me.label }); text($('listen'), '停止收音'); await devices(); paint();
+  } catch (e) {
+    text($('mic'), e.name === 'NotAllowedError' ? '瀏覽器沒有取得麥克風權限' : e.name === 'NotFoundError' ? '找不到麥克風' : e.name === 'NotReadableError' ? '麥克風被其他程式占用' : `打不開：${e.message}`); $('mic').className = 'state bad';
+  }
+}
+$('listen').onclick = () => (audio ? stopMic() : startMic());
+$('device').onchange = async () => { if (audio) { stopMic(); await startMic(); } };
+$('allow').onclick = () => send({ k: 'vts-allow' });
+$('record').onclick = () => send({ k: 'record', on: !status?.recording });
+
+// 跟著做：畫面說做什麼，報告就能自己對答案
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function beep(hz) { const o = audio.ctx.createOscillator(), g = audio.ctx.createGain(); g.gain.value = 0.12; o.frequency.value = hz; o.connect(g).connect(audio.ctx.destination); o.start(); o.stop(audio.ctx.currentTime + 0.18); }
+$('guide').onclick = async () => {
+  guiding = true; paint(); $('cue').hidden = false;
+  const step = async (name, big, small, ms) => { text($('cueText'), big); text($('cueHelp'), small); send({ k: 'cue', name }); await wait(ms); };
+  try {
+    await step('open', '看鏡頭', '正常眨眼就好', 8000);
+    for (let i = 1; i <= 5; i++) { beep(520); await step('closed', '閉上眼睛', `聽到高音再張開（${i}/5）`, 2500); beep(1040); await step('open', '張開眼睛', '', 2300); }
+    await step('chat', '看你平常看聊天室的地方', '像平常讀留言那樣', 9000);
+    await step('lyrics', '看你平常看歌詞的地方', '像平常唱歌那樣', 9000);
+  } finally { send({ k: 'cue', name: null }); $('cue').hidden = true; guiding = false; paint(); }
+};
+async function loadList() {
+  const list = await (await fetch('/api/sessions')).json(); if (!list.length) return;
+  $('list').replaceChildren(...list.map((s) => { const p = document.createElement('p'), a = document.createElement('a'); a.href = `/report?id=${s.id}`; a.textContent = s.id.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3 $4:$5:$6'); p.append(a, `  ${(s.bytes / 1e6).toFixed(1)} MB${s.live ? '  錄製中' : ''}`); return p; }));
+}
+connect(); loadList(); devices(); paint();
+</script></body></html>

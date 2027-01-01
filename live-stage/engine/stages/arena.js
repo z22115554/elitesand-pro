@@ -180,12 +180,16 @@ window.ArenaLD=(()=>{
        a.front+=answer(.08)*(1-a.front);a.crowd+=answer(.62)*(1-a.crowd)
      }
    }
-   const spec=c.ld.effect,protectedLook=c.ld.hard||['magentaOutro','iceLattice','emeraldBlades','layerBuild','soloFollow','warmOutro'].includes(spec);
+   const spec=c.ld.effect,formation=c.ld.formation,protectedLook=!!formation||c.ld.hard||['magentaOutro','iceLattice','emeraldBlades','layerBuild','soloFollow','warmOutro'].includes(spec);
    if(protectedLook&&!live){
      for(const k of levelKeys)a[k]=1;
      a.wave=-1;focus=0;a.accent=null
    }
-   if(mode==='off')a.wave=-1;
+   if(formation&&!live){
+     a.screen=formation.screen;a.deck=formation.deck;a.wings=formation.wings;a.crowd=formation.crowd;
+     if(spec==='houseRelay')a.wave=.5-.5*Math.cos(formation.clock*Math.PI/4)
+   }
+   if(mode==='off'&&spec!=='houseRelay')a.wave=-1;
    // A responding row rotates as one unit. Drive the real motor target so
    // the lens, footprint, light on the singer and shafts stay co-axial.
    if(!protectedLook&&mode!=='off'&&mode!=='rest'&&mode!=='isolate'&&!patch.sweep){

@@ -8,10 +8,13 @@ LiveStages.add('tidal',k=>{
  const sky=U.skylight.value,key=U.keylight.value,air=U.atmospheric.value;
  const house={sky:sky.clone(),key:key.clone(),air:air.clone()};
  const labels=['左地燈','右地燈','左頂燈','右頂燈','中央追光','月蝕環','側屏','台階','觀眾席'];
+ // Audience-facing ports along the downstage grille and the two
+ // cylindrical diode stacks. Metres after the export scale and offset.
+ root.userData.houseRail=[[3.22,.13,.56],[5.75,.13,.56],[7.43,.13,.56],[9.59,1.38,.37],[9.59,3.16,.37]];
  const gain=root.userData.lampGains=labels.map(()=>1);
  root.userData.lightLabels=labels;
  const zones={value:new Float32Array(gain)},blackout={value:0};
- const bank={zones,blackout,scripted:{value:0},beamMode:{value:0},lunar:{value:0},
+ const bank={zones,blackout,goldWalk:{value:-1},scripted:{value:0},beamMode:{value:0},lunar:{value:0},
    gelL:{value:V()},gelR:{value:V()},gelBack:{value:V()}};
  // Keep the existing trim/mute circuits in series with the arena group masters.
  // Only the island enamel, LED processors and audience need these uniforms.
@@ -31,7 +34,7 @@ LiveStages.add('tidal',k=>{
    return image;
  }
  `;
- const header=`uniform float zones[9],blackout,scripted,beamMode,lunar;
+ const header=`uniform float zones[9],goldWalk,blackout,scripted,beamMode,lunar;
  uniform vec3 gelL,gelR,gelBack;
  // Preserve the luminance patterns authored into the LED mesh and silk.
  vec3 dye(vec3 c){
@@ -179,6 +182,8 @@ LiveStages.add('tidal',k=>{
       gl_FragColor=vec4(col*(haze+.052*exp(-abs(pt.y)*82.-d*4.)),1.);}`
  }),lamps.length);
  for(const mesh of [shafts,glows]){
+   // Create instanceColor before Three compiles the stage, not on first light.
+   mesh.setColorAt(0,new T.Color(0));
    glowGroup.add(mesh);mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
  }
  glows.renderOrder=5;shafts.renderOrder=3;
@@ -208,6 +213,7 @@ LiveStages.add('tidal',k=>{
  }
  hooks.push((t,en,c)=>{
    const score=c?.choreo,ld=c?.ld,effect=ld?.effect,hard=!!ld?.hard;
+   const focusBeams=ld?.formation&&!['poolWaltz','goldSteps'].includes(effect);
    const arena=c?.arena,overhead=arena?.overhead??1,front=arena?.front??1;
    const wings=arena?.wings??1,screen=arena?.screen??1,steps=arena?.deck??1;
    const stencil=arena?goboModes.indexOf(arena.gobo):0;
@@ -217,9 +223,10 @@ LiveStages.add('tidal',k=>{
    shell.value.set(steps,screen,wings,arena?.wave??-1);
    const matrixWhite=effect==='whiteMatrix',pillars=effect==='eclipsePillars',dots=effect==='magentaOutro';
    const blades=effect==='emeraldBlades',blackoutSet=effect==='iceLattice'||blades;
+   bank.goldWalk.value=effect==='goldSteps'?ld.formation.rise:-1;
    const chase=effect==='checkerBeat'||effect==='rippleChase',rhythm=chase||effect==='layerBuild';
    zones.value.set(gain);blackout.value=blackoutSet||dots?0:c?.dark??0;
-   bank.scripted.value=ld?1:0;bank.beamMode.value=hard?1:rhythm?.5:0;bank.lunar.value=+pillars;
+   bank.scripted.value=ld?1:0;bank.beamMode.value=hard?1:rhythm||focusBeams?.5:0;bank.lunar.value=+pillars;
    if(ld){
      bank.gelL.value.fromArray(ld.left);bank.gelR.value.fromArray(ld.right);
      bank.gelBack.value.fromArray(ld.back);
@@ -276,6 +283,8 @@ LiveStages.add('tidal',k=>{
    if(typeof program60!=='undefined'&&program60)chords.visible=!(video.vjLevel.value.y>0);
    const light=U.showLight.value;
    const glow=score?1:.96+.09*Math.sin(.95*t)+.14*en;
+   // Seen from on stage, the full house replaces the loose lights at the lip.
+   crowd.visible=lens.position.z>0;
    for(const [i,l] of lamps.entries()){
      const {origin:o,pivot,axis,dir,zone,phase,floor}=l;
      Object.assign(l.color,l.base);if(c)c.color(l.color,pivot.x,floor);
@@ -329,12 +338,12 @@ LiveStages.add('tidal',k=>{
      }
      q.setFromUnitVectors(Y,dir);
      const open=l===projector?wheel:0;
-     l.footprint=(1-open)*(hard?.114:rhythm?.19:l.radius)+open*2.14;
-     const radius=(1-open)*(hard?.212:rhythm?.31:l.radius)+open*2.14;
+     l.footprint=(1-open)*(effect==='poolWaltz'?.72:hard?.114:rhythm?.19:l.radius)+open*2.14;
+     const radius=(1-open)*(effect==='poolWaltz'?.72:hard?.212:rhythm||focusBeams?.31:l.radius)+open*2.14;
      matrix.compose(o,q,size.set(radius,reach,radius));shafts.setMatrixAt(i,matrix);
      const beamMix=c?c.haze*(c.fx===0?.48:c.fx===1?.89:1.22):1;
      const shaft=l.shaft?(floor?.72:.86):c?.fx===2?.31:.07;
-     const scatter=dots?0:hard?(pillars?.94:.66)*(c.hazeTrim??1):rhythm?.91*(c.hazeTrim??1):blades?1.47*beamMix:shaft*beamMix;
+     const scatter=effect==='poolWaltz'?.47*beamMix:focusBeams?.57*beamMix:dots?0:hard?(pillars?.94:.66)*(c.hazeTrim??1):rhythm?.91*(c.hazeTrim??1):blades?1.47*beamMix:shaft*beamMix;
      tint.fromArray(l.color).multiplyScalar(power*scatter*(1-open*.85));
      shafts.setColorAt(i,tint);
      const halo=scale*(dots?2.95:floor?1.72:2.36);
@@ -446,6 +455,11 @@ LiveStages.add('tidal',k=>{
    c+=sheen*upward*dye(led)*1.22*(.5+.45*fringe)*(.3+.4*grain)*zones[6]*shell.x;
    float edge=abs(centre-2.32);
    c+=dye(vec3(.13,.37,.52))*exp(-edge*5.7)*zones[7];
+   // Carry a warm band from the apron across the actual island enamel.
+   if(goldWalk>=0.){
+     float delta=p.z-mix(2.35,-3.26,goldWalk);
+     c+=dye(vec3(1.))*(.16+.63*upward)*exp(-delta*delta*3.1)*zones[7];
+   }
    c*=1.-singer*(.77*exp(-dot(p.xz*vec2(9.,38.),p.xz))+.18*exp(-centre*centre*4.));
    gl_FragColor=vec4(gel(c)*master(),1.);
  }`,{targets,tones,rays,...floorFX});
@@ -505,6 +519,11 @@ LiveStages.add('tidal',k=>{
     else if(a.z< -3.9&&a.y>2.25)g=zones[5];
     else if(a.y>.92&&x>4.1&&a.z<-.12)g=zones[6];
     float sweep=.92+.14*cos(x*1.4-sec*.96+a.y);
+    if(goldWalk>=0.&&a.y<=2.25){
+      float stepAt=clamp((2.35-worldP.z)/5.61,0.,1.);
+      float age=goldWalk-stepAt;
+      sweep*=.08+.68*smoothstep(-.08,.01,age)+1.98*exp(-age*age*61.);
+    }
     gl_FragColor=vec4(gel(dye(ink))*g*master()*sweep,1.);
  }`);
  const optic=finish(`varying vec4 glassLight;

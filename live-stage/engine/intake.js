@@ -2,26 +2,37 @@
 // Public entry for a host player. All times in the timed lyrics are ms, beats and total duration are seconds.
 // Each call is independent. No disk lookup, song name routing, editor state or saved camera paths.
 function makePlan({meta={},lyrics=[],beatmap,settings={}}){
- if(!beatmap?.energy?.length||!Number.isFinite(beatmap.duration)||beatmap.duration<2)throw Error('需要至少兩秒的音樂分析');
+ if(!beatmap?.energy?.length||!Number.isFinite(beatmap.duration)||beatmap.duration<2||beatmap.duration>86400)throw Error('需要至少兩秒的音樂分析');
  const {duration}=beatmap;
  const label=x=>String(x||'').normalize('NFC').replace(/[\u0000-\u001f]/g,' ').replace(/(?!\p{Script=Han})[\u{10000}-\u{10ffff}]/gu,'').trim();
- const bpm=beatmap.bpm>0?beatmap.bpm:110;
- const beats=beatmap.beats?.length>1?Array.from(beatmap.beats):Array.from({length:Math.ceil(duration*bpm/60)},(_,i)=>i*60/bpm);
- const audio={ok:true,bpm,beats,energyRate:beatmap.energyRate||50,energy:Array.from(beatmap.energy,n=>Math.round(bounded(n,0,255))),duration};
+ // Match the minimum usable pulse period in meter.js before allocating a grid.
+ const bpm=Number.isFinite(beatmap.bpm)&&beatmap.bpm>=1&&beatmap.bpm<1200?beatmap.bpm:110;
+ const grid=beatmap.beats?.length>1?Array.from(beatmap.beats):[];
+ const period=grid.length?(grid.at(-1)-grid[0])/(grid.length-1):0;
+ const valid=Number.isFinite(period)&&period>.05&&period<=duration&&
+   grid.every((t,i)=>Number.isFinite(t)&&(!i||t>grid[i-1]));
+ const beats=valid?grid:Array.from({length:Math.ceil(duration*bpm/60)},(_,i)=>i*60/bpm);
+ const energyRate=Number.isFinite(beatmap.energyRate)&&beatmap.energyRate>0?beatmap.energyRate:50;
+ const audio={ok:true,bpm,beats,energyRate,energy:Array.from(beatmap.energy,n=>Number.isFinite(n)?Math.round(bounded(n,0,255)):0),duration};
  const ordered=lyrics.map(l=>({ms:Number(l.ms??l.time),d:Number(l.d??l.duration)||0,text:label(l.text),w:l.w||(l.words||[]).map(w=>[label(w.text),Number(w.start)||0,Number(w.duration)||0])})).filter(l=>Number.isFinite(l.ms)&&l.ms>=0&&l.ms<duration*1000-150&&l.text)
  .sort((a,b)=>a.ms-b.ms);
  const rows=[];
- for(const row of ordered)if(!rows.length||row.ms-rows.at(-1).ms>=150)rows.push(row);
+ for(const row of ordered)if(/[^\p{Cf}\p{M}\s]/u.test(row.text)&&(!rows.length||row.ms-rows.at(-1).ms>=150))rows.push(row);
  const musicOnly=!rows.length;
  if(musicOnly){
-   if(lyrics.length)throw Error('時間軸沒有落在這段音樂裡，請檢查歌詞檔');
    // Scheduling ticks only. The renderer never shows these as lyrics.
    let stride=bounded(8*60/bpm,2.4,6);
-   for(let t=0;t<duration-.21;t+=stride)rows.push({ms:Math.round(t*1000),text:'·'.repeat(1+Math.floor(7*audio.energy[Math.floor(t*audio.energyRate)]/256)),w:[],d:Math.round(stride*1000)});
+   for(let t=0;t<duration-.21;t+=stride)rows.push({ms:Math.round(t*1000),text:'·'.repeat(1+Math.floor(7*(audio.energy[Math.floor(t*audio.energyRate)]||0)/256)),w:[],d:Math.round(stride*1000)});
  }
  const input={meta:{title:label(meta.title),artist:label(meta.artist),filename:meta.filename||'',id:meta.id||'local-track',duration},audio,lyrics:rows};
  const options=preferences(settings),chosen=choosePulse(audio,musicOnly?[]:rows,options.meter);
  const p=direct({...input,audio:chosen,original:audio,options});p.musicOnly=musicOnly;p.source={meta:input.meta,lyrics:musicOnly?[]:rows,beatmap:audio};
+ // A host may supply a normalized envelope without a sample rate. Keep its
+ // fractions for drawing only, without amplifying byte-valued silence.
+ const samples=beatmap.energy;
+ if(samples.some(v=>v>0&&v<1)&&samples.every(v=>Number.isFinite(v)&&v>=0&&v<=1)){
+   p.waveform={energy:samples,energyRate:Number.isFinite(beatmap.energyRate)&&beatmap.energyRate>0?energyRate:samples.length/duration};
+ }
  if(musicOnly){p.cues.forEach(c=>c[2]='');p.layouts=[]}
  return p;
 }

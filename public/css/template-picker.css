@@ -121,23 +121,29 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 3px;
+  margin-top: 4px;
+}
+.oslim-panel #template-buttons .tpl-card .tpl-body .tpl-chips:not(:has(.tpl-chip:not(.tpl-chip--original))),
+#template-buttons .tpl-card .tpl-chips:not(:has(.tpl-chip:not(.tpl-chip--original))) {
+  display: none;
 }
 .oslim-panel #template-buttons .tpl-card .tpl-chips .tpl-chip,
 #template-buttons .tpl-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--r-sm, 3px);
   color: var(--text-dim);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
 }
 #template-buttons .tpl-chip--phonetic { border-color: var(--accent); color: var(--accent-ink, var(--accent)); background: var(--accent-soft); }
-#template-buttons .tpl-chip--original { border-style: dashed; color: var(--text-faint); }
+.oslim-panel #template-buttons .tpl-card .tpl-chips .tpl-chip--original,
+#template-buttons .tpl-chip--original { display: none; }
 #template-buttons .tpl-chip--experimental { border-color: color-mix(in srgb, #e5484d 55%, var(--border-strong)); color: color-mix(in srgb, #e5484d 70%, var(--text)); }
 
 #template-buttons .tpl-card .new-badge { align-self: flex-start; }

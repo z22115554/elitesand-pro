@@ -102,20 +102,47 @@ function intern(take,value){
  return session.memo.get(json)
 }
 const small=x=>Math.round(1000*x)/1000;
+// A re-roll or an edit can replace the schedule in the middle of a pass.
+// Keep the actual decisions, not a recipe that consults the next session's
+// camera history. Do not copy lyrics, decoded audio or the energy envelope.
+function recordDirection(take,i,t){
+ if(typeof sourceShots==='undefined'||!sourceShots)return;
+ const m=session.direction??={},planner=globalThis.ShotPlanner,salt=planner?.salt?.()||0;
+ if(m.plan!==plan||m.track!==track||m.seed!==showSeed||m.salt!==salt){
+   const {parts,pickups,starts,beamGap}=sourceShots;
+   const source={parts,starts,beamGap,pickups:Array.from(pickups||[],([at,p])=>[at,parts.indexOf(p)])};
+   const original=intern(take,{cues:sourceShots.cues,moves:sourceShots.moves});
+   const joined=plan.flatMap((s,j)=>s.inserts&&s.inserts===plan[j-1]?.inserts?[j]:[]);
+   m.score=intern(take,{plan,joined,rigs,cues,editedStarts,source,original,options:track.options,scene:track.world.scene,
+     showHasWall,seed:showSeed,planner:planner?.snapshot?.()});
+   Object.assign(m,{plan,track,seed:showSeed,salt})
+ }
+ const ld=globalThis.ProShow?.read?.(plan[i],t)?.ldTrack;
+ const sheet=LiveLighting.timeline(ld?.run);
+ if(m.sheet!==sheet){m.sheet=sheet;m.light=sheet?intern(take,sheet):null}
+ if(m.rows?.length!==lineOverrides.size||m.rows.some(([k,v])=>lineOverrides.get(k)!==v)){
+   m.rows=[...lineOverrides];m.letters=intern(take,m.rows)
+ }
+ return {score:m.score,slot:i,lightSheet:m.light,letters:m.letters,tweaks:intern(take,quickTweaks),
+   directed:bus.mode==='auto'&&!bus.locked&&!dispatch.next}
+}
 function recordFrame(t){
  const take=session.capture;
  if(!take)return;
  if(t<take.end-.08){finishPass();notice('已保存錄製，回跳後可另錄一版');return}
- const l=layers,i=atShot(t),s=plan[i],pg=programRig(bus.pg,t);
+ const l=layers,i=atShot(t),s=plan[i],pg=programRig(bus.pg,t),auto=bus.mode==='auto';
+ // AUTO may reach a very small nonzero mix/key at the edge of a cut.
+ // Rounding that to zero changes which side and which caption are drawn.
  const state={
-   pg:bus.pg,pv:bus.pv,level:small(bus.level),transition:bus.transition,auto:bus.mode==='auto',
-   key:small(opacityOf(0)),src:bus.mode==='auto'?bus.autoSrc:opts.keySrc,
+   ...recordDirection(take,i,t),
+   pg:bus.pg,pv:bus.pv,level:auto?bus.level:small(bus.level),transition:bus.transition,auto,
+   key:auto?opacityOf(0):small(opacityOf(0)),src:auto?bus.autoSrc:opts.keySrc,
    frozen:bus.frozen,fade:small(bus.fade),auxPG:l.auxPG,auxPV:l.auxPV,
    opt:intern(take,opts),look:liveLook?macros.indexOf(liveLook):-1,
    show:intern(take,globalThis.ProShow?.snapshot()||{}),
    manualCamera:globalThis.ProCamera?.isManual?.()||false,
    settings:intern(take,{next:l.next,me:l.me,fx:l.fx.map(({value,fade,...x})=>x)}),
-   values:l.fx.map((_,j)=>small(opacityOf(j))),rig:intern(take,channels.map(c=>programRig(c,t))),
+   values:l.fx.map((_,j)=>auto?opacityOf(j):small(opacityOf(j))),rig:intern(take,channels.map(c=>programRig(c,t))),
    role:roleAt(pg,t),part:s.section,cue:intern(take,{arc:s.arc,section:s.section,cueEdit:s.cueEdit,start:s.start,end:s.end,key:s.key,feel:s.feel,role:s.role,transition:s.transition,length:s.length})
  };
  if((state.auxPG==='still'||state.auxPV==='still'||l.fx.some(o=>o.src==='still'))&&hasStill){
@@ -141,7 +168,7 @@ function startPass(){
 }
 function finishPass(){
  const take=session.capture;if(!take)return;
- session.capture=null;session.memo.clear();session.prev='';
+ session.capture=null;session.direction=null;session.memo.clear();session.prev='';
  if(take.events.length&&take.end-take.start>.1){
    session.bank.unshift(take);persistPass();pickPass(0)
  }else notice('錄製太短，請播放後再停止');
@@ -192,7 +219,8 @@ async function playPass(macro=false){
    if(window.StageHost.hasCurrentSource&&!audio.ended&&t>=from-.07&&t<=to+.01)return t;
    notice('請先在主控台將歌曲定位至錄製片段範圍，再重播分鏡。');return null
  }
- let position=replayPosition();
+ const scored=!macro&&take.events[0]?.score!=null;
+ let position=replayPosition(),previousStill;
  if(position===null)return;
  if(take.still){
    const owner={take,key:cueKey};
@@ -206,11 +234,20 @@ async function playPass(macro=false){
    if(!image){takeTally();notice('無法載入這份錄製的定格圖，請重試或選擇其他錄製版本');return}
    position=replayPosition();
    if(position===null){takeTally();return}
+   if(scored){
+     previousStill=hasStill?paper(W,H):null;
+     if(previousStill)blit(previousStill,stillBus.canvas)
+   }
    blit(stillBus,image);hasStill=true
  }
  const undo={opts,rigs,layers,look:liveLook,letters:[...lineOverrides],seed:showSeed};
+ if(scored){
+   const {next,due,releaseLook,returnBust}=dispatch;
+   undo.direction={track,world,plan,cues,sourceShots,editedStarts,showHasWall,previousStill,tweaks:{...quickTweaks},
+     planner:globalThis.ShotPlanner?.snapshot?.(),bus:{...bus},paths:[...busRig],dispatch:{next,due,releaseLook,returnBust}}
+ }
  session.play={take,undo,delta:start-from,from,to,macro,index:-1};
- if(!macro){showSeed=take.seed;loadLetters(take.letters)}
+ if(!macro&&!undo.direction){showSeed=take.seed;loadLetters(take.letters)}
  if(!hosted)audio.currentTime=start;
  setReplay(position);invalidate();if(!hosted)playSong();takeTally()
 }
@@ -223,6 +260,8 @@ function replayRig(r,delta){
  // A fitted architectural insert keeps both a take and its own active clock.
  if(r.clock)out.clock={...r.clock,at:r.clock.at+delta};
  else if(!r.take)out.clock={at:delta,dir:1,u:0};
+ if(r.cutPan)out.cutPan={...r.cutPan,start:r.cutPan.start+delta,end:r.cutPan.end+delta};
+ if(r.defocus)out.defocus={...r.defocus,end:r.defocus.end+delta};
  if(Number.isFinite(r.lampStart))out.lampStart=r.lampStart+delta;
  return out
 }
@@ -245,6 +284,66 @@ function replayEventAt(q,events,t){
  }
  return Math.max(0,lo-1)
 }
+function replayDirection(q,e){
+ const data=q.take.data,changed=q.score!==e.score;
+ const tweaks=data[e.tweaks],refresh=quickTweaks.lessFx!==tweaks.lessFx;
+ Object.assign(quickTweaks,tweaks);
+ q.lightSheet=e.lightSheet==null?null:data[e.lightSheet];
+ let meter=false;
+ if(changed){
+   // Work on a private copy. Timeline and bank controls may edit in place,
+   // and a saved Macro can share its parent's interned data.
+   const score=copy(data[e.score]),previous=track;
+   showSeed=score.seed;
+   if(score.planner)globalThis.ShotPlanner?.restore?.(score.planner);
+   plan=score.plan;rigs=score.rigs;editedStarts=score.editedStarts;cues=score.cues;
+   // The landing lens of a rapid sequence can continue into the next Cue.
+   for(const j of score.joined)plan[j].inserts=plan[j-1].inserts;
+   showHasWall=score.showHasWall;
+   meter=JSON.stringify(previous.options.meter)!==JSON.stringify(score.options.meter);
+   const venue=score.scene!==previous.world.scene;
+   if(venue||JSON.stringify(previous.options)!==JSON.stringify(score.options)){
+     // Recreate the song-clock helpers only. No adaptive cut selection,
+     // style history or caller's edited cue list participates in replay.
+     track=LivePV.plan({...songSource,settings:{...score.options,place:score.scene}});
+     track.options=score.options;
+     if(previous.meta.url){track.meta.url=previous.meta.url;track.meta.title=previous.meta.title}
+   }else track={...previous,options:score.options};
+   sourceShots={...score.source,...copy(data[score.original])};
+   sourceShots.pickups=new Map(score.source.pickups.map(([at,j])=>[at,sourceShots.parts[j]]));
+   syncMap();
+   if(venue)arrange();else world=track.world;
+   reindexCameras();rebuildSources();
+   q.score=e.score
+ }
+ if(changed||refresh||q.letters!==e.letters){
+   q.letters=e.letters;loadLetters(data[e.letters]);lineArtworkDirty=true;
+   if(meter)refreshPulseLetters()
+ }
+ q.slot=e.slot;
+ q.auto=e.directed&&plan[e.slot]?.id===e.pg
+}
+function restoreDirection(un){
+ const d=un.direction,venue=track.world.scene!==d.track.world.scene;
+ const meter=JSON.stringify(track.options.meter)!==JSON.stringify(d.track.options.meter);
+ if(d.planner)globalThis.ShotPlanner?.restore?.(d.planner);
+ Object.assign(quickTweaks,d.tweaks);
+ track=d.track;world=d.world;plan=d.plan;cues=d.cues;sourceShots=d.sourceShots;
+ editedStarts=d.editedStarts;showHasWall=d.showHasWall;
+ // Never release a manual blackout just because the recorded song ended.
+ const hold=bus.manualFtb?{manualFtb:true,ftb:bus.ftb,fade:bus.fade,blackRun:bus.blackRun}:
+   d.bus.manualFtb?{manualFtb:false,ftb:false,fade:0,blackRun:null}:null;
+ Object.assign(bus,d.bus,hold);Object.assign(dispatch,d.dispatch);
+ busRig.clear();for(const [id,r] of d.paths)busRig.set(id,r);
+ if(d.previousStill!==undefined){
+   hasStill=!!d.previousStill;
+   if(hasStill)blit(stillBus,d.previousStill.canvas)
+ }
+ if(venue)arrange();
+ reindexCameras();rebuildSources();loadLetters(un.letters);lineArtworkDirty=true;
+ if(meter)refreshPulseLetters();
+ invalidate()
+}
 function setReplay(t){
  const q=session.play;if(!q)return;
  const now=t-q.delta,{take,delta}=q;
@@ -256,7 +355,8 @@ function setReplay(t){
  opts={...config};liveLook=e.look>=0?macros[e.look]:null;
  q.show=e.show==null?{}:take.data[e.show];
  q.manualCamera=!!e.manualCamera;
- if(worldChange){makeShow(true)}
+ if(q.undo?.direction)replayDirection(q,e);
+ else if(worldChange){makeShow(true)}
  const row=take.data[e.settings];
  // M/E controls edit the live mix in place, not the saved take or its shared macros.
  layers={...layers,auxPG:e.auxPG,auxPV:e.auxPV,next:[true,false,false,false,false,false,false],
@@ -266,11 +366,15 @@ function setReplay(t){
  busRig.clear();paths.forEach((r,i)=>busRig.set(i,r));
  Object.assign(bus,{pg:e.pg,pv:e.pv,key:!!e.key,level:e.level,mode:'manual',autoKey:0,
   transition:e.transition,frozen:e.frozen,run:null});
+ if(q.auto)Object.assign(bus,{autoKey:e.key,autoSrc:e.src,locked:false});
  // Replay may change shots while the operator holds or is fading out of black.
  if(!bus.manualFtb)Object.assign(bus,{fade:e.fade,ftb:e.fade===1,blackRun:null});
  if(!row.next[0]&&!e.auto)bus.level=0;
  opts.keySrc=e.src;cancelDispatch();
- const shot=take.data[e.cue];q.shot={...shot,start:shot.start+delta,end:shot.end+delta,rig:paths[e.pg],id:e.pg};
+ // PV and lighting use the complete list (including neighbouring shots).
+ // Keep object identity so a recorded verse isn't re-scored as shot zero.
+ const shot=take.data[e.cue];
+ q.shot=q.undo?.direction?plan[e.slot]:{...shot,start:shot.start+delta,end:shot.end+delta,rig:paths[e.pg],emptyStage:!!paths[e.pg]?.emptyStage,id:e.pg};
  if(e.auto)opts.opacity=shot.cueEdit?.opacity??opts.opacity
 }
 function stopPass(){
@@ -279,6 +383,7 @@ function stopPass(){
  session.play=null;
  const un=q.undo,changed=opts.place!==un.opts.place;
  opts=un.opts;rigs=un.rigs;layers=un.layers;liveLook=un.look;showSeed=un.seed;
+ if(un.direction){restoreDirection(un);syncControls();takeTally();return}
  reindexCameras();rebuildSources();makeShow(changed);loadLetters(un.letters);
  if(!bus.manualFtb)Object.assign(bus,{fade:0,ftb:false,blackRun:null});
  release();syncControls();takeTally()

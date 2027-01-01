@@ -1031,6 +1031,10 @@
   }
 
   function requestLeave() {
+    if (tourKind === 'practice') {
+      leave();
+      return;
+    }
     dom.leaveConfirm.hidden = false;
     dom.leaveResume.focus();
   }

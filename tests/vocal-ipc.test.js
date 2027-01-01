@@ -869,6 +869,7 @@ test('native pitch correction follows the song sent by the panel module, and sto
     get sourceTime() { return player.playing ? 30 + seconds() - begin : 30; }};
   const contour = Array.from({length:6000},(_,i)=>[i*.02,57]);
   const tune = create({invoke:host.invoke,snapshot:()=>player,subscribe:()=>()=>{},
+    loadKey:async()=>({status:'ready',result:{tonicPc:0,mode:'major',confidence:'high',modulation:false}}),
     load:async()=>({status:'ready',guide:{contourSeconds:.02,tuning:0,contour}}),storage:{getItem:()=>'heavy',setItem(){}}});
   t.after(() => tune.setLive(false));
   async function until(check) {
@@ -887,6 +888,15 @@ test('native pitch correction follows the song sent by the panel module, and sto
   tune.setLive(true);
   const on = await until(s => s.following && Math.abs(s.cents + 39) < 4);
   assert.deepEqual([on.mode,on.melody,Math.round(on.latencyMs)],['heavy',1,35]);
+  if ('harmony' in on) { // Existing 1.4.1 binaries still support the original correction.
+    assert.equal(on.harmony,'off');
+    assert.equal(on.focus,false);
+    tune.setFocus(true);
+    tune.setHarmony('upper');
+    await until(s => s.following && s.harmony==='upper' && s.focus && tune.state().majorPc===0);
+    tune.setHarmony('lower');
+    await until(s => s.following && s.harmony==='lower' && Math.round(s.latencyMs)===35);
+  }
   // Four semitones up: the same voice is now too far from the melody to touch.
   player.pitchShift = 4;
   await until(s => !s.following && Math.abs(s.cents) < 1);
@@ -895,7 +905,8 @@ test('native pitch correction follows the song sent by the panel module, and sto
   player.playing = false;
   await until(s => !s.following && Math.abs(s.cents) < 1);
   tune.setMode('off');
-  await until(s => s.mode === 'off' && s.latencyMs === 0);
+  const off = await until(s => s.mode === 'off' && s.latencyMs === 0);
+  if ('harmony' in on) assert.deepEqual([off.harmony,off.focus],['off',false]);
 });
 
 test('native voice/monitor smoke uses only the simulated backend', {skip:skipNative}, async t => {
@@ -959,6 +970,9 @@ test('pitch correction validates its input, and its clock never waits behind a s
   const clock = {melody:1,position:12.5,rate:1,key:-2,playing:true};
   const melody = {melody:1,runs:[0,40,6000],first:true,last:true};
   for (const [cmd,args] of [
+    ['set_tune',{mode:'heavy',harmony:'third'}],['set_tune',{mode:'light',harmony:1}],['set_tune',{mode:'light',focus:1}],
+    ['set_tune',{mode:'off',focus:null}],['set_tune',{mode:'light',majorPc:1}],
+    ...[-2,12,3.5,Infinity,NaN,'7',null,undefined].map(majorPc=>['tune_clock',{...clock,majorPc}]),
     ['set_tune',{}],['set_tune',{mode:'max'}],['set_tune',{mode:'light',cmd:'start'}],
     ['tune_melody',{...melody,melody:0}],['tune_melody',{...melody,runs:[0,40]}],['tune_melody',{...melody,runs:[0,40,NaN]}],
     ['tune_melody',{...melody,runs:Array(2703).fill(1)}],['tune_melody',{...melody,runs:new Array(3)}],['tune_melody',{melody:1,runs:[]}],
@@ -966,6 +980,15 @@ test('pitch correction validates its input, and its clock never waits behind a s
     ['tune_clock',{...clock,melody:1.5}],['tune_clock',{...clock,playing:1}],['tune_clock',{melody:0}],
   ]) assert.equal((await host.invoke(cmd,args)).error.code,'bad_request',cmd+' '+JSON.stringify(args));
   assert.deepEqual(client.calls,[]);
+  for (const harmony of ['off','upper','lower']) {
+    const args = {mode:'heavy',harmony,focus:harmony !== 'off'};
+    assert.ok((await host.invoke('set_tune',args)).ok);
+    assert.deepEqual(client.calls.at(-1),['set_tune',args]);
+  }
+  for (const majorPc of [-1,0,11]) {
+    assert.ok((await host.invoke('tune_clock',{...clock,majorPc})).ok);
+    assert.deepEqual(client.calls.at(-1),['tune_clock',{...clock,majorPc}]);
+  }
   assert.ok((await host.invoke('set_tune',{mode:'heavy'})).ok);
   assert.ok((await host.invoke('tune_melody',melody)).ok);
 

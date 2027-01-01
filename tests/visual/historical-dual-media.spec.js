@@ -49,6 +49,53 @@ test('audience pitch compensation crossfades two fixed taps without sweeping the
   expect(peakError).toBeLessThan(0.001);
 });
 
+test('audience vocal focus opens only the presence band, renews and releases without a JS timer', async ({ page }) => {
+  const result = await page.evaluate(async (routing) => {
+    async function render(hz) {
+      const rate = 48000;
+      const ctx = new OfflineAudioContext(2, Math.round(rate * 2.4), rate);
+      const { input, output, focus } = new Function('stCtx', `
+        const dualStreamDelay = stCtx.createDelay(1), dualStreamGain = stCtx.createGain();
+        const desktopRouting = true, dualStreamMediaDest = stCtx.createGain();
+        ${routing}
+        dualBackingMix = connectDualBacking();
+        connectAudienceOutput();
+        return { input: dualStreamDelay, output: dualStreamMediaDest, focus: scheduleAudienceFocus };
+      `)(ctx);
+      const tone = ctx.createOscillator(), merger = ctx.createChannelMerger(2);
+      tone.frequency.value = hz;
+      tone.connect(merger, 0, 0); // monitor reference
+      tone.connect(input);
+      output.connect(merger, 0, 1);
+      merger.connect(ctx.destination);
+      tone.start();
+      // All suspensions are exact multiples of 128 samples. The last one is the
+      // final voice notification; the audio graph must then restore itself.
+      const actions = [[0.2, true], [0.4, false], [0.8, true], [1.2, true]].map(([t, active]) =>
+        ctx.suspend(t).then(() => { focus(active); return ctx.resume(); }));
+      const audio = await ctx.startRendering();
+      await Promise.all(actions);
+      const ref = audio.getChannelData(0), out = audio.getChannelData(1);
+      const db = (t) => {
+        let a = 0, b = 0;
+        for (let i = Math.round(t * rate); i < Math.round((t + 0.01) * rate); i++) {
+          a += ref[i] * ref[i]; b += out[i] * out[i];
+        }
+        return 10 * Math.log10(b / a);
+      };
+      return [0.1, 0.21, 0.29, 0.49, 0.62, 1.72, 2.15].map(db);
+    }
+    return { presence: await render(2400), bass: await render(100) };
+  }, routing);
+  const [before, attack, held, release, off, renewed, expired] = result.presence;
+  for (const db of [before, off, expired, ...result.bass]) expect(Math.abs(db)).toBeLessThan(0.025);
+  for (const db of [held, renewed]) expect(db).toBeCloseTo(-2.5, 1);
+  for (const db of [attack, release]) {
+    expect(db).toBeGreaterThan(-1.8);
+    expect(db).toBeLessThan(-0.7);
+  }
+});
+
 test('the native program output carries the real signal and leaves monitoring alone through pause and resume', async ({ page }) => {
   await page.route('**/audit-audio', (route) => route.fulfill({
     contentType: 'text/html',

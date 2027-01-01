@@ -7,6 +7,7 @@
 #include <mutex>
 #include <deque>
 #include <chrono>
+#include <string>
 #include "adapter.h"
 
 namespace stagepgm {
@@ -119,6 +120,8 @@ class Output {
    if(auto adapter=stageadapter::pointer())tx.SetAdapterPointer(adapter.Detach());
    if(!tx.OpenDirectX11()||FAILED(tx.GetDX11Device()->QueryInterface(IID_PPV_ARGS(&dev)))){errors++;stopped=true;return;}
    auto* ctx=tx.GetDX11Context();
+   HANDLE access=nullptr;
+   bool congested=false;
    Surface pool[7];
    std::deque<Surface*> free,ready,inFlight;
    for(auto& s:pool)free.push_back(&s);
@@ -135,6 +138,11 @@ class Output {
         if(queue.empty())break;
         item=queue.front();queue.pop_front();}
        auto* s=free.front();free.pop_front();
+       // Recycle on the same ordered D3D context. A steady sender need
+       // not allocate seven 1080p textures, or keep spares after a burst.
+       if(item.id%240==0)for(auto* spare:free){
+         if(spare->copy&&item.id-spare->id>240){spare->copy.Reset();spare->fence.Reset();}
+       }
        // Only an unbroken run of failures is final. A busy lock now and then is not.
        if(capture(dev.Get(),ctx,*s,item))streak=0;
        else {errors++;if(++streak>3)stopped=true;}
@@ -149,11 +157,14 @@ class Output {
        }
        inFlight.pop_front();
        s->source.Reset();completed=s->id;
-       if(s->valid)ready.push_back(s);else free.push_back(s);
+       if(s->valid)ready.push_back(s);else free.push_front(s);
      }
-     while(ready.size()>3){
-       free.push_back(ready.front());ready.pop_front();dropped++;
-     }
+     auto trim=[&](size_t keep){
+       while(ready.size()>keep){
+         free.push_front(ready.front());ready.pop_front();dropped++;
+       }
+     };
+     trim(3);
      const auto now=Clock::now();
      // Exactly one reference at a time. The previous Lua event remains
      // compatible for users who already have it installed.
@@ -166,11 +177,26 @@ class Output {
      const auto latest=deadline+(synced?std::chrono::milliseconds(6):std::chrono::milliseconds(0));
      const bool waiting=now>=deadline && now<latest && ready.empty() && !quit;
      if(now>=deadline&&!waiting){
-       if(!ready.empty()){
+       if(!ready.empty()&&!quit){
+         // The SDK can wait 67 ms inside SendTexture and still report
+         // success without copying. Briefly reserve the same named mutex
+         // on this worker. Windows permits the SDK's nested acquisition.
+         // While busy, keep retiring Chromium textures and checking quit.
+         const DWORD acquired=access?WaitForSingleObject(access,1):WAIT_FAILED;
+         if(acquired==WAIT_TIMEOUT){congested=true;continue;}
+         // Once a reader has blocked longer than our entire queue, resume
+         // with the current picture. Preserve normal short transitions.
+         if(congested&&now>=deadline+period*3)trim(1);
+         congested=false;
          if(synced && now-deadline>std::chrono::milliseconds(1))latePublished++;
          auto* s=ready.front();ready.pop_front();
          if(tx.SendTexture(s->copy.Get()))sent++;else errors++;
-         free.push_back(s);
+         if(acquired==WAIT_OBJECT_0||acquired==WAIT_ABANDONED)ReleaseMutex(access);
+         if(!access){
+           const auto name=std::string(tx.GetName())+"_SpoutAccessMutex";
+           access=OpenMutexA(SYNCHRONIZE|MUTEX_MODIFY_STATE,FALSE,name.c_str());
+         }
+         free.push_front(s);
        }else if(synced)missedSlots++;
        deadline+=period;
        if(now>=deadline)deadline=now+period;
@@ -197,6 +223,7 @@ class Output {
        corrections++;
      }
    }
+   if(access)CloseHandle(access);
    tx.ReleaseSender();
  }
 public:

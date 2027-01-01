@@ -13,17 +13,18 @@ const cameraCurves={
  reveal:{title:'延遲加速',warp:u=>.09*u+.91*u**5},
  double:{title:'兩段推進',warp:u=>u-.86*Math.sin(4*Math.PI*u)/(4*Math.PI)}
 };
-function retimeKeys(keys,i,k,warp){
+function retimeKeys(keys,i,k,warp,long){
  const a=keys[i],b=keys[i+1],p=keys[i-1],q=keys[i+2];
  const start=warp(a.at/1000),end=warp(b.at/1000),span=end-start;
+ if(!(span>0))return (k>=b.at?b:a).v.slice();
  const before=p?start-warp(p.at/1000):span,after=q?warp(q.at/1000)-end:span;
  const t=clamp((warp(k/1000)-start)/span),s=t*t*(3-2*t);
  const slope=(x,y)=>x*y>0?2*x*y/(x+y):0;
  return a.v.map((v,j)=>{
    const w=b.v[j],rate=(w-v)/span;
-   const left=p?slope((v-p.v[j])/before,rate):rate;
-   const right=q?slope(rate,(q.v[j]-w)/after):rate;
-   return limitAxis(mix(v,w,s)+span*t*(1-t)*((1-t)*left-t*right),j)
+   const left=p&&before>0?slope((v-p.v[j])/before,rate):rate;
+   const right=q&&after>0?slope(rate,(q.v[j]-w)/after):rate;
+   return limitAxis(mix(v,w,s)+span*t*(1-t)*((1-t)*left-t*right),j,long)
  })
 }
 function motionLabel(rig){
@@ -82,11 +83,11 @@ function spanPath(rig,i){
  let paths=pathCache.get(rig);
  if(!paths)pathCache.set(rig,paths=new Map());
  if(paths.has(i))return paths.get(i);
- const a=rig.keys[i],b=rig.keys[i+1],dist=[0];
+ const a=rig.keys[i],b=rig.keys[i+1],dist=[0],ranges=rig.headline||rig.longLens?longBounds:bounds;
  let prev=a.v;
  for(let j=1;j<=resolution;j++){
    const next=baseMotion(rig,i,mix(a.at,b.at,j/resolution));
-   dist.push(dist[j-1]+Math.hypot(...next.map((v,k)=>(v-prev[k])/(bounds[k][1]-bounds[k][0]))));
+   dist.push(dist[j-1]+Math.hypot(...next.map((v,k)=>(v-prev[k])/(ranges[k][1]-ranges[k][0]))));
    prev=next
  }
  const length=dist.at(-1);
@@ -94,7 +95,7 @@ function spanPath(rig,i){
  paths.set(i,data);
  return data
 }
-// Reparameterize the original 7-axis trajectory by distance. Editing the timing
+// Reparameterize the original camera trajectory by distance. Editing the timing
 // retains the original camera path and both poses even on curved tracks.
 function customMotion(rig,i,k){
  const a=rig.keys[i],b=rig.keys[i+1];
@@ -110,7 +111,7 @@ function customMotion(rig,i,k){
    const first=x<0,edge=first?a:b,j=first?1:resolution-1,offset=first?x:x-1;
    const near=baseMotion(rig,i,mix(a.at,b.at,j/resolution));
    const step=values[j]-(first?0:1);
-   return edge.v.map((v,n)=>limitAxis(v+offset*(Math.abs(step)>1e-10?(near[n]-v)/step:b.v[n]-a.v[n]),n))
+   return edge.v.map((v,n)=>limitAxis(v+offset*(Math.abs(step)>1e-10?(near[n]-v)/step:b.v[n]-a.v[n]),n,rig.headline||rig.longLens))
  }
  let l=0,r=resolution;
  while(l+1<r){
@@ -196,13 +197,13 @@ function shortNumber(v){
 function plotMotion(rig,u){
  const i=segmentAt(rig,at),a=rig.keys[i],b=rig.keys[i+1];
  const speed=graphView==='speed',path=b&&spanPath(rig,i);
- const fixed=!b||path.length<=1e-10;
+ const fixed=!b||b.at<=a.at||path.length<=1e-10;
  const h=fixed?[.33,0,.33,0]:seedHandles(rig,i);
  const series=a.handles&&!fixed?curveSeries(h,speed):presetSeries(fixed?Array(resolution+1).fill(0):path.values,speed);
  const {low,high,step}=graphScale(series.values,speed);
  const c=$('curvePlot').getContext('2d'),W=c.canvas.width,H=c.canvas.height;
  const x=t=>gx(t)*W,y=v=>gy(clamp((v-low)/(high-low)))*H;
- const t=b?clamp((u*1000-a.at)/(b.at-a.at)):0;
+ const t=b&&b.at>a.at?clamp((u*1000-a.at)/(b.at-a.at)):0;
  const line=(x0,y0,x1,y1,color,width=2)=>{
     c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()
  };
@@ -240,7 +241,7 @@ function plotMotion(rig,u){
    for(const [j,id] of fields.entries()){
       const field=$(id);
       field.disabled=fixed;
-      if(document.activeElement!==field)field.value=fixed?'':String(+((j?v:w*100).toFixed(4)))
+      if(document.activeElement!==field)field.value=fixed?'':shortNumber(j?v:w*100)
    }
    if(fixed)continue;
    handle.title=label+' '+shortNumber(v)+'× · '+shortNumber(w*100)+'%';

@@ -66,11 +66,18 @@ globalThis.StageQuality=(()=>{
  // drawn for the song position of that moment, so the delay cannot build up. One
  // would leave the card idle between pictures; three arrive in uneven bursts.
  const flight={gl:null,list:[]};
+ // While the programme holds the last picture, busy() may never observe
+ // the loss. The same WebGL object can return with all its old syncs invalid.
+ function forgetFlight(){flight.list.length=0}
  function drop(gl){for(const {sync} of flight.list)gl.deleteSync(sync);flight.list.length=0}
  function busy(gl,now){
-   if(flight.gl!==gl){flight.gl=gl;flight.list.length=0}
+   if(flight.gl!==gl){
+     flight.gl?.canvas?.removeEventListener?.('webglcontextlost',forgetFlight);
+     flight.gl=gl;forgetFlight();
+     gl.canvas?.addEventListener?.('webglcontextlost',forgetFlight)
+   }
    if(!flight.list.length)return false;
-   if(gl.isContextLost()){flight.list.length=0;return false}
+   if(gl.isContextLost()){forgetFlight();return false}
    while(flight.list.length&&gl.getSyncParameter(flight.list[0].sync,gl.SYNC_STATUS)===gl.SIGNALED)gl.deleteSync(flight.list.shift().sync);
    // Never wait for a driver that stopped answering.
    if(flight.list.length&&now-flight.list[0].at>1)drop(gl);

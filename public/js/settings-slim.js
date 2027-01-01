@@ -56,7 +56,7 @@
       state: () => (isShownEl('app-update-download-btn') || isShownEl('app-update-restart-btn') ? 'todo' : 'ok') },
     { key: 'pin', card: 'pin-settings-card',
       status: () => (isShownEl('pin-status-on') ? T('settingsSlim.row.pinOn') : T('settingsSlim.row.pinOff')),
-      state: () => (isShownEl('pin-status-on') ? 'ok' : 'todo') },
+      state: () => (isShownEl('pin-status-on') ? 'ok' : 'idle') },
     { key: 'errors', card: 'error-history-card',
       status: () => { const n = Number(textOf('error-history-count')) || 0; return n ? T('settingsSlim.row.errorsN', { n }) : T('settingsSlim.row.errorsNone'); },
       state: () => ((Number(textOf('error-history-count')) || 0) ? 'todo' : 'ok') },
@@ -86,7 +86,7 @@
     const cardsBox = el('div', 'sslim-cards');
     const empty = el('p', 'sslim-empty');
     i18nText(empty, 'settingsSlim.noResult');
-    main.append(heading, sub, cardsBox, overview, empty);
+    main.append(heading, sub, overview, cardsBox, empty);
     shell.append(rail, main);
 
     // 卡片搬進單欄容器；原本的三欄外框退休

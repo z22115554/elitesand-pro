@@ -340,13 +340,17 @@
 
   // 只有顏色看不出現在藏住了沒（直播中很關鍵）：文字跟著換成「已隱藏・點此恢復」，報讀器也讀得到
   function renderEmergencyButton() {
-    const btn = dom.btnEmergency;
-    if (!btn) return;
     const key = isEmergencyHidden ? 'home.emergencyActive' : 'home.emergency';
-    btn.classList.toggle('active', isEmergencyHidden);
-    btn.setAttribute('aria-pressed', String(isEmergencyHidden));
-    btn.setAttribute('data-i18n', key);
-    btn.textContent = window.I18n ? window.I18n.t(key) : btn.textContent;
+    const label = window.I18n ? window.I18n.t(key) : null;
+    const miniBtn = typeof document !== 'undefined' && document.getElementById
+      ? document.getElementById('mini-btn-emergency') : null;
+    for (const btn of [dom.btnEmergency, miniBtn]) {
+      if (!btn) continue;
+      btn.classList.toggle('active', isEmergencyHidden);
+      btn.setAttribute('aria-pressed', String(isEmergencyHidden));
+      btn.setAttribute('data-i18n', key);
+      if (label) btn.textContent = label;
+    }
   }
 
   // 手機或另一個面板按下時，伺服器會直接廣播，不一定另發 state:sync。
@@ -359,11 +363,15 @@
   SocketClient.on('emergency:hide', () => syncEmergencyButton(true));
   SocketClient.on('emergency:show', () => syncEmergencyButton(false));
 
-  dom.btnEmergency.addEventListener('click', () => {
+  function toggleEmergencyHide() {
     const hidden = !isEmergencyHidden;
     if (SocketClient.send(hidden ? 'emergency:hide' : 'emergency:show') === false) return;
     syncEmergencyButton(hidden);
-  });
+  }
+  dom.btnEmergency.addEventListener('click', toggleEmergencyHide);
+  const miniEmergencyEl = typeof document !== 'undefined' && document.getElementById
+    ? document.getElementById('mini-btn-emergency') : null;
+  if (miniEmergencyEl) miniEmergencyEl.addEventListener('click', toggleEmergencyHide);
 
   // 「已對時」標記（清單「對」格、準備區按鈕）。伺服器只發給控制端。
   SocketClient.on('sync:confirmed', (data) => {

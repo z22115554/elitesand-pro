@@ -49,6 +49,7 @@
     .eula-gate__text {
       flex: 1; min-height: 0; overflow-y: auto;
       margin: 0; padding: 18px 24px;
+      font-family: var(--font-sans, sans-serif);
       font-size: 12.5px; line-height: 1.75;
       white-space: pre-wrap; word-break: break-word;
       color: var(--text-dim, rgba(255,255,255,0.62));
@@ -72,7 +73,13 @@
       cursor: pointer; transition: background 0.15s ease, opacity 0.15s ease;
     }
     .eula-gate__accept:hover:not(:disabled) { background: var(--accent-hover, #9d8bff); }
-    .eula-gate__accept:disabled { opacity: 0.35; cursor: not-allowed; }
+    .eula-gate__accept:disabled {
+      background: var(--bg-raised, #2c2c28);
+      color: var(--text-dim, #737068);
+      border: 1px solid var(--border-strong, #c8c4b8);
+      opacity: 0.85;
+      cursor: not-allowed;
+    }
   `;
 
   function show(status) {

@@ -24,7 +24,8 @@ function planFrame(t,a,keyed,keyPose,activeShot){
  look.editedLine=!!record&&lineOverrides.has(lineToken(record.cut));
  if(override&&override!=='auto'&&look.type!=='sub'&&!liveLook&&!globalThis.ProShow?.read(look.shot,t).typeStyle&&
     !look.shot?.cueEdit?.showBase?.typeStyle){
-   look.type=override;look.insetY=undefined
+   look.insetY=override==='sideWide'?695:override==='sideStrong'?435:undefined;
+   look.type=look.insetY?'side':override
  }
  if((!cut||['interlude','title'].includes(cut.layout))&&look.wall==='text')look.wall='silk';
  if(!opts.lyrics||opts.lyricLayout==='single')look.type='sub';
@@ -61,7 +62,23 @@ function sideShade(c,x,y,r,opacity){
  const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'rgba(4,5,22,'+opacity+')');g.addColorStop(1,'rgba(4,5,22,0)');
  c.fillStyle=g;c.fillRect(0,0,1920,1080)
 }
+// The optical shift is relative to the chosen target. Project the singer
+// back into that frame before reserving space for a foreground lyric tile.
+function freeCaptionPose(pose){
+ const a=cameraInVenue(pose,world.scene);
+ const [tx,ty,tz]=a.target,dir=a.house?-1:1;
+ const along=dir*(tx*sin(a.yaw)+tz*cos(a.yaw));
+ const side=dir*(tz*sin(a.yaw)-tx*cos(a.yaw)),up=1.32-ty;
+ const height=along*sin(a.elev)+up*cos(a.elev);
+ const depth=a.d+along*cos(a.elev)-up*sin(a.elev);
+ if(depth<=.1)return {...a,inkSide:0,side:0};
+ const h=a.h*depth/a.d;
+ const x=a.x+2*(side*cos(a.roll)+height*sin(a.roll))/(h*ratio);
+ const inkSide=Math.sign(Math.abs(x)>.08?x:a.x||1);
+ return {...a,x,h,inkSide,inkMargin:960*(1+inkSide*x)-285/Math.max(.4,h)-52}
+}
 function drawArtwork(c,a,look,cut){
+ if(a.freeAim&&!a.emptyStage)a=freeCaptionPose(a);
  const style=LiveLyrics.state;
  const {type,u,alpha,art,focus,prev}=look;
  const vertical=['vcols','columnsBig','esStepStack','halfVertical','tyVRuler'].includes(cut.layout);
@@ -100,6 +117,13 @@ function drawArtwork(c,a,look,cut){
        const x1=(1+left.x)*960+320/left.h,x2=(1+right.x)*960-320/right.h;
        cx=clamp((x1+x2)*.5,716,1204);cy=677;w=clamp(x2-x1+44,415,658)
     }else{cx=a.x>0?429:1491;cy=666;w=678}
+ }
+ if(a.take?.concertLens==='lyricPass'&&look.route==='front'&&reserve&&!screen&&!look.editedLine){
+   // On stages without an LED wall the unoccupied half of the frame is
+   // the lyric surface. The clearance clamp below still protects the face.
+   const room=smooth(1.75,3.1,a.h);
+   w*=.74+.39*room;
+   cy-=58*room
  }
  w*=style.pvSize/100;
  // Wide arena views can centre a 16:9 lyric tile above the singer.

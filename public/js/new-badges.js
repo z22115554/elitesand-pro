@@ -19,11 +19,13 @@
   'use strict';
 
   const FEATURES = {
+    'stage-spout-source': '2026-12-30',
     'playlist-mark-unplayed': '2026-12-29',
     'alert-designer': '2026-12-31',
     'follow-show': '2026-12-31', // 觀眾演出 › Twitch 新追隨
     'feedback-attachments': '2026-12-31',
     'vocal-tune': '2026-12-26', // 人聲混音的即時修音（關閉／輕修／重修）
+    'vocal-harmony': '2026-12-30', // 修音的和聲與伴奏讓位
     'live-stage': '2026-12-22',
     'template-dewdrop': '2026-12-24', // 歌詞模板「露珠匯流」
     'template-beatblocks': '2026-12-24', // 歌詞模板「撞拍積木」

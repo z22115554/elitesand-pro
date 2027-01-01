@@ -223,7 +223,8 @@ function updateReadout(t,urgent=false){
  const s=plan[atShot(t)],info=view==='basic'&&auto;
  const pvLabel=opts.lyrics&&frameLook?.active?typeChoices.find(([k])=>k===frameLook.type)?.[1]:'';
  const summary=info?[sectionName[s.section],s.rig.take?moodLabels[s.feel.mood]:'',motionLabel(s.rig),pvLabel].filter(Boolean).join(' · '):'';
- print('cueName',(liveLook?liveLook[0]+' · ':'')+(special||summary||(auto?'下一鏡　'+rigs[bus.pv].name:'手動切換')));
+ print('cueName',view==='basic'&&special==='聊天模式'?(liveLook?.[0]||''):
+   (liveLook?liveLook[0]+' · ':'')+(special||summary||(auto?'下一鏡　'+rigs[bus.pv].name:'手動切換')));
  print('resume',auto?(audio.paused?'開始自動演出':'暫停演出'):'恢復自動導播');
  print('tryKey',bus.key?'結束雙重曝光':'試看雙重曝光');
  press('key1',bus.key||bus.autoKey>0);press('macro',bus.key||bus.autoKey>0);press('tryKey',bus.key);
@@ -276,6 +277,27 @@ function rebuildSources(){
  renameCameras();refreshCamBank();if(initDone){syncRigFields();readLayer();if(typeof rebuildExternalMultiview==='function')rebuildExternalMultiview()}
 }
  const wallFocus={active:false,ch:-1,prev:null,restore:null};
+ function remapWallFocus(i,move){
+   const {prev,restore}=wallFocus;
+   // A return dissolve can still own a temporary rig after the button is off.
+   if(restore){
+     if(restore.ch===i){
+       if(bus.pg===i&&bus.run)[bus.pg,bus.pv]=[bus.pv,bus.pg];
+       wallFocus.restore=null
+     }else restore.ch=move(restore.ch)
+   }
+   if(!prev)return;
+   if(wallFocus.ch===i){
+     // Cancel the take into the deleted slot, or cut back to the surviving original.
+     if(bus.pg===i){bus.pg=prev.pg;bus.pv=prev.pv}
+     bus.run=null;bus.level=0;bus.mode=prev.mode;bus.transition=prev.transition;
+     wallFocus.active=false;wallFocus.prev=null;wallFocus.ch=-1;
+     return
+   }
+   wallFocus.ch=prev.targetCh=move(prev.targetCh);
+   prev.pg=move(prev.pg,wallFocus.ch===0?1:0);
+   prev.pv=move(prev.pv,prev.pg===0?1:0)
+ }
  function buildWallFocusRig(t){
    const wp=typeof stageProfile==='function'?stageProfile().wallPos:{y:3.1,z:-4.6};
    const s=wp.s||1,ty=wp.y,tz=wp.z+.35,d=8.3,h=6.25*s;
@@ -320,7 +342,7 @@ function rebuildSources(){
      wallFocus.restore={ch:prev.targetCh,rig:prev.rig};
      if(!bus.run){
        if(typeof layers!=='undefined'&&!layers.next[0]){layers.next.fill(false);layers.next[0]=true}
-       bus.pv=prev.pg;bus.transition='mix';
+       bus.pv=channels.includes(prev.pg)&&prev.pg!==bus.pg?prev.pg:(bus.pg===0?1:0);bus.transition='mix';
        bus.run={start:nowSec(),from:0,duration:.55}
      }
    }
@@ -479,7 +501,7 @@ function paintPosition(t){
  $('played').style.width=100*clamp(t/track.meta.duration)+'%'
 }
 function deskHasSong(){
- return !window.StageHost?.active||(window.StageHost.hasTrack??(track?.meta?.id!=='standby'))
+ return window.StageHost?.hasTrack??(track?.meta?.id!=='standby')
 }
 function paintPlayer(){
  const hosted=window.StageHost?.active,hasSong=deskHasSong();
@@ -515,6 +537,7 @@ async function deskCommand(action,seconds){
 }
 function playPause(){
  if(window.StageHost?.active)return deskCommand(!deskHasSong()?'select':audio.paused?'play':'pause');
+ if(!deskHasSong())return $('openSong').click();
  if(audio.paused)playSong();else audio.pause()
 }
 function fullscreen(){if(!document.fullscreenElement&&window.DeskMedia?.hasPage())return DeskMedia.fullscreen();if(document.fullscreenElement)document.exitFullscreen();else $('pg').requestFullscreen().catch(()=>notice('這個瀏覽器不支援全螢幕'))}
@@ -561,7 +584,7 @@ function initPlayer(){
  $('seek').oninput=e=>seek(+e.target.value);
  audio.onseeking=()=>window.TalkCamera?.clock('seeking');
  audio.onseeked=()=>{window.TalkCamera?.clock('seeked');invalidate()};
- audio.onended=()=>{window.TalkCamera?.clock('ended');dirty=true};
+ audio.onended=()=>{globalThis.ShotPlanner?.end();window.TalkCamera?.clock('ended');dirty=true};
  on('play',playPause);on('pg',playPause);on('restart',()=>seek(0));
  on('full',fullscreen);on('hook',()=>{
     const next=track.hooks.find(h=>h.start>audio.currentTime+.65)||track.hooks[0];
@@ -569,6 +592,7 @@ function initPlayer(){
  });
  $('hook').disabled=!track.hooks.length;
  audio.onplay=audio.onpause=()=>{
+   if(!audio.paused)globalThis.ShotPlanner?.replay(audio.currentTime);
    window.TalkCamera?.clock(audio.paused?'pause':'play');
    paintPlayer();dirty=true
  };
@@ -578,8 +602,10 @@ function initPlayer(){
  on('mute',()=>{if(audio.volume===0){audio.volume=.64;$('volume').value=64;audio.muted=false}else audio.muted=!audio.muted});
  audio.onerror=()=>fail('找不到本機音檔，請切換歌曲或載入新歌');
  audio.onloadedmetadata=()=>{if(+params.get('at')>0)audio.currentTime=clamp(+params.get('at'),0,D-.1)};
- if(!window.StageHost?.active)audio.src=track.meta.url||'../../../downloads/'+encodeURIComponent(track.meta.filename);
- else {
+ if(!window.StageHost?.active){
+   if(track.meta.url||track.meta.filename)audio.src=track.meta.url||'../../../downloads/'+encodeURIComponent(track.meta.filename);
+   else paintPlayer()
+ }else {
    for(const id of ['library','restart','mute','volume','hook','cuePlay','cueSeek'])$(id).hidden=true;
    bindHostSeek($('seek'));
    $('seek').title='點選或拖曳波形，放開後同步跳轉';
@@ -614,15 +640,18 @@ function scheduleStageLoop(){
  if(program60&&window.ObsSync?.requestProgramFrame?.(loop))return;
  requestAnimationFrame(loop)
 }
-function loop(stamp=performance.now()){
- if(program60&&(document.hidden||!programDue(stamp))){
+function loop(stamp=performance.now(),retry=false){
+ if(program60&&(document.hidden||(!retry&&!programDue(stamp)))){
    scheduleStageLoop();return
  }
  const now=nowSec();
- if(typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
+ if(!retry&&typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
  if(stageOutput.holding()){scheduleStageLoop();return}
  if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy(FlyDesk.state.interlude)||window.TalkCamera?.animating)&&(program60||now-lastTick>=1/32))){
-   if(program60&&globalThis.StageQuality?.busy(gl,now)){scheduleStageLoop();return}
+   if(program60&&globalThis.StageQuality?.busy(gl,now)){
+     if(!retry&&window.ObsSync?.retryProgramFrame?.(loop,stamp))return;
+     scheduleStageLoop();return
+   }
    const urgent=program60&&(audio.paused!==lastPaused||monitors.ui||bus.run||bus.blackRun||layerMoving||thumbTime<0);
    if(program60){monitors.ui=false;if(view!=='pro')thumbTime=now}
    const previousPG=bus.pg,previousPV=bus.pv;
@@ -652,6 +681,7 @@ function loop(stamp=performance.now()){
  scheduleStageLoop()
 }
 (async()=>{
+ if(params.get('host')==='1'&&!window.StageHost?.active)throw Error('請從聲嶼控台啟動導播台。');
  if(window.StageHost?.active){
    document.body.dataset.host='on';
    on('openSong',()=>deskCommand('select'));
@@ -664,17 +694,28 @@ function loop(stamp=performance.now()){
  const requestedPlace=canonicalStagePlace(params.get('place'));
  if(requestedPlace)opts.place=requestedPlace;
  if(window.StageHost?.active){
+    // Read only the selected model while awaiting the host. The initial
+    // arrangement still owns retries, errors and any song-selected venue.
+    if(StageMesh.pending(opts.place))StageMesh.load(opts.place).catch(()=>{});
+    window.addEventListener('stage-reload',()=>StageMesh.hintNext(opts.place),{once:true});
     songSource=await window.StageHost.source();
     if(window.StageGpu?.manualBlackHandoff?.(true))Object.assign(bus,{manualFtb:true,ftb:true,fade:1,blackRun:null})
  }else if(params.has('open')){
     track=await loadLocal();songSource=track.source
- }else songSource={meta:input.meta,lyrics:input.lyrics,beatmap:input.audio};
+ }else if(typeof input!=='undefined'&&input?.audio){
+    songSource={meta:input.meta,lyrics:input.lyrics,beatmap:input.audio}
+ }else songSource=stageStandbySource();
+ // Let the host's opening wipe link while we build the venue. TalkCamera
+ // still owns the transition, including its start time and any later edits.
+ if(program60&&window.TalkCamera?.settings?.auto&&!quickTweaks.lessFx)
+   window.StageStinger?.prepare(window.TalkCamera.settings.transition);
  initPulseSource();
- makeShow();
+ globalThis.ShotPlanner?.open();
+ makeShow(false,true);
  if(opts.style==='auto'&&typeof activeStylePersonality==='function'){
    const sp=activeStylePersonality();
    Object.assign(opts,{pace:sp.pace,rate:sp.rate,fx:sp.fx,seconds:sp.seconds});
-   makeShow();
+   makeShow(false,true);
  }
  loadScore();restoreShots();plan=schedule();if(!track.musicOnly)await mountPV();await init();
  if(typeof window.PerformerSource!=='undefined')window.PerformerSource.initDefaultFromPlayer();

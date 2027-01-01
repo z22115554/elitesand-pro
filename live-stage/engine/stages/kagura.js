@@ -60,7 +60,8 @@ LiveStages.add('kagura',k=>{
  }
  void main(){
    vec3 d=normalize(worldP-cameraPosition);
-   float x=atan(d.x,-d.z),y=d.y;
+   // The wrap sits in the wings, so the view towards the audience has no seam.
+   float x=d.z>0.?2.6+atan(-d.x,d.z):atan(d.x,-d.z),y=d.y;
    vec3 c=mix(vec3(.59,.494,.691),vec3(.121,.184,.394),smoothstep(-.046,.213,y));
    c=mix(c,vec3(.021,.039,.146),smoothstep(.117,.51,y));
    vec2 uv=vec2(x,y);
@@ -93,7 +94,7 @@ LiveStages.add('kagura',k=>{
    vec2 t=vec2(sec*.27,sec*.45);
    float ripple=.56*noise(p*vec2(1.51,7.34)+t)+.32*noise(p*vec2(4.62,16.88)-t)+.12*noise(p*vec2(13.,31.)+t);
    vec3 d=reflect(v,normalize(vec3((ripple-.5)*.34,1.,.18*(noise(p*4.+t)-.5))));
-   vec2 uv=vec2(atan(d.x,-d.z),d.y);
+   vec2 uv=vec2(d.z>0.?2.6+atan(-d.x,d.z):atan(d.x,-d.z),d.y);
    vec3 c=mix(vec3(.035,.058,.162),vec3(.244,.278,.467),(1.-smoothstep(.011,.41,-v.y)));
    float moon=exp(-sq((uv.x-.099)*17.)-sq((uv.y-.103)*6.));
    c+=moon*vec3(.5,.57,.68)*mix(smoothstep(.21,.665,ripple),.435,smoothstep(.081,.31,fwidth(p.y)));

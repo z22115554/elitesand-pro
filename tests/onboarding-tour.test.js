@@ -436,7 +436,7 @@ test('practice input tour yields Tab and Escape to calibration, then resumes its
     ui.calClose.handlers.click();
     ok(!elem('tour-root').hidden,'Closing the dialog resumes the tour');
     eq(JSON.parse(writes.get('elite-practice-tour-v1')).stepId,'practice-source');
-    eq(key('Escape'),true);ok(!elem('tour-leave-confirm').hidden,'Background Escape works after close');
+    eq(key('Escape'),true);ok(elem('tour-root').hidden && elem('tour-leave-confirm').hidden,'Background Escape works after close');
     ok([...writes.keys()].every(k=>k==='elite-practice-tour-v1'),'No settings may be written by this workflow');
   }
 });

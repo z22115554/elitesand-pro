@@ -233,7 +233,7 @@ module.exports = {
   },
 
   scheduleReconnect(reason = '等待重新連線') {
-    if (this.reconnectTimer || this.closed) return;
+    if (this.reconnectTimer || this.closed || this.authNeedsReauth || this.connectionState === 'authorization_required') return;
     this.reconnectAttempt += 1;
     const delay = reconnectDelay(this.reconnectAttempt);
     this.connectionState = 'reconnecting';
@@ -245,8 +245,14 @@ module.exports = {
       this.nextRetryAt = 0;
       this.ensureToken().then((ready) => {
         if (ready) this.connectEventSub();
-        else this.scheduleReconnect('Twitch 授權暫時無法更新');
-      }).catch((err) => this.scheduleReconnect(err.message));
+        else if (!this.authNeedsReauth && this.connectionState !== 'authorization_required') {
+          this.scheduleReconnect('Twitch 授權暫時無法更新');
+        }
+      }).catch((err) => {
+        if (!this.authNeedsReauth && this.connectionState !== 'authorization_required') {
+          this.scheduleReconnect(err.message);
+        }
+      });
     }, delay);
   },
 

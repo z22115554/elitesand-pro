@@ -26,11 +26,21 @@ const SideScreens=(()=>{
    const s=outline(w,h,r);s.holes.push(new T.Path(outline(w-2*t,h-2*t,Math.max(.01,r-t)).getPoints(6).reverse()));
    return new T.ExtrudeGeometry(s,{depth,bevelEnabled:true,bevelThickness:.012,bevelSize:.01,bevelSegments:2,curveSegments:6})
  }
- const faceVertex='varying vec2 u;varying vec3 n,v;void main(){u=uv;vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;v=-p.xyz;gl_Position=projectionMatrix*p;}';
- const faceFragment=`varying vec2 u;varying vec3 n,v;uniform sampler2D map;uniform float open,gain;uniform vec3 seam;
+ const faceVertex=`varying float wing,shade;varying vec2 u;varying vec3 n,v;uniform float reserve;
+ void main(){
+   wing=step(0.,modelMatrix[3].x);
+   // One shared feed, but the panel behind a foreground lyric yields to it.
+   // Use the projected cabinet centre so a moving camera can trade sides.
+   vec4 centre=projectionMatrix*modelViewMatrix[3];
+   shade=1.-.78*abs(reserve)*smoothstep(.06,.48,sign(reserve)*centre.x/max(.01,centre.w));
+   u=uv;vec4 p=modelViewMatrix*vec4(position,1.);
+   n=normalMatrix*normal;v=-p.xyz;gl_Position=projectionMatrix*p;
+ }`;
+ const faceFragment=`varying float wing,shade;uniform bool paired,emptyLens;varying vec2 u;varying vec3 n,v;uniform sampler2D map;uniform float open,gain;uniform vec3 seam;
  void main(){
    float y=abs(u.y-.5)*2.,edge=open*1.04;
-   vec3 c=texture2D(map,u).rgb;
+   vec3 c=shade*texture2D(map,paired?vec2((u.x+wing)*.5,u.y):u).rgb;
+   if(emptyLens&&!paired)c=seam*(.12+.55*pow(1.-y,2.)+.14*cos(21.*u.y+6.*u.x));
    // Pixel pitch dissolves to its mean before it can alias in a wide shot.
    vec2 q=u*vec2(128.,180.),w=fwidth(q);
    float fine=1.-smoothstep(.10,.30,max(w.x,w.y));
@@ -56,7 +66,8 @@ const SideScreens=(()=>{
    map.generateMipmaps=false;map.minFilter=T.LinearFilter;
    reusable.push(map);scenery.add(group);
    const seam={value:new T.Color(tone)},open={value:0},gain={value:1},power={value:0},base=new T.Color(tone);
-   const face=new T.ShaderMaterial({uniforms:{map:{value:map},open,gain,seam},vertexShader:faceVertex,fragmentShader:faceFragment});
+   const face=new T.ShaderMaterial({uniforms:{map:{value:map},paired:{value:false},emptyLens:{value:false},reserve:{value:0},open,gain,seam},vertexShader:faceVertex,fragmentShader:faceFragment});
+   scenery.userData.sideEmpty=face.uniforms.emptyLens;
    const strip=new T.MeshBasicMaterial({color:tone,fog:false,toneMapped:false});strip.color=seam.value;
    const shell=new T.MeshPhongMaterial({color:body,specular:0x2c3448,shininess:34,fog:false});
    const frame=new T.MeshPhongMaterial({color:metal,specular:0xfff0d0,shininess:58,fog:false});
@@ -107,7 +118,7 @@ const SideScreens=(()=>{
      }
    }
    group.traverse(o=>{if(o.isMesh&&o.material!==halo)o.renderOrder=ORDER});
-   rig={parent:scenery,group,c,map,cabinets,lines,open,gain,power,seam,base,ornate,slot:null,wanted:false,from:0,at:0};
+   rig={parent:scenery,group,c,map,face,cabinets,lines,open,gain,power,seam,base,ornate,slot:null,wanted:false,from:0,at:0};
    return rig
  }
  const at=new T.Vector3();
@@ -149,10 +160,10 @@ const SideScreens=(()=>{
    return [tx+sin(a)*cos(b)*d,ty+sin(b)*d,tz+cos(a)*cos(b)*d]
  };
  function blocks(shot,side){
-   const r=shot?.rig,[x,y,z,,s]=rig.slot,c=[side*x,y,z],reach=1.55*s;
+   const r=shot?.rig||shot,[x,y,z,,s]=rig.slot,c=[side*x,y,z],reach=1.55*s;
    if(!r?.keys?.length)return false;
    return [r.keys[0].v,r.keys.at(-1).v].some(v=>{
-     const e=lensAt(v,r.target),t=r.target||[0,v[1],0];
+     const t=r.aimMode?v.slice(7,10):r.target||[0,v[1],0],e=lensAt(v,t);
      const ax=[t[0]-e[0],t[1]-e[1],t[2]-e[2]],L=Math.hypot(...ax)||1,to=[c[0]-e[0],c[1]-e[1],c[2]-e[2]];
      const along=(to[0]*ax[0]+to[1]*ax[1]+to[2]*ax[2])/L,far=Math.hypot(...to);
      if(along<-reach)return false;
@@ -161,8 +172,8 @@ const SideScreens=(()=>{
      return along<L+.6&&off<reach||far<5.4&&off<reach+along*.42*(v[0]/v[4])*ratio
    })
  }
- function clearLens(){
-   const shot=frameLook?.emptyStage?frameLook.shot:null;
+ function clearLens(pose){
+   const shot=frameLook?.emptyStage?pose?.take||frameLook.shot:null;
    if(rig.shot===shot&&rig.shotSlot===rig.slot)return;
    rig.shot=shot;rig.shotSlot=rig.slot;
    for(const cab of rig.cabinets){
@@ -170,6 +181,141 @@ const SideScreens=(()=>{
      cab.o.visible=show;
      for(const l of rig.lines)if(l.cab===cab)for(const m of [l.wire,l.mast,l.plate,l.lip])if(m)m.visible=show
    }
+ }
+ // Use the sung words' timings, including rests and multi-character words.
+ // The animation cue may lead the sing-along caption by a few frames.
+ function sungFraction(l){
+   const phrase=l.phrase;
+   if(!phrase?.words?.length||phrase.text!==l.line.text)return l.u;
+   const strip=s=>s.replace(/\s/g,'');
+   const all=strip(phrase.text);
+   if(!all.length)return l.u;
+   const elapsed=(l.time-phrase.start)*1000;
+   let pos=0;
+   for(const w of phrase.words){
+     if(elapsed<=w.start)break;
+     const word=strip(w.text);
+     if(!all.startsWith(word,pos))return l.u;
+     const f=clamp((elapsed-w.start)/Math.max(1,w.duration));
+     pos+=f*word.length;
+     if(f<1)break
+   }
+   return clamp(pos/all.length)
+ }
+ // Route by shot and line, never by the instantaneous camera angle.
+ function direct(l,request){
+   const s=l.shot,pass=request==='chorusPass';
+   if(request&&!pass){
+     if(!l.active||!opts.lyrics||opts.lyricLayout==='single'||!l.line||!l.art||l.glyph||l.editedLine||
+        !plainCaption(4)||artLevel(4,bus.level)!==1)return;
+     if(request==='centre'){
+       if(!['auto','text'].includes(l.wc)||artLevel(5,bus.level)!==1)return;
+       l.type='stage';l.wall='text'
+     }else if(request==='wings'||request==='echo'){
+       if(!stageProfile().sides)return;
+       const chars=Array.from(l.line.text.replace(/\s/g,''));
+       if(!chars.length)return;
+       l.type='sub';l.wings=chars;
+       // Preserve word boundaries and shaping. A single glyph also belongs
+       // on both boards. Reserve vertical typesetting for short CJK lines.
+       if(chars.length>(request==='echo'?6:10)||!chars.every(ch=>/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]$/u.test(ch))){
+         const words=l.line.text.trim().split(/\s+/);
+         const units=words.length>1?words:chars;
+         const half=Math.ceil(units.length/2),sep=words.length>1?' ':'';
+         l.wingLines=request==='echo'||units.length===1?[l.line.text,l.line.text]:
+           [units.slice(0,half).join(sep),units.slice(half).join(sep)]
+       }
+       if(l.wall==='text'&&l.wc==='auto')l.wall=showHasWall?'silk':'off'
+     }else if(request==='front'){
+       if(l.wall==='text'&&l.wc==='auto')l.wall=showHasWall?'silk':'off';
+       if(l.type==='stage'||l.type==='sub')l.type='gleam'
+     }else return;
+     l.route=request;l.screenU=sungFraction(l);l.spatial=request==='front'&&l.spatial;
+     return
+   }
+   if(!s||!pass&&(!s.rig?.arenaSweep||s.specialMove!=='chorusRelease'||s.cueEdit?.locked||s.rig.edited||
+      l.fc!=='auto'||l.wc!=='auto')||pass&&(quickTweaks.lessFx||!opts.fx||!['auto','text'].includes(l.wc))||
+      l.editedLine||l.hasKey||l.emptyStage||!l.active||
+      !opts.lyrics||opts.lyricLayout!=='full'||!l.line||!l.art||l.glyph||
+      !plainCaption(4)||artLevel(4,bus.level)!==1||artLevel(5,bus.level)!==1||
+      !showHasWall&&(!opts.led||!stageProfile().sides))return;
+   const start=pass&&s.specialMove!=='chorusRelease'?s.start:s.arc?.partObj?.start??s.start;
+   const at=l.line.time/1000;
+   // The PV feed leads the caption. Don't flash the incoming shot's first
+   // line on these boards for the few frames before the cut.
+   const tail=at>=s.end-(s.length||0)-.38||l.phrase&&l.time>l.phrase.end+.12&&l.line.text===l.phrase.text;
+   // The downbeat belongs to the performer and the ports. Keep the
+   // sing-along caption, then bring in the next line on the actual LED.
+   if(at<start+.65||tail){
+     l.route=tail?'tail':'strike';l.type='sub';
+     if(['text','live','feed'].includes(l.wall))l.wall='silk'
+   }else if(showHasWall){
+     l.route='centre';l.wall='text';l.type='stage'
+   }else{
+     // Short vertical CJK phrases read as a left/right exchange. Keep long
+     // lines, punctuation and scripts needing shaping on the original PV.
+     const glyphs=Array.from(l.line.text.replace(/\s/g,''));
+     if(glyphs.length<2||glyphs.length>8||!glyphs.every(ch=>/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]$/u.test(ch)))return;
+     l.route='wings';l.wings=glyphs;l.type='sub'
+   }
+   if(l.wings||l.route==='centre')l.screenU=sungFraction(l);
+   l.spatial=false
+ }
+ function paintWings(l,cue){
+   if(!rig.wings){
+     const c=paper(CW*2,CH),map=texture(c.canvas);
+     map.generateMipmaps=false;map.minFilter=T.LinearFilter;
+     reusable.push(map);rig.wings={c,map}
+   }
+   const {c,map}=rig.wings,style=LiveLyrics.state;
+   const chars=l.wings,split=Math.ceil(chars.length/2);
+   const accent=style.progress||'#ffdc90',white=style.text||'#fffafa';
+   const {ld}=cue;
+   for(const side of [0,1]){
+     const echo=l.route==='echo'||chars.length===1,a=side&&!echo?split:0,b=side||echo?chars.length:split;
+     const tint=(side?ld?.right:ld?.left)||[.54,.25,.84];
+     const rgb=tint.map(n=>Math.round(255*clamp(n))).join(',');
+     const d=side?1:-1;
+     c.save();c.translate(CW*side,0);c.beginPath();c.rect(0,0,CW,CH);c.clip();
+     c.fillStyle='#070717';c.fillRect(0,0,CW,CH);
+     const g=c.createLinearGradient(side*CW,0,(1-side)*CW,CH);
+     g.addColorStop(0,'rgba('+rgb+',.78)');g.addColorStop(.52,'rgba('+rgb+',.19)');g.addColorStop(1,'rgba('+rgb+',.54)');
+     c.fillStyle=g;c.fillRect(0,0,CW,CH);
+     c.translate(CW*.5,CH*.5);c.transform(1,-.085,-.085,1,0,0);
+     c.textAlign='center';c.textBaseline='middle';
+     c.strokeStyle='rgba(255,255,255,.28)';c.lineWidth=3;c.font=LiveLyrics.font(900,632);
+     c.strokeText(chars[a],d*(118-72*l.u),-22,650);
+     const size=Math.min(338,582/(b-a));
+     c.font=LiveLyrics.font(900,size);
+     c.fillStyle=style.accent||'#fff2c4';
+     c.fillRect(-d*193,-264,4,528);
+     c.fillRect(-d*193-9,-264+506*l.screenU,22,22);
+     if(l.wingLines){
+       const text=l.wingLines[side],units=Array.from(text.replace(/\s/g,'')).length;
+       const offset=echo||!side?0:chars.length-units;
+       const sung=style.follow==='off'?0:clamp((l.screenU*chars.length-offset)/units);
+       c.font=LiveLyrics.font(900,Math.min(185,Math.max(88,680/units)));
+       c.rotate(-.17);
+       const width=Math.min(365,c.measureText(text).width);
+       c.fillStyle=white;c.fillText(text,0,0,width);
+       if(sung>0){
+         c.beginPath();c.rect(-width/2,-160,width*sung,320);c.clip();
+         c.fillStyle=accent;c.fillText(text,0,0,width)
+       }
+     }else for(let i=a;i<b;i++){
+       const enter=smooth(-.13,.13,l.time-l.line.time/1000-i*.026);
+       const sung=style.follow==='off'?0:clamp(l.screenU*chars.length-i);
+       const y=(i-(a+b-1)/2)*size+48*(1-enter);
+       c.globalAlpha=enter;c.fillStyle=white;c.shadowColor='#050512';c.shadowBlur=24;
+       c.fillText(chars[i],0,y,344);c.shadowBlur=0;
+       if(sung>0){
+         c.save();c.beginPath();c.rect(-180,y-size*.55,360,size*1.1*sung);c.clip();
+         c.fillStyle=accent;c.fillText(chars[i],0,y,344);c.restore()
+       }
+     }
+     c.restore()
+   }
+   map.needsUpdate=true
  }
  function paintFeed(t,p,keyed,cue){
    const {c}=rig,ld=cue?.ld;
@@ -204,8 +350,16 @@ const SideScreens=(()=>{
    rig.map.needsUpdate=true
  }
  const tintA=new T.Color();
- function update(t,poses,keyed){
-   const talk=frameLook?.talk,site=stageProfile().sides,on=!!(opts.led&&site&&!talk);
+ function portraitReserve(a,l){
+   if(!a||!l?.active||!opts.lyrics||opts.lyricLayout==='single'||l.fc!=='auto'||l.wc!=='auto'||
+      l.hasKey||l.spatial||l.editedLine||l.shot?.cueEdit?.locked||l.wall==='text'||l.type==='sub'||
+      l.emptyStage||!plainCaption(4)||!artLevel(4,bus.level))return 0;
+   const side=a.inkSide||a.side;
+   if(!side)return 0;
+   return -side*smooth(5.8,3.6,a.h)*smooth(0,.7,l.alpha??0)*artLevel(4,bus.level)
+ }
+ function update(t,poses,keyed,pose){
+   const talk=frameLook?.talk,site=stageProfile().sides,on=!!((opts.led||frameLook?.wings)&&site&&!talk);
    if(!on&&(rig?.parent!==scenery||!rig.group.visible)){if(rig)rig.wanted=false;return}
    build();
    const now=performance.now()/1000,live=!audio.paused&&!talk;
@@ -215,15 +369,20 @@ const SideScreens=(()=>{
    rig.open.value=mix(rig.from,on?1:0,k);
    if(!on&&u>=1){rig.group.visible=false;return}
    hang(cabinetOn()?site.wide||site.narrow:site.narrow);
-   rig.group.visible=true;clearLens();
+   rig.group.visible=true;clearLens(pose);
    const cue=track.world.scene==='studio'?null:LiveLighting.score(t,camera(t),frameLook);
-   paintFeed(t,portraitPose(poses[opts.ledSrc],t),keyed,cue);
+   const paired=!!(on&&frameLook?.wings&&frameLook.active&&!stageLyricsHidden());
+   if(paired)paintWings(frameLook,cue);
+   else paintFeed(t,portraitPose(poses[opts.ledSrc],t),keyed,cue);
+   rig.face.uniforms.paired.value=paired;
+   rig.face.uniforms.reserve.value=paired||keyed?0:portraitReserve(pose,frameLook);
+   rig.face.uniforms.map.value=paired?rig.wings.map:rig.map;
    const light=scenery.userData.screenLight?.value??1,energy=cue?.energy??.4,ld=cue?.ld;
    if(ld)tintA.setRGB(...ld.left.map((n,i)=>clamp(.5*(n+ld.right[i]))));else tintA.copy(rig.base);
    rig.seam.value.copy(rig.base).lerp(tintA,rig.ornate?.22:.55).multiplyScalar(.62+.38*energy);
    rig.gain.value=.70+.30*clamp(light);
    rig.power.value=(.10+.13*energy)*rig.open.value
  }
- return {update,get group(){return rig?.parent===scenery?rig.group:null},get rig(){return rig}}
+ return {direct,update,get group(){return rig?.parent===scenery?rig.group:null},get rig(){return rig}}
 })();
-function updateScreens(t,poses,keyed){SideScreens.update(t,poses,keyed)}
+function updateScreens(t,poses,keyed,pose){SideScreens.update(t,poses,keyed,pose)}

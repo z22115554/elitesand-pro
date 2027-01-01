@@ -209,8 +209,8 @@
       if (!['play', 'pause'].includes(action) || !window.AppShared?.requestPlayback)
         return reply(false, '主控台尚未就緒。');
       if (action === 'play' && window.PlayerMode?.isActive?.()) return reply(false, '請先回到直播模式。');
-      // The desk can still display the previous song while the panel loads the next beatmap.
-      if (action === 'play' && publishedKey !== null && publishedKey !== id(current()))
+      // A failed beatmap leaves the switcher in standby. Only panel playback is safe then.
+      if (action === 'play' && (state.phase === 'error' || (publishedKey !== null && publishedKey !== id(current()))))
         return reply(false, '導播台還沒同步目前的歌曲。請等曲名更新，或從主控台播放。');
       const play = action === 'play';
       if (AppShared.isPlaying() !== play) AppShared.requestPlayback(play, { localPlay: true });
@@ -257,16 +257,19 @@
   const socketClient = typeof SocketClient !== 'undefined' ? SocketClient : window.SocketClient;
   socketClient?.on('emergency:hide', () => setLyricsHidden(true));
   socketClient?.on('emergency:show', () => setLyricsHidden(false));
+  function syncConversion(settings) {
+    // Until the first beatmap arrives, load() will read the latest panel setting itself.
+    if (running && lastS2T !== null && typeof settings?.convertTraditional === 'boolean' &&
+        lastS2T !== settings.convertTraditional && current()) schedule();
+  }
   socketClient?.on('state:sync', next => {
     if (typeof next?.emergencyHide === 'boolean') setLyricsHidden(next.emergencyHide);
+    syncConversion(next?.lyricSettings);
   });
   socketClient?.on('lyrics:updated', msg => {
     if (running && msg?.trackId === current()?.id) schedule();
   });
-  socketClient?.on('lyric-settings:update', settings => {
-    if (!running || typeof settings?.convertTraditional !== 'boolean') return;
-    if (lastS2T !== settings.convertTraditional && current()) schedule();
-  });
+  socketClient?.on('lyric-settings:update', syncConversion);
   if (document.readyState === 'complete') invoke('state');
   else window.addEventListener('load', () => invoke('state'), { once: true });
 })();

@@ -64,8 +64,9 @@
  flex-wrap:wrap;padding-top:var(--tl-gap);gap:7px 15px;border-top:1px solid var(--edge)
 }
 #timelineDesk .tlBar>span{gap:4px}
-#timelineDesk .tlBar .tlZoom{margin-left:auto}
-#tlZoom{max-width:145px}
+#timelineDesk .tlBar .tlZoom{margin-left:auto;max-width:100%;padding-right:3px}
+#timelineDesk #tlFit{flex:none;min-width:max-content;padding-inline:10px}
+#tlZoom{max-width:145px;flex-shrink:1}
 #timelineDesk .tlTransport :is(#tlPrev,#tlNext),#timelineDesk .tlBar :is(#tlUndo,#tlRedo,#tlZoomIn,#tlZoomOut){
  width:33px;min-width:33px;padding:0
 }

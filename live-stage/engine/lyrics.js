@@ -100,6 +100,10 @@ async function mountPV(){
  ctxt={getLyrics:()=>track.lines,getTrackMeta:()=>track.meta,getCurrentTimeMs:()=>cur};
  pv.mount($('buffer'),ctxt);
  pvCanvas=document.querySelector('#jizura-root canvas');
+ if(window.StageHost?.active&&window.StageGpu){
+   prepareLiveType();
+   prepareLyricCopies(pvCanvas)
+ }
  await document.fonts.ready;await new Promise(resolve=>setTimeout(resolve,45));
  pv.onSeek(50,ctxt);engineTimes=pv.debugCuts();
  if(!engineTimes?.length)throw Error('無法安排歌詞時間軸');

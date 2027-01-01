@@ -18,7 +18,8 @@
 #eyePoints button[data-set=true]::before{display:inline-block;content:"";width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 6px 2px 0}
 #eyePanel button[aria-pressed=true]{border-color:var(--a);color:var(--a);background:transparent}
 #eyePanel .eyeApi{border-top:1px solid var(--line);padding-top:14px}
-#eyePort{width:78px;min-width:0}
+#eyePort{width:78px;min-width:0;margin-inline-start:auto}
+#eyePreview:has(+ #eyeEmpty:not([hidden])){cursor:default}
 #eyePanel p,#eyeStep{font-size:12px;line-height:1.6;color:var(--dim);margin:7px 0 0;overflow-wrap:anywhere}
 #eyeStep{margin:0 auto 0 0}
 #eyePanel #eyeFlip{width:fit-content;margin:10px 0 5px;cursor:pointer}

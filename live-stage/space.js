@@ -426,7 +426,8 @@ function spatialCanRender(type,a,look){
 const spatialShotCache=new WeakMap();
 function spatialCanRenderForShot(type,a,look,planning=false){
  const s=look?.shot;
- if(!s||!planning&&bus.mode!=='auto')return spatialCanRender(type,a,look);
+ const replay=typeof session!=='undefined'&&session.play?.auto;
+ if(!s||!planning&&bus.mode!=='auto'&&!replay)return spatialCanRender(type,a,look);
  let map=spatialShotCache.get(s);
  if(!map){map=new Map();spatialShotCache.set(s,map)}
  const key=track.world.scene+'|'+type+'|'+(look.wall||'')+'|'+LiveLyrics.state.pvSize+'|'+LiveLyrics.state.pvHeight;
@@ -466,8 +467,33 @@ function resolvedAtmosphere(shot){
  if(['intro','bridge','outro'].includes(section))return 'mist';
  return 'dust'
 }
+function setupProjection(prepare){
+ const root=new T.Group();
+ root.visible=!prepare;scenery.add(root);
+ lettering.show=root;lettering.project=stageProjection(root,prepare)
+}
+function prepareStageEffects(){
+ if(world.scene==='studio'||quickTweaks.lessFx)return false;
+ LiveVJ.prepareSilk();
+ if(!opts.fx||opts.style==='minimal'||opts.atmosphere!=='auto'||!scenery.userData.lampGains?.length)return false;
+ if(!lettering.show)setupProjection(true);
+ return true
+}
 function stageShow(t,poses,pgm,keyed){
  const look=frameLook,shot=session.play?.shot||look.shot;
+ // A direct song open skips chat. Finish only ready programs, at most two
+ // per live frame, instead of querying dozens of uniforms on a lighting cue.
+ const pending=lettering.pending;
+ if(pending){
+   let budget=look.talk?Infinity:2;
+   for(const p of pending){
+     if(p.program&&!p.isReady())continue;
+     if(p.program)p.getUniforms();
+     pending.delete(p);
+     if(--budget<=0)break
+   }
+   if(!pending.size)lettering.pending=null
+ }
  if(look.talk){
    if(lettering.show)lettering.show.visible=false;
    airFX.airGain.value=0;
@@ -476,17 +502,14 @@ function stageShow(t,poses,pgm,keyed){
  look.atmosphere=resolvedAtmosphere(shot);
  const original=shot.cueEdit?.locked?shot.cueEdit.lockedOriginal:shot.cueEdit;
  look.manualAir=(original?.atmosphere||opts.atmosphere||'auto')!=='auto';
- if(!lettering.show){
-   const root=new T.Group();
-   scenery.add(root);lettering.show=root;
-   lettering.project=stageProjection(root);
- }
+ if(!lettering.show)setupProjection(false);
  lettering.show.visible=true
 }
 
-function stageProjection(root){
- const ink=new T.Group(),layers=new Map(),atmosphere=stageWeather(root);
+function stageProjection(root,prepare=false){
+ const ink=new T.Group(),layers=new Map();
  root.add(ink);
+ const atmosphere=stageWeather(root,prepare);
  const serif='"Noto Serif CJK TC","Yu Mincho",serif';
  const sans='"Noto Sans CJK TC","Microsoft JhengHei",sans-serif';
  function surface(w,h,stream=false){
@@ -729,12 +752,16 @@ const downstagePorts={
  pocket:   [[1.78,-.058,.22]], // vinyl surface, below the raised centre label
  noel:     [[1.52,0,.22],[3.10,0,.96]]
 };
-function stageBurstSeconds(kind){
+function stageBurstSeconds(kind,show){
  if(kind==='spark')return clamp(8*Math.max(.26,track.beat||.5),2.6,3.8);
  if(kind==='cryo')return 1.24;
- return kind==='confetti'?8:0
+ if(kind==='fire')return 2.4;
+ if(kind!=='confetti')return 0;
+ const requested=Number(show?.dropSeconds);
+ return Number.isFinite(requested)&&requested>=4&&requested<=12?requested:8
 }
-const stageBursts=['spark','cryo','confetti'];
+const stageBursts=['spark','cryo','confetti','fire'];
+const launched=(kind,v)=>kind==='fire'?['fan','chase','double'].includes(v):v==='on';
 // A recorded pass may contain hundreds of fader samples for a single shot.
 // Resolve those once, using the recorded Cue sheet rather than today's plan.
 const recordedBurstShots=new WeakMap();
@@ -755,18 +782,19 @@ function burstShots(take){
 // One-shots keep their original age across cuts. A subsequent off or a new
 // trigger supersedes the previous launch. No simulation state survives seeking.
 function carryBursts(shot,t,manual){
- if(!manual||!shot||t-shot.start>=stageBurstSeconds('confetti'))return manual;
+ if(!manual||!shot||t-shot.start>=12)return manual;
  const replay=session.play;
  const rows=burstShots(replay?.take),delta=replay?.delta||0;
  let carry;
  for(const kind of stageBursts){
    if(manual[kind]!=null||shot.cueEdit?.show?.[kind]!=null)continue;
-   const span=stageBurstSeconds(kind);
-   if(t-shot.start>=span)continue;
+   if(t-shot.start>=(kind==='confetti'?12:stageBurstSeconds(kind)))continue;
    const prev=rows.findLast(s=>s.start+delta<shot.start&&s.cueEdit?.show?.[kind]!=null);
-   if(prev?.cueEdit.show[kind]!=='on'||t>=prev.start+delta+span)continue;
+   const value=prev?.cueEdit.show[kind],span=stageBurstSeconds(kind,prev?.cueEdit.show);
+   if(!launched(kind,value)||t>=prev.start+delta+span)continue;
    carry??={...manual};
-   carry[kind]='on';carry[kind+'Start']=prev.start+delta
+   carry[kind]=value;carry[kind+'Start']=prev.start+delta;
+   if(kind==='confetti')carry.dropSeconds=span
  }
  return carry||manual
 }
@@ -781,12 +809,15 @@ function effectScore(plan,bank){
  const strong=['rock','fast'].includes(plan.style)||track.audio.visualPace==='fast';
  const zero=track.zero||0,down=t=>zero+Math.round((t-zero)/beat)*beat;
  const colourLocks=plan.events.filter(e=>['iceLattice','emeraldBlades'].includes(e.effect));
- function add(kind,start,stop){
+ function add(kind,start,stop,ignite=false){
    const rain=kind==='confetti';
    if(!rain&&!bank)return;
    // A pair of ports shares the same mounting. Alternate products on
    // musical boundaries instead of overlapping two plumes in one bore.
-   let end=Math.min(stop,start+(rain?12:stageBurstSeconds(kind)));
+   const tail=ignite==='double'?clamp(beat*2,.68,1.16):ignite==='chase'?.72:0;
+   const burst=1.2+tail;
+   const igniteHere=ignite&&start+burst<=stop&&!colourLocks.some(lock=>lock.start<start+burst&&lock.end>start);
+   let end=Math.min(stop,start+(rain?12:Math.max(stageBurstSeconds(kind),igniteHere?burst:0)));
    // Metal sparks stay warm. Paper and vapour take the real wash below.
    if(kind==='spark')for(const e of colourLocks){
      if(e.start>=end||e.end<=start)continue;
@@ -796,7 +827,9 @@ function effectScore(plan,bank){
    if(end-start<(rain?4:kind==='spark'?2:1))return;
    if(events.some(e=>e.kind===kind&&Math.abs(e.start-start)<5||
      !rain&&e.kind!=='confetti'&&e.start<end+.15&&e.end+.15>start))return;
-   events.push({kind,start,end});
+   const e={kind,start,end};
+   if(igniteHere){e.ignite=true;e.pattern=ignite}
+   events.push(e);
    return true
  }
  for(const p of parts){
@@ -809,7 +842,10 @@ function effectScore(plan,bank){
    let jet=!slow&&(!chorus||hot&&(last||p.index%2===1));
    // A rounded downbeat can land on the last fraction of the previous
    // laser phrase. Use a short coloured jet if warm sparks would clash.
-   if(!add(jet?'cryo':'spark',start,p.end)&&!jet&&hot)jet=!!add('cryo',start,p.end);
+   const ignite=chorus&&hot&&['concert','rock','fast'].includes(plan.style)&&bank?.length>1&&
+     LiveStageDefaults.lighting.automaticLaserVenues.includes(track.world.scene);
+   const fire=ignite&&(last?'double':(track.world.seed^choruses.indexOf(p))&1?'chase':'fan');
+   if(!add(jet?'cryo':'spark',start,p.end,fire)&&!jet&&hot)jet=!!add('cryo',start,p.end,fire);
    // Echo the first attack on the next phrase, or sooner on a short hook.
    // A musical freeze takes priority over the secondary jet.
    if(hot&&bank){
@@ -832,7 +868,7 @@ function effectScore(plan,bank){
 
 // Create each atmospheric rig once, on first use. Stage disposal takes the meshes,
 // materials and textures with the venue. None of the simulations uses frame deltas.
-function stageWeather(root){
+function stageWeather(root,prepare){
  const tint=new T.Color(),gain={value:0},time={value:0},tone={value:tint};
  const stageGel={value:new T.Color()};
  const looks=Object.create(null);
@@ -975,7 +1011,7 @@ function stageWeather(root){
      if(green)airTint.value.setRGB(.17,.52,.54);
      head.value.set(0,1.61,0).project(lens);
      head.value.z=a.emptyStage?0:.63/a.h;
-     jet?.(s,t)
+     jet?.(s,t,automatic&&manual?.fire!=='off'&&!manual?.spark&&!manual?.cryo&&!quickTweaks.steady&&!quickTweaks.moreSinger&&!ice&&!green)
    }
  }
  function launchers(group,bank,field){
@@ -1014,6 +1050,46 @@ function stageWeather(root){
        gl_FragColor=vec4(hue,.92*exp(-d*13.)+.24*exp(-d*4.6));
      }`,{spill,cold},5,ports);
    pool.material.blending=T.AdditiveBlending;
+   // Combustion at the existing ports. The inner pair strikes first, then
+   // the two wings open out. Advection and the closing valve use song time.
+   const ignition={value:0},pattern={value:0},second={value:0};
+   const flame=cards(group,ports.length,4321,`
+     uniform float ignition,pattern,second;
+     varying vec3 wind;
+     void main(){
+       float wing=step(2.,abs(port.x));
+       float delay=.13*wing;
+       if(pattern==1.)delay=port.x<0.?.24*(1.-wing):.24*(2.+wing);
+       if(pattern==2.&&ignition>=second)delay=second+.12*(1.-wing);
+       float age=max(0.,ignition-delay);
+       float top=(2.9+wing*1.08+.17*birth.w)*(1.-exp(-13.*age));
+       float bottom=min(top,max(0.,age-.42-wing*.08)*6.5);
+       float h=mix(bottom,top,position.y+.5);
+       vec3 right=vec3(viewMatrix[0].x,0.,viewMatrix[2].x);
+       vec3 p=port+vec3(sign(port.x)*h*(.065+.12*wing),h+.093,0.)+right*position.x*1.82;
+       st=vec2(position.x*2.,h/max(.001,top));
+       wind=vec3(37.*birth.z,age*12.-h*2.2,h-bottom);
+       fade=smoothstep(0.,.065,age)*(1.-smoothstep(.45,1.01,age));
+       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+     }`,`
+     uniform float time;
+     varying vec3 wind;
+     ${vapour}
+     void main(){
+       float y=st.y;
+       vec2 uv=vec2(st.x*2.6,0.)+wind.xy;
+       float n=density(uv);
+       float x=st.x+.44*y*(f(uv*.58)-.5);
+       float width=.055+.36*smoothstep(0.,.34,y);
+       float heat=1.-abs(x)/width-y*y*1.28+(n-.5)*(1.+2.*y);
+       float a=smoothstep(-.42,.12,heat)*(1.-smoothstep(.76,1.,y));
+       vec3 c=mix(vec3(1.24,.095,.008),vec3(1.65,.58,.043),smoothstep(-.3,.45,heat));
+       c=mix(c,vec3(1.85,1.47,.74),smoothstep(.31,.86,heat));
+       float glow=exp(-x*x*5.5)*(.48+.5*n)*(1.-y);
+       float base=smoothstep(.0,.024+.67*smoothstep(.0,.27,y),wind.z*(.61+n));
+       gl_FragColor=vec4(c*a+vec3(.94,.23,.026)*glow,fade*base*(1.-smoothstep(.78,1.,abs(st.x))));
+     }`,{ignition,pattern,second,field},8,ports);
+   flame.material.blending=T.AdditiveBlending;
    const sparks=cards(group,ports.length*(lite?400:864),77053,`
      uniform float age,windowS,spill;varying float heat;
      void main(){
@@ -1099,13 +1175,23 @@ function stageWeather(root){
        vec3 steam=mix(mix(stageGel,vec3(dot(stageGel,vec3(.3,.5,.2))),.25)*.38,mix(stageGel,vec3(1.),.52)*1.12,lit);
        gl_FragColor=vec4(steam,fade*edge);
      }`,{blast,field},8,ports);
-   return (s,t)=>{
-     const fire=s.spark,jet=s.cryo;
-     sparks.visible=!!fire;stream.visible=cryo.visible=!!jet;pool.visible=!!(fire||jet);
+   return (s,t,allowIgnition)=>{
+     const fire=s.spark,jet=s.cryo,hit=fire||jet;
+     // A manual gesture owns the ports for its duration, across camera
+     // cuts and seeks. Double hits count beats, the chase travels left to right.
+     const pulse=s.fire,ignite=pulse||allowIgnition&&hit?.ignite;
+     const mode=(pulse||hit)?.pattern;
+     pattern.value=mode==='chase'?1:mode==='double'?2:0;
+     second.value=clamp((track.beat||.5)*2,.68,1.16);
+     ignition.value=ignite?t-(pulse||hit).start:0;
+     const tail=pattern.value===2?second.value:pattern.value===1?.72:0;
+     flame.visible=!!ignite&&ignition.value<1.2+tail;
+     sparks.visible=!!fire;stream.visible=cryo.visible=!!jet&&!ignite;pool.visible=!!(fire||jet||pulse);
      age.value=fire?t-fire.start:0;length.value=fire?fire.end-fire.start-.96:0;
      blast.value=jet?t-jet.start:0;
      spill.value=fire?smooth(0,.06,age.value)*smooth(0,1.61,fire.end-t):0;
-     cold.value=jet?smooth(0,.04,blast.value)*smooth(0,.76,jet.end-t):0
+     if(ignite)spill.value+=1.6*smooth(0,.055,ignition.value)*smooth(1.12+tail,.39+tail,ignition.value);
+     cold.value=jet&&!ignite?smooth(0,.04,blast.value)*smooth(0,.76,jet.end-t):0
    }
  }
  function confetti(group){
@@ -1150,6 +1236,16 @@ function stageWeather(root){
  }
  let effects;
  const rigs={mist,confetti};
+ function rig(build){
+   const group=new T.Group();group.visible=false;root.add(group);
+   return {group,pose:build(group)}
+ }
+ // Build the same rigs used on air, without firing a cue or advancing a
+ // particle. Operator-only effects still allocate on their first use.
+ if(prepare){
+   effects=rig(group=>buildEffects(group,downstagePorts[world.scene]));
+   looks.mist=rig(mist)
+ }
  return (a,t,l)=>{
    if(!l)return;
    const cue=singerLighting.cue,ld=cue?.ld,dots=ld?.effect==='magentaOutro';
@@ -1165,14 +1261,11 @@ function stageWeather(root){
    // An operator launch has an absolute song time. Seeking, multiview and a
    // second camera pass must not retrigger it, even when it crosses a cut.
    const active=automatic||manual?.fog==='on'||manual?.dust==='on'||manual?.confetti==='on'||
-     !!bank&&(manual?.spark==='on'||manual?.cryo==='on');
-   if(effects)effects.group.visible=active;
+     !!bank&&(manual?.spark==='on'||manual?.cryo==='on'||launched('fire',manual?.fire));
+   if(active&&!effects)effects=rig(group=>buildEffects(group,bank));
+   if(effects)effects.group.visible=!!active;
    let rain;
    if(active){
-     if(!effects){
-       const group=new T.Group();root.add(group);
-       effects={group,pose:buildEffects(group,bank)}
-     }
      if(effects.plan!==ld.plan){
        effects.plan=ld.plan;
        effects.events=effectScore(ld.plan,bank)
@@ -1182,9 +1275,13 @@ function stageWeather(root){
        if(t>=event.start&&t<event.end&&manual?.[event.kind]!=='off')sfx[event.kind]=event
      }
      if(manual)for(const kind of stageBursts){
-       if(manual[kind]!=='on'||(!bank&&kind!=='confetti'))continue;
-       const start=manual[kind+'Start']??s.start,end=start+stageBurstSeconds(kind);
-       if(t>=start&&t<end)sfx[kind]={kind,start,end,manual:true}
+       if(!launched(kind,manual[kind])||(!bank&&kind!=='confetti'))continue;
+       if(kind==='fire'&&bank.length<2)continue;
+       const start=manual[kind+'Start']??s.start,end=start+stageBurstSeconds(kind,manual);
+       if(t>=start&&t<end){
+         sfx[kind]={kind,start,end,manual:true};
+         if(kind==='fire')sfx.fire.pattern=manual.fire
+       }
      }
      rain=sfx.confetti;
      effects.pose(a,t,cue,sfx,automatic,manual)
@@ -1206,10 +1303,7 @@ function stageWeather(root){
    airFX.airGain.value=air==='off'?0:(air==='dust'?(l.manualAir?1.38:.94):.36)*rise;
    for(const id of Object.keys(rigs)){
      const visible=id===air||id==='confetti'&&!!rain;
-     if(visible&&!looks[id]){
-       const group=new T.Group();root.add(group);
-       looks[id]={group,pose:rigs[id](group)}
-     }
+     if(visible&&!looks[id])looks[id]=rig(rigs[id]);
      if(looks[id])looks[id].group.visible=visible
    }
    if(!Object.hasOwn(rigs,air)&&!rain)return;

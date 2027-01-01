@@ -29,7 +29,7 @@ window.StageWallMedia=(()=>{
    }
  }
 })();
-let backdrop=null,frameLook=null,ledOverlay=null,imagRawCanvas=null,imagRawVersion=-1;
+let backdrop=null,frameLook=null,ledOverlay=null;
 function buildLedOverlay(){
  if(ledOverlay)return ledOverlay;
  const w=1200,h=500,g=paper(w,h);
@@ -113,23 +113,29 @@ function drawExternalMedia(c,src,fit,cue){
  c.restore()
 }
 // Direct performer texture access: zero extra 3D render pass, zero mirror recursion.
+function releaseImagRaw(){
+ const canvas=backdrop.imagRaw.ctx.canvas;
+ canvas.width=canvas.height=0;
+ backdrop.imagRaw=null
+}
 function getPerformerDrawable(){
  const tex=typeof player!=='undefined'&&player?.material?.map;
- if(!tex?.image)return null;
- const img=tex.image;
- if(img.data&&(img.data instanceof Uint8Array||img.data instanceof Uint8ClampedArray)&&img.width>0&&img.height>0){
-   if(!imagRawCanvas)imagRawCanvas=paper(img.width,img.height);
-   if(imagRawCanvas.canvas.width!==img.width||imagRawCanvas.canvas.height!==img.height){
-     imagRawCanvas.canvas.width=img.width;imagRawCanvas.canvas.height=img.height;imagRawVersion=-1
+ const img=tex?.image;
+ if(img?.data&&(img.data instanceof Uint8Array||img.data instanceof Uint8ClampedArray)&&img.width>0&&img.height>0){
+   const raw=backdrop.imagRaw??={ctx:paper(img.width,img.height),version:-1};
+   const {canvas}=raw.ctx;
+   if(canvas.width!==img.width||canvas.height!==img.height){
+     canvas.width=img.width;canvas.height=img.height;raw.version=-1
    }
-   if(imagRawVersion!==tex.version){
-     imagRawVersion=tex.version;
+   if(raw.version!==tex.version||raw.id!==tex.id){
      const bytes=img.data instanceof Uint8ClampedArray?img.data:new Uint8ClampedArray(img.data.buffer,img.data.byteOffset,img.data.byteLength);
-     try{imagRawCanvas.putImageData(new ImageData(bytes,img.width,img.height),0,0)}catch{return null}
+     try{raw.ctx.putImageData(new ImageData(bytes,img.width,img.height),0,0)}catch{return null}
+     raw.version=tex.version;raw.id=tex.id
    }
-   return {source:imagRawCanvas.canvas,width:img.width,height:img.height}
+   return {source:canvas,width:img.width,height:img.height}
  }
- if(!isMediaReady(img))return null;
+ if(backdrop.imagRaw)releaseImagRaw();
+ if(!img||!isMediaReady(img))return null;
  const [w,h]=mediaDimensions(img);
  return w>0&&h>0?{source:img,width:w,height:h}:null
 }
@@ -198,6 +204,7 @@ function drawImagFeed(c,cue,feed){
 }
 function buildWall(){
  if(backdrop?.parent===scenery)return backdrop;
+ if(backdrop?.imagRaw)releaseImagRaw();
  const panel=paper(1200,500),map=texture(panel.canvas);
  reusable.push(map);
  const screen=CentreScreens.build(map),{group}=screen;
@@ -208,7 +215,8 @@ function buildWall(){
  const light=scenery.userData.screenLight;
  group.traverse(o=>{if(o.isMesh)o.onBeforeRender=()=>{
    const wc=frameLook?.wc,house=light?light.value:1;
-   screen.gain.value=wc==='auto'?house:wc==='media'||wc==='imag'?window.StageWallMedia.brightness:1;
+   const hideFeed=scenery.userData.cameraEmpty&&['live','feed','imag'].includes(frameLook?.wall);
+   screen.gain.value=hideFeed?0:wc==='auto'?house:wc==='media'||wc==='imag'?window.StageWallMedia.brightness:1;
    screen.trim.value=wc==='auto'?house:1;
    for(const k of ['strip','frame','shell'])screen[k].color.copy(screen.base[k]).multiplyScalar(screen.trim.value)
  }});
@@ -267,6 +275,11 @@ window.LiveVJ=(()=>{
      else mode=choose(pair,turn+slot/2)
    }else if(cutaway)mode=choose(['monolithText','tunnel','shutterGrid'],count(section)-1);
    else mode=choose(['starfieldWarp','silk'],Math.max(1,count('verse')));
+   // A scrolling song title behind another moving line reads as a
+   // second lyric. Retain the pulse and palette without spelling it out.
+   if(mode==='monolithText'&&request==='auto'&&frameLook?.active&&
+      (frameLook.wall==='text'||frameLook.wings||frameLook.type!=='sub'&&opts.lyrics&&opts.lyricLayout!=='single'))
+     mode='shutterGrid';
    const pro=shot&&window.ProShow?.read(session.play?.shot||shot,t);
    const speed=clamp(pro?.vjSpeed??1,.25,2),gain=clamp(pro?.vjEnergy??1,0,2);
    const basePower=clamp((chorus?.78:pre?.22+.53*u:bridge?.13:intro?.22:cutaway?.55:tail?.25*(1-u):.26)
@@ -431,6 +444,99 @@ window.LiveVJ=(()=>{
    }
    c.globalAlpha=1;bloom(c,0,0,148,b,.27+.32*k)
  }
+ // The three waves share their phase across all 44 ribbons. Expand the
+ // angle sums once per column so the inner loop only combines samples.
+ const silkWave=new Float64Array(131*5);
+ // Bound the cost of long strokes on the measured ANGLE paths.
+ // Keep the direct path for unknown renderers and non-D3D11 contexts.
+ const silkBasis=new WeakMap(),directSilk={};
+ function silkPath(ctx){
+   if(!ctx)return directSilk;
+   if(silkBasis.has(ctx))return silkBasis.get(ctx);
+   let path=directSilk;
+   try{
+     const ext=ctx.getExtension('WEBGL_debug_renderer_info');
+     const gpu=ext&&ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+     if(/\b(?:Direct3D11|D3D11)\b/i.test(gpu)){
+       if(/\bIntel\b.*\bU?HD Graphics\b/i.test(gpu))path={diagonal:true};
+       else if(/\bNVIDIA\b.*\bRTX\b/i.test(gpu)){
+         const ink=paper(width,height),image=ink?.createImageData(width,height);
+         if(image)path={layer:{ink,image,pixels:new Uint32Array(image.data.buffer),y:new Float64Array(131)}}
+       }
+     }
+   }catch{}
+   silkBasis.set(ctx,path);
+   return path
+ }
+ const silkWidth=i=>i%11===0?1.9:1.05;
+ // Area of a unit pixel above a straight edge. Integrate the clamped
+ // height across one column, including both triangular end cases. Flat
+ // edges always return before division by the vertical span.
+ function silkArea(mid,span){
+   const lo=mid-span*.5,hi=mid+span*.5;
+   if(lo>=1)return 1;
+   if(hi<=0)return 0;
+   if(lo>=0&&hi<=1)return mid;
+   if(lo<0)return hi<=1?hi*hi/(2*span):(hi-.5)/span;
+   const rest=1-lo;
+   return 1-rest*rest/(2*span)
+ }
+ // Every segment spans exactly eight columns. Accumulate coverage into
+ // one reusable additive layer instead of caching hundreds of changing
+ // path masks in the driver. Uint8ClampedArray saturates overlapping RGB.
+ function silkStroke({image,y},radius,r,g,b){
+   const data=image.data;
+   for(let x=0,j=1;x<width;x+=8,j++){
+     const slope=(y[j+1]-y[j])*.125,span=Math.abs(slope);
+     const half=radius*Math.sqrt(1+slope*slope);
+     let center=y[j]+height*.5+slope*.5;
+     for(let col=x;col<x+8;col++,center+=slope){
+       const top=center-half,bottom=center+half;
+       const first=Math.max(0,Math.floor(top-span*.5)),end=Math.min(height,Math.ceil(bottom+span*.5));
+       for(let row=first;row<end;row++){
+         const k=(row*width+col)*4;
+         const a=silkArea(bottom-row,span)-silkArea(top-row,span);
+         data[k]+=a*r;data[k+1]+=a*g;data[k+2]+=a*b
+       }
+     }
+   }
+ }
+ function silk(c,a,b,f,p){
+   for(let x=-520,j=0;x<=520;x+=8){
+     const r=.006*x-f*.81,s=.0094*x+f*.42;
+     silkWave[j++]=104*sin(r);silkWave[j++]=104*cos(r);
+     silkWave[j++]=(45+p*45)*cos(s);silkWave[j++]=(45+p*45)*sin(s);
+     silkWave[j++]=154*cos(.008*x+f*.76)
+   }
+   // Undo the optional transform at each point and compensate its scale.
+   // The caller saves/restores the context around every effect.
+   const {diagonal,layer:cached}=silkPath(typeof gl==='undefined'?null:gl);
+   const layer=cached?.ink.isContextLost?.()?null:cached;
+   if(layer)layer.pixels.fill(0xff000000); // opaque black on D3D11
+   if(diagonal)c.transform(1,1,-1,1,0,0);
+   for(let i=0;i<44;i++){
+     const u=i/43,r=cos(1.5*u),s=sin(1.5*u),v=cos(2*u),w=sin(2*u);
+     const color=blend(a,b,u),alpha=i%11===0?.75:.29;
+     if(!layer){
+       c.beginPath();c.lineWidth=silkWidth(i)*(diagonal?Math.SQRT1_2:1);
+       c.strokeStyle=css(color,alpha)
+     }
+     for(let x=-520,j=0,k=0;x<=520;x+=8,j+=5){
+       const y=silkWave[j]*r+silkWave[j+1]*s+silkWave[j+2]*v+silkWave[j+3]*w+silkWave[j+4]*(u-.5);
+       if(layer)layer.y[k++]=y;
+       else if(diagonal)c.lineTo((x+y)*.5,(y-x)*.5);
+       else c.lineTo(x,y)
+     }
+     if(layer){
+       const rgb=color.map(channel=>Math.round(clamp(channel)*255)*alpha);
+       silkStroke(layer,silkWidth(i)*.5,rgb[0],rgb[1],rgb[2])
+     }else c.stroke()
+   }
+   if(layer){
+     layer.ink.putImageData(layer.image,0,0);
+     c.drawImage(layer.ink.canvas,-width*.5,-height*.5)
+   }
+ }
  function classic(c,s,t){
    const {mode,primary:a,secondary:b,clock:f,power:p,accent:k}=s;
    if(mode==='tunnel'){
@@ -453,25 +559,32 @@ window.LiveVJ=(()=>{
        c.fillStyle=css(color,.83);c.fillRect(j*10.24,61-h,7,2);
        c.fillStyle=css(color,.11);c.fillRect(j*10.24,77,7,h*.47)
      }
-   }else{
-     for(let i=0;i<44;i++){
-       const u=i/43;c.beginPath();c.lineWidth=i%11===0?1.9:1.05;
-       c.strokeStyle=css(blend(a,b,u),i%11===0?.75:.29);
-       for(let x=-520;x<=520;x+=8)c.lineTo(x,104*sin(.006*x-f*.81+1.5*u)+
-         (45+p*45)*cos(.0094*x+f*.42-2*u)+(u-.5)*154*cos(.008*x+f*.76));
-       c.stroke()
-     }
-   }
+   }else silk(c,a,b,f,p)
  }
  const draw={eclipseVortex:vortex,shutterGrid:shutters,monolithText:monolith,
    radialSunburst:rays,kaleidoPrism:prism,starfieldWarp:stars};
- function feed(t,cue,request){
-   const s=sample(t,cue,request);
-   if(!s.active)return null;
+ function ensureFeed(){
    if(owner!==scenery){
      owner=scenery;canvas=paper(width,height);map=texture(canvas.canvas);
      map.generateMipmaps=false;map.minFilter=T.LinearFilter;map.anisotropy=1;reusable.push(map);stamp=null
    }
+ }
+ // Prime the first canvas upload during loading, once per measured context.
+ // Do not sample a cue, advance the clock or mark a live frame as cached.
+ function prepareSilk(){
+   if(owner===scenery||!(opts.wall==='silk'||opts.wall==='auto'&&opts.fx&&integrated()))return;
+   const path=silkPath(gl);
+   if(!path.layer||path.primed||path.layer.ink.isContextLost?.())return;
+   ensureFeed();
+   canvas.save();canvas.translate(width*.5,height*.5);canvas.globalCompositeOperation='lighter';
+   silk(canvas,inkA,inkB,0,0);
+   canvas.restore();renderer.initTexture(map);
+   path.primed=true
+ }
+ function feed(t,cue,request){
+   const s=sample(t,cue,request);
+   if(!s.active)return null;
+   ensureFeed();
    // At exactly zero gain the final opaque black fill covers this feed.
    // Retain the first draw on a mode/palette change (including the filament cache).
    const key=s.gain===0?'black/'+s.mode+'/'+s.palette:
@@ -499,7 +612,7 @@ window.LiveVJ=(()=>{
    map.needsUpdate=true;
    return map
  }
- return {feed,sample,current,modes,allModes,integrated}
+ return {feed,sample,current,modes,allModes,integrated,prepareSilk}
 })();
 const wallFill=paper(W,H);
 // The curved LED wall is fixed in stage coordinates. Content is anchored to physical
@@ -509,13 +622,14 @@ function updateWall(t,poses){
  // The native screens take all nine explicit VJ feeds. An automatic "silk"
  // can also be the generic cabinet chosen by the song's original layout.
  const native=LiveVJ.integrated()&&LiveVJ.allModes.includes(look.wc);
+ if(backdrop?.imagRaw&&(mode!=='imag'||track.world.scene==='studio'||native))releaseImagRaw();
  // A set piece hanging where the cabinet mounts flies out for the whole show.
  if(scenery.userData.centrepiece)scenery.userData.centrepiece.value=mode==='off'?0:1;
  if(mode==='off'||track.world.scene==='studio'||native){
    HazeWall.set(null,false);
    if(backdrop){backdrop.group.visible=false;backdrop.still=null}return
  }
- const wall=buildWall(),{group,panel:c,map,screen}=wall;group.visible=true;HazeWall.set(stageProfile().wallPos,true);
+ const wall=buildWall(),{group,panel:c,map,screen}=wall;group.visible=true;HazeWall.set(stageProfile().wallPos,true,mode==='text'&&look.active);
  const clockPose=camera(t);
  const cue=LiveLighting.score(t,clockPose,look);
  const feed=mode==='media'?null:LiveVJ.feed(t,cue);
@@ -629,22 +743,35 @@ function wash(c,a,t){
 }
 // Fixed physical screen typography centred on the 1200x500 LED panel.
 function drawWallType(c,look){
- const {line,focus,u,time}=look;
+ const {line,focus,time}=look;
+ const feature=look.route==='centre',u=look.screenU??look.u;
  const style=LiveLyrics.state;
  const ink=style.accent||(look.light==='warm'?'#ffcc94':'#b2e5ff');
  c.save();c.translate(600,235);
  c.textAlign='center';c.textBaseline='middle';
- c.globalAlpha=.82*smooth(-.12,.15,time-line.time/1000);
+ const entry=smooth(-.12,.15,time-line.time/1000);
+ c.globalAlpha=(feature?1:.82)*entry;
+ if(feature){
+   // The cabinet stays fixed. A single oblique title lands between two
+   // moving rails; keep the vertical margins inside the LED aperture.
+   c.transform(1,-.083,-.11,1,0,28*(1-entry));
+   c.fillStyle=ink+'99';
+   for(const d of [-1,1]){
+     c.fillRect(-460,d*126,920,2);
+     c.fillRect(d*(410-u*734)-32,d*126-5,64,10)
+   }
+ }
  c.font=LiveLyrics.font(800,268);
  c.lineWidth=1.9;c.strokeStyle=ink+'79';c.strokeText(focus,24-48*u,-6,797);
  const text=line.text;
- const px=clamp(878/Math.max(3,[...text].length),43,96);
- c.font=LiveLyrics.font(680,px);c.letterSpacing=style.spacing*px/100+'px';
+ const px=clamp(878/Math.max(3,[...text].length),43,feature?184:96);
+ c.font=LiveLyrics.font(feature?900:680,px);c.letterSpacing=style.spacing*px/100+'px';
  const width=Math.min(886,c.measureText(text).width);
  c.shadowBlur=15;c.shadowColor='#100e30';
  c.fillStyle=style.text||'#edecff';c.fillText(text,0,7,886);
- c.save();c.beginPath();c.rect(-width/2-3,-92,(width+6)*u,208);c.clip();
+ c.save();c.beginPath();c.rect(-width/2-3,-118,(width+6)*u,256);c.clip();
  c.fillStyle=style.progress||'#ffde9f';if(style.follow!=='off')c.fillText(text,0,7,886);c.restore();
+ if(feature){c.restore();return}
  c.shadowBlur=0;
  c.strokeStyle=ink+'7f';c.beginPath();c.moveTo(-421,102);c.lineTo(421,102);c.stroke();
  c.translate(-421+842*u,102);c.rotate(Math.PI/4);c.fillStyle='#fff4d5';c.fillRect(-7,-7,14,14);

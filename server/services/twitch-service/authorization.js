@@ -3,6 +3,18 @@
 // Methods keep their original receiver and shared dependency instances.
 const { fetchWithTimeout, log, OAUTH_TOKEN, OAUTH_DEVICE, OAUTH_VALIDATE, OAUTH_REVOKE, HELIX, REQUIRED_SCOPES, FOLLOW_SCOPE, fetchOAuth, REDEMPTION_SCOPE, HELIX_TIMEOUT_MS } = require('./shared');
 
+function isPermanentRefreshFailure(status, data) {
+  const msg = String(data?.message || data?.error || '').toLowerCase();
+  return status === 400 || status === 401 || /invalid refresh token|invalid_grant/.test(msg);
+}
+
+function makeAuthError(message, code) {
+  const err = new Error(message);
+  err.code = code;
+  err.permanentAuthFailure = true;
+  return err;
+}
+
 module.exports = {
   hasScope(scope) {
     return Array.isArray(this.auth?.scopes) && this.auth.scopes.includes(scope);
@@ -86,6 +98,19 @@ module.exports = {
     setTimeout(() => this.pollDeviceAuthorization(), pending.intervalMs);
   },
 
+  markAuthorizationRequired(reason = 'Twitch 授權已失效，請重新連接 Twitch') {
+    this.authNeedsReauth = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.nextRetryAt = 0;
+    this.reconnectAttempt = 0;
+    this.connectionState = 'authorization_required';
+    this.lastConnectionError = String(reason || '').slice(0, 240);
+    this.notifyStatusChange();
+  },
+
   async refreshToken() {
     if (this.tokenRefreshInFlight) return this.tokenRefreshInFlight;
     this.tokenRefreshInFlight = this._refreshToken();
@@ -94,7 +119,11 @@ module.exports = {
   },
 
   async _refreshToken() {
-    if (!this.auth || !this.auth.refreshToken) throw new Error('沒有可更新的 Twitch 授權，請重新連線');
+    if (!this.auth || !this.auth.refreshToken) {
+      const msg = '沒有可更新的 Twitch 授權，請重新連線';
+      this.markAuthorizationRequired(msg);
+      throw makeAuthError(msg, 'TWITCH_AUTH_INVALID');
+    }
     const body = new URLSearchParams({
       client_id: this.config.twitchClientId,
       grant_type: 'refresh_token',
@@ -103,8 +132,15 @@ module.exports = {
     const response = await fetchOAuth(OAUTH_TOKEN, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
     });
-    const data = await response.json();
-    if (!response.ok || !data.access_token) throw new Error(`Twitch 授權更新失敗：${data.message || response.status}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.access_token) {
+      const msg = `Twitch 授權更新失敗：${data.message || response.status}`;
+      if (isPermanentRefreshFailure(response.status, data)) {
+        this.markAuthorizationRequired(msg);
+        throw makeAuthError(msg, 'TWITCH_AUTH_INVALID');
+      }
+      throw new Error(msg);
+    }
     await this.saveValidatedToken(data);
   },
 
@@ -112,6 +148,8 @@ module.exports = {
     const response = await fetchOAuth(OAUTH_VALIDATE, { headers: { Authorization: `OAuth ${token.access_token}` } });
     const user = await response.json();
     if (!response.ok || !user.user_id) throw new Error('Twitch 授權驗證失敗');
+    this.authNeedsReauth = false;
+    this.lastConnectionError = '';
     this.auth = {
       accessToken: token.access_token,
       refreshToken: token.refresh_token,
@@ -127,7 +165,7 @@ module.exports = {
   },
 
   async ensureToken() {
-    if (!this.configured() || !this.auth) return false;
+    if (!this.configured() || !this.auth || this.authNeedsReauth) return false;
     // 預留 2 分鐘，避免訂閱/回覆聊天時剛好過期。
     if (!this.auth.expiresAt || this.auth.expiresAt - Date.now() < 2 * 60 * 1000) {
       if (!this.ensureRefreshInFlight) {
@@ -165,6 +203,7 @@ module.exports = {
     this.disconnectEventSub();
     this.auth = null;
     this.audienceAccount = null;
+    this.authNeedsReauth = false;
     this.notifyStatusChange();
 
     let remote = { attempted: false, revoked: false, alreadyInvalid: false };
@@ -192,8 +231,10 @@ module.exports = {
    */
   applySavedLogin({ value } = {}) {
     if (this.closed) return;
-    if (value && typeof value === 'object' && !this.auth) {
+    if (value && typeof value === 'object' && (!this.auth || this.authNeedsReauth)) {
       this.auth = value;
+      this.authNeedsReauth = false;
+      this.lastConnectionError = '';
       // 還沒 start() 的話（'idle'）start() 會自己用到它；沒設定 Client ID（'disabled'）就只是記著。
       if (this.connectionState === 'authorization_required') { this.start(); return; }
     }
@@ -214,7 +255,15 @@ module.exports = {
   },
 
   async requireRedemptionAuthorization() {
-    if (!await this.ensureToken()) throw new Error('Twitch 授權已失效，請重新連接 Twitch');
-    if (!this.hasScope(REDEMPTION_SCOPE)) throw new Error('需要重新連接 Twitch，授權忠誠點數管理權限');
+    if (!await this.ensureToken()) {
+      const msg = 'Twitch 授權已失效，請重新連接 Twitch';
+      if (this.authNeedsReauth || !this.auth || !this.configured()) {
+        throw makeAuthError(msg, 'TWITCH_AUTH_INVALID');
+      }
+      throw new Error(msg);
+    }
+    if (!this.hasScope(REDEMPTION_SCOPE)) {
+      throw makeAuthError('需要重新連接 Twitch，授權忠誠點數管理權限', 'TWITCH_SCOPE_MISSING');
+    }
   },
 };

@@ -227,3 +227,282 @@ test('選擇存在這台電腦；直播中關閉會通知引擎並停止送位�
   await r.pass(250);
   assert.deepEqual(r.calls,[]);
 });
+
+const currentEngine = {mode:'light',latencyMs:35,harmony:'off',focus:false,melody:1};
+const readyKey = data => ({status:'ready',result:{tonicPc:9,mode:'minor',confidence:'high',modulation:false,...data}});
+
+function withChoruses() {
+  const lines = ['行雲匆匆','百川入海','靜聽風聲','沿路向西','月影如霜','暮色漸遠','山中小路',
+    '破曉時分','忘憂草原','燈火闌珊','沿路向西','月影如霜','暮色漸遠','山中小路','雨過天晴']
+    .map((text,i)=>({text,start:i*3,end:i*3+2.5}));
+  lines[6].end = 21.3; // the next verse still wins at 21
+  lines[14].start = 54;
+  lines[14].end = 56;
+  lines[13].end = 48; // longer than the visual section estimate
+  return {status:'ready',guide:{...guide(hold(60,3000)),lyricOffsetMs:500,lines}};
+}
+
+test('副歌和聲隨耳機聽到的位置進出，保留尾音，跳播、講話、暫停不殘留', async () => {
+  let talk = false;
+  const r = rig({saved,load:async()=>withChoruses(),loadKey:async()=>readyKey(),talking:()=>talk,lag:()=>.08});
+  r.player.outputLatencySeconds=.02;
+  r.player.playbackRate=1.5;
+  r.player.pitchShift=-3;
+  r.play('a',9.13); // heard at 8.98
+  r.tune.setLive(true);
+  await settle();
+  r.tune.observe(currentEngine);
+  r.tune.setHarmony('chorus-upper');
+  await settle();
+  const expect = (key,status,running=true) => {
+    const c = r.of('tune_clock').at(-1);
+    assert.deepEqual([c.majorPc,c.melody,c.playing,c.key,c.rate],[key,1,running,-3,1.5]);
+    assert.equal(r.tune.state().chorus,status);
+  };
+  expect(-1,'waiting');
+  assert.equal(r.tune.state().majorPc,0);
+  // Smaller than the ordinary 40 ms seek threshold. Don't wait for the timer.
+  r.play('a',9.16); await r.event();
+  expect(0,'active');
+  const n = r.of('tune_clock').length;
+  for(let i=0;i<10;i++) {
+    r.tune.observe({...currentEngine,harmony:'upper'});
+    await r.event();
+  }
+  assert.equal(r.of('tune_clock').length,n);
+  r.play('a',11.92); await r.event(); // a short breath
+  expect(0,'active');
+  r.play('a',21.16); await r.event();
+  expect(-1,'waiting');
+  r.play('a',47.9); await r.event();
+  expect(0,'active');
+  r.play('a',48.2); await r.event();
+  expect(-1,'waiting');
+  r.play('a',12); await r.event();
+  expect(0,'active');
+  talk=true; await r.event();
+  expect(-1,'',false);
+  talk=false; await r.event();
+  expect(0,'active');
+  r.player.playing=false; await r.event();
+  expect(-1,'',false);
+  r.play('a',15); await r.event();
+  expect(0,'active');
+  await r.pass(1100); // player clock stopped reporting
+  expect(-1,'',false);
+  assert.deepEqual(r.of('set_tune'),[{mode:'light',harmony:'upper',focus:false}]);
+  assert.equal(r.of('tune_melody').length,1);
+});
+
+test('副歌辨識不足時只修主唱，可隨時改回全曲和聲，調性失效時不和聲', async () => {
+  const song=withChoruses();
+  let key=readyKey();
+  const r=rig({saved,load:async id=>id==='a'?song:{status:'ready',guide:guide(hold(60,1000))},loadKey:async()=>key});
+  r.tune.setHarmony('chorus-lower');
+  r.play('a',12);
+  r.tune.setLive(true);
+  await settle();
+  r.tune.observe(currentEngine);
+  await r.event();
+  const latest=()=>r.of('tune_clock').at(-1);
+  assert.equal(r.of('set_tune').at(-1).harmony,'lower');
+  assert.equal(latest().majorPc,0);
+  key=readyKey({modulation:true});
+  r.tune.refresh(); await settle();
+  assert.equal(latest().majorPc,-1);
+  assert.equal(r.tune.state().chorus,'');
+  key=readyKey();
+  song.guide.lines.forEach((l,i)=>{ l.text=''; });
+  r.play('b',11); await r.event();
+  r.play('a',12); await r.event();
+  for(const id of ['a','b']){
+    r.play(id,12); await r.event();
+    assert.equal(r.tune.state().chorus,'missing');
+    assert.equal(latest().majorPc,-1);
+    assert.ok(latest().melody && latest().playing);
+    r.tune.setHarmony('lower'); await settle();
+    assert.equal(latest().majorPc,0);
+    r.tune.setHarmony('chorus-lower'); await settle();
+    assert.equal(latest().majorPc,-1);
+  }
+  r.tune.setLive(false);
+  assert.equal(r.tune.state().harmony,'off');
+});
+
+test('副歌和聲隨歌曲重新判斷，不沿用舊曲段落或遲到的旋律', async () => {
+  let finish;
+  const r=rig({saved,loadKey:async()=>readyKey(),load:async id=>{
+    if (id==='slow') return new Promise(resolve=>{finish=resolve;});
+    const song=withChoruses();
+    if(id==='b') song.guide.lines.forEach(l=>{l.start+=10;l.end+=10;});
+    return song;
+  }});
+  r.play('a',12);
+  r.tune.setLive(true);
+  await settle();
+  r.tune.observe(currentEngine);
+  r.tune.setHarmony('chorus-upper'); await settle();
+  assert.equal(r.tune.state().chorus,'active');
+  r.play('slow',12); await r.event();
+  assert.equal(r.of('tune_clock').at(-1).majorPc,-1);
+  r.play('b',12); await r.event();
+  finish(withChoruses()); await settle();
+  assert.equal(r.tune.state().chorus,'waiting');
+  assert.equal(r.of('tune_clock').at(-1).majorPc,-1);
+  r.play('b',23); await r.event();
+  assert.equal(r.tune.state().chorus,'active');
+  assert.equal(r.of('tune_clock').at(-1).melody,2);
+});
+
+test('和聲只讀取已分析的可靠調性，小調用關係大調，播放移調不重算', async () => {
+  const keys = [];
+  let response = readyKey();
+  const r = rig({saved,loadKey:async id=>{ keys.push(id); return response; }});
+  r.play('a');
+  r.player.pitchShift = -2;
+  r.tune.setLive(true);
+  await settle();
+  r.tune.observe(currentEngine);
+  assert.equal(r.tune.state().harmony,'off');
+  assert.equal(r.tune.state().focus,false);
+  assert.deepEqual(keys,[]);
+  r.tune.setHarmony('upper');
+  await settle();
+  const latest = () => r.of('tune_clock').at(-1);
+  assert.deepEqual(keys,['a']);
+  assert.deepEqual(r.of('set_tune').at(-1),{mode:'light',harmony:'upper',focus:false});
+  assert.deepEqual([latest().melody,latest().majorPc,latest().key],[1,0,-2]);
+  r.player.pitchShift = 3;
+  await r.event();
+  assert.deepEqual([latest().majorPc,latest().key],[0,3]);
+  r.tune.setHarmony('lower');
+  await settle();
+  assert.equal(r.of('set_tune').at(-1).harmony,'lower');
+  assert.deepEqual(keys,['a'],'換和聲方向時沿用同一首調性');
+  assert.equal(latest().majorPc,0);
+  for (const bad of [{confidence:'low'},{confidence:'none'},{modulation:true},{modulation:null},{tonicPc:12},
+    {tonicPc:-1},{tonicPc:3.5},{mode:'other'}]) {
+    response = readyKey(bad);
+    r.tune.refresh();
+    await settle();
+    assert.equal(latest().majorPc,-1,JSON.stringify(bad));
+    assert.equal(latest().melody,1);
+  }
+  response = {status:'processing'};
+  r.tune.refresh();
+  await settle();
+  response = readyKey({mode:'major',tonicPc:11});
+  r.play('a',4);
+  await r.pass(1500);
+  assert.equal(r.tune.state().majorPc,11);
+  assert.equal(latest().majorPc,11);
+  r.tune.setHarmony('off');
+  await settle();
+  assert.equal(latest().majorPc,-1);
+  assert.equal(r.of('tune_melody').length,1);
+});
+
+test('查調不擋主唱，快速換歌與重查時忽略舊回覆，關修音或關台就收掉和聲', async () => {
+  const pending = [];
+  const r = rig({saved,loadKey:id=>new Promise(resolve=>pending.push({id,resolve}))});
+  r.play('a');
+  r.tune.setLive(true);
+  await settle();
+  r.tune.observe(currentEngine);
+  r.tune.setHarmony('lower');
+  r.tune.setFocus(true);
+  await r.pass(250);
+  assert.deepEqual(r.of('set_tune').at(-1),{mode:'light',harmony:'lower',focus:true});
+  assert.deepEqual(r.of('tune_clock').at(-1),{melody:1,position:.25,rate:1,key:0,majorPc:-1,playing:true});
+  r.play('b'); await r.event();
+  r.play('a'); await r.event();
+  assert.deepEqual(pending.map(p=>p.id),['a','b','a']);
+  pending[2].resolve(readyKey({tonicPc:2,mode:'major'}));
+  pending[1].resolve(readyKey());
+  pending[0].resolve(readyKey());
+  await settle();
+  assert.equal(r.of('tune_clock').at(-1).majorPc,2);
+  r.tune.refresh();
+  r.tune.setMode('off');
+  pending[3].resolve(readyKey());
+  await settle();
+  assert.deepEqual(r.of('set_tune').at(-1),{mode:'off',harmony:'off',focus:false});
+  assert.equal(r.tune.state().majorPc,-1);
+  r.tune.setMode('heavy');
+  await settle();
+  assert.deepEqual(r.of('set_tune').at(-1),{mode:'heavy',harmony:'off',focus:true});
+  r.tune.setHarmony('upper');
+  r.tune.setLive(false);
+  assert.equal(r.tune.state().harmony,'off');
+  const reopened = rig({saved:Object.fromEntries(r.store)}).tune.state();
+  assert.deepEqual([reopened.mode,reopened.harmony,reopened.focus],['heavy','off',true]);
+});
+
+test('舊引擎只送既有欄位，升級後可恢復且不會因缺欄位反覆重送', async () => {
+  const r = rig({saved,loadKey:async()=>readyKey()});
+  r.tune.setHarmony('upper');
+  r.tune.setFocus(true);
+  r.play('a');
+  r.tune.setLive(true);
+  await settle();
+  const legacy = {mode:'light',latencyMs:35,melody:1};
+  for (let i=0;i<3;++i) r.tune.observe(legacy);
+  await r.pass(250);
+  assert.equal(r.tune.state().extrasSupported,false);
+  assert.equal(r.tune.state().harmony,'off');
+  assert.deepEqual(r.of('set_tune'),[]);
+  assert.equal(Object.hasOwn(r.of('tune_clock').at(-1),'majorPc'),false);
+  r.tune.setMode('heavy');
+  await settle();
+  assert.deepEqual(r.of('set_tune'),[{mode:'heavy'}]);
+  r.tune.observe({...currentEngine,mode:'heavy'});
+  await settle();
+  assert.equal(r.tune.state().extrasSupported,true);
+  assert.deepEqual(r.of('set_tune').at(-1),{mode:'heavy',harmony:'off',focus:true});
+});
+
+test('伴奏避讓只在引擎跟到目前旋律時續期，說話、暫停、換歌、逾時、關閉都釋放', async () => {
+  const events = [];
+  let talk = false, delay, fail = false, wrong = false, block = false;
+  const r = rig({saved,talking:()=>talk,onFollowing:value=>events.push(value),replies:{
+    tune_clock:({melody})=>{
+      const report = {ok:!fail,result:{following:true,melody:wrong ? 99 : melody}};
+      return block ? new Promise(resolve=>{ delay=()=>resolve(report); }) : report;
+    }}});
+  r.play('a');
+  r.tune.setLive(true);
+  await settle();
+  r.tune.observe(currentEngine);
+  assert.ok(!events.includes(true));
+  r.tune.setFocus(true);
+  await r.pass(200);
+  await r.pass(200);
+  assert.deepEqual(events.slice(-2),[true,true]);
+  assert.equal(r.tune.state().following,true);
+  talk = true; await r.pass(100);
+  assert.equal(events.at(-1),false);
+  talk = false; wrong = true; await r.pass(100);
+  assert.equal(events.at(-1),false);
+  wrong = false; fail = true; await r.pass(100);
+  assert.equal(events.at(-1),false);
+  fail = false; await r.pass(100);
+  assert.equal(events.at(-1),true);
+  block = true;
+  await r.pass(100);
+  r.player.playing = false;
+  await r.event();
+  assert.equal(events.at(-1),false);
+  block = false;
+  delay(); await settle();
+  assert.equal(events.at(-1),false);
+  r.play('b');
+  await r.event();
+  assert.equal(events.at(-1),true);
+  r.tune.setFocus(false);
+  assert.equal(events.at(-1),false);
+  r.tune.setFocus(true);
+  await r.pass(100);
+  assert.equal(events.at(-1),true);
+  r.tune.setLive(false);
+  assert.equal(events.at(-1),false);
+});

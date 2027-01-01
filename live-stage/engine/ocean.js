@@ -217,7 +217,7 @@ void main(){
 const gradeF=`in vec2 uv;out vec4 frag;uniform sampler2D flares,flaresWide,sceneDepth,lampDisc;
 uniform vec2 planes,flarePos;
 uniform vec3 flareCol,flareShape;
-uniform float breakLevel;
+uniform float breakLevel,shutter;
 ${LiveLighting.flareGLSL}
 uniform float aperture,focusDist,bokehBoost,lensTaps,grain,flareGain,studioWhite,mistGain,wideBloomGain;
 // Midtones pass through untouched. Above the knee the brightest channel is
@@ -324,7 +324,16 @@ void main(){
  vec3 col=texture(screenTex,uv).rgb;
  col.r=mix(col.r,texture(screenTex,uv+s).r,.68);
  col.b=mix(col.b,texture(screenTex,uv-s).b,.68);
- col=defocus(col);
+ if(shutter>.0005){
+   // The whip lens uses a short horizontal shutter in the existing grade.
+   // No temporal history crosses a cut, preview or song seek.
+   vec3 streak=col;
+   for(int i=1;i<=8;i++){
+     vec2 stepUV=vec2(float(i)*shutter/8.,0.);
+     streak+=textureLod(screenTex,uv+stepUV,0.).rgb+textureLod(screenTex,uv-stepUV,0.).rgb;
+   }
+   col=streak/17.;
+ }else col=defocus(col);
  col=applyGroundMist(col);
  vec3 g=texture(flares,uv).rgb;
  vec3 gw=wideBloomGain>.001?texture(flaresWide,uv).rgb:vec3(0.);

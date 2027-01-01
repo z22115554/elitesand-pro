@@ -21,6 +21,7 @@
 namespace es { namespace dsp {
 
 enum class TuneMode : int { Off = 0, Light = 1, Heavy = 2 };
+enum class Harmony : int { Off = 0, Upper = 1, Lower = -1 };
 
 // 參考旋律：每 10 ms 一格，內容是 MIDI 音高 × 100（音分）；0 = 沒有目標音。
 struct TuneMelody {
@@ -36,6 +37,7 @@ struct TuneSong {
     double position = 0.0;  // 區塊第一個樣本對應的歌曲秒數
     double rate = 1.0;      // 播放速度
     double key = 0.0;       // 播放時的升降調（半音）
+    int majorPc = -1;       // 原調的關係大調，0 = C；未知或可能轉調時不合聲
 };
 
 class Tuner {
@@ -58,6 +60,8 @@ public:
     // ---- 任何執行緒 ----
     void setMode(TuneMode m) noexcept { mode_.store(static_cast<int>(m), std::memory_order_release); }
     TuneMode mode() const noexcept { return static_cast<TuneMode>(mode_.load(std::memory_order_acquire)); }
+    void setHarmony(Harmony h) noexcept { harmony_.store(h, std::memory_order_release); }
+    Harmony harmony() const noexcept { return harmony_.load(std::memory_order_acquire); }
     // 比較原音時使用：保留延遲，但修正量回到 0。
     void setHold(bool h) noexcept { hold_.store(h, std::memory_order_release); }
     int latencyFrames() const noexcept { return latency_.load(std::memory_order_acquire); }
@@ -78,12 +82,21 @@ private:
         double period = 0.0;
         double cor = 0.0;
         bool voiced = false;
+        int third = 0;
     };
     struct Frame {
         std::int64_t center = 0;
         double hz = 0.0;
         double cor = 0.0;
         bool voiced = false;
+        int third = 0;
+    };
+    // 主唱與和聲共用偵測和分析標記，各自以不同週期讀取同一份輸入。
+    struct Voice {
+        std::vector<float> sum, weight;
+        std::int64_t next = 1;
+        double at = 0;
+        bool rightHalf = false;
     };
     static constexpr int kMarks = 256, kFrames = 64;
 
@@ -91,10 +104,11 @@ private:
     float tick(float x, const TuneSong& song, std::int64_t blockStart) noexcept;
     void pitchFrame(const TuneSong& song, std::int64_t blockStart) noexcept;
     double yin(const float* w, double& clarity) noexcept;
-    double correct(const Frame& f, const TuneSong& song, std::int64_t blockStart) noexcept;
+    double correct(Frame& f, const TuneSong& song, std::int64_t blockStart) noexcept;
+    double expression(double error, bool newNote) noexcept;
     void placeMark() noexcept;
-    void synthesize() noexcept;
-    void addGrain(std::int64_t src, std::int64_t dst, std::int64_t from, std::int64_t to, double width) noexcept;
+    void synthesize(Voice& v, bool harmony) noexcept;
+    void addGrain(Voice& v, std::int64_t src, std::int64_t dst, std::int64_t from, std::int64_t to, double width) noexcept;
     double correlate(std::int64_t a, std::int64_t b, int half) const noexcept;
     float in(std::int64_t i) const noexcept { return in_[static_cast<std::size_t>(i & mask_)]; }
     Mark& mark(std::int64_t i) noexcept { return marks_[static_cast<std::size_t>(i % kMarks)]; }
@@ -105,7 +119,7 @@ private:
 
     // 環形緩衝（以絕對樣本位置定址）
     std::int64_t mask_ = 0;
-    std::vector<float> in_, sum_, weight_;
+    std::vector<float> in_;
     std::int64_t n_ = 0;  // 已收到的樣本數
 
     // 降取樣（只給音高偵測用）
@@ -117,18 +131,25 @@ private:
     // 修正量
     double cur_ = 0.0, lastTarget_ = 0.0;
     std::int64_t lastVoiced_ = -1000, lastTargeted_ = -1000;
+    // 只統計同一個音，35 個分析格約為一次自然顫音。不緩衝額外音訊。
+    static constexpr int kCenterFrames = 35;
+    double offsets_[kCenterFrames]{}, offsetSum_ = 0.0;
+    int count_ = 0, write_ = 0;
+    std::uint32_t lastMelody_ = 0;
 
     // 分析標記與合成
     Mark marks_[kMarks];
-    std::int64_t markCount_ = 0, nextPos_ = 0, synth_ = 0;
-    double synthAt_ = 0.0;
-    bool rightHalf_ = false;
+    std::int64_t markCount_ = 0, nextPos_ = 0;
+    Voice lead_, third_;
+    float harmonyGain_ = 0.0f, harmonyStep_ = 0.0f;
 
     // 開關
     bool running_ = false, tuned_ = false;
     int warm_ = 0, mix_ = 0;
 
     std::atomic<int> mode_{0};
+    std::atomic<Harmony> harmony_{Harmony::Off};
+    Harmony activeHarmony_ = Harmony::Off;
     std::atomic<bool> hold_{false};
     std::atomic<int> latency_{0};
     std::atomic<float> meterCents_{0.0f};

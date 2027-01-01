@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>監看報告</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><h1>監看報告</h1><span class="dim mono" id="when"></span><a href="/">回錄製頁</a></header>
+<section><h2>過關條件</h2><table><thead><tr><th>條件</th><th>門檻</th><th>這次</th><th>結果</th></tr></thead><tbody id="checks"></tbody></table></section>
+<section><h2>時間軸</h2>
+  <div class="row" style="margin-bottom:10px"><button id="out">縮小</button><button id="in">放大</button><button id="prev">上一段</button><button id="next">下一段</button><span class="dim" id="tip">滑鼠移到圖上看數值，拖曳可以左右移動。</span></div>
+  <canvas id="view" height="430" aria-label="歌詞、眼睛、頭、音量、音高的時間軸"></canvas></section>
+<section><h2>閉眼的判斷，請標對錯</h2>
+  <p class="dim">「跟著做測試」的部分已經自動對過答案。唱歌的部分請載入當時的錄影，點時間就會跳到那一段。影片只在這個瀏覽器裡打開，不會上傳。</p>
+  <div class="row" style="margin-bottom:10px"><input type="file" id="video" accept="video/*,.mkv" aria-label="選擇錄影"><label id="shiftBox" hidden>影片開頭對應紀錄的第 <input type="number" id="shift" step="0.5" style="width:100px"> 秒</label></div>
+  <video id="player" controls hidden style="width:100%;max-height:420px;margin-bottom:12px;background:#000"></video>
+  <table><thead><tr><th>時間</th><th>長度</th><th>當時</th><th>判斷</th></tr></thead><tbody id="events"></tbody></table></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), id = new URLSearchParams(location.search).get('id');
+const el = (tag, content, cls) => { const e = document.createElement(tag); e.append(...[content].flat()); if (cls) e.className = cls; return e; };
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${Math.floor(ms / 100) % 10}`;
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { line: css('--accent'), text: css('--text'), dim: css('--dim'), grid: css('--border'), band: 'rgba(233,185,73,.18)' };
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], note = (m) => NOTES[Math.round(m) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+let D, from = 0, span = 30000, hover = null, lines = [];
+const canvas = $('view'), g = canvas.getContext('2d');
+
+function songLines() {   // 用播放時鐘把每句歌詞換算回錄製時間；跳轉、重播都會各自成段
+  lines = [];
+  for (const s of D.songs) for (let i = 0; i < s.clock.length; i++) {
+    const [t, pos, rate] = s.clock[i], until = s.clock[i + 1]?.[0] ?? D.end; if (!rate) continue;
+    for (const l of s.lines) { const at = t + (l.t - s.offset / 1000 - pos) * 1000 / rate; if (at >= t && at < until) lines.push({ at, text: l.text }); }
+  }
+  lines.sort((a, b) => a.at - b.at);
+}
+const LANES = [['歌詞', 0, 44], ['眼睛睜開', 54, 84], ['頭左右', 148, 74], ['音量', 232, 64], ['音高', 306, 100]];
+function draw() {
+  const dpr = devicePixelRatio || 1, W = canvas.clientWidth, H = 430, L = 78, w = W - L;
+  if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.font = '12px "Noto Sans TC", "Microsoft JhengHei", sans-serif'; g.textBaseline = 'middle';
+  const t0 = D.start + from, x = (t) => L + (t - t0) / span * w, inside = (a, b) => b > t0 && a < t0 + span;
+  g.save(); g.beginPath(); g.rect(L, 0, w, H); g.clip();
+  const bands = (type, [, y, h]) => { g.fillStyle = C.band; for (const e of D.events) if (e.type === type && inside(e.start, e.end)) g.fillRect(x(e.start), y, Math.max(2, x(e.end) - x(e.start)), h); };
+  bands('eyes', LANES[1]); bands('away', LANES[2]); bands('sing', LANES[3]); bands('hold', LANES[4]);
+  const step = [1, 2, 5, 10, 30, 60].find((s) => span / 1000 / s <= 12) * 1000;
+  g.strokeStyle = C.grid; g.fillStyle = C.dim; g.lineWidth = 1;
+  for (let t = Math.ceil(from / step) * step; t < from + span; t += step) { const X = Math.round(x(D.start + t)) + .5; g.beginPath(); g.moveTo(X, 0); g.lineTo(X, 408); g.stroke(); g.fillText(clock(t).slice(0, -2), X + 4, 420); }
+  let edge = -Infinity; g.fillStyle = C.text;
+  for (const l of lines) if (l.at > t0 - 8000 && l.at < t0 + span) { const X = x(l.at); if (X < edge) continue; g.fillRect(X, 4, 1, 34); g.fillText(l.text, X + 5, 21); edge = X + g.measureText(l.text).width + 16; }
+  const plot = (rows, col, [, y, h], lo, hi, gap) => {
+    g.strokeStyle = C.line; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath(); let last = -Infinity;
+    for (const r of rows) { if (r[0] < t0 - 500 || r[0] > t0 + span + 500) continue; if (r[col] === null) { last = -Infinity; continue; }
+      const X = x(r[0]), Y = y + h - 3 - Math.max(0, Math.min(1, (r[col] - lo) / (hi - lo))) * (h - 6); if (r[0] - last > gap) g.moveTo(X, Y); else g.lineTo(X, Y); last = r[0]; } g.stroke(); };
+  plot(D.face, 1, LANES[1], 0, 1.2, 400); plot(D.face, 2, LANES[2], -35, 35, 400); plot(D.voice, 2, LANES[3], -65, -5, 120);
+  const notes = D.voice.map((v) => v[1]).filter((v) => v !== null).sort((a, b) => a - b), lo = (notes[Math.floor(notes.length * .02)] ?? 48) - 3, hi = (notes[Math.floor(notes.length * .98)] ?? 72) + 3;
+  plot(D.voice, 1, LANES[4], lo, hi, 60);
+  if (hover !== null) { g.strokeStyle = C.dim; g.lineWidth = 1; g.beginPath(); g.moveTo(hover, 0); g.lineTo(hover, 408); g.stroke(); }
+  g.restore(); g.fillStyle = C.dim; for (const [name, y, h] of LANES) { g.fillText(name, 10, y + h / 2); g.fillStyle = C.grid; g.fillRect(0, y + h + 4, W, 1); g.fillStyle = C.dim; }
+  if (hover !== null) {
+    const t = t0 + (hover - L) / w * span, near = (rows) => { let a = 0, b = rows.length - 1; while (a < b) { const m = (a + b) >> 1; rows[m][0] < t ? a = m + 1 : b = m; } return rows[a] && Math.abs(rows[a][0] - t) < 400 ? rows[a] : null; };
+    const f = near(D.face), v = near(D.voice);
+    $('tip').textContent = [clock(t - D.start), f && f[1] !== null ? `睜開 ${Math.round(f[1] * 100)}%，左右 ${f[2]} 度，上下 ${f[3]} 度` : '沒有臉部資料', v ? `音量 ${v[2]} dB${v[1] !== null ? `，音高 ${note(v[1])}` : ''}` : '沒有聲音資料'].join('　');
+  }
+}
+function go(ms) { from = Math.max(0, Math.min(Math.max(0, D.end - D.start - span), ms)); draw(); }
+function zoom(k) { const mid = from + span / 2; span = Math.max(5000, Math.min(240000, span * k)); go(mid - span / 2); }
+$('in').onclick = () => zoom(.5); $('out').onclick = () => zoom(2); $('prev').onclick = () => go(from - span * .9); $('next').onclick = () => go(from + span * .9);
+let drag = null;
+canvas.onpointerdown = (e) => { drag = [e.clientX, from]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerup = () => { drag = null; };
+canvas.onpointermove = (e) => { hover = Math.max(78, e.offsetX); if (drag) go(drag[1] - (e.clientX - drag[0]) / (canvas.clientWidth - 78) * span); else draw(); };
+canvas.onpointerleave = () => { hover = null; draw(); }; addEventListener('resize', draw);
+
+function seek(ms) { go(ms - span / 2); if (!$('player').hidden) { $('player').currentTime = Math.max(0, ms / 1000 - 2 - Number($('shift').value)); $('player').play(); } }
+$('video').onchange = () => {
+  const f = $('video').files[0], v = $('player'); if (!f) return;
+  v.src = URL.createObjectURL(f); v.hidden = $('shiftBox').hidden = false;
+  // 錄影檔最後修改時間約等於錄影結束，往回扣掉長度就是開頭
+  v.onloadedmetadata = () => { $('shift').value = Number.isFinite(v.duration) ? ((f.lastModified - v.duration * 1000 - D.start) / 1000).toFixed(1) : 0; };
+  v.onerror = () => { $('tip').textContent = '這個影片格式瀏覽器打不開，請先轉成 MP4。'; };
+};
+function judge(pass, note) { return el('td', pass === null ? `還不能判斷${note ? `，${note}` : ''}` : pass ? '通過' : '沒過', pass === null ? 'dim' : `state ${pass ? 'ok' : 'bad'}`); }
+function checks() {
+  const { eyes, idle, singing, hold, sing, vts } = D.checks, sure = eyes.right + eyes.wrong, pct = (v) => (v === null ? '沒資料' : `${Math.round(v * 100)}%`), rows = [];
+  const missed = eyes.guidedAsked ? `。請你閉眼 ${eyes.guidedAsked} 次，抓到 ${eyes.guidedCaught} 次` : '', levels = eyes.guidedAsked ? `。睜開程度：看鏡頭 ${pct(eyes.open)}、閉眼 ${pct(eyes.closed)}、看聊天室 ${pct(eyes.chat)}、看歌詞 ${pct(eyes.lyrics)}` : '';
+  rows.push(['閉眼超過 0.5 秒的判斷正確', '八成以上', sure ? `${sure} 次裡對 ${eyes.right} 次${missed}${levels}` : `還沒有對過答案的判斷${missed}${levels}`, eyes.unmarked ? judge(null, `還有 ${eyes.unmarked} 次沒標`) : sure >= 5 ? judge(eyes.right / sure >= .8 && eyes.guidedCaught >= eyes.guidedAsked * .8) : judge(null, '至少要 5 次')]);
+  rows.push(['沒在唱歌時誤判成閉眼（看聊天室、看歌詞）', '每分鐘 1 次以內', idle.perMinute === null ? '沒有錄到沒唱歌的時段' : `${(idle.ms / 60000).toFixed(1)} 分鐘裡 ${idle.wrong} 次${idle.wrong ? `（沒標的先算誤判）` : ``}`, judge(idle.ms >= 45000 ? idle.perMinute <= 1 : null, '至少要錄 45 秒')]);
+  rows.push(['唱歌時誤判成閉眼（邊看歌詞邊唱）', '每分鐘 1 次以內', singing.perMinute === null ? '沒有錄到唱歌的時段' : `${(singing.ms / 60000).toFixed(1)} 分鐘裡判斷閉眼 ${singing.n} 次，標成錯的 ${singing.wrong} 次`, singing.unmarked ? judge(null, `還有 ${singing.unmarked} 次沒標`) : judge(singing.ms >= 60000 ? singing.perMinute <= 1 : null, '至少要唱 1 分鐘')]);
+  rows.push(['收音後多久判斷得出來', '0.3 秒以內', hold || sing ? [hold && `長音結束：一般 ${hold.p50} 毫秒，較慢時 ${hold.p90} 毫秒（${hold.n} 次）`, sing && `整句唱完：一般 ${sing.p50} 毫秒，較慢時 ${sing.p90} 毫秒（${sing.n} 次）`, '不含麥克風把聲音送進電腦的時間'].filter(Boolean).join('。') : '沒有錄到歌聲', judge(hold && sing && hold.n + sing.n >= 10 ? Math.max(hold.p90, sing.p90) <= 300 : null, '歌聲太少')]);
+  rows.push(['開監看器前後的掉幀', '沒有明顯差別', `${vts.rtt ? `讀 VTube Studio 每次約 ${vts.rtt.p50} 毫秒，較慢時 ${vts.rtt.p90} 毫秒，平均每 ${vts.everyMs} 毫秒一筆${vts.lost ? `，${Math.round(vts.lost / vts.n * 100)}% 的時間沒有可用的臉部資料` : ''}。` : '沒有 VTube Studio 資料。'}掉幀請看 OBS 的「統計」視窗`, judge(null, '要看 OBS')]);
+  $('checks').replaceChildren(...rows.map(([a, b, c, d]) => el('tr', [el('td', a), el('td', b), el('td', c), d])));
+}
+function where(t) { const c = D.cues.find((c) => t >= c.start && t < c.end); if (c) return `跟著做：${{ open: '看鏡頭', closed: '閉眼', chat: '看聊天室', lyrics: '看歌詞' }[c.name]}`; const l = lines.findLast((l) => l.at <= t); return D.spans.some((s) => t >= s.start && t < s.end) ? (l && t - l.at < 12000 ? l.text : '間奏') : '沒在唱歌'; }
+async function mark(e, verdict) {
+  const r = await fetch(`/api/mark?id=${id}`, { method: 'POST', body: JSON.stringify({ event: e.id, verdict: e.verdict === verdict ? null : verdict }) });
+  if (!r.ok) { $('tip').textContent = '標記沒存成功，請確認監看器還開著。'; return; } await load(false);
+}
+function eventRows() {
+  const list = D.events.filter((e) => e.type === 'eyes');
+  $('events').replaceChildren(...(list.length ? list.map((e) => {
+    const time = el('button', clock(e.start - D.start), 'mono'); time.onclick = () => seek(e.start - D.start);
+    const cell = e.guided ? el('td', e.verdict === 'right' ? '對' : '錯（自動對答案）', `state ${e.verdict === 'right' ? 'ok' : 'bad'}`) : el('td', el('div', [['right', '對'], ['wrong', '錯']].map(([v, n]) => { const b = el('button', n, e.verdict === v ? 'main' : ''); b.setAttribute('aria-pressed', e.verdict === v); b.onclick = () => mark(e, v); return b; }), 'row'));
+    return el('tr', [el('td', time), el('td', `${((e.end - e.start) / 1000).toFixed(1)} 秒`, 'n'), el('td', where(e.start)), cell]);
+  }) : [el('tr', el('td', '沒有判斷到閉眼。', 'dim'))]));
+}
+async function load(first) {
+  const r = await fetch(`/api/session?id=${id}`); if (!r.ok) { document.querySelector('main').append(el('p', '找不到這份紀錄。')); return; }
+  D = await r.json(); $('when').textContent = `${new Date(D.start).toLocaleString('zh-TW')}　長度 ${clock(D.end - D.start).slice(0, -2)}`;
+  songLines(); checks(); eventRows(); if (first) span = Math.min(30000, D.end - D.start || 30000); draw();
+}
+load(true);
+</script></body></html>

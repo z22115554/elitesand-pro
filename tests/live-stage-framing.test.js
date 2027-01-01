@@ -105,6 +105,23 @@ function draw({x=.5,y=.5,width=.19,height=.88,logo=true,empty=false}={}) {
   }
   return data;
 }
+test('Timeline draws normalized host envelopes at song scale and keeps byte maps unchanged',()=>{
+  const engine=vm.createContext({});
+  for(const name of ['world','sets','meter','timing','moves','optics','rig','portraits','intake'])
+    vm.runInContext(read('live-stage/engine/'+name+'.js'),engine);
+  const plan=(energy,energyRate)=>engine.LivePV.plan({beatmap:{duration:12,bpm:120,energy,energyRate}});
+  const fractions=Array.from({length:13},(_,i)=>.35+.55*Math.abs(Math.sin(i/14)));
+  const track=plan(fractions);
+  assert.equal(track.waveform.energyRate,13/12);
+  assert.deepEqual(track.waveform.energy,fractions);
+  assert.deepEqual(Array.from(track.audio.energy),fractions.map(Math.round));
+  assert.equal(plan(fractions,2).waveform.energyRate,2);
+  assert.equal(plan([0,1,0,1]).waveform,undefined);
+  const bytes=plan(Array(600).fill(120),50);
+  assert.equal(bytes.waveform,undefined);
+  assert.equal(bytes.audio.energyRate,50);
+});
+
 test('Live Stage spaces lyric starts against retained rows, not discarded rows',()=>{
   const engine=vm.createContext({});
   for(const name of ['world','sets','meter','timing','moves','optics','rig','portraits','intake'])
@@ -433,7 +450,7 @@ test('Camera editor can return only bokeh to Auto after reopening a saved rig; z
   const baseline={seconds:.8,transition:'mix',lyricLayout:'full',opacity:33,keySrc:0,ledSrc:0,wallSrc:0};
   const ctx={window:{addEventListener:noop},document:{},$,el,on:(name,fn)=>handlers[name]=fn,copy,rigs:Array.from({length:6},()=>copy(original)),opts:{...baseline},baseline,
     cameraCurves:{smooth:{}},transitions:{mix:'Mix'},switchTimes:[.8],mounts:{},fields:[],motionNames:{},limitAxis:v=>v,
-    names:[],portraitFamilies:{},families:{},routeGroups:{},tracks:{},BASE_CAMS:6,MAX_CAMS:12,bounds:Array(7).fill([0,1]),Option:class{},DEFAULT_DIRECTOR_RULES:{profiles:{}},
+    names:[],portraitFamilies:{},families:{},routeGroups:{},tracks:{},BASE_CAMS:6,MAX_CAMS:12,bounds:Array(10).fill([0,1]),Option:class{},DEFAULT_DIRECTOR_RULES:{profiles:{}},
     plan:null,schedule:()=>[],rebuildSources:noop,
     clamp:(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),busRig:new Map(),shotTemplate:()=>copy(original),camLabel:()=>'CAM 1',
     initCameraBank:noop,setupGraph:noop,fill:noop,showCameraActions:noop,notice:noop,invalidate:noop,reindexCameras:noop,
@@ -1673,7 +1690,7 @@ test('Renaming a built-in camera preserves automatic direction after saving and 
   const logic=[
     section(editor,'function touchDraft(){','function insertFrame('),
     section(editor,'function cameraTitle(){','window.addEventListener('),
-    section(editor,'function switchDraft(rig){','function beginTest('),
+    'const fieldInputs=[];',section(editor,'function aimControls(){','function beginTest('),
     section(editor," $('camTitle').oninput="," $('position').oninput="),
     section(editor," for(const [id,prop] of [['curve'"," on('testCam',"),
     section(editor,'function config(includeLive=false){','function persist(){'),
@@ -2525,7 +2542,7 @@ test('New stage light formations keep their IDs and localized labels in the ordi
    assert.equal(body.dataset.mode,'pro');assert.equal($('showRack').hidden,false);
    assert.equal($('showDesk').getAttribute('aria-expanded'),'true');
    assert.deepEqual(cards().map(b=>b.dataset.value),expectedIds);
-   assert.equal(cards().length,38);
+   assert.equal(cards().length,48);
    assert.equal(cards().filter(b=>newIds.includes(b.dataset.value)&&!b.disabled).length,26);
  }
  const codes=['zh-TW','en','ja','ko','zh-CN'];
@@ -3644,7 +3661,7 @@ test('Saving an untouched camera keeps its manual clock and pose without skippin
     section(d,'function programRig(','function makeShow('),section(f,'function drive(','function cueOnce('),
     section(e,'function touchDraft(){','function insertFrame('),section(e,'function endTest(){','function tickEditor('),
     section(e,'function cameraTitle(){','window.addEventListener('),
-    section(e,'function switchDraft(rig){','function beginTest('),
+    'const fieldInputs=[];',section(e,'function aimControls(){','function beginTest('),
     section(b,'function commitCameras(','function removeCamera('),
     section(e," $('camTitle').oninput="," $('position').oninput="),
     section(e," on('factory',"," on('still',"),
@@ -4309,7 +4326,7 @@ test('Local camera editor makes the preview-to-record handoff explicit without c
   {at:0,v:[1,1,0,0,3,0,0]},{at:1000,v:[1.2,1,12,1,3,0,0]}],edited:false};
  const rigs=Array.from({length:6},()=>JSON.parse(JSON.stringify(rig))),names=['Test CAM'];
  const opts={roam:'auto'},bus={pv:0};let now=0;
- const audio={currentTime:0,paused:true},bounds=[[.14,8],[.22,2.18],[-56,56],[-15,40],[1.98,14],[-.64,.64],[-10,10]];
+ const audio={currentTime:0,paused:true},bounds=[[.14,8],[.22,2.18],[-56,56],[-15,40],[1.98,14],[-.64,.64],[-10,10],[-14,14],[-1,12],[-14,10]];
  const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),copy=x=>JSON.parse(JSON.stringify(x));
  const ctx={cancelPendingReplay:noop,window,StageLocale:window.StageLocale,document,Option,$,view:'basic',initDone:false,opts,bus,rigs,names,channels:[0,1,2,3,4,5],
    MAX_CAMS:12,presets:Array(12).fill('testMotion'),shotTemplate:()=>copy(rig),audio,session:{},params:new URLSearchParams(),
@@ -5264,6 +5281,7 @@ test('An open KEY details popover stays inside the resized local desktop viewpor
          if(this.id==='keyTune'){const left=parseFloat(this.style.left)||0,top=parseFloat(this.style.top)||0;return {left,top,right:left+this.offsetWidth,bottom:top+this.offsetHeight,width:this.offsetWidth,height:this.offsetHeight}}
          if(this.id==='kSlot1'){const right=ctx.innerWidth-150,top=Math.min(780,ctx.innerHeight-60);return {left:right-190,right,top,bottom:top+40,width:190,height:40}};
          if(this.id==='sources')return {bottom:500};
+         if(this.id==='keys')return {left:ctx.innerWidth*.66,width:ctx.innerWidth*.34-10};
          return {left:0,top:0,right:100,bottom:40,width:100,height:40}
       }
     };return n
@@ -5279,6 +5297,7 @@ test('An open KEY details popover stays inside the resized local desktop viewpor
    rescueBust:{active:false},selectKeyLayer(i){ctx.layers.index=i},opacityOf(){return 1},invalidate(){},notice(){},readLayer(){},
   });
   $('seconds').onchange=()=>{};
+  $('workFloat').style.setProperty=function(k,v){this[k]=v};
   vm.createContext(ctx);vm.runInContext(code+'\nFlyDesk.init()',ctx);
   $('kPvw1').onclick();
   const pop=$('keyTune'),bar=pop.querySelector('.controlTitle');
@@ -5287,6 +5306,7 @@ test('An open KEY details popover stays inside the resized local desktop viewpor
   const resize=(w,h)=>{ctx.innerWidth=w;ctx.innerHeight=h;for(const f of events.get('resize'))f();return take()};
   const initial=take(),oldWrite=popWrites;
   const inBounds=resize(1600,900);assert.deepEqual(inBounds,initial);assert.equal(popWrites,oldWrite);
+  assert.equal($('workFloat').style['--work-width'],'532px');
   bar.onpointerdown({target:{closest:()=>null},clientX:0,clientY:0,pointerId:1});
   bar.onpointermove({clientX:1000,clientY:1000});bar.onlostpointercapture();
   const dragged=take(),small=resize(780,430),smallWrites=popWrites;
@@ -6442,7 +6462,7 @@ test('Stage vertical projection keeps complete visible text clusters and accents
     resolveSafeBillboard:()=>({x:0,baseY:0,depth:1,size:1,w:.45,h:1,side:1}),PI:Math.PI,smooth:()=>1,
     stageLyricsHidden:()=>state.hidden};
   const src=part(source,'const spatialChoices=','// Shared stage spatial geometry')+
-    part(source,'function stageProjection(root){','// Coordinates were measured')+
+    part(source,'function stageProjection(','// Coordinates were measured')+
     part(walls,'function stageTypography(a,t){',' if(spatialLetters.has(look.type))return;')+
     ' if(spatialLetters.has(look.type))return;throw Error("unexpected non-spatial fixture");}\nlettering.project=stageProjection(root);stageTypography';
   const render=vm.runInNewContext(src,ctx);
@@ -7424,7 +7444,9 @@ test('Hosted track reload carries only an operator-held FTB through the first ne
       if(breakReload)throw Error('synthetic unavailable');n++;navigate({isMainFrame:true,isSameDocument:false});
     }};
     const native=vm.createContext({ipcMain,process,desk:{webContents:wc,isDestroyed:()=>false},site});
-    vm.runInContext("let listening=false,quitting=false,enabled=false,generation=0,pending=0;"+
+    vm.runInContext("let listening=false,quitting=false,enabled=false,pending=0;"+
+      part(gpu,'let generation=0,trimInputAt','let metrics=')+
+      part(gpu,'let largeInput=false','function controlsInput(')+
       part(gpu,'let source,clock,ending,waiting','function reserve()')+part(gpu,'function send(packet){',"ipcMain.on('stage-preview'")+
       (gpu.includes("ipcMain.handle('stage-track-reload-black'")?part(gpu,"ipcMain.handle('stage-track-reload-black'",'function closeStage(){'):'')+
       part(gpu,"process.on('message',msg=>{",'let outputRequested='),native);
@@ -7457,6 +7479,7 @@ test('Hosted track reload carries only an operator-held FTB through the first ne
         part(desk,"on('ftb'","on('key1'")+part(desk,"on('reset'","on('resume'")+';bus',ctx);
       vm.runInContext(read('live-stage/obs-sync.js'),ctx);
       return {bus,click:()=>buttons.get('ftb')(),reset:()=>buttons.get('reset')(),dip:()=>{ctx.black=1},transport:action=>w.StageHost.transport(action),
+        retireWith:retireInput=>{w.PerformerSource={retireInput}},
         async boot(){
           id=await vm.runInContext('(async()=>{let songSource;'+part(desk,'songSource=await window.StageHost.source()',"}else if(params.has('open'))")+
             ';return songSource.meta.id})()',ctx);
@@ -7491,6 +7514,16 @@ test('Hosted track reload carries only an operator-held FTB through the first ne
     b.link();const delivered=await b.paint(20);assert.deepEqual(delivered,{desk:wanted,pgm:wanted,frames:prior.frames+1},mode+' first frame');
     assert.equal((await b.paint(1200)).pgm,wanted);
     if(held){b.click();assert.equal((await b.paint(2200)).pgm,'VISIBLE '+id)}
+  }
+  for(const reject of [false,true]){
+    const h=session(),a=h.doc();await a.boot();a.link();a.click();await a.paint(900);
+    let release,calls=0;
+    a.retireWith(()=>{calls++;return new Promise((ok,fail)=>{release=reject?fail:ok})});
+    h.update(song('v2','B'));h.update(song('v3','C'));await wait();
+    assert.equal(calls,1);assert.equal(h.count(),0,'keep the renderer alive for pending texture releases');
+    release();await wait();assert.equal(h.count(),1);
+    const b=h.doc();await b.boot();b.link();assert.equal((await b.paint(0)).pgm,'BLACK');
+    b.click();assert.equal((await b.paint(1200)).pgm,'VISIBLE C','use the latest song after retirement');
   }
   const h=session(),a=h.doc();await a.boot();a.link();a.click();await a.paint(900);h.fail(true);
   h.update(song('v2','B'));await wait();assert.equal(h.count(),0);assert.equal((await a.paint(1000)).pgm,'BLACK');
@@ -7764,7 +7797,7 @@ test('A VTS GPU frame at a new resolution needs a matching measured grid before 
     vm.runInNewContext(read('live-stage/performer.js'),ctx);
     const source=ui.PerformerSource;
     source.initDefaultFromPlayer();source.connectSpout();await Promise.resolve();
-    const pump={matched:true,metrics:{attempts:0,busy:0,reads:0,skips:0,rxMs:0,sent:0,cancelled:0,released:0},pending:0,enabled:true,quitting:false,generation:1,
+    const pump={matched:true,views:new Map(),metrics:{attempts:0,busy:0,reads:0,skips:0,rxMs:0,sent:0,cancelled:0,released:0},pending:0,enabled:true,quitting:false,generation:1,
       desk:{isDestroyed:()=>false,webContents:{mainFrame:{}}},performance:perf,rx:{frame:()=>items.shift(),release:id=>frees.push(id)},
       maxReadMs:0,maxTransferMs:0,rxStall:false,lastRx:0,inputW:0,inputH:0,report:noop,failure:(_,event)=>failures.push(event),
       sharedTexture:{importSharedTexture({textureInfo,allReferencesReleased}){

@@ -73,7 +73,11 @@ globalThis.StageQualityUI=(()=>{
    parts.half=el('button','降到 30 FPS');parts.half.type='button';parts.half.onclick=()=>chooseRate(30);
    parts.keep.onclick=()=>{if(note.dataset.kind==='slow')hush(asking);else Q.set({seen:true});hide()};
    const acts=el('div');acts.append(parts.keep,more(),parts.half,parts.swap);note.append(parts.text,acts);
-   document.body.append(note);
+   const dismiss=el('button','×','qualityClose');
+   dismiss.type='button';dismiss.setAttribute('aria-label','關閉');dismiss.title='關閉';
+   dismiss.onclick=parts.keep.onclick;note.append(dismiss);
+   // A desk overlay only. Never draw it into the program canvas.
+   $('pgPicture').append(note);
    Q.watch(paint);paint()
  }
  function open(){build();paint();if(!parts.box.open)parts.box.showModal()}

@@ -216,9 +216,12 @@
   position: relative;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
   scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
   gap: 8px;
-  padding: 12px 12px 4px;
+  margin: 0 12px;
+  padding: 12px 0 6px;
   border-top: 1px solid var(--border);
 }
 #stage-gallery button {
@@ -227,6 +230,7 @@
   align-items: center;
   min-width: 0;
   padding: 0;
+  scroll-snap-align: start;
   color: var(--text-dim);
   background: none;
   border: none;

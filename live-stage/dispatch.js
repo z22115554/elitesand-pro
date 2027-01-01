@@ -9,6 +9,20 @@ function mountedFrame(rig,u,t){
    const offset=mix(pan.entry,pan.exit,smooth(pan.start,pan.end,t));
    v[2]=clamp(v[2]+offset,-pan.cap,pan.cap)
  }
+ // Correlated operator motion in seconds, with an eased landing. No
+ // incremental random walk, so seeking, PVW, PGM and replay agree.
+ if(rig.handheld&&!quickTweaks.steady&&(!m||m==='free')){
+   const phase=u*rig.seconds;
+   const amount=rig.handheld*smooth(0,.42,phase)*smooth(0,.45,rig.seconds-phase);
+   const yawLimit=Math.min(42,sourceCapabilitiesFor().maxYawDeg);
+   const drift=(.61*sin(phase*3.15)+.19*sin(phase*7.61))*amount;
+   v[2]=clamp(v[2]+drift,-yawLimit,yawLimit);
+   v[3]+=(.38*sin(phase*2.39)+.14*sin(phase*8.04))*amount;
+   v[5]+=(.008*sin(phase*2.15)+.003*sin(phase*6.74))*amount;
+   v[1]+=v[0]*(.006*sin(phase*2.66)+.0018*sin(phase*9.15))*amount;
+   const cap=rollCapFor();
+   v[6]=clamp(v[6]+amount*(.46*sin(phase*3.31)+.24*sin(phase*5.21)),-cap,cap)
+ }
  if(!m||m==='free')return v;
  const sweep=Math.sin(u*PI),travel=u*u*(3-2*u);
  const line=i=>mix(base[i],end[i],travel);
@@ -17,7 +31,10 @@ function mountedFrame(rig,u,t){
  if(m==='hand'){
     v[2]+=.65*sin(clock*2.42)+.21*sin(clock*6.3);v[1]+=.008*sin(clock*4.73);v[6]+=.42*sin(clock*3.57)
  }
- if(m==='rail')return railFrame(base,end,u,v);
+ if(m==='rail'){
+   const rail=railFrame(base,end,u,v);
+   return rig.aimMode?rail.concat(v.slice(7)):rail
+ }
  if(m==='crane'){
    // Aim follows the user's composition. A programmed move already contains
    // its own lift, so preserve those keys instead of laying another arc on top.
@@ -35,7 +52,7 @@ function mountedFrame(rig,u,t){
  if(m==='gimbal'){v[6]=0;v[2]=mix(v[2],line(2),.42);v[3]=mix(v[3],line(3),.45);v[4]=mix(v[4],line(4),.26)}
  if(m==='cable'){v[3]=20+9*sweep;v[4]=8+line(4)*.36;v[2]=line(2)*.6+30*(travel-.5);v[6]=0}
  if(m==='long'){v[4]=11.5+line(4)*.15;v[2]=line(2)*.38;v[3]=4+line(3)*.12;v[6]=0}
- return v.map(limitAxis)
+ return v.map((n,i)=>limitAxis(n,i,rig.headline))
 }
 function cancelDispatch(remapCamera){
  dispatch.next=dispatch.due=dispatch.releaseLook=dispatch.returnBust=null;
@@ -134,10 +151,14 @@ function updateDispatch(t){
  print('until',label+(bus.mode==='auto'||dispatch.due!=null?' '+time.toFixed(1)+'s · '+Math.ceil(time/track.beat)+' 拍':''));
  print('perf',audio.paused?'待機':(dispatch.fps||'—')+' FPS · '+Math.round(dispatch.ms||0)+' ms');
  $('perf').title='最近一幀繪製耗時，超過 58ms 的更新間隔累計 '+dispatch.late+' 次';
- print('pgName',(view==='pro'?'CAM '+(bus.pg+1)+'　':'')+(globalThis.ProCamera?.current()?.label||(r.edited?r.name:motionNames[r.choice]||r.name)));
+ const motion=globalThis.ProCamera?.current()?.label||(r.edited?r.name:motionNames[r.choice]||r.name);
+ print('pgName',view==='pro'?camLabel(bus.pg):motion);
  const standby=programRig(bus.pv,t),title=standby.edited?standby.name:motionNames[standby.choice]||standby.name;
- print('pvName','CAM '+(bus.pv+1)+'　'+title);
- if(view==='pro'&&bus.mode==='auto'&&!bus.autoKey&&!bus.level&&!bus.ftb&&!bus.frozen&&!liveLook)print('cueName','下一鏡　'+title);
+ if(view==='pro'){
+   if($('pgName').title!==motion)$('pgName').title=motion;
+   if($('pvName').title!==title)$('pvName').title=title;
+   if(bus.mode==='auto'&&!bus.autoKey&&!bus.level&&!bus.ftb&&!bus.frozen&&!liveLook)print('cueName','下一鏡　'+rigs[bus.pv].name);
+ }
  if(!$('camWork').hidden){
    const i=+$('operate').value,q=programRig(i,t);
    print('posNow',Math.round(phase(q,t)*100)+'% · '+(q.clock?.dir===0?'HOLD':q.clock?.dir<0?'REV':q.take?'AUTO':'RUN'));

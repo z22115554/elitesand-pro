@@ -34,14 +34,24 @@
     scene:undefined,fps:0,outstanding:0,maxGapMs:0,maxRenderMs:0,elapsedMs:0,spoutFps:undefined,ageMs:undefined,
     gpuSeq:undefined,packets:undefined,received:undefined,rejected:undefined,dropped:undefined};
   let lastSrcMode,lastSrcStatus,lastSrcW,lastSrcH,lastSrcReady,hasLastSource=false;
+  function closeNative(){
+    if(nativePort){nativePort.onmessage=null;nativePort.close();nativePort=null}
+    outstanding=0;sentGlass=false;
+  }
+  function closeCapture(){
+    if(capturePort){capturePort.onmessage=null;capturePort.close();capturePort=null}
+    captureOutstanding=0;
+  }
   if(nativePgm){
     window.addEventListener('message',e=>{
-      if(e.source!==window||e.origin!==location.origin||!e.ports[0])return;
+      if(e.source!==window||e.origin!==location.origin)return;
+      const port=e.ports?.[0];
       if(e.data==='stage-port'){
-        nativePort?.close();
-        nativePort=e.ports[0];
-        outstanding=0;sentGlass=false;
+        closeNative();
+        if(!port||closing){port?.close();return}
+        nativePort=port;
         nativePort.onmessage=({data}={})=>{
+          if(port!==nativePort)return;
           if(data===false)window.StageDiagnostics?.report('bridge-error',{reason:'ack'});
           else transfers.acked++;
           outstanding=Math.max(0,outstanding-1);
@@ -50,10 +60,10 @@
         // The user can start sending while the stage is idle or paused.
         if (typeof invalidate === 'function') invalidate();
       }else if(e.data==='stage-capture-port'){
-        capturePort?.close();
-        capturePort=e.ports[0];
-        captureOutstanding=0;
-        capturePort.onmessage=()=>{captureOutstanding=Math.max(0,captureOutstanding-1)};
+        closeCapture();
+        if(!port||closing){port?.close();return}
+        capturePort=port;
+        capturePort.onmessage=()=>{if(port===capturePort)captureOutstanding=Math.max(0,captureOutstanding-1)};
         if (typeof invalidate === 'function') invalidate();
       }
     });
@@ -79,6 +89,28 @@
       draw(due);
     },Math.max(0,delay));
     return true;
+  }
+  // A fence still pending at the timer edge can clear just after it. Allow
+  // one asynchronous recheck of this same slot, only after a timely frame.
+  // Never extend a backlog, queue another picture or advance the input twice.
+  let retryAfter=-Infinity;
+  function retryProgramFrame(draw,due){
+    if(!nativePgm||closing||document.hidden)return false;
+    const now=performance.now(),interval=frameTime();
+    if(now<retryAfter||now*.001<pressureUntil)return false;
+    if(now-lastStamp*1000>interval*1.4||nextProgram-now<interval*.75)return false;
+    retryAfter=now+interval*3;
+    programTimer=setTimeout(()=>{
+      if(closing)return;
+      // A delayed timer must not show an old pose in the next slot.
+      if(performance.now()>=nextProgram){
+        if(!requestProgramFrame(draw))requestAnimationFrame(draw);
+        return
+      }
+      lastProgram=performance.now();
+      draw(due,true)
+    },2);
+    return true
   }
   // Only postpone a confidence monitor. mixer.js bypasses these hooks for
   // live mixes, manual controls and any B image required on the programme.
@@ -113,7 +145,7 @@
   function openPgm() {
     if(nativePgm)return;
     if (closing || isObsMode || location.hostname !== '127.0.0.1' || location.protocol !== 'http:') return;
-    encoder?.terminate();encoder=null;pending=0;
+    stopEncoder();
     output = new WebSocket('ws://'+location.host+'/pgm');
     output.onmessage = e => {
       if(e.data==='ack')return;
@@ -127,16 +159,24 @@
   }
   // Offload JPEG encoding so a busy desk doesn't wait for the browser's idle encoder.
   let encoder, pending=0, seq=0, delivered=0, legacy=false;
+  function stopEncoder(){
+    encoder?.terminate();encoder=null;pending=0;
+  }
+  function fallbackEncoder(worker){
+    if(worker!==encoder)return;
+    legacy=true;stopEncoder();
+  }
   function encodeWorker() {
     let sheet,paint;
     self.onmessage=async ({data:{bitmap,n}})=>{
       try {
-        if (!sheet || sheet.width!==bitmap.width || sheet.height!==bitmap.height) {
-          sheet=new OffscreenCanvas(bitmap.width,bitmap.height);
-          paint=sheet.getContext('2d',{alpha:false});
-        }
-        paint.drawImage(bitmap,0,0);
-        bitmap.close();
+        try {
+          if (!sheet || sheet.width!==bitmap.width || sheet.height!==bitmap.height) {
+            sheet=new OffscreenCanvas(bitmap.width,bitmap.height);
+            paint=sheet.getContext('2d',{alpha:false});
+          }
+          paint.drawImage(bitmap,0,0);
+        } finally { bitmap.close(); }
         const blob=await sheet.convertToBlob({type:'image/jpeg',quality:.91});
         postMessage({blob,n});
       }catch{postMessage({error:true,n})}
@@ -144,15 +184,16 @@
   }
   function publish(force=false) {
     const now=performance.now();
-    if(!watching || pending>=2 || output.readyState!==1 || output.bufferedAmount>500000 ||
+    if(closing || !watching || pending>=2 || output.readyState!==1 || output.bufferedAmount>500000 ||
         !force && now-lastSent<15)return;
     const pgm=getPgCanvas(), dest=output;
     if(!pgm?.width || !window.ready)return;
     lastSent=now;
     const n=++seq;
     function sendFrame(blob,id) {
+      if(closing || dest!==output)return;
       pending=Math.max(0,pending-1);
-      if (id<=delivered || !blob || !watching || dest!==output || dest.readyState!==1 || dest.bufferedAmount>500000)return;
+      if (id<=delivered || !blob || !watching || dest.readyState!==1 || dest.bufferedAmount>500000)return;
       delivered=id;
       dest.send(blob);
     }
@@ -164,20 +205,25 @@
       }
       if(!encoder){
         const url=URL.createObjectURL(new Blob(['(',encodeWorker.toString(),')()'],{type:'text/javascript'}));
-        encoder=new Worker(url);
-        URL.revokeObjectURL(url);
-        encoder.onmessage=({data})=>{
-          if(data.error)legacy=true;
+        try{encoder=new Worker(url)}finally{URL.revokeObjectURL(url)}
+        const worker=encoder;
+        worker.onerror=()=>fallbackEncoder(worker);
+        worker.onmessage=({data})=>{
+          if(encoder!==worker)return;
+          if(data.error)return fallbackEncoder(worker);
           sendFrame(data.blob,data.n);
         };
-        encoder.onerror=()=>{legacy=true;pending=0};
       }
+      const worker=encoder;
       pending++;
-      createImageBitmap(pgm).then(bitmap=>encoder.postMessage({bitmap,n},[bitmap]))
-        .catch(()=>{legacy=true;pending=Math.max(0,pending-1)});
-    }catch{legacy=true;pending=0}
+      createImageBitmap(pgm).then(bitmap=>{
+        if(worker!==encoder){bitmap.close();return}
+        try{worker.postMessage({bitmap,n},[bitmap])}
+        catch{bitmap.close();fallbackEncoder(worker)}
+      }).catch(()=>fallbackEncoder(worker));
+    }catch{fallbackEncoder(encoder)}
   }
-  addEventListener('pagehide',()=>{closing=true;clearTimeout(programTimer);nativePort?.close();capturePort?.close();clearTimeout(retry);output?.close();encoder?.terminate()});
+  addEventListener('pagehide',()=>{closing=true;clearTimeout(programTimer);closeNative();closeCapture();clearTimeout(retry);output?.close();stopEncoder()});
   setInterval(()=>{if(watching && performance.now()-lastSent>900)publish(true)},500);
 
   let lastBroadcastAt = 0;
@@ -223,7 +269,7 @@
   function deliverCapture(port, frame) {
     if (port !== capturePort || closing) { frame.close(); return; }
     try { port.postMessage(frame, [frame]); captureOutstanding++; }
-    catch { frame.close(); if (port === capturePort) capturePort = null; }
+    catch { frame.close(); if (port === capturePort) closeCapture(); }
   }
 
   function dispatchProgramBitmap(wantNative, wantCapture) {
@@ -450,6 +496,34 @@
     };
   }
 
+  // Prime the clip and additive stroke paths on the existing scratch pair.
+  // The first shattered word and the first tunnel must not stall the singer.
+  function warmCutMasks(g,layer) {
+    if(!window.StageHost?.active||!program60)return;
+    const parts=authored.some(({cut})=>J.EXIT[cut.exit]?.pieces||J.ENTER[cut.enter]?.pieces);
+    const light=!quickTweaks.lessFx&&track.world.scene!=='studio'&&
+      (opts.wall==='auto'?opts.fx:['tunnel','eclipseVortex'].includes(opts.wall));
+    if(!parts&&!light)return;
+    g.save();
+    if(parts)for(const n of [3,4,5,6,7]){
+      g.save();g.translate(64+n%5*120,80);g.rotate(.23);g.scale(.52,.68);
+      g.globalAlpha=.85;g.beginPath();
+      for(let i=0;i<n;i++)g.lineTo(60*Math.cos(tau*i/n),52*Math.sin(tau*i/n));
+      g.closePath();g.clip();g.drawImage(layer,-56,-48,112,96);g.restore()
+    }
+    if(light){
+      g.translate(200,270);g.globalCompositeOperation='lighter';g.strokeStyle='#fdcc8444';
+      for(const w of [.67,2.4,9]){
+        g.lineWidth=w;g.rotate(.21);
+        g.beginPath();g.arc(0,0,42+w,0,tau);g.stroke();
+        g.beginPath();
+        for(let i=0;i<=8;i++)g.lineTo(94*Math.cos(i*tau/8),77*Math.sin(i*tau/8));
+        g.stroke()
+      }
+      g.globalAlpha=.78;g.drawImage(layer,-56,-48,112,96)
+    }
+    g.restore()
+  }
   // Pay for the first large CJK raster and alpha composition during native
   // desk initialisation. These canvases never enter the show or seek its clock.
   function warmNativeGraphics() {
@@ -490,6 +564,22 @@
       }
       layer.filter='none';
       ink.drawImage(b,0,0,48,27);
+      // The art layer fits a 1920-wide layout in 1280 pixels. Fractional
+      // blur kernels and scaled shadow text take different paths in Skia.
+      if(window.StageHost?.active&&program60&&authored.length){
+        ink.save();ink.translate(64,240);ink.scale(2/3,2/3);
+        for(const r of [.6,1.4,2.2]){
+          ink.filter='blur('+r+'px)';
+          ink.drawImage(b,0,0,312,161);ink.translate(108,0)
+        }
+        ink.restore();
+        ink.save();ink.shadowColor='#031023';ink.shadowBlur=10;
+        ink.globalAlpha=.28;ink.font=LiveLyrics.font(800,316);
+        ink.translate(378,250);ink.scale(1.06,1.06);
+        ink.fillText(Array.from(word).slice(0,3).join(''),0,0,713);
+        ink.restore()
+      }
+      warmCutMasks(ink,b);
       createImageBitmap(a).then(image=>image.close()).catch(()=>{});
       warmLyricBuffer(ink);
     } catch(e) { console.warn('Live Stage GPU warmup',String(e)) }
@@ -593,6 +683,16 @@
     }
   }
   function initObsOutput() {
+    // The hosted desk skips warmKeyPreview (it cannot seek a live song).
+    // Warm only its soft backdrop, off air and without touching either camera.
+    if (nativePgm && window.StageHost?.active && typeof plan!=='undefined' && plan?.some(s=>s.key)) {
+      try {
+        const sample=paper(320,180);
+        sample.fillStyle='#444';sample.fillRect(0,0,320,180);
+        easeKeyBackdrop(sample,160,90,1,80);
+        createImageBitmap(sample.canvas).then(b=>b.close()).catch(()=>{});
+      } catch(e) { console.warn('Live Stage backdrop warmup',String(e)) }
+    }
     warmNativeGraphics();
     ensureStatsHud();
     if (hudEl) setInterval(() => {
@@ -636,6 +736,7 @@
     init: initObsOutput,
     broadcast: broadcastSnapshot,
     requestProgramFrame,
+    retryProgramFrame,
     deferPreview,
     deferThumbnail,
     getPgmStats:()=>({...transfers,outstanding}),

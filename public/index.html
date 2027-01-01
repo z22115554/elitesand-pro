@@ -62,7 +62,7 @@
               <button type="button" role="tab" data-group="sub" data-i18n="alertShow.tabSub">追隨與訂閱</button>
               <button type="button" role="tab" data-group="gift" data-i18n="alertShow.tabGift">贈送訂閱</button>
               <button type="button" role="tab" data-group="raid" data-i18n="alertShow.tabRaid">揪團</button>
-              <button type="button" role="tab" data-group="donation" data-new-feature="donation-show-tab"><span data-i18n="donation.tab">斗內</span></button>
+              <button type="button" role="tab" data-group="donation"><span data-i18n="donation.tab">斗內</span></button>
               <button type="button" role="tab" data-group="character" data-i18n="alertShow.tabCharacter">角色</button>
               <button type="button" role="tab" data-group="timing" data-i18n="alertShow.tabTiming">時機與測試</button>
             </div>
@@ -367,9 +367,10 @@
            切換鈕本身浮在兩層之上，外型跟著模式變（player-mode.css）。 -->
       <div id="pm-mode-switch" class="segmented pm-mode-switch" role="radiogroup" aria-label="模式" data-i18n-aria-label="playerMode.mode.label" data-new-feature="player-mode" data-new-placement="after">
         <span class="pm-mode-thumb" aria-hidden="true"></span>
-        <button type="button" role="radio" aria-checked="true" class="active" data-pm-mode="live" data-i18n="playerMode.mode.live">直播</button>
+        <button type="button" role="radio" aria-checked="true" class="active" data-pm-mode="live" data-i18n="playerMode.mode.live">控台</button>
         <button type="button" role="radio" aria-checked="false" data-pm-mode="player" data-i18n="playerMode.mode.player">播放</button>
       </div>
+      <span class="topnav-mode-sep" aria-hidden="true"></span>
       <div class="nav-group nav-group--primary">
         <button class="nav-item active" data-nav="karaoke" type="button" data-sub-i18n="nav.live">
           <span class="nav-label" data-i18n="nav.live">直播</span>
@@ -549,6 +550,7 @@
             </button>
           </div>
           <div id="mini-volume-slot" class="mini-volume-slot" data-new-feature="mini-player-volume"></div>
+          <button id="mini-btn-emergency" class="np-emergency np-emergency--mini" type="button" data-i18n="home.emergency">緊急隱藏</button>
         </div>
         <div class="mini-player-progress">
           <span id="mini-time-current" class="mini-time">0:00</span>
@@ -573,14 +575,6 @@
       <div class="content">
         <!-- ═══ 視圖：歌詞控制 ═══ -->
         <div class="view is-active content-col" data-view="karaoke">
-          <!-- 1.0 正式常駐的首頁問題回報入口，與設定頁入口開啟同一份表單。
-               見 docs/ROADMAP.md §8 M6.4 發版 checklist。 -->
-          <!-- 窄視窗下 span 會被 CSS 藏起來變成純圖示，沒有 aria-label 就等於沒有可讀名稱。 -->
-          <button id="feedback-launch-btn" class="feedback-launch-btn" type="button" aria-label="回報問題" data-i18n-aria-label="feedback.launchBtn" title="回報問題" data-i18n-title="feedback.launchBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span data-i18n="feedback.launchBtn">回報問題</span>
-          </button>
-
           <!-- Onboarding 提示（首次使用，可關閉，記憶於 localStorage）-->
           <div id="onboard-hint" class="onboard-hint" hidden>
             <span class="oh-dot"></span>
@@ -665,9 +659,9 @@
                     <span class="song-key-label" data-i18n="home.songKey">調性</span>
                     <span class="song-key-value" data-song-key="value"></span>
                     <span class="song-key-actions">
-                      <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="male" data-new-feature="song-key-presets" data-i18n="home.songKeyShiftMale">男調</button>
-                      <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="female" data-new-feature="song-key-presets" data-i18n="home.songKeyShiftFemale">女調</button>
-                      <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="mine" data-new-feature="song-key-personal" data-i18n="home.songKeyShiftMine">適合我的調</button>
+                      <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="male" data-i18n="home.songKeyShiftMale">男調</button>
+                      <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="female" data-i18n="home.songKeyShiftFemale">女調</button>
+                      <button class="btn btn-sm btn-ghost" type="button" data-song-key-shift="mine" data-i18n="home.songKeyShiftMine">適合我的調</button>
                     </span>
                     <button class="btn btn-sm btn-ghost" type="button" id="song-key-retry" data-i18n="home.songKeyRetry" hidden>重新分析</button>
                     <span class="song-key-note" data-song-key="note" role="status" hidden></span>
@@ -802,6 +796,9 @@
               <span id="live-prep-ready" class="live-prep-ready" hidden></span>
               <button id="live-prep-load" class="btn btn-sm" type="button" hidden data-i18n="livePrep.load">載入待命</button>
             </header>
+            <div id="live-prep-empty-hint" class="live-prep-empty-hint">
+              <p class="m-0" data-i18n="livePrep.emptyHint">在左欄貼上 YouTube 連結或拖放本機音檔即可開始；加入後點歌名就能準備音檔、歌詞與對時。</p>
+            </div>
 
             <div class="live-prep-step" data-prep-step="audio">
               <div class="live-prep-step-head"><span class="live-prep-step-no">01</span><h3 data-i18n="livePrep.stepAudio">音檔與 AI 伴奏</h3><span id="live-prep-audio-note" class="live-prep-note"></span></div>
@@ -1181,9 +1178,9 @@
                   <button id="practice-tab-input" class="practice-tab" type="button" role="tab" aria-selected="true" aria-controls="practice-pane-input" data-tab="input" data-i18n="practice.input">輸入</button>
                   <button id="practice-tab-display" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-display" data-tab="display" data-i18n="practice.display">顯示</button>
                   <button id="practice-tab-obs" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-obs" data-tab="obs" data-i18n="practice.obsLook">OBS 外觀</button>
-                  <button id="practice-tab-cards" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-cards" data-tab="cards" data-new-feature="practice-cards"><span data-i18n="practice.cards.tab">收藏</span></button>
-                  <button id="practice-tab-review" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-review" data-tab="review" data-new-feature="practice-review"><span data-i18n="practice.review.tab">回饋</span></button>
-                  <button id="practice-tab-challenge" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-challenge" data-tab="challenge" data-new-feature="practice-challenge"><span data-i18n="practice.challenge.tab">挑戰</span></button>
+                  <button id="practice-tab-cards" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-cards" data-tab="cards"><span data-i18n="practice.cards.tab">收藏</span></button>
+                  <button id="practice-tab-review" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-review" data-tab="review"><span data-i18n="practice.review.tab">回饋</span></button>
+                  <button id="practice-tab-challenge" class="practice-tab" type="button" role="tab" aria-selected="false" aria-controls="practice-pane-challenge" data-tab="challenge"><span data-i18n="practice.challenge.tab">挑戰</span></button>
                 </div>
 
                 <div id="practice-pane-cards" class="practice-pane" role="tabpanel" aria-labelledby="practice-tab-cards" data-pane="cards" hidden>
@@ -2587,7 +2584,7 @@
         </div><!-- /view public-request -->
 
         <div class="view content-col" data-view="overlay-show">
-          <section id="overlay-show-card" class="card overlay-show-card" aria-labelledby="overlay-show-title" data-new-feature="overlay-show">
+          <section id="overlay-show-card" class="card overlay-show-card" aria-labelledby="overlay-show-title">
             <div class="playlist-head">
               <div>
                 <p id="overlay-show-title" class="eyebrow m-0 overlay-show-title"><span data-i18n="overlayShow.title">觀眾演出</span><span data-new-badge-slot></span></p>
@@ -2633,7 +2630,7 @@
             <div id="audience-pane" hidden></div>
             <div id="audience-classic" class="overlay-show-columns">
               <div class="overlay-show-col">
-                <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
+                <div class="overlay-show-group" id="alert-show-group">
                   <div class="overlay-show-group-head">
                     <div>
                       <div class="label alert-show-label"><span data-i18n="alertShow.title">追隨、訂閱與贈訂</span><span data-new-badge-slot></span></div>
@@ -2653,7 +2650,7 @@
                   </div>
                   <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
                   <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div class="switch-row" data-new-feature="donation-show"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
+                  <div class="switch-row"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
                   <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
                     <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
                     <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
@@ -2711,10 +2708,12 @@
                 <p id="bgm-status-title" class="eyebrow m-0" data-i18n="bgm.title">BGM 待機音樂</p>
                 <p class="sub" data-i18n="bgm.hint">開啟後，唱歌時 BGM 會自動淡出暫停；暫停或唱完會自動淡入恢復播放，不用自己切換。</p>
               </div>
-              <label class="switch"><input id="bgm-enable-toggle" type="checkbox"><span class="track"></span></label>
             </div>
-            <div class="twitch-status-chips" role="status" aria-live="polite">
-              <span id="bgm-status-chip" class="twitch-status-chip" data-state="off" data-i18n="bgm.statusDisabled">尚未啟用</span>
+            <div class="bgm-status-bar">
+              <label class="switch"><input id="bgm-enable-toggle" type="checkbox"><span class="track"></span></label>
+              <div class="twitch-status-chips" role="status" aria-live="polite">
+                <span id="bgm-status-chip" class="twitch-status-chip" data-state="off" data-i18n="bgm.statusDisabled">尚未啟用</span>
+              </div>
             </div>
             <div class="bgm-transport-row">
               <span id="bgm-now-playing" class="bgm-now-playing" data-i18n="bgm.nowPlayingEmpty">尚未播放</span>
@@ -3403,14 +3402,6 @@
               <li data-i18n="system.obsStep2">拖不進去：在 OBS「來源」按「＋」→「瀏覽器」（讓 OBS 顯示一個網頁），把下面「歌詞畫面」網址貼到 URL，寬 1920、高 1080。</li>
               <li data-i18n="system.obsStep3">歌單畫面做法一樣。想一次建好兩個，用下方「OBS 連動」（要先在 OBS 的「工具 › WebSocket 伺服器設定」開啟）。</li>
             </ol>
-            <div class="obs-url-list">
-              <div><div class="label" data-i18n="system.lyricsDisplay">歌詞畫面</div><div id="obs-url-row" class="url-field"><code id="obs-url">http://localhost:3000/display</code><button id="copy-obs-url" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
-              <div><div class="label" data-i18n="system.setlistDisplay">歌單畫面</div><div class="url-field"><code id="setlist-url-general">http://localhost:3000/setlist</code><button id="copy-setlist-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
-              <div><div class="label" data-new-feature="practice-obs-url"><span data-i18n="system.practiceDisplay">練唱畫面</span></div><div class="url-field"><code id="practice-url-general">http://localhost:3000/practice-overlay</code><button id="copy-practice-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
-              <!-- 文字PV 後景層：放在角色下面的另一個來源（只在文字PV 開了「使用後景層」時有內容） -->
-              <div><div class="label" data-new-feature="jizura-back-layer"><span data-i18n="system.lyricsBackDisplay">歌詞後景（文字PV，放在角色下面）</span></div><div class="url-field"><code id="lyrics-back-url-general">http://localhost:3000/display?layer=back</code><button id="copy-lyrics-back-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
-            </div>
-            <p class="val mt-10" data-i18n="system.obsUrlHint">在 OBS 新增「瀏覽器」來源後貼上對應網址；或用下方 OBS 連動一次建立兩個來源。</p>
             <!-- 🔬 OBS 啟動頁原型：拖進 OBS 直接建來源，且來源不綁 port（本機檔案自己找 port） -->
             <div class="obs-launcher" id="obs-launcher" hidden>
               <div class="field-group-title" data-i18n="system.obsLauncherTitle">拖到 OBS 直接建立來源（實驗性）</div>
@@ -3429,15 +3420,28 @@
                   <span data-i18n="system.obsLauncherLyricsBack">歌詞後景（放在角色下面）</span>
                 </div>
               </div>
-              <p class="obs-launcher-back-hint" data-i18n="system.obsLauncherBackHint">「歌詞後景」只給文字PV 的「使用後景層」用：拖進 OBS 後，在來源清單把它往下拉到角色來源的下面（清單越下面越在後面），歌詞畫面放在角色上面。來源名稱已經寫著要放在角色下面。</p>
-              <p class="obs-launcher-status" id="obs-launcher-back-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>
-              <div class="obs-launcher-paths">
-                <div class="url-field"><code id="obs-launcher-path-lyrics"></code><button class="btn btn-sm" type="button" data-launcher-copy="lyrics" data-i18n="system.obsLauncherCopyLyrics">複製歌詞畫面檔案路徑</button></div>
-                <div class="url-field"><code id="obs-launcher-path-setlist"></code><button class="btn btn-sm" type="button" data-launcher-copy="setlist" data-i18n="system.obsLauncherCopySetlist">複製歌單畫面檔案路徑</button></div>
-                <div class="url-field"><code id="obs-launcher-path-lyrics-back"></code><button class="btn btn-sm" type="button" data-launcher-copy="lyrics-back" data-i18n="system.obsLauncherCopyLyricsBack">複製歌詞後景檔案路徑</button></div>
-              </div>
-              <p class="field-hint" id="obs-launcher-mode-hint" data-i18n="system.obsLauncherHintFile">拖不進去的話：在 OBS 新增「瀏覽器」來源 → 勾「本機檔案」→ 選上面這個檔案。</p>
+              <details class="collapse obs-launcher-more">
+                <summary data-i18n="system.obsLauncherMore">本機檔案路徑與後景說明</summary>
+                <div class="collapse-body">
+                  <p class="obs-launcher-back-hint" data-i18n="system.obsLauncherBackHint">「歌詞後景」只給文字PV 的「使用後景層」用：拖進 OBS 後，在來源清單把它往下拉到角色來源的下面（清單越下面越在後面），歌詞畫面放在角色上面。來源名稱已經寫著要放在角色下面。</p>
+                  <p class="obs-launcher-status" id="obs-launcher-back-status" role="status" aria-live="polite" data-state="none" data-i18n="jizura.backLayerStatusNone">後景來源：尚未連線。在連上之前，後景裝飾仍畫在歌詞來源上，背景圖形不會出現。</p>
+                  <div class="obs-launcher-paths">
+                    <div class="url-field"><code id="obs-launcher-path-lyrics"></code><button class="btn btn-sm btn-ghost" type="button" data-launcher-copy="lyrics" data-i18n="system.obsLauncherCopyLyrics">複製歌詞畫面檔案路徑</button></div>
+                    <div class="url-field"><code id="obs-launcher-path-setlist"></code><button class="btn btn-sm btn-ghost" type="button" data-launcher-copy="setlist" data-i18n="system.obsLauncherCopySetlist">複製歌單畫面檔案路徑</button></div>
+                    <div class="url-field"><code id="obs-launcher-path-lyrics-back"></code><button class="btn btn-sm btn-ghost" type="button" data-launcher-copy="lyrics-back" data-i18n="system.obsLauncherCopyLyricsBack">複製歌詞後景檔案路徑</button></div>
+                  </div>
+                  <p class="field-hint" id="obs-launcher-mode-hint" data-i18n="system.obsLauncherHintFile">拖不進去的話：在 OBS 新增「瀏覽器」來源 → 勾「本機檔案」→ 選上面這個檔案。</p>
+                </div>
+              </details>
             </div>
+            <div class="obs-url-list">
+              <div><div class="label" data-i18n="system.lyricsDisplay">歌詞畫面</div><div id="obs-url-row" class="url-field"><code id="obs-url">http://localhost:3000/display</code><button id="copy-obs-url" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
+              <div><div class="label" data-i18n="system.setlistDisplay">歌單畫面</div><div class="url-field"><code id="setlist-url-general">http://localhost:3000/setlist</code><button id="copy-setlist-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
+              <div><div class="label" data-new-feature="practice-obs-url"><span data-i18n="system.practiceDisplay">練唱畫面</span></div><div class="url-field"><code id="practice-url-general">http://localhost:3000/practice-overlay</code><button id="copy-practice-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
+              <!-- 文字PV 後景層：放在角色下面的另一個來源（只在文字PV 開了「使用後景層」時有內容） -->
+              <div><div class="label" data-new-feature="jizura-back-layer"><span data-i18n="system.lyricsBackDisplay">歌詞後景（文字PV，放在角色下面）</span></div><div class="url-field"><code id="lyrics-back-url-general">http://localhost:3000/display?layer=back</code><button id="copy-lyrics-back-url-general" class="btn btn-sm" type="button" data-i18n="common.copy">複製</button></div></div>
+            </div>
+            <p class="val mt-10" data-i18n="system.obsUrlHint">在 OBS 新增「瀏覽器」來源後貼上對應網址；或用下方 OBS 連動一次建立兩個來源。</p>
             <div class="field mt-10">
               <label for="obs-locale" data-i18n="system.obsLocaleLabel">OBS 顯示語言</label>
               <select id="obs-locale" class="input">
@@ -3534,9 +3538,9 @@
             <p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6.01" y2="10"/><line x1="10" y1="10" x2="10.01" y2="10"/><line x1="14" y1="10" x2="14.01" y2="10"/><line x1="18" y1="10" x2="18.01" y2="10"/><line x1="7" y1="14" x2="17" y2="14"/></svg><span data-i18n="hotkeys.title">快捷鍵</span></p>
             <p class="sub section-intro" data-i18n="hotkeys.intro">「面板內」在面板視窗是目前視窗時有效；「全域」在切到 OBS 或遊戲時也有效（只有桌面版）。點一下按鍵欄位再按下新的組合鍵：Backspace 清除、Esc 取消。</p>
             <p class="field-hint hotkeys-tip" data-i18n="hotkeys.emergencyTip">建議至少幫「緊急隱藏」設一個全域快捷鍵：直播中切到 OBS 或遊戲時，不用切回面板就能立刻藏起聲嶼的畫面。選一個遊戲裡不會用到的組合（例如 Ctrl+Shift+H）。</p>
-            <p id="hotkeys-global-note" class="field-hint" data-i18n="hotkeys.globalUnavailable" hidden>全域快捷鍵只有桌面版可用。</p>
+            <p id="hotkeys-global-note" class="field-hint hotkeys-global-note" data-i18n="hotkeys.globalUnavailable" hidden>全域快捷鍵只有桌面版可用。</p>
             <table id="hotkeys-table" class="hotkeys-table">
-              <thead><tr><th data-i18n="hotkeys.colAction">動作</th><th data-i18n="hotkeys.colInApp">面板內</th><th data-i18n="hotkeys.colGlobal">全域</th></tr></thead>
+              <thead><tr><th data-i18n="hotkeys.colAction">動作</th><th data-i18n="hotkeys.colInApp">面板內</th><th><span data-i18n="hotkeys.colGlobal">全域</span> <span class="hotkeys-col-note" data-i18n="hotkeys.desktopOnlyTag">（僅桌面版）</span></th></tr></thead>
               <tbody></tbody>
             </table>
             <p id="hotkeys-error" class="field-hint hotkeys-error" role="alert" hidden></p>
@@ -5141,7 +5145,7 @@
   <!-- ═══ Modal：新手教學（#help-modal，nav.js 開關）═══ -->
   <div id="help-modal" class="modal modal-wide" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
-      <div class="modal-head"><h3 id="help-modal-title">新手教學</h3><button id="help-whats-new" class="btn btn-sm help-whats-new" type="button" data-i18n="whatsNew.title">這版更新了什麼</button><button id="help-clear-new" class="btn btn-sm help-clear-new" type="button" data-i18n="newBadges.clearAll">清除所有 NEW</button><button id="help-close" class="btn btn-sm btn-ghost" type="button" data-modal-initial-focus>關閉</button></div>
+      <div class="modal-head"><h3 id="help-modal-title">新手教學</h3><button id="help-whats-new" class="btn btn-sm help-whats-new" type="button" data-i18n="whatsNew.title">這版更新了什麼</button><button id="help-clear-new" class="btn btn-sm help-clear-new" type="button" data-i18n="newBadges.clearAll">清除所有 NEW</button><button id="feedback-launch-btn" class="btn btn-sm help-feedback-btn" type="button" data-i18n="feedback.launchBtn">回報問題</button><button id="help-close" class="btn btn-sm btn-ghost" type="button" data-modal-initial-focus>關閉</button></div>
       <div class="modal-body help-body">
         <section id="help-official-links" class="card" aria-labelledby="help-official-links-title">
           <h3 id="help-official-links-title" class="m-0" data-i18n="officialLinks.title">官方連結</h3>
@@ -5637,6 +5641,20 @@
         </div>
         <span class="sub" id="vx-tune-note" role="status"></span>
         <button type="button" class="btn btn-sm" id="vx-tune-go" hidden></button>
+        <button type="button" class="btn btn-sm btn-ghost" id="vx-tune-options" aria-expanded="false" aria-controls="vx-tune-extras" data-new-feature="vocal-harmony" hidden><span data-i18n="vocal.tune.options">和聲與伴奏</span></button>
+        <div id="vx-tune-extras" hidden>
+          <label class="vx-pick" for="vx-harmony"><span data-i18n="vocal.tune.harmony">和聲</span>
+            <select id="vx-harmony">
+              <option value="off" data-i18n="vocal.ui.tuneOff">關閉</option>
+              <option value="upper" data-i18n="vocal.tune.upper">上三度</option>
+              <option value="lower" data-i18n="vocal.tune.lower">下三度</option>
+              <option value="chorus-upper" data-i18n="vocal.tune.chorusUpper">副歌自動・上三度</option>
+              <option value="chorus-lower" data-i18n="vocal.tune.chorusLower">副歌自動・下三度</option>
+            </select>
+          </label>
+          <label class="vx-pick"><input type="checkbox" id="vx-focus"><span data-i18n="vocal.tune.focus">唱歌時伴奏讓位</span></label>
+          <span class="sub" id="vx-tune-extras-note" role="status"></span>
+        </div>
         <p class="sub" id="vx-tune-delay" hidden></p>
         <p id="vx-tune-plugin" hidden><span data-i18n="vocal.tune.oldPlugin">OBS 外掛是舊版，開關修音時伴奏可能會斷一下。</span> <button type="button" class="btn btn-sm" id="vx-tune-update" data-i18n="vocal.warn.update">更新外掛</button></p>
         <label class="vx-pick" id="vx-tune-source-row" for="vx-tune-source" hidden><span data-i18n="vocal.ui.tuneSource">收伴奏的來源</span><select id="vx-tune-source"></select></label>
@@ -6084,6 +6102,7 @@
   <script src="/js/vocal-analysis.js"></script>
   <script src="/js/vocal-recovery.js"></script>
   <script src="/js/vocal-preflight.js"></script>
+  <script src="/js/lyric-sections.js"></script>
   <script src="/js/vocal-tune.js"></script>
   <script src="/js/vocal-backing.js"></script>
   <script src="/js/vocal-setup.js"></script>
