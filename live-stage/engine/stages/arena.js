@@ -13,6 +13,18 @@ window.ArenaLD=(()=>{
  const valid=(list,k)=>list.some(([v])=>k===v);
  function supports(scene,k,v){
    if(scene==='studio')return false;
+   const venue=globalThis.StageLibrary?.get(scene);
+   if(venue){
+     const enabled=venue.config.lights!=='original'&&venue.lights>0;
+     if(k==='hall')return (venue.config.hall||enabled)&&valid(looks,v);
+     if(k==='accent')return enabled&&valid(accents,v);
+     if(k==='gobo')return enabled&&!!venue.projectors&&valid(gobos,v);
+     if(!Number.isFinite(v)||v<0||v>1)return false;
+     if(k==='wave'||k==='crowd')return !!venue.config.hall;
+     if(k==='arenaKey')return true;
+     if(k==='goboPower')return enabled&&!!venue.projectors;
+     return enabled&&['front','wings','overhead','deck'].includes(k)
+   }
    if(k==='fan')return valid(fans,v);
    if(k==='fanPower')return Number.isFinite(v)&&v>=0&&v<=1;
    if(!LiveStageDefaults.lighting.automaticLaserVenues.includes(scene))return false;

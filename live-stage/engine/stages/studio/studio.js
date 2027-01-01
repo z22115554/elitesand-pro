@@ -70,7 +70,7 @@ LiveStages.add('studio', k => {
     float contact=1.-.36*exp(-max(0.,length(stool)-.192)*53.)-.17*exp(-dot(stool,stool)*5.);
     vec2 footprint=p*vec2(3.55,11.7);
     contact*=1.-singer*(.315*exp(-dot(footprint,footprint))+.165*exp(-dot(p,p)*3.));
-    reflectance*=mix(1.,contact,floorMask);
+    reflectance=mix(reflectance,esDeck(reflectance,worldP,.72,.19)*contact,floorMask);
     float grain=(hash(gl_FragCoord.xy)-.5)/275.;
     vec3 paper=reflectance*vec3(1.,.998,.992)*pow(max(.0,showLight),.58);
     gl_FragColor=vec4(clamp(paper,vec3(0.),vec3(.985))+grain,1.);
@@ -114,6 +114,7 @@ LiveStages.add('studio', k => {
     float wrap=smoothstep(-.59,.58,r.x)*(1.-smoothstep(.79,.98,r.x));
     colour+=metalTint*wrap*.031;
     colour+=metalTint*(.116*rim+.046*smoothstep(-.47,.98,r.y));
+    colour=mix(colour,esMetal(colour,n,eye,clamp(roughness,.22,.82)),gloss*.65);
     float alpha=1.;
     if(grid>.5){
       vec3 a=worldP-vec3(.375,1.78,.816);

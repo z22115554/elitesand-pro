@@ -133,6 +133,7 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
         return ipcRenderer.invoke('stage-gpu-retire',streamId);
       },
       listSenders(){return ipcRenderer.invoke('stage-gpu-senders')},
+      safetyAttention(on){ipcRenderer.send('stage-attention',on===true)},
       // Another camera on a 3D performer: left, right or back. No name turns it off.
       receiveView(view,name,alphaMode='auto'){
         if(!viewIds.has(view))return null;

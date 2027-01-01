@@ -493,6 +493,25 @@ test('Camera editor can return only bokeh to Auto after reopening a saved rig; z
   }
 });
 
+test('only explicit VTS refit can measure a small outline, and it must enlarge before returning',async()=>{
+  const small=draw({height:.21,width:.08});
+  assert.equal(outline(small),null);
+  assert.equal(outline(draw({empty:true}),true),null);
+  let box=outline(small,true);
+  assert.ok(box);assert.equal(clear(box),false);
+  const probe=sampler(),reading=probe.sample(true);
+  for(let i=0;i<3;i++)probe.receive({width:1280,height:2560,grid:small});
+  assert.deepEqual(await reading,box);
+  let saved=false,moves=0;
+  const opts={sample:async()=>box,guard:{capture:()=>{saved=true},withModel:fn=>fn({size:-97.8},(pos,check)=>{
+    check();assert.ok(saved);assert.ok(pos.size>-97.8);moves++;box=outline(draw())
+  })},cancelled:()=>false,status:noop,wait:noop};
+  await assert.rejects(fit(opts),/角色大小異常/);
+  assert.equal(saved,false);
+  assert.equal(await fit({...opts,refit:true}),true);
+  assert.equal(moves,1);assert.equal(clear(box),true)
+});
+
 test('Cancellation before VTS write and an irreducible crop stop safely',async()=>{
   const sample=async()=>outline(draw({height:2}));
   let count=0, stop=false;
@@ -1504,7 +1523,7 @@ test('Selecting the real FLASH transition can round-trip the existing desk and e
       part(rules,'const DEFAULT_DIRECTOR_RULES','const quickTweaks')+part(rules,'function directorProfileFor','function hardCutMinFor')+
       part(desk,'const liveFieldKeys=','function changeView(')+editor.slice(editor.indexOf('const storePrefix='))+
       'restoreConfig();initFields();initPacks();'+
-      part(desk,' for(const [k,v] of Object.entries({...transitions,glyph:'," $('seconds').onchange=")+
+      part(desk," const rack=$('fx'),bank=$('fxBank');"," $('seconds').onchange=")+
       'syncControls();initDone=true;({config,validatePack,addRig(){rigs.push(rig(6))}})';
     const api=vm.runInNewContext(src,env);
     return {api,$,bus,notices,style:v=>{const field=$('pref-style');field.value=v;field.onchange()},
@@ -1534,6 +1553,19 @@ test('Selecting the real FLASH transition can round-trip the existing desk and e
     assert.equal(next.api.config().opts.transition,v);
     assert.equal(next.api.config().rigs.length,7);
   }
+  fresh.$('fxBank').value='motion';fresh.$('fxBank').onchange();
+  const motion=['venueZoom','venueBeam','venueLed','venueCrowd','slash'];
+  const shown=()=>fresh.$('fx').children.filter(n=>!n.hidden).map(n=>n.dataset.type);
+  assert.deepEqual(shown(),motion);
+  const original=data.get(key);
+  for(const v of motion){
+    fresh.bus.mode='auto';fresh.button(v);
+    assert.equal(fresh.bus.transition,v);assert.equal(fresh.bus.mode,'manual');
+    assert.equal(data.get(key),original);
+    const pack=plain(exported);pack.opts.autoCut=v;
+    assert.equal(fresh.api.validatePack(pack).opts.autoCut,v);
+  }
+  fresh.button('mix');assert.deepEqual(shown(),['mix','flash','wipe','dip','dve','glyph']);
   // Glyph is a temporary bus-only transition. Do not permit it as a stored
   // autoCut or cast arbitrary values into a valid mode during import.
   fresh.button('mix');const before=data.get(key);fresh.bus.run={};fresh.button('flash');assert.equal(data.get(key),before);fresh.bus.run=null;fresh.button('glyph');
@@ -4158,7 +4190,8 @@ test('Custom Stage palette names remain literal in both global selectors, the li
  vm.runInContext(part(desk,'function el(','const liveFieldKeys='),ctx);ctx.StageLocale=window.StageLocale;
  vm.runInContext(read('live-stage/palettes.js'),ctx);ctx.StagePalettes=window.StagePalettes;
  vm.runInContext(read('live-stage/pro-show.js'),ctx);ctx.ProShow=window.ProShow;
- vm.runInContext(part(desk,'const liveFieldKeys=','function camLabel(')+part(lines,'function switchSheet(','function populateLines(')+part(score,'function initScore()','function scoreMonitor(')+'initFields();initScore();syncControls()',ctx);
+ vm.runInContext(part(read('live-stage/director.js'),'const cameraStingers=','const transitions=')+
+   part(desk,'const liveFieldKeys=','function camLabel(')+part(lines,'function switchSheet(','function populateLines(')+part(score,'function initScore()','function scoreMonitor(')+'initFields();initScore();syncControls()',ctx);
  vm.runInContext(read('live-stage/show-console.js')+'\nwindow.ShowConsole.init()',ctx);vm.runInContext("on('basic',()=>changeView('basic'));on('pro',()=>changeView('pro'));",ctx);flush();
  $('basic').click();assert.equal(body.dataset.mode,'basic');
  const P=window.StagePalettes,show=window.ProShow;
@@ -5627,13 +5660,14 @@ test('editing one lyric preference during replay saves only that change onto the
   const baseline={seconds:4,transition:'mix',lyricLayout:'full',keySrc:0,ledSrc:0,wallSrc:0,opacity:100,place:'stage'};
   const a={text:'#ab4321',font:'sans',spacing:12,strokeWidth:0,align:'left',follow:'off',bottom:8};
   const b={text:'#ff0044',font:'kai',spacing:-3,strokeWidth:7,align:'right',follow:'on',bottom:19};
-  for(const [mode,liveStyle,reset] of [['take',a,false],['macro',a,false],['take',null,false],['live',a,false],['take',a,true]]){
+  for(const [mode,liveStyle,reset] of [['take',a,false],['macro',a,false],['take',null,false],['live',a,false],['take',a,true],['switch',a,false],['switch',a,true]]){
     const dom=()=>({kids:[],classList:{add:noop},append(...nodes){this.kids.push(...nodes)},addEventListener:noop,setAttribute:noop});
     const controls={rangeFrom:{value:2},rangeTo:{value:6}},session={selected:0,bank:[],capture:null,play:null},store=new Map(),broadcasts=[];
     const row={next:[true],me:{mode:'mix',src:[0,0]},fx:[]};
     const take={name:'recorded',start:2,end:6,letters:[],seed:9,
       data:[{...baseline,lyricDetails:b},row,[fixture],{start:2,end:6}],
       events:[{t:2,pg:0,pv:0,level:0,fade:0,values:[],opt:0,settings:1,rig:2,cue:3,look:-1}]};
+    if(mode==='switch')take.data[0].place='glacier';
     const original=JSON.stringify(take);session.bank.push(take);
     const cx={window:{ObsSync:{broadcast:flag=>broadcasts.push(flag)}},document:{createElement:dom},J:{metrics:{clear:noop},glyphs:{clear:noop}},
       session,bus:{mode:'manual'},busRig:new Map(),opts:{...baseline,...(liveStyle?{lyricDetails:liveStyle}:{})},baseline,rigs:[fixture],layers:{},
@@ -5650,10 +5684,21 @@ test('editing one lyric preference during replay saves only that change onto the
     const box=dom();control.field(box,'bottom');const slider=box.kids[0].kids[1];
     control.refresh();
     if(mode!=='live'){await api.playPass(mode==='macro');control.refresh();assert.equal(control.get().font,'kai');assert.ok(session.play)}
+    let restore;
+    if(mode==='switch'){
+      cx.stageOutput={requestVenue(to,apply){assert.equal(to,'stage');restore=apply;return true}};
+      slider.value=10;slider.oninput();
+    }
     if(reset)control.commit(null);else {slider.value=13;slider.oninput()}
+    if(mode==='switch'){
+      assert.ok(session.play.stopping);assert.equal(store.size,0);
+      assert.equal(api.get().lyricDetails.bottom,b.bottom);assert.deepEqual(broadcasts,[]);
+      // The verified desk sync persists the restored options, never the outgoing take.
+      restore();control.refresh();api.persist();
+    }
     assert.equal(session.play,null);assert.equal(JSON.stringify(take),original);
     const expected=control.normalize(reset?null:{...liveStyle,bottom:13});
-    assert.equal(JSON.stringify(api.get().lyricDetails),JSON.stringify(expected));assert.deepEqual(broadcasts,[true]);
+    assert.equal(JSON.stringify(api.get().lyricDetails),JSON.stringify(expected));assert.deepEqual(broadcasts,mode==='switch'?[]:[true]);
     const saved=JSON.parse(store.get('livepv.switcher.demo.v1.desk'));assert.equal(JSON.stringify(saved.opts.lyricDetails),JSON.stringify(expected));
     delete api.get().lyricDetails;api.restoreConfig();assert.equal(JSON.stringify(api.get().lyricDetails),JSON.stringify(expected));
   }
@@ -5820,7 +5865,8 @@ test('Live Stage gallery and actual venue menu use the same built-in names in al
   const desk=read('live-stage/desk.js');
   // Actual field construction (including its real places array); no pref()
   // or other scene-changing handler is executed by the fixture.
-  const fieldSource=desk.slice(desk.indexOf('function el('),desk.indexOf('let msgTimer;'))+
+  const stingers=read('live-stage/director.js').match(/const cameraStingers=.*?;/)[0];
+  const fieldSource=stingers+desk.slice(desk.indexOf('function el('),desk.indexOf('let msgTimer;'))+
     desk.slice(desk.indexOf('const liveFieldKeys='),desk.indexOf('function pref('));
   const controls=vm.runInContext(fieldSource+'\ninitFields();({places,widgets,opts})',ctx);
   const venue=pick('pref-place'), locale=stage.w.StageLocale;
@@ -5909,7 +5955,7 @@ test('A scheduled Auto return keeps the same rescue half-shot on PGM until the r
   const d=read('live-stage/dispatch.js'), f=read('live-stage/fly-desk.js'), m=read('live-stage/mixer.js');
   const dr=read('live-stage/director.js'), desk=read('live-stage/desk.js');
   const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j)};
-  const pgm=part(m,' const talk=!still',' const index=atShot')+part(m,' const pgm=rescue?',' const manual=');
+  const pgm=part(m,' const talk=!still',' const index=atShot')+part(m,' const primary=rescue?',' const manual=');
   const ready=part(desk,"on('autoBack',returnControl)",";\n")+';'+f.split('\n').find(l=>l.includes("$('autoBack').textContent="));
   const code=part(d,'function cancelDispatch(','function armCamera(')+part(d,'function dispatchBarBeats','function countProgramFrame')+
     part(dr,'function toggleRescueBust','const program60')+part(dr,'function release(){','function setManualLevel(');
@@ -7472,7 +7518,7 @@ test('Hosted track reload carries only an operator-held FTB through the first ne
         URLSearchParams,CustomEvent,Event,EventTarget,setTimeout:noop,clearTimeout:noop,setInterval:noop,addEventListener:w.addEventListener.bind(w),
         createImageBitmap:async()=>new Bitmap(pixel),notice:text=>notices.push(text),on:(k,fn)=>buttons.set(k,fn),
         mix:(a,b,r)=>a+(b-a)*r,smooth:(a,b,r)=>Math.min(1,Math.max(0,(r-a)/(b-a))),W:1920,H:1080,pg,
-        wallFocus:{active:false},holdLyrics:false,refreeze:false,FlyDesk:{output:noop},frameLook:{},talk:false,poses:[],t:0,pgm:{},level:0,still:null,
+        wallFocus:{active:false},holdLyrics:false,covered:false,refreeze:false,FlyDesk:{output:noop},frameLook:{},talk:false,poses:[],t:0,pgm:{},level:0,still:null,
         cleanFeed:{canvas:{}},black:0,setMacro:noop,makeShow:noop,release:noop,syncControls:noop,baseline:{},opts:{lyrics:false},blit(){pixel='VISIBLE '+id}});ctx.composite=ctx.cleanFeed;
       vm.runInContext(host('client.js'),ctx);
       const bus=vm.runInContext(part(dir,'const bus={','const rescueBust=')+'let dirty;'+part(dir,'function toggleBlack(','// Public Live Stage API')+
@@ -7488,7 +7534,7 @@ test('Hosted track reload carries only an operator-held FTB through the first ne
         async paint(ms){
           clock.now=ms;
           vm.runInContext('tickBus(nowSec());(()=>{'+part(mixer,'const fadeOutput=',' if(still){')+
-            part(mixer,' if((!bus.frozen||refreeze)&&composite!==cleanFeed)',' fadeOutput(pg,Math.max(bus.fade,black));')+
+            part(mixer,' if((!bus.frozen||refreeze||covered)&&composite!==cleanFeed)',' fadeOutput(pg,Math.max(bus.fade,black));')+
             ' fadeOutput(pg,Math.max(bus.fade,black));})()',ctx);
           w.ObsSync.recordPerfFrame(1);await wait();while(raf.length)raf.shift()();return {desk:pixel,pgm:sink.at(-1),frames:sink.length};
         }};
@@ -7927,7 +7973,7 @@ test('operator FTB reports when recovery holds the last program, without changin
   function part(s,start,end){const a=s.indexOf(start),b=s.indexOf(end,a+1);assert.ok(a>=0&&b>a);return s.slice(a,b)}
   const desk=file('desk.js'), dir=file('director.js'), stage=file('engine/theatre.js');
   class Button extends EventTarget {
-    constructor(){super();this.dataset={}}
+    constructor(){super();this.dataset={};this.children=[]}
     set onclick(fn){if(this.cb)this.removeEventListener('click',this.cb);this.cb=fn;if(fn)this.addEventListener('click',fn)}
     click(){this.dispatchEvent(new Event('click'))}
     append(){}

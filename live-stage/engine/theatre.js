@@ -55,7 +55,10 @@ function pass(src){
     mat.depthTest=false;
     renderer.setRenderTarget(target);renderer.render(obj,postLens);
  }
- draw.prepare=()=>renderer.compile(obj,postLens);
+ draw.prepare=materials=>{
+   renderer.compile(obj,postLens);
+   materials?.add(mat)
+ };
  draw.dispose=()=>{obj.geometry.dispose();mat.dispose()};
  return draw
 }
@@ -100,6 +103,7 @@ function cleanup(set){
  set.removeFromParent()
 }
 function releaseScenery(){
+ globalThis.StageLibrary?.release(scenery);
  cleanup(scenery);for(let map of mapped.values())map.dispose();mapped.clear();
  for(const a of reusable)a.dispose();reusable=[];animated=[];marks=[];
  singerLighting.stage=null;scenery=null;
@@ -107,8 +111,22 @@ function releaseScenery(){
 // The 3D surface is shared by every venue. Keep the last complete programme
 // on air while it is unavailable, including when the transport is paused.
 const stageOutput=(()=>{
+ // The small operator pictures never feed a take. Keep their depth and MSAA
+ // separate so switching between PVW and programme cannot resize either.
+ let monitorTarget=null;
+ function monitorSurface(){
+  if(!monitorTarget){
+    monitorTarget=rt(.5,Math.min(2,renderer.capabilities.maxSamples));
+    monitorTarget.depthTexture=new T.DepthTexture(monitorTarget.width,monitorTarget.height,T.UnsignedIntType)
+  }
+  return monitorTarget
+ }
  let lost=false,waiting=false,verify=false,replaced=false,fetching=false,reason='',timer,misses=0;
- let probe,awaitActor=false,actorHint,linking;
+ let probe,pendingProbe,awaitActor=false,actorHint,linking;
+ function cancelProbe(){
+   const pending=pendingProbe;pendingProbe=null;
+   if(pending&&pending.gl===gl&&!gl.isContextLost())gl.deleteSync(pending.sync)
+ }
  function report(event,why){
    window.StageDiagnostics?.report?.(event,{scene:track?.world?.scene,reason:why})
  }
@@ -117,10 +135,12 @@ const stageOutput=(()=>{
    surface.addEventListener('webglcontextrestored',onRestore)
  }
  function releaseGPU(){
-   linking=null;
+   cancelProbe();linking=null;
    // Remove dispose listeners while their original context is still current.
    // The shadow map is baked at construction and must be rendered again.
    releaseScenery();
+   if(typeof LiveStages!=='undefined')LiveStages.releaseDepth?.(renderer);
+   monitorTarget?.dispose();monitorTarget=null;
    for(const item of [mirror,image,bloom,blur,bloomWideA,bloomWideB,water,filterGlow,grade,lampBokeh,enlargePass,sharpenPass,lowPicture,fullPicture,blackTex])item?.dispose();
    player?.geometry.dispose();player?.material.dispose()
  }
@@ -144,16 +164,34 @@ const stageOutput=(()=>{
    try{renderer.resetState();resume('context-restored')}
    catch(error){failed('recovery-failed',error)}
  }
+ // Every live rebuild goes through requestVenue. Only its synchronous
+ // commit may enter arrange; delayed mesh completions keep their generation.
+ let committing=false;
+ function commit(run){
+   const prior=committing;committing=true;
+   try{return run()}finally{committing=prior}
+ }
+ function requestVenue(place,apply,options){
+   if(committing||!window.ready||!window.VenueChange?.select)return false;
+   return window.VenueChange.select(place,(id,restore,job)=>commit(()=>{
+     if(restore&&job.undo)return job.undo();
+     if(!restore&&!job.undo&&typeof captureVenue==='function')job.undo=captureVenue();
+     return apply(id)
+   }),options)
+ }
  function resume(why){
    reason=why;waiting=false;
    if(!player)return;
    if(awaitActor)actorHint=setTimeout(()=>{
      if(awaitActor)notice('舞台已重建，正在等候 VTS 角色。請確認 Spout2 連線。')
    },2500);
-   arrange();invalidate()
+   // A lost context has no live surface to animate. The receiver holds
+   // its last good picture until the replacement passes verification.
+   commit(arrange);invalidate()
  }
  function stop(){
    waiting=true;report('scene-error','recovery-failed');
+   window.VenueChange?.unavailable?.();
    notice('舞台畫面無法恢復，請重新開啟導播台')
  }
  // If the browser never restores WebGL, replace just the hidden drawing
@@ -181,14 +219,19 @@ const stageOutput=(()=>{
    }catch(error){console.error('Stage recovery',error);stop()}
  }
  function failed(why,error){
+   cancelProbe();
    window.PerformerSource?.finishScene?.();
    if(error)console.error('Stage rendering',error);
    if(lost||gl.isContextLost())return;
    report(why==='empty-frame'?'scene-black':'scene-error',why);
+   if(window.VenueChange?.staging&&window.VenueChange.failed()){
+     verify=false;fetching=false;linking=null;return
+   }
    waiting=true;
    clearTimeout(timer);timer=setTimeout(replace,0)
  }
  function begin(){
+   cancelProbe();
    report('scene-start');
    if(lost||gl.isContextLost())return false;
    if(waiting&&replaced){clearTimeout(timer);waiting=false;replaced=false}
@@ -212,13 +255,85 @@ const stageOutput=(()=>{
      linking={until,programs}
    }finally{part.dispose();g.dispose()}
  }
+ // Procedural map shaders must link before their first offscreen draw too.
+ // During a covered transition, drain these bakes one per frame before
+ // checking the first programme picture. A replacement drops the queue.
+ function deferMap(quad,camera,paint){
+   if(!verify||!window.VenueChange?.staging||typeof program60==='undefined'||!program60||
+      !renderer.extensions.has('KHR_parallel_shader_compile'))return false;
+   const materials=renderer.compile(quad,camera);
+   if(!linking)linking={programs:[],until:performance.now()+6500};
+   for(const material of materials){
+     const program=renderer.properties.get(material).currentProgram;
+     if(program)linking.programs.push(program)
+   }
+   (linking.maps??=[]).push(paint);
+   return true
+ }
+ // The sky is never drawn on some indoor sets. Queue it while the
+ // outgoing stage is still playing, before drawing the first open set.
+ function warmBackdrop(place){
+   if(typeof program60==='undefined'||!program60||gl.isContextLost()||
+      !renderer.extensions.has('KHR_parallel_shader_compile')||hasCyclorama(place)||!hasCyclorama())return;
+   water.prepare();gl.flush()
+ }
+ function linkVenue(materials){
+   // The courtyard's three heavy materials are submitted early. During
+   // a covered change, wait for the remaining variants as well. Linking
+   // starts while geometry is generated; do not charge that CPU time
+   // against the driver's completion budget.
+   if(!window.VenueChange?.staging)return;
+   const programs=new Set(linking?.programs);
+   for(const material of materials){
+     const props=renderer.properties.get(material);
+     // One material can have variants for both plain and instanced meshes.
+     if(props.programs)for(const p of props.programs.values())programs.add(p);
+     if(props.currentProgram)programs.add(props.currentProgram)
+   }
+   gl.flush();
+   linking={programs:[...programs],maps:linking?.maps,until:performance.now()+6500,next:0}
+ }
  function holding(){
    if(waiting||fetching||gl.isContextLost())return true;
+   if(pendingProbe){
+     // The 8x4 canvas holds the exact first camera, before the DSK. Let the
+     // independent bridge continue while its GPU work retires. A slow driver
+     // falls back to the normal checked read, never to an unchecked reveal.
+     try{
+       if(performance.now()<pendingProbe.until&&
+          gl.getSyncParameter(pendingProbe.sync,gl.SYNC_STATUS)===gl.UNSIGNALED)return true;
+       cancelProbe();
+       checkProbe()
+     }catch(error){failed('render-failed',error)}
+     return true
+   }
    // Keep processing input and desk commands while a cold driver links.
    // A replacement scene cancels the wait. Slow drivers fall back to drawing.
    if(verify&&linking){
-     if(performance.now()<linking.until&&linking.programs.some(p=>p.program&&!p.isReady())){
-       if(bus.blackRun?.to===0)bus.blackRun.start=nowSec();
+     const start=performance.now();
+     if(start<linking.until){
+       // Three queries all active attributes and uniforms lazily. Do this
+       // behind the bridge, a few milliseconds per frame, not in the first
+       // live render. A context change or a newer venue drops this cursor.
+       const {programs}=linking;
+       let busy=programs.some(p=>p.program&&!p.isReady());
+       if(!busy&&linking.next!=null){
+         while(linking.next<programs.length){
+           const p=programs[linking.next++];
+           if(!p.program)continue;
+           try{p.getUniforms()}
+           catch(error){failed('build-failed',error);return true}
+           if(performance.now()-start>=3){busy=true;break}
+         }
+       }
+       if(busy){
+         if(bus.blackRun?.to===0)bus.blackRun.start=nowSec();
+         return true
+       }
+     }
+     if(linking.maps?.length){
+       try{linking.maps.shift()()}
+       catch(error){failed('build-failed',error)}
        return true
      }
      linking=null
@@ -231,7 +346,7 @@ const stageOutput=(()=>{
    }
    if(awaitActor){
      const source=window.PerformerSource?.getState();
-     awaitActor=source?.mode==='spout'&&!source.ready;
+     awaitActor=source?.mode==='spout'&&!source.ready&&!window.StageSafety?.covering();
      if(!awaitActor)clearTimeout(actorHint);
    }
    return awaitActor||!!(verify&&window.PerformerSource?.prepareScene?.())
@@ -239,6 +354,7 @@ const stageOutput=(()=>{
  function accept(frame){
    if(gl.isContextLost())return false;
    if(!verify)return true;
+   if(pendingProbe)return false;
    // The final 3D pass always writes opaque alpha. Check the camera before
    // keys, FTB and captions. A true blackout is still a valid opaque frame.
    if(!probe){
@@ -246,28 +362,84 @@ const stageOutput=(()=>{
      probe=el.getContext('2d',{willReadFrequently:true})
    }
    probe.globalCompositeOperation='copy';probe.drawImage(frame,0,0,8,4);
+   if(window.VenueChange?.coveredBuild&&gl.fenceSync){
+     const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+     if(sync){
+       pendingProbe={gl,sync,until:performance.now()+300};
+       gl.flush();invalidate();return false
+     }
+   }
+   return checkProbe()
+ }
+ function checkProbe(){
    const data=probe.getImageData(0,0,8,4).data;
-   if(!data.some((v,i)=>i%4===3&&v>240)){
+   // An isolated opaque patch cannot certify a rebuilt venue. Check
+   // every point in the existing probe without a second GPU readback.
+   const full=window.VenueChange?.coveredBuild;
+   const ready=full?data.every((v,i)=>i%4!==3||v>240):data.some((v,i)=>i%4===3&&v>240);
+   if(!ready){
      if(++misses===1)invalidate();else failed('empty-frame');
      return false
    }
    verify=false;replaced=false;
    window.PerformerSource?.finishScene?.();
+   window.VenueChange?.recovered?.();
    report('scene-ready');
    if(reason){report('scene-recovered',reason);reason=''}
    return true
  }
  bind(canvas);
- return {begin,holding,accept,failed,primeSurfaces,get verifying(){return verify},loading:on=>{fetching=on}}
+ return {monitorSurface,requestVenue,begin,holding,accept,failed,primeSurfaces,deferMap,warmBackdrop,linkVenue,get verifying(){return verify},loading:on=>{fetching=on}}
 })();
 function arrange(){
+ // Fail closed for a new or legacy caller that skipped the desk transaction.
+ // Do this before touching world, importing a mesh or releasing any GPU state.
+ if(stageOutput.requestVenue?.(track.world.scene,arrange,{force:true,from:world?.scene}))return;
+ buildVenue()
+}
+function buildVenue(){
  world=track.world;
  if(StageMesh.pending(world.scene)){fetchModel(world.scene);return}
- modelRequest++; // An already available venue now owns the output.
+ const request=++modelRequest; // An already available venue now owns the output.
  stageOutput.loading(false);
  if(!stageOutput.begin())return;
- try{releaseScenery();buildScenery();prepareStagePrograms()}
- catch(error){stageOutput.failed('build-failed',error)}
+ function build(){
+   try{
+     releaseScenery();
+     const pieces=buildScenery(),slice=window.VenueChange?.coveredBuild;
+     function advance(){
+       if(request!==modelRequest||gl.isContextLost()||stageOutput.verifying===false){
+         pieces?.return?.();return
+       }
+       try{
+         const until=slice?performance.now()+9:Infinity;
+         while(pieces?.next&&!pieces.next().done){
+           if(slice&&performance.now()>=until){
+             stageOutput.loading(true);
+             requestAnimationFrame(advance);return
+           }
+         }
+         stageOutput.loading(false);prepareStagePrograms();invalidate()
+       }catch(error){stageOutput.loading(false);stageOutput.failed('build-failed',error)}
+     }
+     advance()
+   }catch(error){stageOutput.failed('build-failed',error)}
+ }
+ // Allow the renderer to import every in-flight Spout texture BEFORE the
+ // synchronous geometry build. Waiting at first draw alone strands the IPC
+ // transfers and the host can reclaim a shared texture still in use.
+ // Give the covered output a frame between planning and construction.
+ if(!window.PerformerSource?.prepareScene?.()&&!window.VenueChange?.coveredBuild)return build();
+ stageOutput.loading(true);
+ const until=performance.now()+1800;
+ requestAnimationFrame(function drained(){
+   if(request!==modelRequest||gl.isContextLost())return;
+   if(window.PerformerSource?.prepareScene?.()){
+     if(performance.now()<until)return requestAnimationFrame(drained);
+     stageOutput.loading(false);stageOutput.failed('build-failed');return
+   }
+   stageOutput.loading(false);build()
+ })
 }
 // Queue the venue and its common post passes together while the desk is
 // loading. Do not wait for linking, draw a preview or allocate another target.
@@ -275,7 +447,26 @@ function arrange(){
 function prepareStagePrograms(){
  if(typeof program60==='undefined'||!program60||!renderer.extensions.has('KHR_parallel_shader_compile'))return;
  const opening=prepareStageEffects();
- const materials=renderer.compile(scenery,lens,environment);
+ // Scenery is already a child of the scene. Passing it as a second
+ // light source doubles the light count and warms a different PBR shader.
+ const materials=renderer.compile(environment,lens);
+ // A GLB's stand-by poster and the programme wall use different shaders.
+ // The first lyric can switch them after compile(), even during the reveal.
+ const kit=scenery.userData?.stageKit;
+ if(kit?.m.activeScreens.length&&showHasWall){
+   buildWall();
+   const panel=new T.Mesh(kit.m.activeScreens[0].geometry,kit.panels[0]);
+   for(const mat of renderer.compile(panel,lens,environment))materials.add(mat)
+ }
+ // The sky only attaches to the scene at first draw. Track these passes
+ // too, so their first getUniforms() cannot block the reveal.
+ filterGlow.prepare(materials);
+ grade.prepare(materials);
+ if(!hasCyclorama())water.prepare(materials);
+ if(globalThis.StageQuality?.sample().full===false){
+   enlargePass.prepare(materials);sharpenPass.prepare(materials)
+ }
+ if(typeof stageOutput!=='undefined')stageOutput.linkVenue?.(materials);
  if(opening){
    // The venue owns this set. A cut or context replacement discards it
    // with the scenery, without a timer touching stale programs.
@@ -285,18 +476,15 @@ function prepareStagePrograms(){
      if(program)programs.add(program)
    }
  }
- filterGlow.prepare();
- grade.prepare();
- if(!hasCyclorama())water.prepare()
 }
-function hasCyclorama(){return world.scene==='tidal'||world.scene==='celestia'||world.scene==='noel'}
+function hasCyclorama(scene=world.scene){return scene==='tidal'||scene==='celestia'||scene==='noel'}
 // Each selection owns its completion, even when A → B → A shares one loader promise.
 let modelRequest=0;
 function fetchModel(scene){
  const request=++modelRequest;
  stageOutput.loading(true);
  return StageMesh.load(scene).then(()=>{
-   if(request===modelRequest&&track.world.scene===scene){arrange();invalidate()}
+   if(request===modelRequest&&track.world.scene===scene){buildVenue();invalidate()}
  },error=>{
    if(request!==modelRequest||track.world.scene!==scene)return;
    stageOutput.loading(false);stageOutput.failed('model-failed',error)
@@ -306,10 +494,19 @@ function buildScenery(){
  scenery=new T.Group();environment.add(scenery);
  inkA=tint(world.hue,.64,.83);inkB=tint(world.warm,.67,.92);
  environment.fog=new T.FogExp2(0x10101b,.015);
- if(LiveStages.has(world.scene)){
-   const performance=LiveStages.build(world.scene,scenery,renderer,stageOutput.primeSurfaces);
+ if(LiveStages.has(world.scene))return assembleVenue();
+ function* assembleVenue(){
+   // A context loss or superseding request can cancel a sliced build
+   // before the primed materials have become children of scenery.
+   let primed,performance;
+   function prime(...materials){
+     primed=new Set(materials);stageOutput.primeSurfaces(...materials)
+   }
+   try{performance=yield* LiveStages.buildSteps(world.scene,scenery,renderer,prime,stageOutput.deferMap)}
+   finally{if(!performance&&primed)retireMaterials(primed)}
    reusable.push(performance);
    singerLighting.stage=performance.lights;
+   yield;
    if(world.scene!=='studio')polishedDeck();
    animated.push((t,a)=>performance.update(t,a.energy,!a.emptyStage,track.options.surface,frameLook?.intensity??1,singerLighting.cue));
    createDynamics();
@@ -398,6 +595,10 @@ const venueMargin=.96;
 function cameraInVenue(pose,scene){
  const yawLimit=42*rad;
  if(abs(pose.yaw)>yawLimit)pose={...pose,yaw:clamp(pose.yaw,-yawLimit,yawLimit)};
+ const local=globalThis.StageLibrary?.get(scene);
+ if(local)pose=StageLibrary.constraint(pose,scene);
+ if(globalThis.LiveHall?.enabled(scene))return LiveHall.confine(pose,scene);
+ if(local)return pose;
  const limits=stageClearance[scene];
  if(pose.freeAim&&pose.target){
    // Limit the camera body inside the venue, never drag the aim back to the singer.
@@ -610,14 +811,14 @@ function illuminateSinger(material,behind=false){
      }`);
  };
 }
-function render(t,a=camera(t),keyOnly=false,span=null){
- if(!frameLook?.talk)return renderStage(t,a,keyOnly,span);
+function render(t,a=camera(t),keyOnly=false,span=null,monitor=null){
+ if(!frameLook?.talk)return renderStage(t,a,keyOnly,span,monitor);
  // The venue runs on the chat clock, or holds still with fixed lights. The performer
  // texture and downstream captions still receive live input and song time every frame.
  const gains=scenery.userData.lampGains,saved=gains?.slice();
  try{
    gains?.fill(frameLook.unlit&&track.world.scene!=='studio'?0:1);
-   return renderStage(1+(frameLook.chat||0),{...a,i:0,s:0,m:track.moves[0],fire:0,pulse:0,energy:0,phase:0,lightSweep:0},keyOnly)
+   return renderStage(1+(frameLook.chat||0),{...a,i:0,s:0,m:track.moves[0],fire:0,pulse:0,energy:0,phase:0,lightSweep:0},keyOnly,null,monitor)
  }finally{
    if(saved)for(let i=0;i<saved.length;i++)gains[i]=saved[i]
  }
@@ -661,8 +862,8 @@ function sceneStrip(span,aperture){
  image.scissor.set(x,0,end-x,image.height);
  image.scissorTest=true
 }
-function renderStage(t,a,keyOnly,span){
- const fullQuality=fitQuality();
+function renderStage(t,a,keyOnly,span,monitor=null){
+ const sceneImage=monitor||image,fullQuality=!!monitor||fitQuality();
  a=cameraInVenue(a,world.scene);
  const {yaw,elev,d,h,x,roll,y}=a;
  const tx=a.target?a.target[0]:0,ty=a.target?a.target[1]:y,tz=a.target?a.target[2]:0;
@@ -706,7 +907,7 @@ function renderStage(t,a,keyOnly,span){
  if(a.emptyStage)cast.visible=false;
  scenery.userData.cameraEmpty=!!a.emptyStage;
  if(scenery.userData.sideEmpty)scenery.userData.sideEmpty.value=!!a.emptyStage;
- airFX.time0.value=t;airFX.height.value=image.height;airFX.power0.value=a.fire;
+ airFX.time0.value=t;airFX.height.value=sceneImage.height;airFX.power0.value=a.fire;
  airFX.mode.value=world.weather==='rain'?1:world.weather==='petal'?2:world.weather==='snow'?3:0;
  stageTypography(a,t);
  const gel=gels[frameLook?.light];
@@ -733,13 +934,13 @@ function renderStage(t,a,keyOnly,span){
  let backdrop,foreground;
  try{
    if(span)sceneStrip(span,a.aperture??3.7);
-   renderer.setRenderTarget(image);
+   renderer.setRenderTarget(sceneImage);
    // The indoor TIDAL truss has an open back. Keep the dark cyclorama.
    // An indoor house seen from on stage closes the view in the same way.
-   if(hasCyclorama()||a.house&&scenery.userData.house?.indoors){
+   if(hasCyclorama()||globalThis.StageLibrary?.get(world.scene)||a.house&&scenery.userData.house?.indoors){
      renderer.setClearColor(0x030516,1);renderer.clear();renderer.setClearColor(0,0)
    }else{
-     renderer.setClearColor(0,0);renderer.clear();backdrop=water(image,waterArgs,singlePass)
+     renderer.setClearColor(0,0);renderer.clear();backdrop=water(sceneImage,waterArgs,singlePass)
    }
    scenery.userData.studioWipe?.(lens,t,a);
    if(a.foreground)foreground=globalThis.ConcertLenses?.foreground(scenery,a);
@@ -755,6 +956,8 @@ function renderStage(t,a,keyOnly,span){
  const studioWhite=world.scene==='studio'?1:0;
  const fxLevel=(typeof opts!=='undefined'&&opts)?opts.fx:1;
  const useWideBloom=!studioWhite&&!isLite&&fxLevel!==0&&bloomWideA&&bloomWideB;
+ glow1Args.screenTex=wide1Args.screenTex=bokehArgs.screenTex=gradeArgs.screenTex=sceneImage.texture;
+ bokehArgs.sceneDepth=gradeArgs.sceneDepth=sceneImage.depthTexture;
  glow1Args.threshold=studioWhite?.985:.53;
  filterGlow(bloom,glow1Args);
  filterGlow(blur,glow2Args);
@@ -787,7 +990,7 @@ function renderStage(t,a,keyOnly,span){
  flareShapeVec[0]=optics.streak;flareShapeVec[1]=optics.bloom;flareShapeVec[2]=optics.veil;
  gradeArgs.flaresWide=useWideBloom?bloomWideB.texture:blackTex;
  gradeArgs.wideBloomGain=useWideBloom?1:0;
- gradeArgs.lampDisc=lampPull?bloom.texture:image.texture;
+ gradeArgs.lampDisc=lampPull?bloom.texture:sceneImage.texture;
  gradeArgs.aperture=ap;gradeArgs.focusDist=fDist;gradeArgs.bokehBoost=bBoost;
  gradeArgs.studioWhite=studioWhite;gradeArgs.lensTaps=(studioWhite?32:16)/(fullQuality?1:2);
  gradeArgs.mistGain=studioWhite||fxLevel===0?0:(fxLevel===2?1:.72);
@@ -800,6 +1003,12 @@ function renderStage(t,a,keyOnly,span){
    enlargePass(fullPicture,enlargeArgs)
  }
  const finish=fullQuality?grade:sharpenPass,args=fullQuality?gradeArgs:sharpenArgs;
+ if(monitor){
+   // WebGL's origin is at bottom left. The mixer copies the top-left rectangle.
+   renderer.setViewport(0,H-monitor.height,monitor.width,monitor.height);
+   try{return finish(null,args)}
+   finally{renderer.setViewport(0,0,W,H)}
+ }
  if(!span)return finish(null,args);
  // Only the final output has no further filter footprint. Give the 2D
  // compositor one neighbouring pixel at each edge for a scaled last column.

@@ -30,11 +30,15 @@ vec2 spin(vec2 p,float r){float s=sin(r),c=cos(r);return vec2(p.x*c+p.y*s,p.y*c-
  const tail=`
 void main(){
  px=S.x/size.x;vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y)*px;scene(p);
+ // Antialiased bands can leave fractional seams on small targets. The
+ // hold is a safety barrier even when a pixel straddles two bands.
+ if(a>=1.&&b<=0.)o.a=1.;
  // Fixed grain hides the steps of a dark gradient in a compressed stream.
  float g=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
  ink=vec4(clamp(o.rgb+g*o.a/255.,0.,o.a),o.a);
 }`;
  const kinds={
+ ...window.VenueMotion,
  // Tide: five layers of flat water break across the picture.
  tide:{
    setup(a,b){
@@ -347,11 +351,22 @@ void scene(vec2 p){
      gl.useProgram(program.id);gl.viewport(0,0,1,1);gl.drawArrays(gl.TRIANGLES,0,3)
    },parallel?16:600)
  }
- function draw(ctx,kind,closing,opening,seconds){
+ // Link once while the desk and its native receiver are starting. Even
+ // an asynchronous link can stall the GPU queue on a cold first use.
+ function prepareVenues(){
+   try{
+     for(const kind of Object.keys(window.VenueMotion||{}))prepare(kind);
+     prepare('slash')
+   }catch(error){console.warn('Stage transition warmup',error)}
+ }
+ function frame(kind,closing,opening,seconds,width,height){
    if(closing<=0||opening>=1)return;
    const program=linked(kind);
    if(!program)return;
-   const {width,height}=ctx.canvas,{at}=program,a=clamp(closing),b=clamp(opening);
+   const {at}=program,a=clamp(closing),b=clamp(opening);
+   // Soft optics need fewer samples. Keep the programme, the sharp wipes
+   // and the separate live caption at their original resolution.
+   if(window.VenueMotion?.[kind]&&width>1280){width=1280;height=720}
    if(sheet.width!==width||sheet.height!==height){sheet.width=width;sheet.height=height}
    gl.viewport(0,0,width,height);gl.useProgram(program.id);
    // Single precision keeps its detail only while the clock stays small.
@@ -359,12 +374,25 @@ void scene(vec2 p){
    const values=kinds[kind].setup(a,b);
    for(const n of ['A','B','C'])if(at[n])gl.uniform1fv(at[n],Float32Array.from({length:8},(_,i)=>values[n]?.[i]??0));
    gl.drawArrays(gl.TRIANGLES,0,3);
+   // Context loss can precede its event. Let the caller substitute black
+   // instead of compositing a cleared transparent sheet over a live build.
+   if(!gl.isContextLost())return sheet
+ }
+ function draw(ctx,kind,closing,opening,seconds){
+   const {width,height}=ctx.canvas;
+   const layer=frame(kind,closing,opening,seconds,width,height);
+   if(!layer)return false;
    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.filter='none';
-   ctx.drawImage(sheet,0,0);ctx.restore()
+   ctx.drawImage(layer,0,0,width,height);ctx.restore();return true
  }
  return Object.freeze({
    has:kind=>!broken&&Object.hasOwn(kinds,kind),
-   prepare,
+   prepare,prepareVenues,
+   // Poll without a synchronous LINK_STATUS query on a cold GPU. A
+   // renderer without parallel linking keeps its normal first-use path.
+   pending:kind=>!!(!broken&&parallel&&programs[kind]&&!programs[kind].at&&
+     !gl.getProgramParameter(programs[kind].id,parallel.COMPLETION_STATUS_KHR)),
+   frame,
    // closing and opening both run 0 to 1. Closed is (1, 0). Time only drives idle motion.
    draw
  })

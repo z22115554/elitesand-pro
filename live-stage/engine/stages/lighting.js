@@ -508,7 +508,7 @@ const LiveLighting=(()=>{
      if(moves.length<2&&solo)add('soloFollow',solo.start,Math.min(solo.end,solo.start+2*bar))
    }
    const plan={scene:name,run,style,palette,moves,snaps,punches,phrases,events:events.sort((a,b)=>a.start-b.start),side:salt&1?1:-1};
-   if(dark&&globalThis.ArenaLD)plan.arena=ArenaLD.compile(sections,style,beat,salt,name);
+   if((dark||globalThis.StageLibrary?.get(name))&&globalThis.ArenaLD)plan.arena=ArenaLD.compile(sections,style,beat,salt,name);
    // PVW may sample a neighbouring shot locked against another performance.
    if(sheets.size>=4)sheets.delete(sheets.keys().next().value);
    sheets.set(stamp,{song:track,parts,plan});
@@ -833,7 +833,15 @@ const LiveLighting=(()=>{
  const sections=['intro','verse','pre_chorus','chorus','finale','ochisabi','bridge','interlude','outro'];
  const sweepBanks={fan:0,parallel:1,cross:2};
  function supports(name,key,value){
-   if(!Object.hasOwn(rig,name))return false;
+   if(!Object.hasOwn(rig,name)){
+     const stage=globalThis.StageLibrary?.get(name);
+     if(!stage)return false;
+     if(key==='palette')return !!swatch(value);
+     if(['master','haze','speed','section'].includes(key))return true;
+     if(!stage.lights||stage.config.lights==='original')return false;
+     if(key==='ld')return ['auto','off','rippleChase','checkerBeat','strobeFreeze','warmOutro','soloFollow','irisBloom','rearColumns','splitCross','silverRise','whiteMatrix','layerBuild'].includes(value)||concertShows.has(value);
+     return key==='sweep'&&(['auto','off'].includes(value)||Object.hasOwn(sweepBanks,value))
+   }
    if(key==='palette')return !!swatch(value);
    if(!value||value==='auto'||value==='off')return true;
    if(key==='ld'){
@@ -1571,6 +1579,7 @@ const LiveLighting=(()=>{
        col*=mix(vec3(1.),skylight,.19);
        col+=mix(vec3(.42,.55,.76),vec3(.95,.29,.16),blackout)*
           (rim*.22+.28*highlight+.085*bevel*(.38+key));
+       col=mix(esMetal(col,n,view,.33),col,blackout);
        gl_FragColor=vec4(col*max(.24,showLight),1.);
      }`,{blackout:dark});
    const glassMat=shader(`
@@ -2253,5 +2262,5 @@ const LiveLighting=(()=>{
    }
    return false
  }
- return {dressed,score,timeline,install,rig,preview,setOptions,supports,hasLaserPass,computeBeamFlare,flareGLSL};
+ return {dressed,score,timeline,install,patchFixtures:patchRows,rig,preview,setOptions,supports,hasLaserPass,computeBeamFlare,flareGLSL};
 })();

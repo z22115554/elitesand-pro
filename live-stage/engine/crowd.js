@@ -288,7 +288,7 @@ window.HouseCrowd=(()=>{
  }
 
  const vertex=nearer+receivers+`
-  attribute vec4 seat,who;
+  attribute vec4 seat,who;uniform float enclosed;
   uniform float beat,slow,lit,raise,sway,pump,hold,jump,level,wave,spread,pixel,focus,aperture,house,far,performer;
   uniform vec3 fromA,fromB,toA,toB;uniform vec2 pattern;
   varying vec2 q;varying vec4 arm;varying vec3 glow;varying float soft,size,shade,cap,flame;
@@ -325,6 +325,7 @@ window.HouseCrowd=(()=>{
     // performer. Test the resting seat, so an arm stroke can't blink a row.
     vec3 ray=seat.xyz-cameraPosition;
     float seen=smoothstep(.68,1.60,length(ray));
+    if(enclosed>.5)seen*=1.-smoothstep(16.5,17.8,length(vec2(seat.x,(seat.z-14.)/1.12)));
     if(performer>.5){
       vec2 lane=-cameraPosition.xz;
       float k=dot(ray.xz,lane)/max(.001,dot(lane,lane));
@@ -480,9 +481,10 @@ window.HouseCrowd=(()=>{
    };
    const wall={a:{value:V()},b:{value:V()},air:{value:V()},lip:{value:new T.Color(plan.lip||0xffc98a)}};
    for(const k of ['beat','slow','lit','level','pump','sway'])wall[k]={value:0};
+   let wallMesh;
    if(!open.has(scene)){
      const g=new T.CylinderGeometry(46,46,34,48,1,true,-1.75,3.5);
-     g.translate(0,13,-6);add(g,wallVertex,wallFragment,wall,0)
+     g.translate(0,13,-6);wallMesh=add(g,wallVertex,wallFragment,wall,0)
    }
    // The floor they stand on, so no row ends in mid-air above a lower deck.
    const dp=[],dk=[],di=[],wide=48,front=x=>lipAt(plan,x)+.45;
@@ -502,7 +504,7 @@ window.HouseCrowd=(()=>{
    for(const [n,lamp] of lamps.entries())for(const p of [[-1,-1],[1,-1],[1,1],[-1,1]]){pos.push(...p,0);ends.push(...lamp);if(p[0]<0&&p[1]<0)pick.push(n*4,n*4+1,n*4+2,n*4,n*4+2,n*4+3)}
    const star=new T.BufferGeometry();
    star.setAttribute('position',new T.Float32BufferAttribute(pos,3));star.setAttribute('lamp',new T.Float32BufferAttribute(ends,3));star.setIndex(pick);
-   add(star,spotVertex,spotFragment,{tone,power,span:{value:7.5}},4.2,true);
+   const spots=add(star,spotVertex,spotFragment,{tone,power,span:{value:7.5}},4.2,true);
    const rp=[],rs=[],ri=[];
    for(const lamp of lamps){
      const from=V(...lamp),dir=aim.clone().sub(from),side=V(dir.z,0,-dir.x).normalize();
@@ -515,9 +517,11 @@ window.HouseCrowd=(()=>{
    }
    const rays=new T.BufferGeometry();
    rays.setAttribute('position',new T.Float32BufferAttribute(rp,3));rays.setAttribute('side',new T.Float32BufferAttribute(rs,2));rays.setIndex(ri);
-   add(rays,rayVertex,rayFragment,{tone,power},4.1,true);
-   return {pose(t,s,on,u){
-     group.visible=on;
+   const shafts=add(rays,rayVertex,rayFragment,{tone,power},4.1,true);
+   return {pose(t,s,on,u,enclosed){
+     group.visible=on||enclosed;
+     spots.visible=shafts.visible=on;
+     if(wallMesh)wallMesh.visible=!enclosed;
      if(!on)return;
      for(const k of ['beat','slow','lit','level','pump','sway'])wall[k].value=u[k].value;
      wall.a.value.copy(u.toA.value);wall.b.value.copy(u.toB.value);wall.air.value.copy(u.rim.value).multiplyScalar(.34);
@@ -568,7 +572,8 @@ window.HouseCrowd=(()=>{
    // Never the closing frame: the song ends on the singer's face, not their back.
    const last=list.filter((s,i)=>s.section==='outro'&&i<list.length-1&&free(s)&&s.end-s.start>=3.6&&!near(s));
    const close=last.find(s=>s.role==='vistas');
-   if(close&&globalThis.ShotPlanner?.feature('houseView',list.indexOf(close),close.start)!==false)turn(close,'farewell')
+   if(close&&globalThis.ShotPlanner?.feature('houseView',list.indexOf(close),close.start)!==false)turn(close,'farewell');
+   globalThis.LiveHall?.direct(list,isAuto)
  }
  function build(root,scene,random,lite){
    const plan=halls[scene];
@@ -587,7 +592,7 @@ window.HouseCrowd=(()=>{
    };
    const u={};
    for(const k of ['beat','slow','lit','raise','sway','pump','hold','jump','level','wave','spread','pixel','focus','aperture','house','performer'])u[k]={value:0};
-   u.far={value:far};u.veil={value:1e6};
+   u.far={value:far};u.veil={value:1e6};u.enclosed={value:0};
    for(const k of ['fromA','fromB','toA','toB','rim','cloth'])u[k]={value:V()};
    u.pattern={value:new T.Vector2()};
    const material=new T.ShaderMaterial({uniforms:u,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,premultipliedAlpha:true,side:T.DoubleSide});
@@ -609,13 +614,14 @@ window.HouseCrowd=(()=>{
    }
    root.add(group);
    const rear=rearOf(group,scene,plan,u.veil);
+   const hall=globalThis.LiveHall?.build(root,scene,u,T);
    const light=audienceWash(root,group,plan,u);
    function update(t,a){
      const cue=singerLighting.cue,talk=!!frameLook?.talk;
      const show=scene!=='studio'&&(talk||!!cue&&wanted());
      group.visible=show;
      light?.(show?cue:null,talk);
-     if(!show)return;
+     if(!show){hall?.update(cue,false,talk);return}
      const s=sample(t,cue?.energy??a.energy??0,talk,cue),beat=score().beat,from=s.from||{act:s,a:s.a,b:s.b};
      u.beat.value=(t-(track.zero||0))/beat;u.slow.value=s.slow;
      for(const k of keys)if(k!=='pattern')u[k].value=s[k];
@@ -628,7 +634,8 @@ window.HouseCrowd=(()=>{
      if(pit){pit.renderOrder=behind?2.5:3;pit.material.depthWrite=!behind}
      u.house.value=+behind;u.veil.value=behind&&plan.clear?plan.edge+.3:1e6;
      u.performer.value=+!a.emptyStage;
-     if(rear)rear.pose(t,s,behind,u);
+     u.enclosed.value=hall?.update(cue,true,talk)?1:0;
+     if(rear)rear.pose(t,s,behind,u,!!u.enclosed.value);
      u.pixel.value=2*Math.tan(lens.fov*rad/2)/image.height;
      u.focus.value=a.focusDist>0?a.focusDist:a.d;
      u.aperture.value=behind?.028:.017;
@@ -649,7 +656,19 @@ window.HouseCrowd=(()=>{
      l.left.value.set(1.10+c.x*.5,1+c.y*.5,.84+c.z*.5);
      l.right.value.set(.16+c.x*3.4,.16+c.y*3.4,.20+c.z*3.4)
    }
-   return {group,update,plan,backlight,indoors:!open.has(scene),dispose(){front.dispose();back.dispose();sheetGeo.dispose()}}
+   // The isolated stage fitting room has no song clock or programme camera.
+   function preview(t,cam){
+     u.beat.value=t*1.82;u.slow.value=t*.42;u.raise.value=.8;u.lit.value=.9;
+     u.sway.value=.6;u.pump.value=.2;u.spread.value=1;u.level.value=.85;
+     u.pixel.value=2*Math.tan(cam.fov*Math.PI/360)/495;
+     u.focus.value=cam.position.length();u.aperture.value=.012;
+     u.rim.value.set(.16,.14,.26);u.cloth.value.set(.014,.01,.025);
+     u.fromA.value.copy(u.toA.value.set(.16,.45,1));u.fromB.value.copy(u.toB.value.set(1,.16,.42));
+     if(u.enclosed)u.enclosed.value=hall?.update({master:.6},true,false)?1:0;
+     const behind=cam.position.z<0;
+     people.geometry=behind?back:front;u.house.value=+behind
+   }
+   return {group,update,preview,plan,backlight,indoors:!open.has(scene),dispose(){hall?.dispose();front.dispose();back.dispose();sheetGeo.dispose()}}
  }
  return {build,direct,score,sample,halls,house}
 })();

@@ -27,7 +27,10 @@ test('desktop package stages the two isolated renderers, bundle dependencies and
   const app = path.join(root, 'app');
   const tools = path.join(root, 'tools');
   const source = (name, data) => write(path.join(root, 'live-stage', name), data);
-  source('index.html', '<script src="../../../public/js/font-picker.js"></script><script src="engine.js"></script><script src="engine/stages/shore/model.js"></script>');
+  source('index.html', '<script src="../../../public/js/font-picker.js"></script><script src="engine.js"></script><script src="engine/stages/shore/model.js"></script>' +
+    '<link rel="stage-worker" href="import/glb-worker.js"><script src="import/three-gltf.js"></script><script src="import/glb-loader.js"></script>');
+  const imported = name => fs.readFileSync(path.join(__dirname, '../live-stage/import', name), 'utf8');
+  for (const name of ['glb-worker.js', 'three-gltf.js', 'glb-loader.js']) source('import/' + name, imported(name));
   source('obs.html', '<script src="integrations/obs/pgm.js"></script>');
   source('engine/stages/shore/model.js', 'window.model = {};');
   write(path.join(app, 'public/img/live-stage/shore.jpg'), 'image');
@@ -87,6 +90,13 @@ test('desktop package stages the two isolated renderers, bundle dependencies and
   const files = asar.listPackage(archive).map(file => file.replace(/^[/\\]+/, '').replace(/\\/g, '/'));
   const read = key => asar.extractFile(archive, path.normalize(key)).toString('utf8');
   verifyLiveStage(files, root, read);
+  for (const name of ['glb-worker.js', 'three-gltf.js']) {
+    assert.equal(read('live-stage/import/' + name), imported(name), 'offline vendor notices survive packaging');
+  }
+  assert.match(read('live-stage/import/glb-worker.js'), /Apache License/);
+  assert.match(read('live-stage/import/glb-worker.js'), /Dart SDK/);
+  assert.ok(files.includes('live-stage/import/glb-loader.js'));
+  assert.throws(() => verifyLiveStage(files.filter(s => !s.endsWith('glb-worker.js')), root, read), /glb-worker\.js/);
   assert.throws(() => verifyLiveStage(files.filter(s => !s.endsWith('/vts-api.png')), root, read), /vts-api/);
   assert.throws(() => verifyLiveStage(files.filter(s => !s.endsWith('/shore.jpg')), root, read), /shore\.jpg/);
   assert.ok(files.includes('live-stage/integrations/spout/quality.cjs'));

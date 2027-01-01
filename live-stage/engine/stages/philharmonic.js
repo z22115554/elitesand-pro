@@ -83,7 +83,8 @@ LiveStages.add('philharmonic',kit=>{
    float foot=exp(-max(0.,y-3.3)*.62)*(.72+.28*sin(worldP.x*1.18+sec*.21));
    vec3 glowUp=vec3(1.,.50,.17)*foot*(.40+.26*level)*(.55+.45*k);
    vec3 crown=vec3(.33,.40,.66)*smoothstep(5.6,8.4,y)*(.16+.10*sin(worldP.x*.7-sec*.17));
-   gl_FragColor=vec4(ink*(hue*k*lift*wash+glowUp+crown*k)*showLight,1.);
+   vec3 brass=ink*(hue*k*lift*wash+glowUp+crown*k);
+   gl_FragColor=vec4(esMetal(brass,n,v,.28)*showLight,1.);
  }`);
  // Sweep each moulding with continuous normals, without overlapping cylinder caps.
  function moulding(profile,origin,fn,count,r,col,finish){
@@ -283,7 +284,7 @@ LiveStages.add('philharmonic',kit=>{
    float panel=pow(sat(.5+.5*dot(r,normalize(vec3(-.68,.23,.81)))),5.);
    float light=.50+.35*dot(n,direct)+.32*panel+.21*sat(r.y+.47);
    float shade=.84+.16*smoothstep(.0,.23,1.-st.y);
-   vec3 c=ink*light*shade+vec3(.13,.108,.08)*panel;
+   vec3 c=esMetal(ink*light*shade+vec3(.13,.108,.08)*panel,n,v,.33);
    gl_FragColor=vec4(c,1.);
  }`);
  for(const [angle,distance,R] of [[.105,11.56,.426],[.189,11.39,.384],[.264,11.61,.345]]){

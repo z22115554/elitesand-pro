@@ -37,7 +37,16 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
     }
     if (!canBegin()) throw Error('已有視窗還原紀錄，請先按「還原視窗」。');
     const before = instance();
-    const pose = await withApi(async ask => parse(await ask('CurrentModelRequest')));
+    const pose = await withApi(async ask => {
+      // VTS eases a wheel gesture over multiple frames. Do not save an
+      // intermediate pose as the original when accepting control.
+      const a = parse(await ask('CurrentModelRequest'));
+      await pause(260);
+      const b = parse(await ask('CurrentModelRequest'));
+      if (a.id !== b.id || !same(a.position, b.position))
+        throw Error('VTS 模型或縮放已變更。請重新取景，確認後再連線。可在 VTS 鎖定模型位置，避免滾輪誤調。');
+      return b;
+    });
     const saved = { ...pose, instance: before };
     verify(saved);
     const buf = seal(JSON.stringify(saved));

@@ -58,6 +58,31 @@ test('only the repeated decoration is cached, with layout and animated text stil
   assert.deepEqual(calls.slice(5).map(a => a[0]), Array(5).fill('fill'));
 });
 
+test('cylinder stamps only its small orbiting rows, never the leading face', () => {
+  const { draw, calls, images, env } = stage();
+  env.cut.layout = 'cylinder';
+  const row = { charFn: () => ({ rot: 14, sx: -.81 }) };
+  draw(row);
+  draw({ charFn: () => ({ rot: -8, sx: .73 }) });
+  draw();
+  draw({ ...row, size: 120 });
+  assert.deepEqual(calls.map(a => a[0]), ['copy','copy','fill','fill']);
+  assert.equal(images[0], images[1]);
+});
+
+test('wave reuses the same coloured trail across scales but keeps the lead and accent live', () => {
+  const { draw, calls, images, env } = stage();
+  env.cut.layout = 'wave';
+  env.sc = { sub: '#bacaff' };
+  const echo = { color: env.sc.sub, rot: 26, size: 146 };
+  draw(echo);
+  draw({ ...echo, size: 120, rot: -17, alpha: .2 });
+  draw({ ...echo, mi: 0 });
+  draw({ ...echo, color: '#eee' });
+  assert.deepEqual(calls.map(a => a[0]), ['copy','copy','fill','fill']);
+  assert.equal(images[0], images[1]);
+});
+
 test('depth copies keep every layer, distinct transforms and the original lead stroke', () => {
   const { draw, calls, images, env } = stage();
   env.cut.layout = 'depthStack';
@@ -69,6 +94,16 @@ test('depth copies keep every layer, distinct transforms and the original lead s
   assert.equal(calls.at(-1)[0], 'copy');
   draw({ fill: false, stroke: 1, strokeDash: [2, 1] });
   assert.equal(calls.at(-1)[0], 'stroke');
+});
+
+test('banded extrusion reuses only the walls, with the lead and outline drawn live', () => {
+ const {draw,calls,images,env}=stage();
+ env.cut={layout:'xaChecklist',treat:'xoBandExtrude'};
+ draw({size:112,stroke:1,extrude:{n:4,dx:14,dy:8,color:'#abc'}});
+ assert.deepEqual(calls.map(x=>x[0]),['copy','copy','copy','copy','fill','stroke']);
+ assert.equal(new Set(images).size,1);
+ draw({fill:false,stroke:1,extrude:{n:3,dx:2,dy:1,color:'#abc'}});
+ assert.equal(calls.at(-1)[0],'stroke')
 });
 
 test('a different surface, large zoom or missing scratch canvas falls back to native text', () => {

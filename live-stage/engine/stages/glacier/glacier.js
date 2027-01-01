@@ -121,6 +121,7 @@ LiveStages.add('glacier',k=>{
    vec3 bleed=mix(vec3(.072,.10,.267),vec3(.037,.217,.351),veins);
    c+=bleed*exp(-gap*1.8)*(.53+.39*stroke);
    c+=bleed*scatter*.23*veins*exp(-gap*.31);
+   c=esDeck(c,p,.39,.78);
    c*=master()*(.78+.065*grit+.27*scatter)*(1.-.61*localContact)*(.27+.73*hall.x);
    c+=stencilLight(p);
    c+=flux*(.443+.049*grit+.046*sheen);
@@ -147,7 +148,7 @@ LiveStages.add('glacier',k=>{
    float stripe=exp(-abs(fract(rail+.5)-.5)*5.);
    float tint=sq(.5+.5*sin(.64*p.x+.84*p.z+.21*sec));
    c+=stripe*mix(vec3(.028,.046,.12),vec3(.042,.099,.135),tint)*master()*(1.-smoothstep(1.12,1.3,p.y));
-   c+=ink*heads(p,n,v,.44);
+   c=esMetal(c,n,v,.24)+ink*heads(p,n,v,.44);
    gl_FragColor=vec4(c,1.);
  }`);
  const trim=shader(light+`

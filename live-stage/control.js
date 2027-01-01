@@ -33,7 +33,15 @@ function initControl(){
  // Stop a replay before changing its paths; the original desk will be restored.
  addEventListener('click',e=>{
    if(!session.play&&!session.loadingReplay)return;
-   if(e.target.closest('#score,#edit,#addCam,#pack,#basic,#reset,#reroll,#autoBack,#resume'))stopPass();
+   const button=e.target.closest('#score,#edit,#addCam,#pack,#basic,#reset,#reroll,#autoBack,#resume');
+   if(button){
+     stopPass();
+     // A cross-venue stop restores the original desk asynchronously.
+     if(session.play?.stopping){
+       e.preventDefault();e.stopImmediatePropagation();
+       session.play.afterStop=()=>{if(button.isConnected&&!session.play)button.click()}
+     }
+   }
    else if(session.loadingReplay&&e.target.closest('#deskRescue,#ftb,#freeze,#talkCamera,#openSong,#play,#basicPrimaryPlay,#restart,#hook,#cuePlay,#cueSeek'))cancelPendingReplay()
  },true);
  addEventListener('input',e=>{if(session.loadingReplay&&e.target.id==='seek')cancelPendingReplay()},true);

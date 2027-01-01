@@ -25,6 +25,7 @@ window.ProCamera=(()=>{
    ['formationRail','低角橫移'],['formationOut','低角橫移外展']
  ],'軌道與搖臂');
  const stands=register([['standsRail','看台橫移']],'軌道與搖臂');
+ const balcony=register(globalThis.LiveHall?.moves||[],'場館運鏡');
  const arena=register(arenaMotions,'場館運鏡');
  const audience=register(audienceMotions,'場館運鏡');
  const drive=register(driveMotions.map(id=>[id,motionNames[id]]),'動態運鏡');
@@ -47,7 +48,7 @@ window.ProCamera=(()=>{
  ],'白棚運鏡');
  const routesForDesk=Object.entries({...portraitFamilies,settle:'八向移入',unfold:'拉至全身',approach:'推向局部',scan:'上下掃視'})
    .flatMap(([id,label])=>register(routeGroups[id].map(name=>[name,motionNames[name]]),label));
- for(const [scene,profile] of Object.entries(STAGE_PROFILES)){
+ function registerVenue(scene,profile){
    const empty=register(profile.emptyViews.map((v,i)=>{
      const key=v.lampTilt!=null?'bokehRack':'detail_'+scene+'_'+i;
      if(key!=='bokehRack')views.set(key,v);
@@ -62,7 +63,11 @@ window.ProCamera=(()=>{
      ...pairs,...beams,...empty,...eyes,...routesForDesk
    ])
  }
- const choices=(scene=track?.world?.scene)=>catalog.get(scene)||[];
+ for(const [scene,profile] of Object.entries(STAGE_PROFILES))registerVenue(scene,profile);
+ const choices=(scene=track?.world?.scene)=>{
+   const rows=catalog.get(scene)||[];
+   return globalThis.LiveHall?.enabled(scene)?[...rows,...balcony]:rows
+ };
  function standard(id,start,duration){
    // A stable side per family keeps the face and the lyric lane in register
    // across camera changes. Do not inherit a random CAM number's crop.
@@ -119,7 +124,8 @@ window.ProCamera=(()=>{
    const seed=track.world.seed>>>0;
    const side=seed%2?1:-1;
    let rig,splitRigs,pair;
-   if(globalThis.SoloCamera?.has(motion))rig=SoloCamera.build(motion,span,side,(seed%991)/990);
+   if(balcony.some(([id])=>id===motion))rig=LiveHall.rig(motion,span,side);
+   else if(globalThis.SoloCamera?.has(motion))rig=SoloCamera.build(motion,span,side,(seed%991)/990);
    else if(ConcertLenses.has(motion))rig=ConcertLenses.build(motion,span,side,(seed%991)/990);
    else if(concert.some(([id])=>id===motion))rig=concertTake(motion,span);
    else if(headlines.some(([id])=>id===motion))rig=headlineRig(motion,span,side,true);
@@ -244,7 +250,7 @@ window.ProCamera=(()=>{
    else if(r.arenaSweep&&!r.headline)motion=(r.choice.startsWith('arenaBalcony')?'diveSweep':'lowSweep')+(r.choice.endsWith('R')?'R':'');
    else if(r.approach)motion='diagonal'+(r.keys[0].v[2]>0?'R':'');
    else if(r.formation==='iceLattice'&&r.dolly)motion='standsRail';
-   else if(r.house)motion=r.keys[0].v[0]===2.8?'houseOpen':r.keys[0].v[0]===2.95?'houseFarewell':'houseView';
+   else if(r.house&&r.choice!=='hallReverse')motion=r.keys[0].v[0]===2.8?'houseOpen':r.keys[0].v[0]===2.95?'houseFarewell':'houseView';
    else if(motion==='prePush'||motion==='chorusRelease')motion=accents.find(([,label])=>label===r.name)?.[0]||motion;
    return {motion,label:motion==='custom'?r.name:labels.get(motion)||motionNames[motion]||r.name||motion}
  }
@@ -413,7 +419,8 @@ window.ProCamera=(()=>{
    const r=auto?(globalThis.SoloCamera?.at(shot,frameLook.time)?.rig||shot.rig):programRig(bus.pg,audio.currentTime);
    return describe(r,auto?shot:null)
  }
- return {choices,editable,capture,editCurrent,validTake,retime,bank,asDraft,components,warm,
+ return {choices,registerVenue,editable,capture,editCurrent,validTake,retime,bank,asDraft,components,warm,
+   safetyRig:(id,t,duration)=>build(id,t,t+duration).rig,
    all:()=>Array.from(labels),group:id=>groups.get(id),current:()=>last,onAir,isManual,begin,incoming,distinct,
    cut,restore:()=>{manualCamera=false}}
 })();

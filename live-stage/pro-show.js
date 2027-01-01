@@ -64,7 +64,7 @@ window.ProShow=(()=>{
    }
    return choices
  }
- const zoneKey=(i,name=scene())=>'zone_'+name+'_'+i;
+ const zoneKey=(i,name=scene())=>'zone_'+name+'_'+(globalThis.StageLibrary?.get(name)?.wiring?.slots[i]??i);
  function supported(k,v){
    if(arenaKeys.includes(k))return (!quickTweaks.lessFx||v==='off')&&ArenaLD.supports(scene(),k,v);
    if(k==='solo')return typeof v==='string'&&v.startsWith('zone_'+scene()+'_');
@@ -334,5 +334,6 @@ window.ProShow=(()=>{
    replace(values)
  }
  return {catalog,titles,rate,arenaKeys,zoneKey,capture,read,applyBanks,supported,set,drop,release,solo,tick,store,memory,recall,cameras,authored,
+   checkpoint(){const saved=live;return ()=>replace(saved)},
    releaseMotion:()=>drop('motion'),snapshot:()=>({...live}),get version(){return version},get active(){return Object.keys(live).length>0}}
 })();

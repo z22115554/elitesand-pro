@@ -400,14 +400,15 @@
       }
       const st = window.PerformerSource.getState();
       if (st.mode === 'spout') {
-        window.PerformerSource.useDefault();
-        if (typeof notice === 'function') notice('已切回預設示範立繪');
+        if(window.StageSafety)window.StageSafety.disconnect();
+        else window.PerformerSource.disconnect();
       } else {
         if (location.protocol === 'file:') {
           notice('請從 Elitesand Pro 開啟 Live Stage，再連接 Spout2。');
           return;
         }
-        window.PerformerSource.connectSpout('ws://127.0.0.1:17420');
+        if(window.StageSafety)window.StageSafety.reconnect();
+        else window.PerformerSource.connectSpout('ws://127.0.0.1:17420');
         notice('正在連接 Spout2，請確認 Live Stage 已啟動。');
       }
       syncBasicOneClick();
@@ -521,6 +522,7 @@
       setPressed(refs.tweakButtons[key], getTweakState(key));
     }
 
+    window.LiveHall?.sync();
     // Manual BPM is a separate single-song mode, not the automatic preset.
     // Keep getBpmMultiplier()'s existing null fallback for other callers.
     const manualTempo = typeof track !== 'undefined' && track?.audio?.pulse?.mode === 'manual';

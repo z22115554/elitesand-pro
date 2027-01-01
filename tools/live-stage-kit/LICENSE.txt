@@ -1,0 +1,9 @@
+Live Stage · Meridian  /  星軌之庭
+
+The original geometry, generated textures, rig examples, Blender projects,
+sample GLB scenes, preview renders and build.py in this kit are provided
+under CC0 1.0 Universal. Reuse, adaptation and commercial use are allowed.
+This dedication applies only to this kit. It does not cover Elitesand Pro,
+its branding, third-party tools or material you add to your own scenes.
+
+https://creativecommons.org/publicdomain/zero/1.0/

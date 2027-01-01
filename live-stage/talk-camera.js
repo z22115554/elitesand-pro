@@ -219,6 +219,7 @@ window.TalkCamera=(()=>{
    const now=fading(),hidden=hiding();
    if(glass()&&!bus.frozen){held=now;return !!now}
    // An opening wipe uncovers the new picture only. There is no old one to keep.
+   if(window.StageSafety?.covering()&&away==='off'){dissolve=held=null;return false}
    if(now&&!bus.frozen&&beats[now.kind]&&now.part==='open'){held=now;return true}
    // Never bring hidden lyrics back, neither on screen nor on the LED wall.
    if(!now||bus.frozen||hidden&&!(held===now?heldHidden:shownHidden)){dissolve=held=null;return false}

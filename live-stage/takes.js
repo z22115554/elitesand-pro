@@ -345,13 +345,27 @@ function restoreDirection(un){
  invalidate()
 }
 function setReplay(t){
- const q=session.play;if(!q)return;
+ const q=session.play;if(!q||q.stopping)return;
  const now=t-q.delta,{take,delta}=q;
  if(now<q.from-.07||now>q.to+.01||audio.ended){stopPass();return}
  const index=replayEventAt(q,take.events,now+.0005);
- if(q.index===index)return;
+ if(q.index===index){q.pending=null;return}
  const e=take.events[index],config=take.data[e.opt],worldChange=opts.place!==config.place;
- q.index=index;
+ // A scored take stores the resolved scene (including a tour stop).
+ // Keep the outgoing shot intact and take the latest song time once covered.
+ const to=q.undo?.direction?take.data[e.score]?.scene:config.place;
+ if((q.undo?.direction?to!==track.world.scene:worldChange)&&typeof stageOutput!=='undefined'&&!q.applying){
+   if(q.pending?.to===to){q.pending.t=t;return}
+   const pending=q.pending={to,t};
+   if(stageOutput.requestVenue?.(to,()=>{
+     if(session.play!==q||q.pending!==pending||q.stopping)return;
+     q.applying=true;
+     try{setReplay(pending.t)}finally{q.applying=false}
+   },{force:true,cancel:()=>{
+     if(session.play===q&&q.pending===pending){q.pending=null;stopPass()}
+   }}))return
+ }
+ q.pending=null;q.index=index;
  opts={...config};liveLook=e.look>=0?macros[e.look]:null;
  q.show=e.show==null?{}:take.data[e.show];
  q.manualCamera=!!e.manualCamera;
@@ -379,14 +393,28 @@ function setReplay(t){
 }
 function stopPass(){
  cancelPendingReplay();
- const q=session.play;if(!q)return;
- session.play=null;
+ const q=session.play;if(!q||q.stopping)return;
  const un=q.undo,changed=opts.place!==un.opts.place;
- opts=un.opts;rigs=un.rigs;layers=un.layers;liveLook=un.look;showSeed=un.seed;
- if(un.direction){restoreDirection(un);syncControls();takeTally();return}
- reindexCameras();rebuildSources();makeShow(changed);loadLetters(un.letters);
- if(!bus.manualFtb)Object.assign(bus,{fade:0,ftb:false,blackRun:null});
- release();syncControls();takeTally()
+ q.pending=null;
+ const to=un.direction?.track.world.scene??un.opts.place;
+ if((un.direction?track.world.scene!==to:changed)&&typeof stageOutput!=='undefined'){
+   q.stopping=true;
+   if(stageOutput.requestVenue?.(to,restore,{force:true,cancel:()=>{q.stopping=false}}))return
+ }
+ restore();
+ function restore(){
+   if(session.play!==q)return;
+   session.play=null;
+   opts=un.opts;rigs=un.rigs;layers=un.layers;liveLook=un.look;showSeed=un.seed;
+   if(un.direction)restoreDirection(un);
+   else{
+     reindexCameras();rebuildSources();makeShow(changed);loadLetters(un.letters);
+     if(!bus.manualFtb)Object.assign(bus,{fade:0,ftb:false,blackRun:null});
+     release()
+   }
+   syncControls();takeTally();
+   if(q.afterStop)queueMicrotask(q.afterStop)
+ }
 }
 function takeTally(){
  const rec=session.capture,replay=session.play;

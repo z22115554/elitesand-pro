@@ -25,7 +25,7 @@ function silhouette({head=0, feet=0, floor=88}={}) {
   return grid;
 }
 const full = silhouette();
-function setup({hosted=false,storage,discover=!!storage}={}) {
+function setup({hosted=false,storage,discover=!!storage,guard=false}={}) {
   let now=1000, stream=0, stale;
   const frames=[], handlers=new Map(), tasks=[],routes=[];
   const listen = (name,fn) => handlers.set(name,fn);
@@ -54,6 +54,12 @@ function setup({hosted=false,storage,discover=!!storage}={}) {
     document:{createElement:()=>({getContext:()=>({clearRect:noop,drawImage:noop,getImageData:()=>({data:full})})}),getElementById:()=>surface},
     setTimeout(fn){ stale=fn;return 1; },clearTimeout(){ stale=null; },queueMicrotask:fn=>tasks.push(fn),
     addEventListener:listen,removeEventListener:remove};
+  if(guard){
+    Object.assign(context,{URLSearchParams,sessionStorage:localStorage,CustomEvent,track:{beat:.5,zero:0},
+      audio:{paused:true,currentTime:0},invalidate:noop});
+    Object.assign(window,{dispatchEvent:noop,ready:true});
+    vm.runInNewContext(read('broadcast-safety.js'),context)
+  }
   vm.runInNewContext(performer,context);
   const source=window.PerformerSource;
   source.initDefaultFromPlayer();
@@ -76,10 +82,44 @@ function setup({hosted=false,storage,discover=!!storage}={}) {
     for (const f of frames) assert.equal(f.closed,1,'release frame '+f.seq);
   }
   return {source,player,portrait,face,send,tick,connect,finish,routes,gpu:window.StageGpu,state:()=>source.getState(),expire:()=>stale?.(),
+    safety:window.StageSafety,flush:()=>tasks.splice(0).forEach(fn=>fn()),
     hide:persisted=>handlers.get('pagehide')({persisted}),
     lose:()=>handlers.get('webglcontextlost')({preventDefault:noop}),
     restore:()=>handlers.get('webglcontextrestored')()};
 }
+
+test('a guarded desk quarantines a cropped GPU texture before the stage, LED and floor can sample it',()=>{
+  const f=setup({hosted:true,guard:true});
+  const hidden=()=>{
+    assert.equal(f.player.visible,false);
+    assert.equal(f.player.material.map,null);
+    assert.equal(f.face.value,null);
+  };
+  let seq=0;
+  function sample(grid=full,n=1){
+    for(let i=0;i<n;i++){f.send(++seq,grid);f.tick(110)}
+  }
+  hidden();sample(full,7);
+  assert.equal(f.safety.getState().phase,'live');assert.equal(f.player.visible,true);
+  sample(silhouette({floor:96}));hidden();
+  assert.equal(f.state().ready,true,'the private framing probe still works');
+  f.tick(1650);f.expire();hidden();
+  assert.equal(f.safety.getState().locked,true);
+  sample(full,10);hidden();
+  assert.equal(f.safety.reconnect(),true);f.flush();
+  sample(silhouette({floor:96}),36);hidden();
+  assert.equal(f.safety.getState().locked,true);
+  f.safety.configure({manual:true});f.safety.reconnect();f.flush();
+  sample(full,10);hidden();
+  assert.equal(f.safety.getState().phase,'ready');
+  assert.equal(f.safety.take(),true);sample();
+  assert.equal(f.player.material.map.image.seq,seq);
+  assert.equal(f.face.value,f.player.material.map);
+  f.lose();hidden();f.restore();sample(full,8);hidden();
+  f.safety.disconnect();hidden();
+  f.safety.demo();assert.equal(f.player.material.map,f.portrait);
+  f.finish()
+});
 
 test('a new song, rebuilt floor, stall or lost context cannot put the demo portrait on VTS output',()=>{
   const f=setup();

@@ -272,9 +272,9 @@ test('replacing a live renderer drains the actor before disposal, holding PGM un
 
 test('stingers resume with fresh programs and uniform locations, never using a stale warmup',()=>{
   const window={},sheet=new EventTarget(),timers=[],drawn=[],shaders=new Set();
-  let program=0;
+  let program=0,lost=false;
   const gl={
-    getExtension:()=>null,
+    getExtension:()=>null,isContextLost:()=>lost,
     createShader(){const s={};shaders.add(s);return s},deleteShader:s=>shaders.delete(s),
     createProgram:()=>++program,deleteProgram:noop,attachShader:noop,detachShader:noop,shaderSource:noop,compileShader:noop,linkProgram:noop,
     getProgramParameter:()=>true,getUniformLocation:id=>id,useProgram:id=>drawn.push(id),
@@ -283,10 +283,11 @@ test('stingers resume with fresh programs and uniform locations, never using a s
   sheet.getContext=()=>gl;
   vm.runInNewContext(source('stinger.js'),{window,document:{createElement:()=>sheet},setTimeout:fn=>timers.push(fn)});
   const wipe=window.StageStinger,ctx={canvas:{width:1920,height:1080},save:noop,setTransform:noop,drawImage:noop,restore:noop};
-  wipe.prepare('tide');wipe.draw(ctx,'tide',.4,0,1);
+  wipe.prepare('tide');lost=true;
+  assert.equal(wipe.draw(ctx,'tide',.4,0,1),false,'loss can precede the DOM event');
   const event=new Event('webglcontextlost',{cancelable:true});sheet.dispatchEvent(event);
   assert.equal(event.defaultPrevented,true);assert.equal(wipe.has('tide'),false);
-  wipe.draw(ctx,'tide',.4,0,2);sheet.dispatchEvent(new Event('webglcontextrestored'));
+  wipe.draw(ctx,'tide',.4,0,2);lost=false;sheet.dispatchEvent(new Event('webglcontextrestored'));
   assert.equal(wipe.has('tide'),true);
   timers.forEach(fn=>fn());wipe.draw(ctx,'tide',.4,0,3);
   assert.deepEqual(drawn,[1,2,2]);assert.equal(shaders.size,0);

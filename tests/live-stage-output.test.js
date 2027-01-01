@@ -61,6 +61,84 @@ test('a cold venue can link behind the programme without polling a retired, lost
   parallel=false;prime();env.program60=false;parallel=true;prime();assert.equal(compiled,4);
 });
 
+test('a covered change links procedural maps before painting, drains one at a time and cancels stale maps',()=>{
+  const src=read('engine/theatre.js'),draws=[],linked=[];
+  let done=false;
+  const m={program:{},isReady:()=>done,getUniforms(){linked.push('map')}};
+  const env={canvas:new EventTarget(),window:{VenueChange:{staging:true}},bus:{},program60:true,
+    performance:{now:()=>10},gl:{isContextLost:()=>false,flush(){}},
+    renderer:{properties:{get:()=>({currentProgram:m})},extensions:{has:()=>true},compile:()=>new Set([m])}};
+  const api=vm.runInNewContext(src.slice(src.indexOf('const stageOutput='),src.indexOf('function arrange()'))+'\nstageOutput',env);
+  const add=name=>api.deferMap({}, {},()=>draws.push(name));
+  assert.equal(add('boot'),false);
+  api.begin();assert.equal(add('stone'),true);assert.equal(add('sky'),true);api.linkVenue([]);
+  assert.equal(api.holding(),true);assert.deepEqual(draws,[]);
+  done=true;
+  assert.equal(api.holding(),true);assert.deepEqual(draws,['stone']);
+  assert.equal(api.holding(),true);assert.deepEqual(draws,['stone','sky']);
+  assert.equal(api.holding(),false);assert.deepEqual(linked,['map']);
+  api.begin();add('superseded');api.linkVenue([]);api.begin();
+  assert.equal(api.holding(),false);assert.deepEqual(draws,['stone','sky']);
+  env.window.VenueChange.staging=false;
+  assert.equal(add('direct'),false)
+});
+
+test('linked venue introspection yields behind the bridge and forgets superseded programs',()=>{
+  const src=read('engine/theatre.js'),order=[];
+  let clock=10;
+  const env={canvas:new EventTarget(),window:{VenueChange:{staging:true}},bus:{},
+    performance:{now:()=>clock},gl:{isContextLost:()=>false,flush(){}},
+    renderer:{properties:{get:m=>({currentProgram:m,programs:m.variants})}}};
+  const api=vm.runInNewContext(src.slice(src.indexOf('const stageOutput='),src.indexOf('function arrange()'))+'\nstageOutput',env);
+  const program=n=>({program:{},isReady:()=>true,getUniforms(){clock+=4;order.push(n)}});
+  const a=program('a'),b=program('b'),c=program('c');
+  a.variants=new Map([['plain',a],['instances',b]]);
+  api.begin();api.linkVenue([a,a,c]);
+  assert.equal(api.holding(),true);assert.deepEqual(order,['a']);
+  assert.equal(api.holding(),true);assert.deepEqual(order,['a','b']);
+  assert.equal(api.holding(),true);assert.deepEqual(order,['a','b','c']);
+  b.program=null;
+  assert.equal(api.holding(),false);
+  api.begin();api.linkVenue([a,c]);
+  assert.equal(api.holding(),true);api.begin();assert.equal(api.holding(),false);
+  assert.deepEqual(order,['a','b','c','a']);
+  let recovered=0;
+  env.window.VenueChange.failed=()=>{recovered++;return true};
+  env.console={error(){}};
+  api.begin();api.linkVenue([{...c,getUniforms(){throw Error('driver failure')}}]);
+  assert.equal(api.holding(),true);
+  assert.equal(recovered,1);
+  assert.equal(api.verifying,false);
+});
+
+test('only a fully covered venue defers alpha verification, and a fence cannot release a stale or blank camera',()=>{
+  const src=read('engine/theatre.js');
+  let now=0,reads=0,samples=0,deletes=0,finished=0,alpha=255,ready=false,lost=false,failed=0;
+  // The first texel remains opaque even on the broken, partial frame.
+  const probe={drawImage(){samples++},getImageData(){reads++;return {data:[0,0,0,255,0,0,0,alpha]}}};
+  const env={canvas:new EventTarget(),bus:{},invalidate(){},document:{createElement:()=>({getContext:()=>probe})},
+    performance:{now:()=>now},window:{VenueChange:{coveredBuild:true,staging:true,failed(){failed++;return true}},
+      PerformerSource:{finishScene(){finished++}}},
+    gl:{UNSIGNALED:0,SYNC_STATUS:2,isContextLost:()=>lost,fenceSync:()=>({}),flush(){},deleteSync(){deletes++},
+      getSyncParameter:()=>ready?1:0}};
+  const api=vm.runInNewContext(src.slice(src.indexOf('const stageOutput='),src.indexOf('function arrange()'))+'\nstageOutput',env);
+  api.begin();assert.equal(api.accept({}),false);assert.equal(api.holding(),true);
+  assert.equal(reads,0);assert.equal(finished,0);assert.ok(api.verifying);
+  api.accept({});assert.equal(samples,1);
+  api.begin();assert.equal(deletes,1);assert.equal(api.holding(),false);
+  api.accept({});ready=true;
+  assert.equal(api.holding(),true);assert.equal(reads,1);assert.equal(finished,1);
+  assert.equal(api.holding(),false);assert.equal(api.verifying,false);
+  ready=false;alpha=0;api.begin();api.accept({});now=350;api.holding();
+  assert.equal(reads,2);assert.ok(api.verifying);assert.equal(failed,0);
+  api.accept({});ready=true;api.holding();assert.equal(failed,1);
+  alpha=255;env.window.VenueChange.coveredBuild=false;api.begin();
+  assert.equal(api.accept({}),true);assert.equal(reads,4);
+  env.window.VenueChange.coveredBuild=true;api.begin();api.accept({});lost=true;
+  assert.equal(api.holding(),true);assert.equal(reads,4);
+  api.begin();lost=false;assert.equal(api.holding(),false);assert.equal(reads,4);
+});
+
 class Bitmap {
   constructor(id,width=1920){this.id=id;this.width=width;this.height=1080;this.closed=0}
   close(){this.closed++}
@@ -188,6 +266,27 @@ test('a late GPU fence can recover within its slot without consuming the next po
   assert.equal(timers.size,0);
 });
 
+test('a cover ACK belongs to its captured bitmap, never a delayed copy, rejection or replaced port',async()=>{
+  const window=new EventTarget(),pg={width:1920,height:1080},confirmed=[],copies=[];
+  const first={},second={};
+  window.StageGpu={};window.VenueChange={coverTicket:null,acceptCover:t=>confirmed.push(t)};
+  const document={body:{dataset:{}},getElementById:()=>pg};
+  vm.runInNewContext(read('obs-sync.js'),{window,document,location:new URL(site+'/index.html?host=1&gpu=1'),
+    URLSearchParams,performance,setInterval:()=>{},addEventListener:window.addEventListener.bind(window),
+    createImageBitmap:()=>new Promise(resolve=>copies.push(resolve))});
+  const sync=window.ObsSync,start=()=>sync.recordPerfFrame(1);
+  const finish=async()=>{copies.shift()(new Bitmap(1));await new Promise(r=>setImmediate(r))};
+  assert.equal(sync.needsCoverAck,false);
+  const a=link(window);assert.equal(sync.needsCoverAck,true);
+  start();window.VenueChange.coverTicket=first;await finish();
+  start();await finish();a.receive(true);a.receive(false);assert.deepEqual(confirmed,[]);
+  start();await finish();
+  const stale=a.onmessage,b=link(window);
+  start();window.VenueChange.coverTicket=second;await finish();
+  stale({data:true});assert.deepEqual(confirmed,[]);
+  b.receive(true);assert.deepEqual(confirmed,[first]);
+  start();await finish();b.receive(true);assert.equal(confirmed[1],second);
+});
 test('an ACK already queued on the old PGM or capture port cannot free a new port slot',async()=>{
   const window=new EventTarget(),pg={width:1920,height:1080};
   window.StageGpu={};

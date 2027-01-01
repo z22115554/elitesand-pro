@@ -637,12 +637,21 @@
     if (state.liveTex && state.liveTex !== state.defaultTex && state.liveTex !== tex) {
       state.liveTex.dispose();
     }
+    state.liveTex = tex;
+    publishTexture();
+  }
+
+  // Only this binding reaches the stage, mirrored floor and IMAG walls. Keep
+  // the current input off air (but available to the framing probes) in rescue.
+  function publishTexture() {
+    if (typeof player === 'undefined' || !player) return;
+    const tex = window.StageSafety?.covering() ? null : state.liveTex;
+    if (player.material.map === tex && player.visible === !!tex) return;
     // The polished deck shader retains its own reference to the previous performer.
     if (typeof scenery !== 'undefined' && scenery) scenery.traverse(obj => {
       const face = obj.material?.uniforms?.face;
       if (face && face.value === player.material.map) face.value = tex;
     });
-    state.liveTex = tex;
     player.visible = !!tex;
     player.material.map = tex;
     player.material.needsUpdate = true;
@@ -719,6 +728,7 @@
     const srcW = img.naturalWidth || img.width || 720;
     const srcH = img.naturalHeight || img.height || 1279;
     state.mode = mode;
+    window.StageSafety?.local();
     state.label = label;
     state.srcW = srcW;
     state.srcH = srcH;
@@ -734,7 +744,16 @@
     return getState();
   }
 
+  function stopInput() {
+    cleanupActiveStream();
+    state.mode='off';state.ready=false;state.label='';
+    state.smooth.valid=false;swapPlayerTexture(null);
+    return getState();
+  }
   function useDefault() {
+    if(window.StageSafety && window.StageSafety.getState().phase!=='demo'){
+      window.StageSafety.disconnect();return getState()
+    }
     cleanupActiveStream();
     restoreDefault();
     return getState();
@@ -808,6 +827,7 @@
     if (!current()) { release(); return skipped(); }
     cleanupActiveStream();
     state.mode = 'video';
+    window.StageSafety?.local();
     state.label = file.name;
     state.videoEl = v;
     state.srcW = v.videoWidth || 1080;
@@ -845,6 +865,7 @@
     try { await v.play(); } catch (err) { stream.getTracks().forEach(t => t.stop()); throw err; }
     if (token !== generation) { stream.getTracks().forEach(t => t.stop()); return getState(); }
     state.mode = 'camera';
+    window.StageSafety?.local();
     state.label = options.label || '即時攝影機／虛擬攝影機';
     state.mediaStream = stream;
     state.videoEl = v;
@@ -1046,6 +1067,7 @@
       state.spoutFps=0;
       state.label='GPU 畫面中斷，等候恢復';
       spoutStatus='context-lost';
+      window.StageSafety?.lost('unavailable');
       gpuBounds=null;
     }
     function contextRestored(){
@@ -1092,7 +1114,9 @@
     prepareScene(){
       if(lost||!state.liveTex?.userData?.stageGPU||!window.StageGpu.holdInput)return false;
       if(!preparing){
-        const ticket=preparing={ready:false,until:performance.now()+SCENE_HOLD_MS};
+        const limit=window.VenueChange?.staging?9500:SCENE_HOLD_MS;
+        const ticket=preparing={ready:false,until:performance.now()+limit};
+        window.StageSafety?.hold(preparing.until);
         window.StageGpu.holdInput(true).catch(()=>{}).then(()=>{
           if(preparing!==ticket)return;
           ticket.ready=true;
@@ -1104,6 +1128,7 @@
     finishScene(){
       if(!preparing)return;
       preparing=null;
+      window.StageSafety?.resume();
       window.StageGpu.holdInput(false).catch(()=>{});
       pipe.onresume?.();
     },
@@ -1264,6 +1289,7 @@
       sender=source.name;
       external=sender!==defaultSender;
     }
+    window.StageSafety?.begin(external);
     // On a hosted song reload, let the independent output retain its last
     // complete frame while VTS reconnects. Never stall on an absent sender.
     if(window.StageHost?.active&&!window.ready)firstFrameUntil=performance.now()+SPOUT_STALE_MS;
@@ -1276,6 +1302,7 @@
       staleTimer = 0;
       // The demo is a user-selected source, never a Spout placeholder.
       // Clear the map too: walls and floor reflections sample it directly.
+      if(status==='stalled'||status==='retrying')window.StageSafety?.lost();
       swapPlayerTexture(null);
       state.mode = 'spout';
       state.label = label;
@@ -1342,6 +1369,7 @@
             b=gpuInput(data,native);
             if(!b){
               rejected++;
+              if(b===null)window.StageSafety?.frame({empty:true});
               if(b===null&&!state.ready&&spoutStatus!=='empty')standby('empty','來源全透明，等候角色');
               return;
             }
@@ -1356,6 +1384,7 @@
           const bytes = new Uint8Array(data,8);
           b = scanPacket(bytes,w,h);
           if (!b.found) {
+            window.StageSafety?.frame({empty:true});
             rejected++;
             if (!state.ready && spoutStatus !== 'empty') standby('empty','來源全透明，等候角色');
             return;
@@ -1387,6 +1416,15 @@
           state.ready = true;
           firstFrameUntil = 0;
           lastFrameAt = now;
+          if(window.StageSafety){
+            // A manual anchor or saved crop must not turn a clipped sender
+            // into an apparently complete body.
+            const raw=baseline||b;
+            window.StageSafety.frame({at:now,found:raw.found,opaque:alphaStatus==='opaque',
+              uncertain,placeholder:raw.placeholder,h:raw.heightFrac,top:raw.topV,
+              foot:raw.footV,x:raw.footU,face:raw.faceU,size:dimensions});
+            publishTexture();
+          }
           const clipped = b.footV >= 0.999;
           const labelKey = sender + '|' + alphaStatus + '|' + (clipped ? 1 : 0);
           if (lastLabelKey !== labelKey) {
@@ -1420,6 +1458,9 @@
   }
 
   function tick(nowSec) {
+    if(state.mode==='spout'&&window.StageSafety){
+      window.StageSafety.tick();publishTexture();
+    }
     state.ws?.consume?.();
     const dt = state.lastTickAt < 0 ? 0.033 : Math.min(0.2, Math.max(0.001, nowSec - state.lastTickAt));
     state.lastTickAt = nowSec;
@@ -1456,6 +1497,19 @@
       applyBoundsToPlayer(0, true);
     }
     state.ready = true;
+    if(window.StageSafety){
+      window.StageSafety.init();
+      if(window.StageSafety.covering()){
+        state.mode='off';state.label='';state.ready=false;swapPlayerTexture(null)
+      }
+    }
+  }
+
+  function settleForAir(){
+    if(state.mode!=='spout'||!state.ready||!state.bounds.found||override)return;
+    stance=null;lockedHeight=changedAt=0;
+    if(plant)plant={epoch:plant.epoch,since:performance.now(),heights:[],height:0,foot:0};
+    applyBoundsToPlayer(0,true)
   }
 
   function getState() {
@@ -1482,7 +1536,7 @@
 
   window.PerformerSource = {
     initDefaultFromPlayer,
-    useDefault,
+    stopInput,settleForAir,useDefault,
     bindStaticImage,
     useFile,
     useCamera,

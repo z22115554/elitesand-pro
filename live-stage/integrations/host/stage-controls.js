@@ -66,6 +66,7 @@
     }catch(e){return update({busy:false,error:e.name==='TimeoutError'?'仍在等候 GPU 導播台，請確認視窗狀態。':e.message})}
   }
   window.StageControls=Object.freeze({
+    scaleChanged:()=>current.stability.scaleChanged===true,
     getState,subscribe(fn){listeners.add(fn);fn(getState());return ()=>listeners.delete(fn)},
     // Clear the previous signal even if the next sender has identical size and FPS.
     resetInputSignal:()=>update({vts:{...current.vts,inputIssue:''}}),

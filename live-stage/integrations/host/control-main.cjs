@@ -105,7 +105,11 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    const status=role.view.manual?'已使用手動校準':phase==='idle'&&role.live()&&!role.authorized?'等待 VTS 授權':framingText[phase];
    return {phase,status,canRetry:!!(available&&!active&&!closing&&phase!=='adjusting'&&phase!=='checking')};
  }
- function setPhase(phase){framingPhase=phase;report('framing',{phase})}
+ function setPhase(phase){
+   framingPhase=phase;
+   role.watchBase?.(phase==='ready'&&vtsInput&&consent&&role.enabled&&!role.view.manual&&guard.pending());
+   report('framing',{phase})
+ }
  function checkVts(revision){
    if(!vtsInput||revision!==inputRevision)throw Error('已停止全身取景。');
  }
@@ -598,6 +602,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    vtsInput=on;inputRevision++;edgeHits=0;
    samples=fullBody.sampler();input={size:'',at:0,since:0};
    if(!on){
+     role.watchBase?.(false);
      role.eyes?.close();
      role.receive({mode:'off'});
    }

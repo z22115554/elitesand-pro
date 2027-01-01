@@ -230,7 +230,7 @@ function watch(){
    trimInputAt=0;
    rx?.resetInput?.(true);
  }
- if(enabled&&now-lastRx>1800&&!rxStall){rxStall=true;report('input-stall',{ageMs:now-lastRx,pending})}
+ if(enabled&&!preparingScene&&now-lastRx>1800&&!rxStall){rxStall=true;report('input-stall',{ageMs:now-lastRx,pending})}
  if(sinceOutput&&now-(lastPgm||sinceOutput)>1800&&!pgmStall){pgmStall=true;report('pgm-stall',{ageMs:now-(lastPgm||sinceOutput)})}
  if(now-sampleAt>=4800)sample();
  diagnose(now);
@@ -251,7 +251,7 @@ function match(handle){
 let inputIssue='',askAt=0,asked=null,selectionFailed=false;
 function diagnose(now){
  let next=selectionFailed?'blocked':'';
- if(enabled&&matched&&now-lastRx>1800&&rx.findSender){
+ if(enabled&&!preparingScene&&matched&&now-lastRx>1800&&rx.findSender){
    if(now<askAt)return;
    askAt=now+2500;
    try{
@@ -514,6 +514,10 @@ app.whenReady().then(async()=>{
    openCaptureWindow,closeCaptureWindow,
    captureOpen:()=>!!(captureWin&&!captureWin.isDestroyed())});
  if(startupName!==vtsName)controls.setVtsInput?.(false);
+ // No system toast, sound or focus change over a live broadcast.
+ ipcMain.on('stage-attention',(e,on)=>{
+   if(trustedDesk(e)&&typeof on==='boolean')desk.flashFrame?.(on&&!desk.isFocused?.())
+ });
  ipcMain.handle('stage-gpu-hold',holdInput);
  ipcMain.handle('stage-gpu-retire',retireInput);
  ipcMain.handle('stage-gpu-senders',e=>{

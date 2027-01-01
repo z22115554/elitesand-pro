@@ -453,9 +453,12 @@ struct Receiver{
    // threshold as performer.js EDGE_ALPHA, never a key on the actual image.
    bool visible=false;
    for(unsigned i=3;i<sizeof pixels;i+=4)if(pixels[i]>=96){visible=true;break;}
-   lastSent=now;sampled=first||seq%6==0||visible!=hasSilhouette;
+   // The 96x96 grid has already been read for this texture. Hand it to
+   // the desk on every delivery: a cropped VTS restart must not spend
+   // five frames on air using the previous full-body measurement.
+   lastSent=now;sampled=true;
+   if((first||seq%6==0||visible!=hasSilhouette)&&alpha==Alpha::Detect)analyze();
    first=false;hasSilhouette=visible;
-   if(sampled&&alpha==Alpha::Detect)analyze();
    dispatch(index,s);
    ctx->End(written.Get());
    ctx->Flush();

@@ -21,7 +21,10 @@
     // 開啟 Live Stage、啟動混音的成敗；code 是固定代碼，不可帶錯誤訊息
     outcome(family, ok, code) { send(ok ? { family, ok: true } : { family, ok: false, code: String(code || 'other') }); },
     incident(name) { once('incident', name); },
-    scene(id) { once('scene', id); },
+    // Only built-in venue IDs are part of desktop reporting.
+    scene(id) {
+      if (typeof id === 'string' && id !== 'custom' && !id.startsWith('local-')) once('scene', id);
+    },
     report(name) {
       try {
         const key = new Date().toISOString().slice(0, 10) + ':' + name;

@@ -30,9 +30,23 @@ function blit(out,el,clear=true){
  if(clear)out.clearRect(0,0,width,height);
  out.drawImage(el,0,0,width,height)
 }
-function feedCamera(t,p,out,key=false,span=null){
- render(t,p,key,span);
- blit(out,canvas);if(!key)wash(out,p,t)
+let previewWidth=Infinity;
+if(typeof ResizeObserver==='function'){
+ new ResizeObserver(entries=>{previewWidth=entries[0].contentRect.width||Infinity}).observe(pvw.canvas)
+}
+function feedCamera(t,p,out,key=false,span=null,monitorOnly=false){
+ const small=monitorOnly&&!key&&!span&&W>=1280&&typeof stageOutput?.monitorSurface==='function'&&
+   (out!==B||previewWidth*(window.devicePixelRatio||1)<=W/2)&&!isLite?stageOutput.monitorSurface():null;
+ if(p.reveal!=null&&!key){
+   const level=player.material.opacity;
+   try{player.material.opacity=p.reveal;render(t,p,key,span,small)}finally{player.material.opacity=level}
+ }else render(t,p,key,span,small);
+ if(small){
+   const {width,height}=out.canvas;
+   out.clearRect(0,0,width,height);
+   out.drawImage(canvas,0,0,small.width,small.height,0,0,width,height)
+ }else blit(out,canvas);
+ if(!key)wash(out,p,t)
 }
 const wipeSkew=H*Math.tan(22*rad);
 function wipePose(p,f,incoming){
@@ -47,8 +61,15 @@ function wipePose(p,f,incoming){
  return {...p,x:p.x+sign*2*shift}
 }
 function mixCameras(c,effect,f,postDip=false){
- c.save();blit(c,cutToNext(effect,f)?B.canvas:A.canvas);
- if(f>0){
+ c.save();
+ const motion=f>0&&globalThis.VenueChange?.isMotion?.(effect);
+ blit(c,(motion?f>=.5:cutToNext(effect,f))?B.canvas:A.canvas);
+ if(motion&&f<1){
+   if(!window.VenueChange.paintSwitch(c,effect,f)){
+     // A reduced-effects desk or unavailable WebGL still dissolves to B.
+     blit(c,A.canvas);c.globalAlpha=f;blit(c,B.canvas,false)
+   }
+ }else if(f>0){
    if(effect==='glyph'){
      blit(matte,B.canvas);
      matte.save();matte.globalCompositeOperation='destination-in';
@@ -210,7 +231,7 @@ function oneThumbnail(now,idle=false){
  const i=monitors.queue.shift();
  if(i==null||!frame.poses[i]||!smallFeeds[i]||i===bus.pg||i===bus.pv)return;
  const cue=singerLighting.cue;
- feedCamera(frame.t,frame.poses[i],smallFeeds[i]);markMonitorThumb(smallFeeds[i]);
+ feedCamera(frame.t,frame.poses[i],smallFeeds[i],false,null,true);markMonitorThumb(smallFeeds[i]);
  singerLighting.cue=cue;
  monitors.thumb=now+.18
 }
@@ -245,7 +266,11 @@ function redraw(t,now,still=null){
  // Only replace PGM. A preflight render must still show the upcoming real shot.
  const talk=!still&&window.TalkCamera?.active;
  if(!still)window.TalkCamera?.hold?.(pg.canvas);
- const rescue=talk?window.TalkCamera.rig:typeof rescueBust!=='undefined'&&rescueBust.active&&rescueBust.rig;
+ // A safety insert overrides the final camera without editing AUTO, a replay,
+ // the operator's camera bank or its timing. A deliberate away wipe still wins.
+ const safety=!still&&window.StageSafety?.rig(t);
+ const covered=!!safety&&window.StageSafety.covering();
+ const rescue=safety||(talk?window.TalkCamera.rig:typeof rescueBust!=='undefined'&&rescueBust.active&&rescueBust.rig);
  // A recorded AUTO mix owns its recorded bus instead of running follow()
  // again. It still needs the original split, dip and preview-camera rules.
  const replay=typeof session!=='undefined'?session.play:null,replayAuto=!still&&replay?.auto;
@@ -261,13 +286,14 @@ function redraw(t,now,still=null){
  const base=camera(t),poses=channels.map(i=>poseFor(programRig(i,t),t,base));
  const pgPose=move?poseFor(activeShot.rig,move.time??t,base):poses[bus.pg];
  const pvPose=pvShot?poseFor(pvShot.rig,incoming?.time??t,base):poses[bus.pv];
- const pgm=rescue?poseFor(rescue,t,base):FlyDesk.adjust(pgPose,FlyDesk.state.program),next=FlyDesk.preview(pvPose,t,base),pro=view==='pro'&&!still;
+ const primary=rescue?poseFor(rescue,t,base):FlyDesk.adjust(pgPose,FlyDesk.state.program);
+ const pgm=still?primary:window.StageCutaway?.match(primary,covered)??primary,next=FlyDesk.preview(pvPose,t,base),pro=view==='pro'&&!still;
  const manual=bus.mode!=='auto'&&!replayAuto,level=rescue||move?.live&&!manual?0:mixLevel(),source=manual?opts.keySrc:bus.autoSrc;
  const monitor=pro&&(!program60||previewDue(now,index,t));
  const auxOnly=layers.auxPV==='me'||layers.auxPV==='still'&&hasStill;
  const standby=layers.preview==='raw'||layers.preview==='full'||layers.preview==='rehearse'||
    layers.preview==='still'&&!hasStill||layers.preview==='next'&&(bus.mode!=='auto'||!previewShot||dispatch.next);
- const composite=program60&&!still&&!bus.frozen?cleanFeed:mixScratch;
+ const composite=program60&&!still&&!bus.frozen&&!window.StageCutaway?.needsCopy?cleanFeed:mixScratch;
  const customKey=manual&&(layers.fx[0].src==='media'||layers.fx[0].pin);
  const keyPose=move?.key&&move.keyRig?poseFor(move.keyRig,move.time,base):poses[source];
  const keyed=rescue||customKey||pgm.emptyStage||move&&(activeShot.emptyStage||activeShot.split1x3||move.pair||activeShot.rig.defocus)?0:
@@ -284,15 +310,17 @@ function redraw(t,now,still=null){
  const directed=(!manual&&!bus.locked||move)&&!rescue&&!bus.frozen;
  const wipe=level>0&&bus.transition==='wipe';
  const dip=level>0&&bus.transition==='dip';
+ const stinger=level>0&&window.VenueChange?.isMotion?.(bus.transition);
  if(talk)frameLook={...frameLook,talk:true,chat:window.TalkCamera.lightClock||0,unlit:window.TalkCamera.settings.light==='off',type:opts.lyricLayout==='art'?'side':'sub',
    spatial:false,glyph:false,light:'venue',intensity:1,wall:'off',wc:'off',atmosphere:'off',manualAir:false};
  else if(pgm.bodyDetail&&opts.lyricLayout!=='art'&&!frameLook.editedLine&&!talk)
    frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
- else if(rescue||useSplit1x3||wipe||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion','houseView'].includes(activeShot?.specialMove))
+ else if(rescue||useSplit1x3||wipe||stinger||pgm.eyeDetail||level>0&&next.eyeDetail||directed&&['mirrorFloor','coldOpen','crashPush','eyePush','beamOnly','linkedMotion','houseView'].includes(activeShot?.specialMove))
    frameLook={...frameLook,type:'sub',spatial:false,glyph:false};
  // Keep the scene's camera and lighting intent but omit the departed song
  // from the foreground and any stage surfaces carrying the same lyrics.
  if(muteUnloaded)frameLook={...frameLook,active:false,spatial:false,glyph:false};
+ if(covered)frameLook=window.StageCutaway.look(frameLook,window.StageSafety.currentShot());
  // A flash or a dip shows one whole camera at a time. In the basic automatic
  // view no monitor or M/E bus needs the hidden side. Keep the original level
  // for the light veil, lyrics and downstream keys, even at the cut itself.
@@ -307,7 +335,7 @@ function redraw(t,now,still=null){
  const needsB=program60?(!oneSide&&level>0)||monitor&&(standby||thumbnailVisible()):pro||(!rescue&&bus.level>0);
  const holdLyrics=muteTalk||muteUnloaded||directed&&(activeShot?.specialMove==='beamOnly'||
    wipe&&track.phrases.some(p=>p.start>t&&p.start<=t+.16));
- if(!rescue&&!holdLyrics&&!talk&&!wipe&&!useSplit1x3){
+ if(!rescue&&!holdLyrics&&!talk&&!wipe&&!stinger&&!useSplit1x3){
    const shot=replay?.shot||frameLook.shot;
    const patch=globalThis.ProShow?.read?.(shot,t),route=patch?.screenLyrics;
    const lensPass=pgm.take?.concertLens==='lyricPass';
@@ -323,7 +351,11 @@ function redraw(t,now,still=null){
      }
    }else if(route||directed&&shot?.rig?.arenaSweep)SideScreens.direct(frameLook,route);
  }
- if(program60&&!still&&!holdLyrics)prepareDSK(t,level>.5?next:pgm,frameLook);
+ if(program60&&!still&&!holdLyrics){
+   // A fully covered verification frame is never aired. The bridge paints
+   // its own subtitle and the next live frame prepares the current artwork.
+   if(!(stageOutput.verifying&&window.VenueChange?.coveredBuild))prepareDSK(t,level>.5?next:pgm,frameLook)
+ }
  updateWall(t,poses);
  updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0),
    (directed||frameLook.emptyStage)&&!holdLyrics&&!talk?(level>.5?next:pgm):null);
@@ -347,7 +379,14 @@ function redraw(t,now,still=null){
    if(program60&&manual&&pgm===next&&!pending&&!wipe&&!move&&!useSplit1x3)blit(B,A.canvas);
    else if(!pending&&incoming&&(incoming.pair||incoming.key||incoming.splitRigs))previewTake(t,incoming,base,B,next);
    else if(!pending&&pvShot?.split1x3)drawSplit1x3(t,pvShot,B,base);
-   else feedCamera(t,wipe?wipePose(next,level,true):next,B,false,stripB);
+   else{
+     // Only the local raw preview at rest can use the small raster. Re-render
+     // B at programme size from the first transition frame, even on a cut.
+     const localPV=program60&&pro&&!still&&monitor&&!level&&!bus.run&&!bus.level&&!layerMoving&&
+       !pending&&!move&&!incoming&&!auxOnly&&!layers.auxPG&&layers.preview==='raw'&&
+       !extMonitors.pvw&&!extMonitors.mv&&!stageOutput.verifying;
+     feedCamera(t,wipe?wipePose(next,level,true):next,B,false,stripB,localPV)
+   }
    frameLook=original
  }
  // Keep a requested rescue shot on air over M/E without changing the selected bus.
@@ -390,7 +429,8 @@ function redraw(t,now,still=null){
     if(!holdLyrics)drawDSK(still,t,pgm,0,frameLook);
     fadeOutput(still,black);return
  }
- if((!bus.frozen||refreeze)&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
+ window.StageCutaway?.mixFeed(composite,cleanFeed.canvas,covered);
+ if((!bus.frozen||refreeze||covered)&&composite!==cleanFeed)blit(cleanFeed,composite.canvas);
  refreeze=false;
  blit(pg,cleanFeed.canvas);
  // Keep the lyrics above the optical flash and the insert bus.
@@ -409,8 +449,10 @@ function redraw(t,now,still=null){
  const lyrics=opts.lyrics;
  try{
    if(holdLyrics)opts.lyrics=false;
-   FlyDesk.output(pg,t,poses,level>.5?next:pgm,frameLook,talk?0:bus.level)
+   if(covered){if(!holdLyrics)drawDSK(pg,t,pgm,0,frameLook)}
+   else FlyDesk.output(pg,t,poses,level>.5?next:pgm,frameLook,talk?0:bus.level)
  }finally{if(holdLyrics)opts.lyrics=lyrics}
+ window.VenueChange?.paint(pg);
  // Chat and scene changes take the captions with them. Emergency black stays on top.
  window.TalkCamera?.paint?.(pg);
  fadeOutput(pg,Math.max(bus.fade,black));

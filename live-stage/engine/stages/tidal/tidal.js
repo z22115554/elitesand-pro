@@ -1,9 +1,79 @@
 'use strict';
 // TIDAL / C-Show. The imported geometry is in the source camera's metre scale.
 // Move the top of the island under the performer's feet before scaling the set.
+// The model is grouped by finish. Calculate rigid vertex ownership off air,
+// including the actual lens caps used to check the moving heads. The stage
+// builder consumes only complete bindings, never a partially prepared rig.
+const tidalHeads=(()=>{
+ const movingSteel=name=>name==='Dark steel'||name==='Pale brass'||name==='Carbon';
+ let spec;
+ function layout(){
+   if(spec?.source===tidalOptics)return spec;
+   const scale=.68,offset=new THREE.Vector3(0,-.34,-2);
+   const lamps=tidalOptics.map(([,,x,y,z,dx,dy,dz])=>{
+     const point=new THREE.Vector3(x,y,z).add(offset).multiplyScalar(scale);
+     const axis=new THREE.Vector3(dx,dy,dz).normalize();
+     return {point,axis,pivot:point.clone().addScaledVector(axis,-.195*scale),pan0:Math.atan2(axis.x,axis.z)}
+   });
+   const pivots=lamps.map(l=>l.pivot.clone().divideScalar(scale).sub(offset));
+   // Test only nearby yokes, preserving the authored order on overlaps.
+   const columns=new Map();
+   for(const [i,p] of pivots.entries()){
+     for(let x=Math.floor(p.x-.501);x<=Math.floor(p.x+.501);x++){
+       if(!columns.has(x))columns.set(x,[]);
+       columns.get(x).push(i)
+     }
+   }
+   return spec={source:tidalOptics,scale,offset,lamps,pivots,columns}
+ }
+ const finPlanes=[-.125,-.103,-.062,-.040,0,.022,.064,.086]; // four 22 mm fins along the authored barrel
+ StageMesh.bind('tidal',function* ({geometry,name}){
+   if(!movingSteel(name)&&(name.startsWith('Beam')||name.startsWith('Polar')||name.startsWith('Eclipse')||
+      name.startsWith('Midnight')||name==='Gold chord'||Number(name.split('Swatch ')[1])))return;
+   const T=THREE,V=(...p)=>new T.Vector3(...p);
+   const {pivots,lamps,columns}=layout(),floor=Math.floor;
+   const caps=name==='Ice diode'?geometry.userData.caps=lamps.map(()=>({centre:V(),normal:V(),n:0})):null;
+   const p=geometry.getAttribute('position'),normal=geometry.getAttribute('normal');
+   const index=new Float32Array(p.count).fill(-1),pin=new Float32Array(p.count*2),v=V(),n=V();
+   for(let j=0;j<p.count;j++){
+     if(j&&!(j%1024))yield;
+     v.fromBufferAttribute(p,j);
+     const candidates=columns.get(floor(v.x));
+     if(!candidates)continue;
+     for(const i of candidates){
+       const r2=pivots[i].distanceToSquared(v);
+       if(r2>.501*.501)continue;
+       // -1 is fixed. More negative indices are the yaw-only fork and axle
+       // caps. The steel plinth and the truss never move.
+       let fork=false;
+       if(name==='Carbon'){
+         const axial=v.sub(pivots[i]).dot(lamps[i].axis);
+         fork=r2>.234*.234||!finPlanes.some(z=>Math.abs(axial-z)<.00001)
+       }else if(name==='Pale brass'){
+         fork=r2<.284*.284||r2>.31*.31;
+         if(r2<.284*.284){
+           // Carry the hidden end of each brass pin through the yoke into the barrel.
+           const yaw=lamps[i].pan0,x=Math.cos(yaw),z=-Math.sin(yaw);
+           const side=Math.sign((v.x-pivots[i].x)*x+(v.z-pivots[i].z)*z);
+           pin[2*j]=-.095*side*x;pin[2*j+1]=-.095*side*z
+         }
+       }else if(r2>.31*.31)break;
+       if(caps&&r2<.267*.267&&n.fromBufferAttribute(normal,j).dot(lamps[i].axis)>.999){
+         const cap=caps[i];cap.centre.add(v);cap.normal.add(n);cap.n++
+       }
+       index[j]=fork?-2-i:i;
+       break
+     }
+   }
+   geometry.setAttribute('headNo',new T.BufferAttribute(index,1));
+   geometry.setAttribute('spindle',new T.BufferAttribute(pin,2))
+ });
+ return {movingSteel,layout}
+})();
 LiveStages.add('tidal',k=>{
  const {T,root,U,V,Q,Y,shader,place,mood,hooks,rgb,glowGroup}=k;
- const scale=.68,offset=V(0,-.34,-2),vScale=V(scale,scale,scale),origin=offset.clone().multiplyScalar(scale);
+ const {scale,offset,pivots,lamps:layout}=tidalHeads.layout();
+ const vScale=V(scale,scale,scale),origin=offset.clone().multiplyScalar(scale);
  mood(0x536ba8,0x8eaefa,0x030516,V(-4,9,4));
  const sky=U.skylight.value,key=U.keylight.value,air=U.atmospheric.value;
  const house={sky:sky.clone(),key:key.clone(),air:air.clone()};
@@ -52,18 +122,17 @@ LiveStages.add('tidal',k=>{
  const add={transparent:true,depthWrite:false,blending:T.AdditiveBlending};
  // Light lenses, haze and projected footprints use one world-space axis per head.
  // The export's optical marker is recessed 50 mm behind the glass.
- const counts=[0,0,0,0,0],marker=.195*scale,throwToGlass=.245*scale;
+ const counts=[0,0,0,0,0],throwToGlass=.245*scale;
  const pan=d=>Math.atan2(d.x,d.z),tilt=d=>Math.atan2(-d.y,Math.hypot(d.x,d.z));
  const lamps=tidalOptics.map(([id,hex,x,y,z,dx,dy,dz,r,h],i)=>{
    const floor=id.startsWith('Floor'),zone=id==='Grid C'?4:(floor?0:2)+(x>0?1:0);
-   const point=V(x,y,z).add(offset).multiplyScalar(scale),axis=V(dx,dy,dz).normalize();
-   const pivot=point.clone().addScaledVector(axis,-marker),lane=counts[zone]++;
+   const {point,axis,pivot,pan0}=layout[i],lane=counts[zone]++;
    // The rectangular ballast is narrower than the sweep of the yoke. A thin
    // circular bearing seats both arms even when they turn across the short edge.
    k.drum(pivot.x,pivot.y+(floor?-1:1)*.298*scale,pivot.z,.336*scale,.052*scale,0x2c364b,1,32);
    const l={id,base:rgb(hex).toArray(),zone,lane:zone===4?10:lane,floor,followSource:zone===4,
      origin:point.clone(),point,pivot,dir:axis.clone(),axis,power:0,color:rgb(hex).toArray(),
-     pan0:pan(axis),unpose:Q(tilt(axis),pan(axis)).invert(),
+     pan0,unpose:Q(tilt(axis),pan0).invert(),
      baseAim:point.clone().addScaledVector(axis,floor?(h||10.4)*scale:-point.y/axis.y),
      radius:(r||.66)*scale,length:(h||10.4)*scale,shaft:!!r,phase:Math.abs(x)*.72,aim:V()};
    k.stageBeams.push(l);
@@ -74,7 +143,6 @@ LiveStages.add('tidal',k=>{
  const targets={value:down.map(()=>new T.Vector4())},tones={value:down.map(()=>V())},rays={value:down.map(l=>l.dir)};
  // The export batches all 39 heads by finish. Bind the existing glass, barrel,
  // trim and cooling fins to the yokes once. Positions, faces and the rig stay intact.
- const pivots=lamps.map(l=>l.pivot.clone().divideScalar(scale).sub(offset));
  const headPose={value:lamps.map(()=>new T.Matrix4())},headLight={value:lamps.map(()=>V())},directed={value:0};
  const yokePose={value:pivots.map(p=>new T.Vector4(p.x,p.z,1,0))};
  // Sample the front caps in the original mesh. Diagnostics read these through
@@ -87,40 +155,6 @@ LiveStages.add('tidal',k=>{
    });
    return cap
  });
- const finPlanes=[-.125,-.103,-.062,-.040,0,.022,.064,.086]; // four 22 mm fins along the authored barrel
- function bindHeads(geometry,name){
-   const p=geometry.getAttribute('position'),normal=geometry.getAttribute('normal');
-   const index=new Float32Array(p.count).fill(-1),pin=new Float32Array(p.count*2),v=V(),n=V();
-   for(let j=0;j<p.count;j++){
-     v.fromBufferAttribute(p,j);
-     for(let i=0;i<lamps.length;i++){
-       const r2=pivots[i].distanceToSquared(v);
-       if(r2>.501*.501)continue;
-       // -1 is fixed. More negative indices are the yaw-only fork and axle
-       // caps. The steel plinth and the truss never move.
-       let fork=false;
-       if(name==='Carbon'){
-         const axial=v.sub(pivots[i]).dot(lamps[i].axis);
-         fork=r2>.234*.234||!finPlanes.some(z=>Math.abs(axial-z)<.00001)
-       }else if(name==='Pale brass'){
-         fork=r2<.284*.284||r2>.31*.31;
-         if(r2<.284*.284){
-           // Carry the hidden end of each brass pin through the yoke into the barrel.
-           const yaw=lamps[i].pan0,x=Math.cos(yaw),z=-Math.sin(yaw);
-           const side=Math.sign((v.x-pivots[i].x)*x+(v.z-pivots[i].z)*z);
-           pin[2*j]=-.095*side*x;pin[2*j+1]=-.095*side*z
-         }
-       }else if(r2>.31*.31)break;
-       if(name==='Ice diode'&&r2<.267*.267&&n.fromBufferAttribute(normal,j).dot(lamps[i].axis)>.999){
-         const cap=caps[i];cap.centre.add(v);cap.normal.add(n);cap.n++
-       }
-       index[j]=fork?-2-i:i;
-       break
-     }
-   }
-   geometry.setAttribute('headNo',new T.BufferAttribute(index,1));
-   geometry.setAttribute('spindle',new T.BufferAttribute(pin,2))
- }
  function animateHeads(material,glass){
    material.uniforms.headPose=headPose;
    material.uniforms.yokePose=yokePose;
@@ -290,10 +324,8 @@ LiveStages.add('tidal',k=>{
      Object.assign(l.color,l.base);if(c)c.color(l.color,pivot.x,floor);
      let level;
      if(score){
-       score.aim(tmp,pivot,l.baseAim,floor);
-       level=c.group(l.lane,floor);
+       level=StageFixtures.sample(l,c,tmp);
        if(ld){
-         level=ld.level(level,pivot);
          // The coda has its own fade. Do not multiply it by the tail envelope again.
          if(dots)level=c.master>0?ld.envelope*1.1/c.master*(c.masterTrim??1):0;
          level=formation(effect,l,level,tmp)
@@ -440,6 +472,7 @@ LiveStages.add('tidal',k=>{
    }
    float centre=length(p.xz);
    float light=pcf(p,n);
+   c=mix(c,esDeck(c,p,.23,1.06),upward);
    c+=upward*wash*mix(.36,.82,light);
    c+=dye(vec3(.13,.115,.19))*exp(-centre*centre*.36)*zones[4];
    if(projection.y>0.){
@@ -588,8 +621,8 @@ LiveStages.add('tidal',k=>{
    else if(id>=17&&id<=20||name==='Gold chord')material=chords;
    else if(id>=14&&id<=16||id>=26)material=stars;
    else if(!id)material=optic;
-   if(name==='Dark steel'||name==='Pale brass'||name==='Carbon')material=movingSteel;
-   if(material===optic||material===movingSteel)bindHeads(geometry,name);
+   if(tidalHeads.movingSteel(name))material=movingSteel;
+   if(geometry.userData.caps)geometry.userData.caps.forEach((cap,i)=>Object.assign(caps[i],cap));
    place(geometry,origin,vScale,Q(),col,material)
  }
 });

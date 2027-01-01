@@ -1,0 +1,35 @@
+/* Keep the emergency controls outside the programme surface, even in Pro. */
+.stageSafetyStrip{
+ display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;flex:none;
+ border-block-end:1px solid var(--edge);border-inline-start:3px solid var(--a);
+ background:var(--box);color:var(--paper);padding:8px 18px;font-size:13px
+}
+#stageSafetyNotice{position:sticky;top:0;z-index:5}
+body[data-obs="1"] .stageSafetyStrip{display:none!important}
+.stageSafetyStrip>div{flex:1 1 320px;overflow-wrap:anywhere}
+.stageSafetyStrip strong{color:var(--a);margin-inline-end:12px}
+.stageSafetyStrip button{white-space:normal;min-height:32px;padding:4px 10px}
+#stageSafetyPanel{position:sticky;top:58px;z-index:1;background:var(--raised);padding:10px 12px}
+#livePanel:has(#stageSafetyPanel:not([hidden])){scroll-padding-top:180px}
+#safetyOptions{margin:12px 0 0;border-top:0;padding-bottom:6px}
+#safetyOptions summary{padding:5px 0}
+#safetyOptions[open] summary{color:var(--paper)}
+#safetyOptions .liveRow{margin:6px 0;flex-wrap:wrap}
+#safetyOptions .liveRow label{flex:1 0 40%;margin:0}
+#safetyOptions .liveRow select{flex:1 0 48%;max-width:100%}
+#safetyDemo{font-size:13px;min-height:32px;margin-block:3px 6px}
+#showRack .safetyVenueRow{display:flex;align-items:center;gap:6px;min-width:0}
+#showRack .safetyVenueRow label{margin:0;white-space:normal;line-height:1.25}
+#showRack #ldVenueChange{max-width:148px;text-overflow:ellipsis}
+@media(max-width:1199px){
+ #showRack .ldTop{flex-wrap:wrap}
+ #showRack .safetyVenueRow{flex-shrink:0}
+}
+@media(max-width:620px){
+ .stageSafetyStrip{padding:8px 10px}
+ #safetyOptions .liveRow label{flex-basis:100%}
+}
+@media(max-height:460px){
+ #stageSafetyPanel{position:static}
+ #livePanel:has(#stageSafetyPanel:not([hidden])){scroll-padding-top:62px}
+}

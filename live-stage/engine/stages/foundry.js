@@ -18,6 +18,7 @@ LiveStages.add('foundry',k=>{
    c*=vec3(.53,.453,.57)+vec3(.88,.72,.565)*ao*key;
    c+=vec3(.24,.167,.126)*(edge+.88*pow(sat(dot(reflect(-e,n),direct)),12.))*(1.-chips);
    c+=vec3(.23,.044,.012)*exp(-sq((abs(p.x)-5.2)*1.16)-sq((p.y-1.5)*.46));
+   c=mix(esMetal(c,n,e,.44),c,chips);
    gl_FragColor=vec4(c*sqrt(scenicLight),1.);
  }`);
  const cement=shader(`void main(){
@@ -203,7 +204,7 @@ LiveStages.add('foundry',k=>{
    float edge=abs(p.y-2.263);
    if(edge<.14)c=mix(c,vec3(.818,.498,.144),.826*step(.524,fract((p.x-p.y)*1.799))*smoothstep(.29,.82,grain));
    c*=.54+.46*pcf(worldP,vec3(0.,1.,0.));
-   c=c*(.23+.77*hall.x)*sqrt(scenicLight)+stencilLight(worldP);
+   c=esDeck(c,worldP,.48,.63)*(.23+.77*hall.x)*sqrt(scenicLight)+stencilLight(worldP);
    c*=1.-singer*(.81*exp(-dot(p*vec2(11.,36.),p))+.18*exp(-dot(p*vec2(2.8,3.),p)));
    gl_FragColor=vec4(c,1.);
  }`);

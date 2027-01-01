@@ -236,18 +236,50 @@ class RoleStability{
  state(){
   return {enabled:this.enabled,naturalChat:this.naturalChat,phase:this.phase,status:labels[this.phase],
    hasGrant:!!this.token,authorized:this.authorized,reused:this.authorized&&!this.prompted,
-   active:this.active,epoch:this.epoch,canRetry:this.enabled&&(this.blocked||this.phase==='offline')};
+   active:this.active,epoch:this.epoch,scaleChanged:!!this.scaleChanged,canRetry:this.enabled&&(this.blocked||this.phase==='offline')};
  }
  publish(phase){
   this.phase=phase;
-  const sig=[phase,!!this.token,this.enabled,this.naturalChat,this.active,this.epoch,this.authorized,this.prompted].join('/');
+  const sig=[phase,!!this.token,this.enabled,this.naturalChat,this.active,this.epoch,this.authorized,this.prompted,!!this.scaleChanged].join('/');
   if(sig!==this.last){this.last=sig;this.notify(this.state())}
+ }
+ // VTS wheel zoom changes modelPosition.size, independently of FacePositionZ.
+ // Watch only an explicitly managed framing. Never counteract a user edit with
+ // MoveModelRequest or mix the original model pose into a renderer message.
+ watchBase(on){
+   this.guardBase=on?{model:null,size:0,pending:null}:null;
+   this.scaleChanged=false;
+   this.nextScaleRead=0;
+   this.revision++;
+   this.publish(this.phase)
+ }
+ checkBase(model){
+   const ref=this.guardBase,size=model?.modelPosition?.size;
+   if(!ref||this.view.manual)return;
+   if(!model?.modelID||!Number.isFinite(size)){ref.pending=null;return}
+   if(!ref.model){ref.model=model.modelID;ref.size=size;return}
+   // Keep the fitted reference across small steps. Like full-body.fit, use
+   // size + 100 as a scale proxy, not a measurement of on-screen height.
+   // Unsafe silhouettes are still covered immediately by StageSafety.
+   const replaced=model.modelID!==ref.model,delta=size-ref.size;
+   if(!replaced&&Math.abs(delta)<=Math.max(.04,(ref.size+100)*.20)){
+     ref.pending=null;this.scaleChanged=false;return
+   }
+   // Require a continuous excursion in one direction. A stalled API, a
+   // reversal or a different model is not confirmation of the last sample.
+   const at=this.now(),direction=replaced?0:Math.sign(delta),p=ref.pending;
+   if(!p||p.model!==model.modelID||p.direction!==direction||at<p.last||at-p.last>900){
+     ref.pending={model:model.modelID,direction,since:at,last:at,count:1};return
+   }
+   p.last=at;p.count++;
+   if(replaced?p.count>=2:p.count>=3&&at-p.since>=1200)this.scaleChanged=true
  }
  release(){
   if(this.active||this.target!==undefined)this.releaseAt=Math.max(this.releaseAt,this.lastWrite+1300);
   this.unsafeSince=null;this.active=false;this.target=undefined;this.history.length=0;this.misses=0;
  }
  disconnect(){
+  if(this.guardBase)this.guardBase.pending=null;
   this.release();this.authorized=false;this.model='';this.socket?.close();this.socket=null;
  }
  fault(phase,blocked=false){
@@ -259,6 +291,7 @@ class RoleStability{
   if(!['enabled','naturalChat'].includes(key)||typeof value!=='boolean')throw Error('無效的角色穩定設定。');
   try{this.prefs.set(key,value)}catch{throw Error('無法儲存角色穩定設定。')}
   this[key]=value;
+  if(key==='enabled'&&!value&&this.guardBase)this.watchBase(false);
   if(key==='enabled'&&value)this.retry();
   else{this.revision++;this.refresh()}
  }
@@ -274,6 +307,7 @@ class RoleStability{
    this.revision++;
    if(view.size!==this.view.size)this.release();
   }
+  if(this.guardBase&&view.manual&&!this.view.manual)this.watchBase(false);
   this.view={mode:view.mode,size:view.size,safe:view.safe===true,manual:view.manual===true,
     planted:view.planted===true,at:this.now()};
   this.refresh();
@@ -361,7 +395,11 @@ class RoleStability{
   }
   if(this.pending||this.blocked||this.now()<this.nextTry)return;
   if(this.active&&this.now()-this.lastWrite>960)this.release();
-  if(this.authorized&&!this.wanted()){this.release();this.publish('chat');return}
+  if(this.authorized&&!this.wanted()){
+    this.release();this.publish('chat');
+    if(!this.guardBase||this.view.manual||this.now()<this.nextScaleRead)return;
+    this.nextScaleRead=this.now()+400
+  }
   if(this.authorized&&this.now()<this.releaseAt){this.publish('release');return}
   this.pending=true;
   let s=this.socket;
@@ -372,9 +410,17 @@ class RoleStability{
     await connecting;return;
    }
    const rev=this.revision;
+   if(!this.wanted()){
+    // Natural chat follows live tracking. Check the base pose only, never
+    // inject distance and never open a second connection.
+    const model=await s.ask('CurrentModelRequest');
+    if(this.live()&&this.socket===s&&rev===this.revision){this.checkBase(model);this.publish('chat')}
+    return
+   }
    const valid=()=>this.wanted()&&this.socket===s&&rev===this.revision;
    const [model,face]=await Promise.all([s.ask('CurrentModelRequest'),s.ask('FaceFoundRequest')]);
    if(!valid())return;
+   this.checkBase(model);
    if(!model.modelID||!model.modelPosition){this.release();this.model='';this.publish('model');return}
    if(model.modelID!==this.model){
     this.release();this.model=model.modelID;

@@ -14,7 +14,8 @@ const presets=['figuresFront','halvesShoulder','facesTight','vistasHall','figure
 const MAX_CAMS=presets.length;
 const names=['全身主機','半身側移','眼神特寫','舞台全景','升降環繞','後拉揭幕','半身變焦','全身軌道','繞肩特寫','高位半身','低角全身','觀眾席'];
 const channels=[0,1,2,3,4,5];
-const transitions={mix:'MIX',flash:'FLASH',wipe:'WIPE',dip:'DIP',dve:'DVE'};
+const cameraStingers={venueZoom:'虛化變焦',venueBeam:'燈光掃場',venueLed:'LED 接管',venueCrowd:'觀眾過場',slash:'斜向擦拭'};
+const transitions={mix:'MIX',flash:'FLASH',wipe:'WIPE',dip:'DIP',dve:'DVE',...cameraStingers};
 const switchTimes=[.15,.45,.5,.8,1.2,1.5,1.6,2.4,4,6,8];
 const bounds=[[.14,8],[.22,2.18],[-56,56],[-15,40],[1.98,14],[-.64,.64],[-10,10],
  // Independent stage target (metres). Original seven-axis CAMs stay unchanged.
@@ -22,7 +23,7 @@ const bounds=[[.14,8],[.22,2.18],[-56,56],[-15,40],[1.98,14],[-.64,.64],[-10,10]
 // The long concert moves travel beyond the original editor stops.
 // High spectator rails also aim above the ordinary portrait range. Eye
 // dollies finish inside the usual 1.98 m stop at a constant focal length.
-const longBounds=[[.1,16],[.1,6],[-56,56],[-30,60],[.25,22],[-1,1],[-15,15],...bounds.slice(7)];
+const longBounds=[[.1,26],[.1,6],[-56,56],[-30,60],[.25,36],[-1,1],[-15,15],...bounds.slice(7)];
 const limitAxis=(x,i,long)=>clamp(x,...(long===true?longBounds:bounds)[i]);
 function shotTemplate(i,choice=presets[i]){
  let points=compositions[choice]?.knots;
@@ -627,7 +628,7 @@ function assignCamera(preview,id){
  if(!preview){window.ProCamera?.cut();onAirCamera(old,id)}
  // Both buses can use one camera. Preparing it for KEY must not home the on-air motion.
  else if(id!==bus.pg)armCamera(id);
- if(bus.transition!=='glyph')bus.transition=opts.transition;
+ if(bus.transition!=='glyph'&&!window.VenueChange?.isMotion?.(bus.transition))bus.transition=opts.transition;
  invalidate()
 }
 function take(auto){

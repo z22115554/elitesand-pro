@@ -166,7 +166,7 @@ LiveStages.add('vermilion',k=>{
       float scuff=.96+.08*grain+.11*(hash(floor(q))-.5);
       c*=.23+.77*hall.x;
       c+=wash*.28+shine*(.038+.073*sheen)+stencilLight(p)*smoothstep(.78,.98,n.y);
-      c*=scuff*(1.-.32*max(seams.x,seams.y));
+      c=esDeck(c,p,.29,.81)*scuff*(1.-.32*max(seams.x,seams.y));
       vec2 foot=p.xz*vec2(2.3,4.8);
       c*=1.-singer*(.41*exp(-dot(foot,foot))+.58*exp(-dot(foot*5.,foot*5.)));
       float next=.65*floor(p.y/.189+.45)+3.51+p.z-.94*sq(sin(p.x*.125));
@@ -186,6 +186,7 @@ LiveStages.add('vermilion',k=>{
       float bar=pow(.5+.5*cos(ref.y*7.+ref.z*1.6),2.);
       float base=kind==7. ? .58+.34*smoothstep(.85,3.,p.y) : .64;
       c=(c*.43+ink*(showLight*(.06+.7*bar+.29*grazing)+.47*shine+.33*wash))*base;
+      c=esMetal(c,n,v,.29);
     }else if(kind==8.){
       vec2 q=p.xy*vec2(95.,147.);
       float vent=smoothstep(.14,.35,length(fract(q)-.5));

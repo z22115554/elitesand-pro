@@ -18,7 +18,11 @@
   let closing = false, retry;
   let nativePort, copying=false, outstanding=0;
   // Whether the picture being copied lets OBS through, and what the output was last told.
-  let copyGlass=false, sentGlass=false;
+  let copyGlass=false,sentGlass=false,copyMotion=null,sentMotion=null,copyOpaque=false,sentOpaque=false;
+  // The receiver ACKs in bitmap order. Keep the matching cover ticket on
+  // this side of the port, including a null for every ordinary frame.
+  const receipts=[];
+  let copyTicket=null;
   let capturePort, captureCopying=false, captureOutstanding=0;
   const transfers={submitted:0,busy:0,full:0,acked:0,deferred:0};
   let maxRenderMs=0,maxGapMs=0,statsAt=0;
@@ -36,7 +40,7 @@
   let lastSrcMode,lastSrcStatus,lastSrcW,lastSrcH,lastSrcReady,hasLastSource=false;
   function closeNative(){
     if(nativePort){nativePort.onmessage=null;nativePort.close();nativePort=null}
-    outstanding=0;sentGlass=false;
+    outstanding=0;sentGlass=sentOpaque=false;sentMotion=copyTicket=null;receipts.length=0;
   }
   function closeCapture(){
     if(capturePort){capturePort.onmessage=null;capturePort.close();capturePort=null}
@@ -55,6 +59,8 @@
           if(data===false)window.StageDiagnostics?.report('bridge-error',{reason:'ack'});
           else transfers.acked++;
           outstanding=Math.max(0,outstanding-1);
+          const ticket=receipts.shift();
+          if(ticket&&data===true)window.VenueChange?.acceptCover?.(ticket);
         };
         window.StageDiagnostics?.report('bridge-ready');
         // The user can start sending while the stage is idle or paused.
@@ -260,8 +266,15 @@
     if (port !== nativePort || closing) { frame.close(); return; }
     try {
       // Ahead of its picture on the same ordered port, so both change together.
-      if (copyGlass !== sentGlass) { port.postMessage({ glass: copyGlass }); sentGlass = copyGlass; }
-      port.postMessage(frame, [frame]); outstanding++; transfers.submitted++;
+      if(copyGlass!==sentGlass||copyMotion!==sentMotion||copyOpaque!==sentOpaque){
+        const state={glass:copyGlass};
+        if(copyMotion!==sentMotion||copyOpaque!==sentOpaque){
+          state.venueMotion=copyMotion;state.opaque=copyOpaque
+        }
+        port.postMessage(state);
+        sentGlass=copyGlass;sentMotion=copyMotion;sentOpaque=copyOpaque;
+      }
+      port.postMessage(frame, [frame]); receipts.push(copyTicket);outstanding++;transfers.submitted++;
     }
     catch (e) { frame.close(); throw e; }
   }
@@ -275,7 +288,14 @@
   function dispatchProgramBitmap(wantNative, wantCapture) {
     const pgCanvas = getPgCanvas();
     if (!pgCanvas || !pgCanvas.width) return;
-    if (wantNative) copyGlass = !!window.TalkCamera?.glass;
+    if (wantNative) {
+      copyGlass = !!window.TalkCamera?.glass;
+      // Snapshot the clock together with the bitmap, never the later state
+      // when an asynchronous capture happens to complete.
+      copyMotion=copyGlass?null:window.VenueChange?.motion??null;
+      copyOpaque=!!copyMotion&&window.VenueChange.opaque;
+      copyTicket=copyGlass?null:window.VenueChange?.coverTicket??null;
+    }
     if (wantNative && wantCapture) {
       copying = true;
       captureCopying = true;
@@ -739,6 +759,7 @@
     retryProgramFrame,
     deferPreview,
     deferThumbnail,
+    get needsCoverAck(){return !!nativePort&&!closing},
     getPgmStats:()=>({...transfers,outstanding}),
     recordPerfFrame
   };

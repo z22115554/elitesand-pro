@@ -1,0 +1,45 @@
+#venuePicker{margin:auto;width:min(1020px,96vw);height:auto;max-height:94vh;padding:0;overflow:auto;border:1px solid var(--edge);background:var(--box);color:var(--paper);box-shadow:0 20px 80px #0009;text-align:left}
+#venuePicker::backdrop{background:#070706b8}
+#venuePicker .vpTitle,#venuePicker .vpBar,#venuePicker .vpFoot,#vpBanks>div{display:flex;align-items:center;gap:10px}
+#venuePicker .vpTitle,#venuePicker .vpFoot{padding:12px 18px;background:var(--raised)}
+#venuePicker .vpTitle{border-bottom:1px solid var(--line)}
+#venuePicker h2{margin:0;font-size:16px}
+#venuePicker .vpTitle span,#vpInfo,#vpHint,#venuePicker label,#vpDrop span{font-size:12px;color:var(--dim)}
+#vpDone{margin-left:auto}
+.vpLayout{display:grid;grid-template-columns:184px minmax(0,1fr);min-height:315px}
+#venuePicker aside{border-right:1px solid var(--line);padding:15px;max-height:72vh;overflow-y:auto;display:block;background:#10100f;min-width:0}
+#vpAdd,#vpList button{width:100%;margin-bottom:12px}
+#vpList button{display:block;height:auto;text-align:left;padding:5px}
+#vpList img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#070706;display:block}
+#vpList span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:6px 3px 2px}
+#vpBody{padding:16px 18px;min-width:0}
+#vpDrop{display:flex;width:100%;height:min(43vh,354px);background:#11110f;flex-direction:column;gap:12px;align-items:center;justify-content:center;border:1px dashed var(--edge);white-space:normal}
+#vpDrop:hover{border-color:var(--a)}
+#vpDrop svg{color:var(--a)}
+.vpMonitor{position:relative;background:#060614}
+#vpCanvas{display:block;width:min(100%,78.22vh);height:auto;aspect-ratio:16/9;object-fit:contain;touch-action:none;margin:auto}
+.vpMonitor span{position:absolute;left:9px;top:9px;color:var(--pv);font-size:11px;border:1px solid #8fcb9b6b;background:#11110fc9;padding:2px 6px;pointer-events:none}
+#venuePicker .vpBar{justify-content:space-between;margin-top:10px;flex-wrap:wrap}
+#venuePicker button,#venuePicker input,#venuePicker select{font-size:13px;max-width:100%;height:auto}
+#venuePicker .seg{flex-wrap:wrap;display:flex}
+#venuePicker .seg button{padding:5px 10px;white-space:nowrap;flex:0 0 auto;width:auto}
+#venuePicker [aria-pressed=true],#vpAdd,#vpTrial{color:var(--a);border-color:#987837;background:#2a2418}
+#vpInfo{margin-top:10px;letter-spacing:.03em;border-bottom:1px solid var(--line);padding-bottom:9px}
+#venuePicker .vpSettings{display:grid;grid-template-columns:minmax(90px,1.7fr) minmax(70px,.74fr) 1fr 1fr;gap:12px;padding-top:10px}
+#venuePicker .vpSettings label{display:block;min-width:0}
+#venuePicker .vpSettings input,#venuePicker .vpSettings select{display:block;width:100%;height:31px;background:#0f0f0e;border:1px solid var(--edge);color:var(--paper);margin-top:4px;padding:0 8px}
+#venuePicker .vpOptions{justify-content:flex-start;gap:15px}
+#venuePicker .vpOptions label,#vpBanks label{display:inline-flex;align-items:center;gap:6px;color:var(--paper)}
+#vpReset{margin-left:auto}
+#vpPatch{margin-top:8px;font-size:13px}
+#vpPatch summary{color:var(--a);cursor:pointer}
+#vpBanks>div{margin:6px 0;flex-wrap:wrap}
+#vpBanks label{min-width:86px}
+#vpBanks button{font-size:12px;padding:3px 8px}
+#vpHint:not(:empty){margin-top:10px}
+#venuePicker .vpFoot{position:sticky;bottom:0;border-top:1px solid var(--line);flex-wrap:wrap}
+.vpFoot span{flex:1}
+#venuePicker #vpTake:not(:disabled),#venuePicker #vpSave:not(:disabled){background:var(--a);border-color:var(--a);color:#19160e}
+#venuePicker button:disabled{opacity:.48}
+#venuePicker button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+@media(max-width:780px){.vpLayout{grid-template-columns:1fr}#venuePicker aside{max-height:120px;display:flex;gap:10px;padding:9px}#vpAdd{width:auto;flex-shrink:0}#vpList{display:flex;gap:10px}#vpList button{width:110px;flex-shrink:0}#vpBody{padding:10px}#venuePicker .vpSettings{grid-template-columns:1fr 1fr}#venuePicker .vpFoot{padding:9px}}

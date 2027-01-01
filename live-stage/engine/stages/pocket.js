@@ -96,6 +96,7 @@ LiveStages.add('pocket',k=>{
    c+=vec3(.076,.061,.065)*noise(vec2(33.*cos(a+t),126.*r));
    c+=vec3(.061,.12,.193)*exp(-sq((p.x-p.y-2.21)*1.489));
    c+=src[0].w*vec3(.18,.122,.067)*exp(-.31*dot(p+vec2(1.2,.55),p+vec2(1.2,.55)));
+   c=esDeck(c,worldP,.23,.94);
    float f=sin(a+t),b=cos(a+t);
    if(r<2.014){
      c=mix(vec3(1.,.489,.296),vec3(.986,.682,.339),.5+.5*b);

@@ -57,7 +57,7 @@ function interpret(w,input,choice='tour'){
  // Later additions roll their own dice, so every existing song keeps its colours.
  const late=dice(w.seed^90527);
  const order=Object.keys(scores).map(k=>[k,scores[k]+.38*(k==='celestia'?late():r())]).sort((a,b)=>b[1]-a[1]);
- const scene=(mapped!=='tour'&&places[mapped])?mapped:order[0][0];
+ const scene=(mapped!=='tour'&&places[mapped])?mapped:(globalThis.StageLibrary?.tour(w.seed)||order[0][0]);
  // Each stage supplies its material palette and starting atmosphere while keeping
  // lyric-driven motion, colour accents, and energy dynamics alive.
  const config={

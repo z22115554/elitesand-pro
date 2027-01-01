@@ -404,7 +404,8 @@ function validatePack(data){
  // before field validation, so the rest of a saved setup can survive.
  if(typeof values.place==='string'&&!Object.hasOwn(places,values.place)){
    const place=canonicalStagePlace(values.place);
-   if(place)values.place=place
+   if(place)values.place=place;
+   else if(window.StageLibrary?.missing(values.place))values.place=baseline.place
  }
  if(['windowText','riseText','tunnelText'].includes(values.typeStyle))values.typeStyle='auto';
  // Earlier v2 desks saved a factory hard cut as the manual AUTO transition when returning to Follow Style.
@@ -500,10 +501,16 @@ function applyPack(data){
  const parsed=validatePack(data);
  // Replay restores its camera bank on stop, but a style remap writes song cues immediately.
  if(typeof session!=='undefined'&&session.play){print('packMsg','請先停止重播分鏡，再套用風格。');return}
- opts=parsed.opts;rigs=parsed.rigs;
- window.ProShow?.drop('palette');
- reindexCameras();remapShowCams();
- makeShow(true);release();rebuildSources();syncControls();$('packs').close();notice('已套用風格')
+ function apply(){
+   opts=parsed.opts;rigs=parsed.rigs;
+   window.ProShow?.drop('palette');
+   reindexCameras();remapShowCams();
+   makeShow(true);release();rebuildSources();syncControls();
+   const done=()=>notice('已套用風格');
+   if(!window.VenueChange?.afterBuild?.(done))done()
+ }
+ if(typeof stageOutput==='undefined'||!stageOutput.requestVenue?.(parsed.opts.place,apply,{force:true}))apply();
+ $('packs').close()
 }
 function initPacks(){
  const list=$('saved');

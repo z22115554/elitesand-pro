@@ -7,6 +7,13 @@ const Q=(x=0,y=0,z=0)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z,'YXZ'))
 const Y=V(0,1),Z=V(0,0,1);
 const rgb=hex=>new T.Color((hex>>16&255)/255,(hex>>8&255)/255,(hex&255)/255);
 const productions={};
+// The depth-only program is identical across sets. Keep one material per
+// renderer, never the stage's depth texture or its light transform.
+const depthMaterials=new WeakMap();
+function releaseDepth(renderer){
+ depthMaterials.get(renderer)?.dispose();
+ depthMaterials.delete(renderer)
+}
 const common=`
 uniform float sec, level, singer, sheen, showLight, scenicLight;
 uniform vec3 direct, skylight, keylight, atmospheric;
@@ -27,10 +34,20 @@ float hash(vec2 v){
  a+=dot(a,a.yzx+19.791);
  return fract((a.x+a.z)*a.y);
 }
+#ifdef SAMPLED_NOISE
+// Same cubic interpolation, with four random corners in one bilinear
+// lookup. Avoid expanding hundreds of hash calls in a single material.
+uniform sampler2D noiseField;
+float noise(vec2 v){
+ vec2 f=fract(v);f=f*f*(3.-2.*f);
+ return textureLod(noiseField,(floor(v)+f+.5)/vec2(textureSize(noiseField,0)),0.).r;
+}
+#else
 float noise(vec2 v){
  vec2 f=fract(v),i=floor(v);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
 }
+#endif
 float fbm(vec2 v){
  float s=0.,a=.53;
  for(int i=0;i<5;i++){s+=a*noise(v);v=mat2(1.77,-1.15,1.15,1.77)*v+7.;a*=.49;}
@@ -91,6 +108,10 @@ const vertex=`
  varying vec3 worldP, norm, ink, localP;
  varying vec2 st;
  uniform float sec;
+ #ifdef SATIN
+   attribute float panelFace;
+   varying vec2 panelSize;
+ #endif
  void main(){
   vec3 v=position;
   st=uv;localP=v;
@@ -108,6 +129,11 @@ const vertex=`
    ink=instanceColor;
   #endif
   mat3 r=mat3(m);
+  #ifdef SATIN
+    // Face dimensions in metres. Only the shared box carries this attribute.
+    vec3 dims=vec3(length(r[0]),length(r[1]),length(r[2]));
+    panelSize=panelFace*vec2(abs(normal.x)>.5?dims.z:dims.x,abs(normal.y)>.5?dims.z:dims.y);
+  #endif
   norm=normalize(r*(normal/vec3(dot(r[0],r[0]),dot(r[1],r[1]),dot(r[2],r[2]))));
   worldP=(m*vec4(v,1.)).xyz;
   gl_Position=projectionMatrix*viewMatrix*vec4(worldP,1.);
@@ -115,6 +141,7 @@ const vertex=`
 `;
 const lit=`
 uniform float finish;
+varying vec2 panelSize;
 vec3 timber(vec3 shade, vec2 u){
  float g=noise(u*vec2(.84,11.))*.24+noise(u*vec2(.4,1.3))*.33;
  float vein=mix(noise(vec2(u.x*2.1,u.y*58.+g*6.)),.48,sat(fwidth(u.y)*29.));
@@ -209,6 +236,7 @@ void main(){
    vec3 tint=metal?ink:vec3(.14);
    c=c*(metal?.61:.84)+tint*shine*mix(skylight,keylight,.82)*(.78+.22*shadow);
    glint=(metal?.15:.086)*(1.-unresolved);
+   c=esMetal(c,n,eye,finish==7. ? .42 : metal ? .27 : .36);
    #else
    float shine=pow(sat(.62+.38*cos(ref.x*17.+ref.z*9.+.65)),10.);
    float soft=pow(sat(.51+.49*sin(ref.z*5.-ref.x*6.)),6.);
@@ -224,6 +252,7 @@ void main(){
    float d2=dot(p.xz,p.xz);
    c+=vec3(1.,.91,.79)*(.072*exp(-d2*.36)+.034*exp(-d2*.067));
    c+=wash*(.32+.21*fres);
+   c=esDeck(c,p,finish==5. ? .47 : .32,finish==5. ? .76 : 1.);
    c+=sheen*glint*(.28+.54*fres)*(.76+.3*noise(p.xz*vec2(17.,1.62)))*
      (.17+strip)*mix(skylight,keylight,.55);
    #ifdef HALL_BANKS
@@ -232,13 +261,29 @@ void main(){
    #endif
    c*=1.-singer*(.84*exp(-dot(p.xz*vec2(10.,38.),p.xz))+.19*exp(-dot(p.xz*vec2(2.8,3.),p.xz)));
  }
+ // A 4 mm edge roll on cabinet panels. Fade with the pixel footprint
+ // instead of adding polygons to every stair and speaker enclosure.
+ if(panelSize.x>0.&&!floorMat){
+   vec2 toEdge=min(st,1.-st)*panelSize;
+   vec2 pixel=max(vec2(.0001),fwidth(st)*panelSize);
+   vec2 rim=(1.-smoothstep(.001*vec2(1.),.0045+pixel,toEdge))*min(vec2(1.),.006/pixel);
+   c+=max(rim.x,rim.y)*(.07+.20*d)*(metal?.81:.48)*mix(skylight,keylight,up)*(.44+.56*shadow);
+ }
  c*=ao*sqrt(max(0.,showLight));
  float haze=1.-exp(-.00126*max(0.,length(p-cameraPosition)-9.)*max(0.,length(p-cameraPosition)-9.));
  c=mix(c,atmospheric,haze*.74);
  gl_FragColor=vec4(c,1.);
 }
 `;
-function build(name,root,renderer,primeSurfaces){
+// Keep the synchronous builder for tools and standalone scenes.
+function build(...args){
+ const steps=buildSteps(...args);
+ let part;
+ do{part=steps.next()}while(!part.done);
+ return part.value
+}
+function* buildSteps(name,root,renderer,primeSurfaces,deferMap){
+ const surfaces=window.StageSurfaces.create();
  const batches=new Map(),geoCache=new Map(),materials=new Map(),hooks=[],studio=new T.Group(),glowGroup=new T.Group();
  let seed=407;
  const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
@@ -246,7 +291,7 @@ function build(name,root,renderer,primeSurfaces){
  const rt=new T.WebGLRenderTarget(shadowSize,shadowSize,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
  rt.depthTexture=new T.DepthTexture(shadowSize,shadowSize,T.UnsignedIntType);
  const rows=()=>Array.from({length:6},()=>new T.Vector4(0,8,0,0));
- const U={sec:{value:0},level:{value:0},showLight:{value:1},singer:{value:0},sheen:{value:1},lightMatrix:{value:new T.Matrix4()},
+ const U={...surfaces.uniforms,sec:{value:0},level:{value:0},showLight:{value:1},singer:{value:0},sheen:{value:1},lightMatrix:{value:new T.Matrix4()},
  shadowMapStage:{value:rt.depthTexture},src:{value:rows()},dest:{value:rows().map(v=>v.set(0,0,0,1))},
  lightCol:{value:rows().map(()=>V())},direct:{value:V()},skylight:{value:V()},keylight:{value:V()},atmospheric:{value:V()}};
  if(name==='aurora'){
@@ -336,11 +381,16 @@ function build(name,root,renderer,primeSurfaces){
    '\nvoid main(){paintSurface();vec4 o=gl_FragColor;gl_FragColor=any(equal(floatBitsToUint(o)&0x7f800000u,uvec4(0x7f800000u)))?vec4(0.):max(o,vec4(0.));}';
  function shader(code,extra={},opts={}){
    code=finite(code);
+   if(code.includes('esDeck(')||code.includes('esMetal('))code=window.StageSurfaces.material+code;
    return new T.ShaderMaterial({uniforms:{...U,...extra},vertexShader:vertex,fragmentShader:common+(pair?hallSurface:'\n')+code,side:T.DoubleSide,...opts})
  }
  function mat(f){
    if(typeof f!=='number')return f;
-   if(!materials.has(f))materials.set(f,shader(lit,{finish:{value:f}},{defines:name==='aurora'?{SATIN:1,NORTHERN:1}:{SATIN:1}}));
+   if(!materials.has(f)){
+     const material=shader(lit,{finish:{value:f}},{defines:name==='aurora'?{SATIN:1,NORTHERN:1}:{SATIN:1}});
+     material.defaultAttributeValues.panelFace=[0];
+     materials.set(f,material)
+   }
    return materials.get(f)
  }
  function geom(key,make){if(!geoCache.has(key))geoCache.set(key,make());return geoCache.get(key)}
@@ -352,7 +402,12 @@ function build(name,root,renderer,primeSurfaces){
  }
  const unit=V(1,1,1);
  function box(x,y,z,w,h,d,c,f=0,a=0){
-   place(geom('box',()=>new T.BoxGeometry()),V(x,y,z),V(w,h,d),typeof a==='number'?Q(0,a):a,c,f)
+   const g=geom('box',()=>{
+     const panel=new T.BoxGeometry();
+     panel.setAttribute('panelFace',new T.BufferAttribute(new Uint8Array(panel.attributes.position.count).fill(1),1));
+     return panel
+   });
+   place(g,V(x,y,z),V(w,h,d),typeof a==='number'?Q(0,a):a,c,f)
  }
  function tube(a,b,r,c,f=0,n=10,top=1){
    let axis=b.clone().sub(a),L=axis.length();if(L<.0001)return;
@@ -461,8 +516,9 @@ function build(name,root,renderer,primeSurfaces){
      void main(){
        vec3 N=normalize(n),V=normalize(v),L=normalize(vec3(.44,.74,.58));
        float edge=pow(1.-max(dot(N,V),0.),3.);
-       float glint=pow(max(0.,dot(N,normalize(V+L))),26.);
-       vec3 c=paint*(.34+.66*max(0.,dot(N,L)))+vec3(.46,.62,.89)*(.13*edge+.24*glint);
+       float glint=pow(max(0.,dot(N,normalize(V+L))),34.);
+       float strip=1.-smoothstep(.035,.12+min(.32,fwidth(N.y)),abs(reflect(-V,N).y-.43));
+       vec3 c=paint*(.34+.66*max(0.,dot(N,L)))+vec3(.46,.62,.89)*(.15*edge+.25*glint+.094*strip);
        gl_FragColor=vec4(c*max(.13,master),1.);
      }`
  });
@@ -741,7 +797,12 @@ function build(name,root,renderer,primeSurfaces){
    vec2 p=st*vec2(47.,26.);
    float r=length(fract(p)-.5);
    float cover=1.-smoothstep(.25,.47,r);
-   gl_FragColor=vec4(ink*(1.-.69*mix(cover,.56,sat(fwidth(p.x)*.7))),1.);
+   float hole=mix(cover,.56,sat(max(fwidth(p.x),fwidth(p.y))*.7));
+   vec2 border=min(st,1.-st)*vec2(1.,.27);
+   float rim=1.-smoothstep(.002,.008+fwidth(st.y)*.27,min(border.x,border.y));
+   vec3 n=normalize(norm),v=normalize(cameraPosition-worldP);
+   vec3 frame=esMetal(ink,n,v,.42)*(.28+.57*rim+.27*sat(dot(n,direct)));
+   gl_FragColor=vec4(frame*(1.-.78*hole)*showLight,1.);
  }`);
  function arraySpeaker(x,y,z,n,a=0){
    const anchor=V(x,y,z);
@@ -783,7 +844,11 @@ function build(name,root,renderer,primeSurfaces){
  const made={T,stageBeams,fixtureGlow,root,studio,glowGroup,V,Q,Y,Z,halves,rand,PI,tau,cos,sin,sqrt,abs,pow,rgb,U,hooks,mat,mood,shader,place,geom,box,tube,drum,ball,ring,pipe,shell,cable,glow,spot,floorSpot,movingHead,flyHead,ledFaceMat,gantry,arraySpeaker,reflectedPatch,foot,ink,iron,black,grille};
  made.hallAim=hallAim;
  made.primeSurfaces=primeSurfaces;
- productions[name](made);
+ made.deferMap=deferMap;
+ // Most sets are immediate. Procedural sets can pause between complete
+ // components without putting a partially built scene on programme.
+ const construction=productions[name](made);
+ if(construction?.next)yield* construction;
  if(typeof LiveLighting!=='undefined')LiveLighting.install(name,made);
  if(['aurora','shore','abyss','pocket','foundry'].includes(name)&&typeof StageMesh!=='undefined'&&StageMesh.has(name)){
    const finishes=new Map();
@@ -802,6 +867,7 @@ function build(name,root,renderer,primeSurfaces){
       finishes.set(id,m);return m
    })
  }
+ yield;
  for(const {g,material,items,f} of batches.values()){
    const m=new T.InstancedMesh(g,material,items.length);m.userData.finish=typeof f==='number'?f:-1;
    items.forEach(([mx,col],i)=>{m.setMatrixAt(i,mx);m.setColorAt(i,col)});
@@ -819,10 +885,21 @@ function build(name,root,renderer,primeSurfaces){
  light.position.copy(centre).addScaledVector(U.direct.value,42);light.lookAt(centre);light.updateMatrixWorld();
  U.lightMatrix.value.multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse);
  const bake=new T.Scene();bake.add(studio);
- const shadow=new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false});
- bake.overrideMaterial=shadow;
- const originalTarget=renderer.getRenderTarget();
- renderer.setRenderTarget(rt);renderer.clear();renderer.render(bake,light);renderer.setRenderTarget(originalTarget);shadow.dispose();
+ if(studio.children.length)surfaces.bake(studio);
+ yield;
+ // A GLB owns its PBR materials. With no built-in architecture there is
+ // no receiver of this depth texture and no need to allocate or clear it.
+ if(studio.children.length){
+   let shadow=depthMaterials.get(renderer);
+   if(!shadow){
+     shadow=new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false});
+     depthMaterials.set(renderer,shadow)
+   }
+   bake.overrideMaterial=shadow;
+   const originalTarget=renderer.getRenderTarget();
+   try{renderer.setRenderTarget(rt);renderer.clear();renderer.render(bake,light)}
+   finally{renderer.setRenderTarget(originalTarget)}
+ }
  root.add(studio,glowGroup);
  function update(t,lvl=0,actor=false,finish='venue',intensity=1,cue=null){
    U.showLight.value=intensity*(cue?.master??1);
@@ -838,12 +915,13 @@ function build(name,root,renderer,primeSurfaces){
    }
    if(cue)lvl=cue.energy;
    U.sec.value=HazeWall.clock.value=t;U.level.value=lvl;U.singer.value=actor?1:0;U.sheen.value=({dry:0,soft:.64,glass:1.66})[finish]??.36;
-   for(const fn of hooks)fn(t,lvl,cue);
+   for(const fn of hooks)fn(t,lvl,cue,finish);
    if(pair)updateHall(t,cue);
+   if(studio.children.length)surfaces.venue(U);
    window.stageBeams=root.userData.opticalPaths||stageBeams
  }
  update(0);
- return {update,beams:stageBeams,lights:U,dispose:()=>{if(window.stageBeams===(root.userData.opticalPaths||stageBeams))window.stageBeams=[];rt.dispose()}}
+ return {update,beams:stageBeams,lights:U,dispose:()=>{if(window.stageBeams===(root.userData.opticalPaths||stageBeams))window.stageBeams=[];surfaces.dispose();rt.dispose()}}
 }
-return {add:(id,builder)=>{productions[id]=builder},build,has:id=>!!productions[id]};
+return {add:(id,builder)=>{productions[id]=builder},remove:id=>{if(/^local-/.test(id))delete productions[id]},build,buildSteps,releaseDepth,has:id=>!!productions[id]};
 })();

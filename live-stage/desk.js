@@ -31,7 +31,7 @@ const fields=[
  ['showPalette','燈光色票',paletteChoices],
  ['roam','預設機位運鏡',[['auto','每鏡變換'],['fixed','固定路徑']]],
  ['keyBlend','疊影合成',blendChoices],
- ['autoCut','轉場偏好',[['style','依演出風格'],['cut','直接切換'],['mix','交叉淡化'],['wipe','柔邊擦拭'],['dip','經過黑場'],['dve','畫面伸展']]],
+ ['autoCut','轉場偏好',[['style','依演出風格'],['cut','直接切換'],['mix','交叉淡化'],['wipe','柔邊擦拭'],['dip','經過黑場'],['dve','畫面伸展'],...Object.entries(cameraStingers)]],
  ['frequency','雙重曝光',[['off','關閉'],['rare','偶爾'],['normal','自然'],['often','經常']],true],
  ['atmosphere','舞台氣氛',[['auto','隨段落'],['off','關閉'],['mist','薄霧'],['dust','星塵'],['rays','光束'],['laser','雷射光網'],['laserBreak','暗場綠雷射'],['confetti','彩紙']]],
  ['surface','地板反射',[['venue','依場景'],['dry','霧面'],['soft','微光'],['glass','鏡面']]],
@@ -81,7 +81,39 @@ function initFields(){
  line.append(lab,s,out);$('pref-frequency').parentElement.after(line);line.style.marginBottom='13px';
  widgets.opacity=()=>{s.value=opts.opacity;out.textContent=opts.opacity+'%'}
 }
-function pref(key,v){
+// Capture the last usable desk only once, even if several choices share
+// the same cover. A failed style must not overwrite the old camera bank.
+function captureVenue(){
+ const before={track,plan,cues,sourceShots,showHasWall,editedStarts,showSeed,liveLook,
+   opts:{...opts},rigs,layers,tweaks:{...quickTweaks},bus:{...bus},paths:[...busRig],
+   planner:window.ShotPlanner?.snapshot?.(),edits:copy([...cuesByTime]),show:window.ProShow?.checkpoint?.(),
+   wall:{...wallFocus},bust:{...rescueBust},pulse:pulseState,
+   dispatch:{next:dispatch.next,due:dispatch.due,onAir:dispatch.onAir,returnBust:dispatch.returnBust,releaseLook:dispatch.releaseLook}};
+ return ()=>{
+   if(session.play){stopPass();if(!stageOutput.verifying)arrange();return}
+   const {ftb,manualFtb,fade,blackRun}=bus;
+   ({track,plan,cues,sourceShots,showHasWall,editedStarts,showSeed,liveLook,opts,rigs,layers}=before);
+   Object.assign(quickTweaks,before.tweaks);Object.assign(dispatch,before.dispatch);
+   Object.assign(wallFocus,before.wall);Object.assign(rescueBust,before.bust);pulseState=before.pulse;
+   before.show?.();
+   Object.assign(bus,before.bus,{ftb,manualFtb,fade,blackRun});
+   if(before.planner)window.ShotPlanner?.restore?.(before.planner);
+   busRig.clear();for(const [k,v] of before.paths)busRig.set(k,v);
+   cuesByTime.clear();for(const [k,v] of before.edits)cuesByTime.set(k,v);
+   reindexCameras();rebuildSources();syncMap();arrange();invalidate()
+ }
+}
+function pref(key,v,staging=false){
+ // Picking a venue is a live takeover. A later recorded cue must not
+ // switch it back, even if the operator picked twice during the return.
+ if(key==='place'&&!staging&&typeof session!=='undefined'&&session.play){
+   stopPass();
+   if(session.play?.stopping){
+     session.play.afterStop=()=>{if(!session.play)pref('place',v)};
+     return
+   }
+ }
+ if(key==='place'&&!staging&&typeof stageOutput!=='undefined'&&stageOutput.requestVenue?.(v,id=>pref('place',id,true)))return;
  if(key==='place'&&opts.place!==v)window.ProShow?.release();
  if(key==='place'&&wallFocus.active&&v==='studio')toggleWallFocus(false);
  if(['light','wall','typeStyle'].includes(key))window.ProShow?.drop(key);
@@ -103,14 +135,16 @@ function pref(key,v){
     opts.transition=transition==='cut'?'mix':transition; // Cut stays a directing preference, not an AUTO transition type.
  }
  if(['place','rate','style'].includes(key)){
-    makeShow(key==='place');
-    if(key==='place'&&opts.style==='auto'){
+    // Score only the final camera list when a venue changes the auto style.
+    const followVenue=key==='place'&&opts.style==='auto';
+    makeShow(key==='place',followVenue);
+    if(followVenue){
        const style=activeStylePersonality();
        if(style.key!==lastStyle.key){
          // Follow the new venue unless the operator has adjusted this parameter.
          for(const k of ['pace','rate','fx','seconds'])if(opts[k]===lastStyle[k])opts[k]=style[k];
          makeShow();
-       }
+       }else plan=schedule()
     }
  }
  else {resolveShowWall();plan=schedule();track.options.surface=opts.surface;track.options.bounce=opts.bounce}
@@ -163,7 +197,7 @@ function syncControls(reuseMarks=false){
  print('stageText',track.stageName);print('shots',plan.length+' 鏡');
  print('bpm',track.audio.bpm+' BPM');
  if(typeof window.syncBasicOneClick==='function')window.syncBasicOneClick();
- if(initDone&&!params.has("demo")&&!session.play)return persist()
+ if(initDone&&!params.has("demo")&&!session.play&&!window.VenueChange?.staging)return persist()
 }
 function changeView(name){
  const changedMode=view!==name;
@@ -173,8 +207,8 @@ function changeView(name){
     // KEY clearance and crossfade checks must use the same timing as playback.
     if(changedMode){
        if(session.capture)finishPass();
-       // Opening a control surface must never recall a different shot.
-       paintCues()
+       // The same take and marks stay on air when switching control surfaces.
+       paintCues(true)
     }
     const u=new URL(location);
     if(view==='basic')u.searchParams.delete('mode');else u.searchParams.set('mode','pro');
@@ -216,7 +250,7 @@ function updateReadout(t,urgent=false){
      if(prev.rig)busRig.set(prev.targetCh,prev.rig);else busRig.delete(prev.targetCh)
    }
  }
- const special=bus.ftb?'黑場':bus.frozen?'定格':window.StageHost?.lyricsHidden?'歌詞已緊急隱藏':talk?(window.TalkCamera.away!=='off'?'角色已退場':'聊天模式'):wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':bus.transition.toUpperCase())+' '+f:'';
+ const special=bus.ftb?'黑場':bus.frozen?'定格':window.StageHost?.lyricsHidden?'歌詞已緊急隱藏':talk?(window.TalkCamera.away!=='off'?'角色已退場':'聊天模式'):wallFocus.active?'大螢幕特寫':rescueBust.active?'固定半身（救場）':bus.locked?'鎖定':bus.key||bus.autoKey>0?'雙重曝光':bus.level>0?(bus.transition==='glyph'?'字形轉場':transitions[bus.transition]||bus.transition.toUpperCase())+' '+f:'';
  const auto=bus.mode==='auto'&&!bus.locked;
  print('activity',special||(auto?(audio.paused?'自動導播':'自動導播中'):bus.mode==='assist'?'半自動':'手動控制'));
  print('pvName',camLabel(bus.pv));
@@ -398,16 +432,33 @@ function rebuildSources(){
  fill($('quickWall'),wallChoices.map(([k,label])=>[k,'大螢幕 · '+label]));
  $('quickWall').onchange=e=>pref('wall',e.target.value);
  fill($('seconds'),switchTimes.map(s=>[s,s+' 秒']));
+ const rack=$('fx'),bank=$('fxBank');
+ const motionKeys={venueZoom:'ZOOM',venueBeam:'BEAM',venueLed:'LED',venueCrowd:'FANS',slash:'SLASH'};
+ function showBank(value){
+   bank.value=rack.dataset.bank=value;
+   for(const b of rack.children)b.hidden=!!motionKeys[b.dataset.type] !== (value==='motion')
+ }
+ bank.onchange=()=>showBank(bank.value);
  for(const [k,v] of Object.entries({...transitions,glyph:'字形'})){
-   const b=el('button',v);b.dataset.type=k;b.onclick=()=>{
+   const b=el('button',motionKeys[k]||v);b.dataset.type=k;
+   if(motionKeys[k]){
+     b.title=v;b.setAttribute('aria-label',v);
+     b.onpointerenter=b.onfocus=()=>window.StageStinger?.prepare(k)
+   }
+   b.onclick=()=>{
      if(bus.run)return;
-     if(k==='glyph'){
+     showBank(motionKeys[k]?'motion':'basic');
+     if(motionKeys[k])window.StageStinger?.prepare(k);
+     // As with a glyph, arm the live switcher without rewriting every
+     // automatic cut for the rest of the song.
+     if(k==='glyph'||motionKeys[k]){
        if(bus.mode==='auto')takeover();
        bus.transition=k;invalidate();return
      }
      bus.transition=opts.transition=opts.autoCut=k;plan=schedule();syncControls();dirty=true
-   };$('fx').append(b)
+   };rack.append(b)
  }
+ showBank(motionKeys[bus.transition]?'motion':'basic');
  $('seconds').onchange=()=>{opts.seconds=+$('seconds').value;plan=schedule();syncControls();dirty=true};
  $('mode').onchange=e=>{
     const mode=e.target.value;
@@ -460,14 +511,19 @@ function rebuildSources(){
  on('basic',()=>changeView('basic'));on('pro',()=>changeView('pro'));
  document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
  on('reset',()=>{
+   if(typeof stageOutput==='undefined'||!stageOutput.requestVenue?.(baseline.place,resetDesk,{force:true}))resetDesk()
+ });
+ function resetDesk(){
    window.ProShow?.release();
    setMacro(null);opts={...baseline};
    if(typeof quickTweaks!=='undefined'){quickTweaks.steady=false;quickTweaks.moreSinger=false;quickTweaks.lessFx=false}
    if(typeof rescueBust!=='undefined'){rescueBust.active=false;rescueBust.rig=null}
    wallFocus.active=false;wallFocus.prev=null;wallFocus.restore=null;wallFocus.ch=-1;
    if(typeof pulseState!=='undefined')pulseState=pulseChoice('auto');
-   Object.assign(bus,{ftb:false,fade:0,blackRun:null,manualFtb:false});makeShow(true);release();syncControls()
- });
+   // Reset explicitly releases FTB after the venue curtain has closed.
+   Object.assign(bus,{ftb:false,fade:0,blackRun:null,manualFtb:false});
+   makeShow(true);release();syncControls()
+ }
  on('resume',()=>{
    if(window.StageHost?.active){
      if(!deskHasSong()||bus.mode==='auto'&&!bus.locked)return playPause();
@@ -646,8 +702,19 @@ function loop(stamp=performance.now(),retry=false){
  }
  const now=nowSec();
  if(!retry&&typeof window.PerformerSource!=='undefined')window.PerformerSource.tick(now);
- if(stageOutput.holding()){scheduleStageLoop();return}
- if(!document.hidden&&(dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy(FlyDesk.state.interlude)||window.TalkCamera?.animating)&&(program60||now-lastTick>=1/32))){
+ const change=window.VenueChange;
+ if(stageOutput.holding()||change?.between){
+   if(change?.active){
+     try{
+       if(change.hold(pg)){
+         window.ObsSync?.recordPerfFrame((nowSec()-now)*1000);
+         window.ObsSync?.broadcast(false)
+       }
+     }catch(error){stageOutput.failed('render-failed',error)}
+   }
+   scheduleStageLoop();return
+ }
+ if(!document.hidden&&(change?.active||dirty||bus.run||bus.blackRun||layerBusy()||(!audio.paused||window.DeskMedia?.busy(FlyDesk.state.interlude)||window.TalkCamera?.animating||window.StageCutaway?.moving||window.StageCutaway?.mixing)&&(program60||now-lastTick>=1/32))){
    if(program60&&globalThis.StageQuality?.busy(gl,now)){
      if(!retry&&window.ObsSync?.retryProgramFrame?.(loop,stamp))return;
      scheduleStageLoop();return
@@ -664,7 +731,15 @@ function loop(stamp=performance.now(),retry=false){
    tickBus(now);tickLayers(now);follow(preview);dispatchTick(preview);setReplay(t);recordFrame(t);
    try{
      preflightNext(preview,now);
-     if(redraw(preview,now)===false){scheduleStageLoop();return}
+     if(redraw(preview,now)===false){
+       // A pending GPU probe consumes its own frame. Keep sending only the
+       // animated cover until the next full programme render succeeds.
+       if(change?.hold(pg)){
+         window.ObsSync?.recordPerfFrame((nowSec()-now)*1000);
+         window.ObsSync?.broadcast(false)
+       }
+       scheduleStageLoop();return
+     }
    }catch(error){
      stageOutput.failed('render-failed',error);scheduleStageLoop();return
    }
@@ -676,6 +751,7 @@ function loop(stamp=performance.now(),retry=false){
      window.ObsSync.broadcast(false);
    }
    updateReadout(t,urgent||bus.pg!==previousPG||bus.pv!==previousPV);
+   if(change?.active)change.presented()
  }else if(program60)idleMonitor(now);
  tickEditor(now);
  scheduleStageLoop()
@@ -689,6 +765,7 @@ function loop(stamp=performance.now(),retry=false){
    print('openSong','載入新歌');$('openSong').title='載入本機音檔與歌詞';
    on('openSong',()=>{const u=new URL(location);u.searchParams.delete('id');u.searchParams.delete('at');u.searchParams.set('open','1');location.assign(u)});
  }
+ await window.StageLibrary?.init();
  if(!params.has('demo'))restoreConfig();
  loadSignature();
  const requestedPlace=canonicalStagePlace(params.get('place'));
@@ -707,8 +784,10 @@ function loop(stamp=performance.now(),retry=false){
  }else songSource=stageStandbySource();
  // Let the host's opening wipe link while we build the venue. TalkCamera
  // still owns the transition, including its start time and any later edits.
- if(program60&&window.TalkCamera?.settings?.auto&&!quickTweaks.lessFx)
-   window.StageStinger?.prepare(window.TalkCamera.settings.transition);
+ if(window.StageStinger&&(typeof quickTweaks==='undefined'||!quickTweaks.lessFx)){
+   if(program60&&window.TalkCamera?.settings?.auto)window.StageStinger?.prepare(window.TalkCamera.settings.transition);
+   window.StageStinger?.prepareVenues?.()
+ }
  initPulseSource();
  globalThis.ShotPlanner?.open();
  makeShow(false,true);

@@ -63,6 +63,7 @@ LiveStages.add('abyss',k=>{
    float seam=abs(fract(a*2.54648+.5)-.5)*r;
    c*=1.-.25*(1.-smoothstep(.004,.079,seam))*smoothstep(1.31,1.38,r);
    c*=1.-.31*(1.-smoothstep(.008,.044,abs(r-1.31)));
+   c=esDeck(c,worldP,.29,.73);
    c*=1.-singer*(.76*exp(-dot(p*vec2(9.,37.),p))+.18*exp(-dot(p*vec2(2.8,3.),p)));
    gl_FragColor=vec4(c,1.);
  }`);

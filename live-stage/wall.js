@@ -207,6 +207,8 @@ function buildWall(){
  if(backdrop?.imagRaw)releaseImagRaw();
  const panel=paper(1200,500),map=texture(panel.canvas);
  reusable.push(map);
+ const kit=scenery.userData.stageKit;
+ if(kit)return backdrop={panel,map,parent:scenery,...StageLibrary.wall(kit,map)};
  const screen=CentreScreens.build(map),{group}=screen;
  scenery.add(group);
  const wp=stageProfile().wallPos;
@@ -625,7 +627,7 @@ function updateWall(t,poses){
  if(backdrop?.imagRaw&&(mode!=='imag'||track.world.scene==='studio'||native))releaseImagRaw();
  // A set piece hanging where the cabinet mounts flies out for the whole show.
  if(scenery.userData.centrepiece)scenery.userData.centrepiece.value=mode==='off'?0:1;
- if(mode==='off'||track.world.scene==='studio'||native){
+ if(mode==='off'||track.world.scene==='studio'||native||scenery.userData.stageKit&&!showHasWall){
    HazeWall.set(null,false);
    if(backdrop){backdrop.group.visible=false;backdrop.still=null}return
  }

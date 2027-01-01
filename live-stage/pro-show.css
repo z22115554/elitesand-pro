@@ -3,6 +3,9 @@ body.ldOpen[data-mode=pro] :is(#operations,#panel,#sources){display:none}
 body.ldOpen[data-mode=pro] #deck .monitor canvas:not(:fullscreen){max-height:max(174px,calc(100dvh - 566px))}
 body.ldOpen[data-mode=pro] #deck .monitor canvas:fullscreen{max-height:none}
 body[data-mode=pro] #panel #fx{grid-template-columns:repeat(6,minmax(0,1fr))}
+body[data-mode=pro] #panel #fx[data-bank="motion"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+#panel #fx button[hidden]{display:none}
+#panel #fxBank{max-width:60%}
 body[data-mode=pro] header #library{width:min(25vw,370px);flex-shrink:1}
 #showRack{min-width:0;overflow:hidden;border:1px solid var(--edge);border-radius:3px;background:var(--box);font-size:13px}
 @media(min-width:921px) and (min-height:600px){

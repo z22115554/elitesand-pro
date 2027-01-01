@@ -81,8 +81,10 @@ function stageLiveStage(root, appStage, toolsStage, sourcemapOut) {
     if (!fs.lstatSync(source).isFile()) throw new Error('Not a regular Live Stage file: ' + source);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
-    // Three.js retains its license. Keep generated models/portrait byte-identical.
-    if (/\.c?js$/.test(file) && !/^engine\/(?:three\.js|singer\.js|stages\/[^/]+\/model\.js)$/.test(file)) {
+    // Preserve the standalone Three.js notices and the bundled validator's
+    // Apache license / third-party notices. Minification strips legal comments.
+    const vendor = file === 'import/glb-worker.js' || file === 'import/three-gltf.js';
+    if (!vendor && /\.c?js$/.test(file) && !/^engine\/(?:three\.js|singer\.js|stages\/[^/]+\/model\.js)$/.test(file)) {
       scripts.push(dest);
     }
   }

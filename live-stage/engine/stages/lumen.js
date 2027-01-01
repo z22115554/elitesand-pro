@@ -60,6 +60,7 @@ LiveStages.add('lumen',k=>{
    vec3 colour=mix(vjA,vjB,.5+.44*sin(.36*p.x-.12*p.y+.25*sec));
    c*=mix(vec3(1.),vec3(.65)+colour*.45,vjPower*(.78-.22*tanh(p.y+.5)));
    c*=1.-.128*smoothstep(1.6,6.,abs(p.x));
+   c=esDeck(c,worldP,.51,.52);
    c*=.20+.80*hall.x;
    c+=stencilLight(worldP);
    c*=1.-singer*(.71*exp(-dot(p*vec2(10.,38.),p))+.21*exp(-dot(p*vec2(2.8,3.),p)));

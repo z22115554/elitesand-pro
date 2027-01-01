@@ -1,5 +1,9 @@
 'use strict';
 window.StageLocale.add({
+  "環形看台": ["Arena seating","アリーナ客席","원형 관람석","环形看台","Gradas circulares"],
+  "二樓飛索推近": ["Balcony cable push","2階席からの寄り","2층 와이어 전진","二楼飞索推近","Acercamiento por cable desde la segunda planta"],
+  "穹頂全場拉遠": ["Dome pullback","ドーム全景への引き","돔 전경 후진","穹顶全场拉远","Alejamiento panorámico desde la cúpula"],
+  "側台橫移反打": ["Side-stage reverse track","ステージ袖からの客席パン","무대 옆 역방향 이동","侧台横移反打","Contraplano con desplazamiento lateral desde el escenario"],
   "編輯目前鏡頭":["Edit current shot","現在のショットを編集","현재 샷 편집","编辑当前镜头","Editar plano actual"],
   "擷取鏡頭":["Captured shot","取得したショット","저장한 샷","捕获镜头","Plano capturado"],
   "終副歌齊放":["Final chorus","ラスサビ全開","마지막 후렴 전체 조명","终副歌齐放","Estallido del último estribillo"],

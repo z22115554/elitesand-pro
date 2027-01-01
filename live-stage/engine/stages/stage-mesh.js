@@ -1,7 +1,7 @@
 'use strict';
 // Offline model registry. Only decode the active set. Theatre disposes its GPU buffers on a stage change.
 const StageMesh=(()=>{
- const sets=new Map(),loading=new Map();
+ const sets=new Map(),loading=new Map(),binders=new Map();
  // Large venues are listed as <link rel="stage-model"> so the packager still
  // sees them, but the file is only read when the venue is first staged.
  const source=id=>typeof id==='string'&&/^[a-z][a-z0-9_-]*$/.test(id)&&document.querySelector('link[rel="stage-model"][data-stage="'+id+'"]');
@@ -23,8 +23,9 @@ const StageMesh=(()=>{
      }
    }
  }catch{}
- const pending=id=>!sets.has(id)&&!!source(id);
+ const pending=id=>globalThis.StageLibrary?.get(id)?!StageLibrary.ready(id):!sets.has(id)&&!!source(id);
  function load(id){
+   if(globalThis.StageLibrary?.get(id))return StageLibrary.load(id);
    if(!pending(id))return Promise.resolve();
    if(!loading.has(id))loading.set(id,new Promise((done,fail)=>{
      const script=document.createElement('script');
@@ -43,8 +44,50 @@ const StageMesh=(()=>{
    for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i);
    return b;
  }
+ // Decode only the pending venue, in short batches before the old stage
+ // leaves the air. No renderer sees these buffers until parts() takes them.
+ let prepared;
+ function cancel(){
+   if(prepared)for(const part of prepared.parts)part.geometry.dispose();
+   prepared=null
+ }
+ async function prepare(id){
+   cancel();
+   if(!sets.has(id))return;
+   const target=prepared={id,parts:[],done:false};
+   // Bind rigid parts to their moving heads while the previous set is on
+   // air. Both decoding and binding yield to the same cancellable budget.
+   const bind=binders.get(id);
+   function* steps(){
+     for(const item of sets.get(id)){
+       yield;
+       const part=decode(item);
+       target.parts.push(part);
+       if(bind){
+         yield;
+         yield* bind(part)
+       }
+     }
+   }
+   let until=performance.now()+3;
+   for(const _ of steps()){
+     if(performance.now()<until)continue;
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+     if(prepared!==target)return;
+     until=performance.now()+3
+   }
+   target.done=true
+ }
  function parts(id){
-   return sets.get(id).map(([name,object,hex,v,f,occlusion])=>{
+   if(prepared?.id===id&&prepared.done){
+     const list=prepared.parts;prepared=null;return list
+   }
+   const list=sets.get(id).map(decode),bind=binders.get(id);
+   // Direct loads (boot, context recovery) need the exact same attributes.
+   if(bind)for(const part of list)for(const _ of bind(part)){ /* synchronous */ }
+   return list
+ }
+ function decode([name,object,hex,v,f,occlusion]){
      const input=new DataView(bytes(v).buffer),count=input.byteLength/22;
      const positions=new Float32Array(count*3), normals=new Int16Array(count*3), uv=new Float32Array(count*2);
      for(let i=0,b=0;i<count;i++,b+=22){
@@ -64,7 +107,6 @@ const StageMesh=(()=>{
      const Index=occlusion&&count<65536?Uint16Array:Uint32Array;
      geometry.setIndex(new THREE.BufferAttribute(new Index(bytes(f).buffer),1));
      return {name,object,hex,geometry};
-   });
  }
  function mount(k,id,finish=()=>0){
    for(const {name,object,hex,geometry} of parts(id)){
@@ -73,5 +115,5 @@ const StageMesh=(()=>{
      k.place(geometry,k.V(),k.V(1,1,1),k.Q(),hex,mat??0);
    }
  }
- return {pending,load,hintNext,has:id=>sets.has(id),define:(id,data)=>sets.set(id,data),parts,mount};
+ return {pending,load,prepare,cancel,hintNext,bind:(id,fn)=>binders.set(id,fn),has:id=>sets.has(id),define:(id,data)=>sets.set(id,data),parts,mount};
 })();

@@ -6,6 +6,23 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', 'live-stage');
+
+test('only small operator pictures can use the preview target, never key, wipe, or large PVW',()=>{
+ const code=fs.readFileSync(path.join(root,'mixer.js'),'utf8');
+ const seen=[],copied=[],B={canvas:{width:1920,height:1080},clearRect(){},drawImage(...args){copied.push(args.length)}};
+ const c={B,canvas:{},window:{devicePixelRatio:1},pvw:B,W:1920,isLite:false,
+  stageOutput:{monitorSurface:()=>({width:960,height:540})},
+  render:(t,p,k,s,r)=>seen.push(!!r),wash(){},blit(){copied.push(0)}};
+ vm.runInNewContext(code.slice(code.indexOf('let previewWidth='),code.indexOf('const wipeSkew='))+';previewWidth=760;',c);
+ c.feedCamera(0,{},B,false,null,true);
+ c.feedCamera(0,{},B);
+ c.feedCamera(0,{},B,true,null,true);
+ c.feedCamera(0,{},B,false,[80,1700],true);
+ c.window.devicePixelRatio=2;
+ c.feedCamera(0,{},B,false,null,true);
+ assert.deepEqual(seen,[true,false,false,false,false]);
+ assert.deepEqual(copied,[9,0,0,0,0])
+});
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 function boot(saved, demo = false) {
@@ -311,17 +328,20 @@ test('quality wording is translated in every language', () => {
 test('on-air shader preparation queues only the venue and relevant passes without a draw', () => {
   const setup=read('engine/theatre.js');
   const code=setup.slice(setup.indexOf('function prepareStagePrograms(){'),setup.indexOf('function fetchModel(scene)'));
-  const calls=[];
+  const calls=[],linked=[];
+  const pass=name=>({prepare(materials){calls.push(name);materials.add(name)}});
   const env={program60:true,world:{scene:'tidal'},scenery:{},environment:{},lens:{},prepareStageEffects:()=>false,
+    stageOutput:{linkVenue:m=>linked.push(...m)},
     renderer:{extensions:{has:name=>name==='KHR_parallel_shader_compile'},
       compile:(group,camera,scene)=>{
-        assert.equal(group,env.scenery);assert.equal(camera,env.lens);assert.equal(scene,env.environment);
-        calls.push('venue');
+        assert.equal(group,env.environment);assert.equal(camera,env.lens);assert.equal(scene,undefined);
+        calls.push('venue');return new Set(['venue']);
       }},
-    filterGlow:{prepare:()=>calls.push('bloom')},grade:{prepare:()=>calls.push('grade')},water:{prepare:()=>calls.push('water')}};
+    filterGlow:pass('bloom'),grade:pass('grade'),water:pass('water')};
   const prepare=vm.runInNewContext(code+'\nprepareStagePrograms',env);
   for(const scene of ['tidal','celestia','noel','glacier']){
     env.world.scene=scene;prepare();
+    assert.deepEqual(linked.splice(0),calls,'the first draw must also wait for post and sky programs');
     assert.deepEqual(calls.splice(0),['venue','bloom','grade',...(scene==='glacier'?['water']:[])]);
   }
   env.program60=false;prepare();
@@ -420,7 +440,7 @@ test('wipe warmup checks parallel completion before link status and stops when i
     let ready=false,lost;
     const noop=()=>{};
     const gl={
-      LINK_STATUS:42,getExtension:name=>parallel&&name==='KHR_parallel_shader_compile'?{COMPLETION_STATUS_KHR:41}:null,
+      isContextLost:()=>false,LINK_STATUS:42,getExtension:name=>parallel&&name==='KHR_parallel_shader_compile'?{COMPLETION_STATUS_KHR:41}:null,
       createShader:()=>({}),deleteShader:noop,shaderSource:noop,compileShader:noop,createProgram:()=>({}),deleteProgram:noop,attachShader:noop,detachShader:noop,
       linkProgram(){calls.push('link');},
       getProgramParameter(_id,key){if(key===41)return ready;assert.equal(key,42);calls.push('status');return true;},
@@ -594,20 +614,48 @@ test('single-camera flashes and dips keep the switch point, downstream levels an
   }
 });
 
+test('Celestia honours the floor finish without overriding the operator mirror budget',()=>{
+  const src=read('engine/stages/celestia/celestia.js');
+  const x={mirrorOn:{value:0}};
+  const deck=vm.runInNewContext(src.slice(src.indexOf('const mirrorGain='),src.indexOf('const floorM=make('))+
+    '\n;({setDeckReflection,mirrorGain})',{X:x});
+  for(const allowed of [true,false]){
+    for(const finish of ['venue','dry','soft','glass','dry','venue']){
+      deck.setDeckReflection(finish,allowed);
+      assert.equal(x.mirrorOn.value,+(allowed&&['venue','glass'].includes(finish)));
+      const gain=deck.mirrorGain.value;
+      if(finish==='dry')assert.equal(gain,0);
+      if(finish==='soft')assert.ok(gain>0&&gain<1);
+      if(finish==='glass')assert.ok(gain>1);
+      if(finish==='venue')assert.equal(gain,1)
+    }
+  }
+});
+
 test('real stage batches retain every instance and only fixed geometry uses native bounds', () => {
   const env=vm.createContext({window:{},HazeWall:{clock:{value:0}}});
   vm.runInContext(read('engine/three.js'),env);
   const T=env.THREE=env.window.THREE;
+  env.atob=atob;
+  for(const f of ['room-map','surfaces'])vm.runInContext(read('engine/stages/'+f+'.js'),env);
   const stages=vm.runInContext(read('engine/stages/stage.js')+'\n;LiveStages',env);
-  const root=new T.Group(), objects=[];
+  const root=new T.Group(), objects=[],finishes=[];
   stages.add('fixture',k=>{
+    k.hooks.push((t,level,cue,finish)=>finishes.push(finish));
     const box=new T.BoxGeometry(),size=k.V(1,1,1);
     for(const x of [30,31])k.place(box,k.V(x,0,-5),size,k.Q(),0xffffff,1);
     const wind=k.shader('void main(){}',{},{defines:{WIND:1}});
     k.place(box,k.V(30,0,-5),size,k.Q(),0xffffff,wind);
     k.glow(k.V(30,0,-5),5,0xffffff);
   });
-  const set=stages.build('fixture',root,{getRenderTarget:()=>null,setRenderTarget(){},clear(){},render(){}});
+  const depth=[],targets=[];
+  let target='prior',released=0;
+  const renderer={getRenderTarget:()=>target,setRenderTarget:t=>target=t,clear(){},render(scene){
+    depth.push(scene.overrideMaterial);targets.push(target)
+  }};
+  const set=stages.build('fixture',root,renderer);
+  for(const key of ['dry','soft','glass','venue'])set.update(1,0,false,key);
+  assert.deepEqual(finishes,['venue','dry','soft','glass','venue']);
   root.traverse(o=>{if(o.isInstancedMesh)objects.push(o)});
   const fixed=objects.find(o=>o.userData.finish===1);
   assert.equal(fixed.frustumCulled,true);
@@ -624,7 +672,21 @@ test('real stage batches retain every instance and only fixed geometry uses nati
   assert.equal(inView(30),true);
   assert.equal(inView(0),false);
   assert.equal(fixed.count,2);
+  depth[0].addEventListener('dispose',()=>released++);
   set.dispose();
+  const steps=stages.buildSteps('fixture',new T.Group(),renderer);
+  let part;
+  do{part=steps.next()}while(!part.done);
+  part.value.dispose();
+  assert.equal(depth[0],depth[1]);assert.equal(released,0);
+  assert.notEqual(targets[0],targets[1]);assert.equal(target,'prior');
+  stages.releaseDepth(renderer);assert.equal(released,1);
+  stages.build('fixture',new T.Group(),renderer).dispose();
+  assert.notEqual(depth[2],depth[0]);
+  renderer.render=()=>{throw Error('lost')};
+  assert.throws(()=>stages.build('fixture',new T.Group(),renderer),/lost/);
+  assert.equal(target,'prior');
+  stages.releaseDepth(renderer);
 });
 
 test('silk LED ribbons keep their on-screen path, weight and intensity as the clock advances', () => {

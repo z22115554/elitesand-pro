@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="../../../public/css/font-picker.css">
 <title>聲嶼 Live Stage · 導播台</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="bank.css"><link rel="stylesheet" href="score.css"><link rel="stylesheet" href="booth.css"><link rel="stylesheet" href="timeline.css"><link rel="stylesheet" href="basic-ui.css"><link rel="stylesheet" href="lyric-controls.css"><link rel="stylesheet" href="fly-desk.css"><link rel="stylesheet" href="desk-media.css">
 <link rel="stylesheet" href="palettes.css"><link rel="stylesheet" href="hotkeys.css"><link rel="stylesheet" href="guide.css"><link rel="stylesheet" href="stage-quality.css">
-<link rel="stylesheet" href="calibration-ui.css"><link rel="stylesheet" href="live-settings.css"><link rel="stylesheet" href="vts-points-ui.css"><link rel="stylesheet" href="stage-language.css">
+<link rel="stylesheet" href="calibration-ui.css"><link rel="stylesheet" href="live-settings.css"><link rel="stylesheet" href="safety-ui.css"><link rel="stylesheet" href="vts-points-ui.css"><link rel="stylesheet" href="stage-language.css">
 <style>
 #deck #wallFocusBtn{margin-left:0;flex:none;font-size:12px;color:var(--paper)}
 #deck #wallFocusBtn[aria-pressed=true]{color:var(--a);border-color:#79632e;background:#322b19}
@@ -33,13 +33,13 @@
 #wallMediaDialog .wm-row{display:grid;gap:6px}
 #wallMediaDialog .wm-row>span,#wallMediaDialog .wm-row>label{font-size:12px;color:var(--dim);margin:0}
 #wallMediaDialog .wm-actions{display:flex;gap:8px;align-items:center;justify-content:space-between}
-</style></head>
+</style><link rel="stylesheet" href="venue/picker.css"></head>
 <body data-mode="basic" data-jizura-placement="full" data-jizura-motion="smooth" data-jizura-typography="1" data-jizura-original="1" data-jizura-flair="ornate" data-jizura-parts="extended" data-jizura-flashy="0">
 <header>
  <div class="brand"><span class="stageMark" aria-hidden="true"></span>聲嶼 Live Stage</div>
  <nav class="seg"><button id="basic" aria-pressed="true">自動</button><button id="pro">專業</button></nav>
  <select id="library" aria-label="曲庫"></select><span id="hostSong" hidden></span><button id="openSong" title="在聲嶼主控台選歌">選歌</button>
- <div class="tools"><button id="showDesk" class="proOnly" aria-controls="showRack" aria-expanded="false">燈控與演出</button><button id="timeline" class="proOnly">時間軸</button><button id="score" class="proOnly">演出編排</button><button id="pack" title="儲存、匯入與匯出導播風格">風格庫</button><button id="liveSettings" aria-haspopup="dialog" aria-controls="livePanel" data-new-feature="live-stage-controls">直播設定</button><button id="help" title="操作手冊與快捷鍵設定" aria-label="操作手冊與快捷鍵設定" aria-haspopup="dialog">?</button></div>
+ <div class="tools"><button id="showDesk" class="proOnly" aria-controls="showRack" aria-expanded="false">燈控與演出</button><button id="timeline" class="proOnly">時間軸</button><button id="score" class="proOnly">演出編排</button><button id="venueLibrary" aria-haspopup="dialog" aria-controls="venuePicker">我的舞台</button><button id="pack" title="儲存、匯入與匯出導播風格">風格庫</button><button id="liveSettings" aria-haspopup="dialog" aria-controls="livePanel" data-new-feature="live-stage-controls">直播設定</button><button id="help" title="操作手冊與快捷鍵設定" aria-label="操作手冊與快捷鍵設定" aria-haspopup="dialog">?</button></div>
 </header>
 <main>
  <section id="deck">
@@ -109,12 +109,12 @@
   </div>
   <div id="transitions">
    <div class="transitionBody">
-    <div class="controlTitle"><h2>轉場</h2><select id="seconds" aria-label="轉場秒數"></select></div>
+    <div class="controlTitle"><select id="fxBank" aria-label="轉場類型"><option value="basic">基本轉場</option><option value="motion">動態轉場</option></select><select id="seconds" aria-label="轉場秒數"></select></div>
     <div id="fx" class="two"></div>
     <div class="two takes"><button id="cut">CUT</button><button id="take" class="primary">AUTO</button></div>
     <div class="two"><button id="third">停在 ⅓</button><button id="zero">退回 0%</button></div>
    </div>
-   <div class="lever"><label for="bar">T-BAR</label><div id="rail"><div id="handle"></div><input id="bar" type="range" min="0" max="1000" step="1" value="0" aria-label="轉場推桿"></div><output id="percent">0%</output></div>
+   <div class="lever"><label for="bar">T-BAR</label><div id="rail"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 9.5H100 M0 19.5H100 M0 29.5H100 M0 39.5H100 M0 49.5H100 M0 59.5H100 M0 69.5H100 M0 79.5H100 M0 89.5H100 M0 99.5H100"/></svg><div id="handle"></div><input id="bar" type="range" min="0" max="1000" step="1" value="0" aria-label="轉場推桿"></div><output id="percent">0%</output></div>
   </div>
   <div id="keys">
    <div class="controlTitle"><h2>M/E 1 KEY 與輸出</h2><select id="quickWall" aria-label="背景大螢幕" title="背景大螢幕"></select><button id="wallMediaBtn" title="載入大螢幕影片、圖片或攝影機">媒體</button><button id="ftb">FTB</button></div>
@@ -391,7 +391,12 @@
 </dialog>
 <div hidden><canvas id="stage"></canvas><audio id="audio" preload="auto"></audio></div>
 <script src="stage-locale.js"></script><script src="lang-desk.js"></script><script src="lang-live.js"></script><script src="lang-effects.js"></script><script src="lang-stage.js"></script>
-<script src="engine/three.js"></script><script src="engine/world.js"></script><script src="engine/sets.js"></script><script src="engine/meter.js"></script><script src="engine/timing.js"></script><script src="engine/moves.js"></script><script src="engine/optics.js"></script>
+<script src="engine/three.js"></script>
+<script src="engine/stages/room-map.js"></script><script src="engine/stages/surfaces.js"></script>
+<link rel="stage-worker" href="import/glb-worker.js">
+<script src="import/three-gltf.js"></script><script src="import/glb-loader.js"></script>
+<script src="venue/fixture-rig.js"></script><script src="venue/fixture-light.js"></script>
+<script src="engine/world.js"></script><script src="engine/sets.js"></script><script src="engine/meter.js"></script><script src="engine/timing.js"></script><script src="engine/moves.js"></script><script src="engine/optics.js"></script>
 <script>
 const params=new URLSearchParams(location.search), menu=document.getElementById('library');
 menu.hidden=true;
@@ -411,7 +416,7 @@ addEventListener('error',e=>fail(e.message||'載入失敗，請重新整理或�
 <script src="engine/lyric-copies.js"></script>
 <script src="lyric-controls.js"></script><script src="engine/lyrics.js"></script><script src="pv-labels.js"></script><script src="pv-variety.js"></script><script src="engine/singer.js"></script>
 <script src="engine/stages/lighting.js"></script><script src="engine/stages/stage.js"></script><script src="engine/stages/finery.js"></script><script src="engine/stages/aurora.js"></script><script src="engine/stages/philharmonic.js"></script><script src="engine/stages/shore.js"></script><script src="engine/stages/atelier-kit.js"></script><script src="engine/stages/nocturne.js"></script><script src="engine/stages/kagura.js"></script><script src="engine/stages/lumen.js"></script><script src="engine/stages/ocean-life.js"></script><script src="engine/stages/abyss.js"></script><script src="engine/stages/foundry.js"></script><script src="engine/stages/pocket.js"></script><script src="engine/stages/noel.js"></script>
-<script src="engine/ocean.js"></script><script src="engine/upscale.js"></script><script src="engine/theatre.js"></script><script src="engine/craft.js"></script><script src="engine/venue.js"></script><script src="engine/stagecraft.js"></script><script src="engine/gardens.js"></script><script src="engine/city.js"></script><script src="engine/buildings.js"></script><script src="engine/perform.js"></script><script src="engine/crowd.js"></script><script src="ink.js"></script><script src="engine/caption.js"></script>
+<script src="engine/ocean.js"></script><script src="engine/upscale.js"></script><script src="engine/theatre.js"></script><script src="engine/craft.js"></script><script src="engine/venue.js"></script><script src="engine/stagecraft.js"></script><script src="engine/gardens.js"></script><script src="engine/city.js"></script><script src="engine/buildings.js"></script><script src="engine/perform.js"></script><script src="engine/crowd.js"></script><script src="engine/hall.js"></script><script src="ink.js"></script><script src="engine/caption.js"></script>
 
 <script src="schema/live-stage-defaults.js"></script><script src="concert-lenses.js"></script><script src="solo-camera.js"></script><script src="shot-planner.js"></script><script src="direction.js"></script>
 <script src="engine/stages/studio/studio.js"></script>
@@ -421,9 +426,10 @@ addEventListener('error',e=>fail(e.message||'載入失敗，請重新整理或�
 <script src="stage-quality.js"></script><script src="stage-quality-ui.js"></script><script src="engine/stages/celestia/celestia.js"></script>
 <script src="palettes.js"></script>
 <script src="engine/stages/arena.js"></script>
-<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="performer.js"></script><script src="view-cameras.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
+<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="cutaway.js"></script><script src="broadcast-safety.js"></script><script src="performer.js"></script><script src="view-cameras.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
 <script src="integrations/host/stage-controls.js"></script>
 <script src="hotkeys.js"></script><script src="control.js"></script><script src="pro-camera.js"></script><script src="pro-show.js"></script><script src="show-console.js"></script>
-<script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="stinger.js"></script>
-<script src="talk-camera.js"></script><script src="desk.js"></script><script src="calibration-ui.js"></script><script src="basic-ui.js"></script>
-<script src="live-settings.js"></script><script src="vts-points-client.js"></script><script src="eye-estimate.js"></script><script src="vts-points.js"></script><script src="vts-points-ui.js"></script></body></html>
+<script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="venue-motion.js"></script><script src="stinger.js"></script><script src="venue-change.js"></script>
+<script src="talk-camera.js"></script><script src="venue/lang.js"></script><script src="venue/library.js"></script><script src="venue/fitting.js"></script><script src="venue/picker.js"></script>
+<script src="desk.js"></script><script src="calibration-ui.js"></script><script src="basic-ui.js"></script>
+<script src="live-settings.js"></script><script src="safety-ui.js"></script><script src="vts-points-client.js"></script><script src="eye-estimate.js"></script><script src="vts-points.js"></script><script src="vts-points-ui.js"></script></body></html>

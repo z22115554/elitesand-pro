@@ -193,6 +193,64 @@ test('A read-only desk exit never takes over an older placement backup', async (
     assert.equal(calls,0);assert.equal(desk.state().active,false);
   }
 });
+test('Managed wheel zoom is separate from face tracking and read-only during natural chat',async()=>{
+  const {RoleStability}=require('../live-stage/integrations/host/role-stability.cjs');
+  let t=1000,size=-91.293,modelID='A';
+  const commands=[];
+  const role=new RoleStability({auto:false,now:()=>t,prefs:{enabled:true,naturalChat:true,readToken(){return 'ok'}}});
+  role.authorized=true;role.socket={async ask(type){
+    commands.push(type);
+    return type==='CurrentModelRequest'?{modelID,modelPosition:{size}}:{found:false}
+  },close(){}};
+  role.view={mode:'show',at:t};
+  role.watchBase(true);await role.tick();
+  size-=1.248;await role.tick();assert.equal(role.state().scaleChanged,false);
+  size+=1.248;await role.tick();assert.equal(role.state().scaleChanged,false);
+  role.view.mode='chat';size-=1.248;commands.length=0;
+  await role.tick();await role.tick();assert.equal(role.state().scaleChanged,false);
+  for(let i=0;i<5;i++){
+    t+=450;role.view.at=t;await role.tick();assert.equal(role.state().scaleChanged,false);
+  }
+  assert.deepEqual(commands,Array(6).fill('CurrentModelRequest'));
+  role.watchBase(false);await role.tick();assert.equal(role.state().scaleChanged,false);
+  role.watchBase(true);role.view.mode='show';await role.tick();
+  modelID='B';await role.tick();await role.tick();assert.equal(role.state().scaleChanged,true);
+  role.receive({mode:'show',manual:true});assert.equal(role.state().scaleChanged,false);
+  assert.ok(!commands.some(s=>/Inject|Move/.test(s)));
+  assert.ok(!JSON.stringify(role.state()).includes('modelID'));
+  role.stop()
+});
+test('Managed VTS zoom needs fresh consecutive readings on the same side of the fitted scale',()=>{
+  const {RoleStability}=require('../live-stage/integrations/host/role-stability.cjs');
+  let now=0;
+  const role=new RoleStability({auto:false,now:()=>now,prefs:{enabled:true,readToken:()=>null}});
+  function sample(size,ms=400,id='A'){
+    now+=ms;
+    role.checkBase({modelID:id,modelPosition:{size}});
+    return role.state().scaleChanged
+  }
+  role.watchBase(true);
+  assert.equal(sample(-80,0),false);
+  for(const size of [-84,-76])for(let n=0;n<5;n++)assert.equal(sample(size),false);
+  // Sign reversals, stale data and missing readings each restart the timer.
+  for(const size of [-85,-85,-85,-75,-75,-75])assert.equal(sample(size),false);
+  assert.equal(sample(-75,901),false);
+  assert.equal(sample(-75),false);
+  assert.equal(sample(NaN),false);
+  for(let n=0;n<3;n++)assert.equal(sample(-75),false);
+  role.disconnect();
+  assert.equal(sample(-75),false);
+  assert.equal(sample(-75,800),false);
+  assert.equal(sample(-75,399),false);
+  assert.equal(sample(-75,1),true);
+  assert.equal(sample(-80),false);
+  assert.equal(sample(-80,220,'B'),false);
+  assert.equal(sample(-80,220,'C'),false);
+  assert.equal(sample(-80,220,'C'),true);
+  role.watchBase(true);
+  assert.equal(sample(-75,220,'C'),false);
+  role.stop()
+});
 test('Original pose is immutable across presets, durable on failure, scoped to one model and process', async t => {
   const {create} = require('../live-stage/integrations/host/recovery.cjs');
   const fs = require('node:fs'), path = require('node:path');
@@ -201,8 +259,8 @@ test('Original pose is immutable across presets, durable on failure, scoped to o
   t.after(() => { if (fs.existsSync(filename)) fs.unlinkSync(filename); fs.rmdirSync(dir); });
   const original = {positionX:0.57, positionY:-1.35, rotation:360, size:-70};
   let position = original, id = 'A', instance = '1', moves = 0, offline = false, windows = 0;
-  const setup = () => create({
-    filename, instance: () => instance, canBegin: () => true, pause: async () => {},
+  const setup = (pause=async()=>{}) => create({
+    filename, instance: () => instance, canBegin: () => true, pause,
     seal: s => Buffer.from(s), unseal: b => b.toString(),
     resetWindow: () => { windows++; },
     withApi: callback => callback(async (type,data) => {
@@ -216,6 +274,9 @@ test('Original pose is immutable across presets, durable on failure, scoped to o
       position = {size, positionX, positionY, rotation:rotation ?? position.rotation};
     }),
   });
+  await assert.rejects(setup(async()=>{position={...position,size:position.size-1}}).capture(),/VTS 模型或縮放/);
+  assert.equal(fs.existsSync(filename),false,'never save an intermediate wheel position');
+  position=original;
   const first = setup();
   await first.capture();
   position = {...original,positionX:-.57,positionY:.1,rotation:14,size:-89};

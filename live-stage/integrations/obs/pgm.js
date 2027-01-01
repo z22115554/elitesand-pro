@@ -12,9 +12,43 @@
   const canvas=document.querySelector('canvas'),ctx=canvas.getContext(q.get('native')==='1'?'bitmaprenderer':'2d');
   if(q.get('native')==='1'){
     canvas.width=1920;canvas.height=1080;
+    window.StageStinger?.prepareVenues?.();
     // The stage is always solid. Only a wipe over the streamer's own OBS scene
     // lets it show through, and never one frame before or after.
     let glass=false,discard;
+    // Both surfaces share the same analytic animation. When a geometry build
+    // blocks the desk for a frame, continue on this renderer's clock. Keep
+    // the subtitle band on the accepted bitmap. Never extrapolate a singer.
+    let overlay,active,scheduled=false,lastFrame=0,lastDraw=0;
+    function hide(){
+      if(overlay){overlay.remove();overlay=null}
+    }
+    function animate(){
+      scheduled=false;
+      if(!active)return;
+      const now=performance.now(),step=1000/active.fps;
+      if(now-lastFrame>1.3*step&&now-lastDraw>=step-1){
+        const time=(performance.timeOrigin-active.at+now)*.001*active.rate;
+        const layer=window.StageStinger.frame(active.kind,1,0,time,1920,1080);
+        if(!layer){active=null;hide();return}
+        lastDraw=now;
+        if(!overlay){
+          overlay=layer;
+          layer.style.cssText='position:absolute;inset:0;pointer-events:none;mask-image:linear-gradient(#000 70%,transparent 83%)';
+          document.body.append(layer)
+        }
+      }
+      scheduled=true;requestAnimationFrame(animate)
+    }
+    function motion(clock,opaque){
+      hide();active=null;
+      if(glass||!clock||!Number.isFinite(clock.at)||!Number.isFinite(clock.rate)||
+         !window.StageStinger?.has(clock.kind))return;
+      window.StageStinger.prepare(clock.kind);
+      if(!opaque)return;
+      active=clock;lastFrame=performance.now();
+      if(!scheduled){scheduled=true;requestAnimationFrame(animate)}
+    }
     const back=clear=>{glass=clear;document.documentElement.style.background=clear?'transparent':'#000'};
     back(false);
     window.addEventListener('message',e=>{
@@ -24,7 +58,7 @@
       const port=window.stagePaint=e.ports[0];
       // Keep the previous canvas AND backdrop until this desk supplies
       // its first complete picture. A new desk defaults to a solid stage.
-      let nextGlass=false;
+      let nextGlass=false,clock=null,opaque=false;
       window.StageDiagnostics?.report('bridge-ready');
       // Chromium coalesces multiple canvas changes within one paint. Keep
       // transferred bitmaps until separate compositor frames can present them.
@@ -35,7 +69,10 @@
       };
       const present=()=>{
         if(port!==window.stagePaint)return;
-        while(typeof frames[0]?.glass==='boolean')nextGlass=frames.shift().glass;
+        while(typeof frames[0]?.glass==='boolean'){
+          const state=frames.shift();nextGlass=state.glass;
+          if('venueMotion' in state){clock=state.venueMotion;opaque=state.opaque===true}
+        }
         if(!frames.length)return;
         const frame=frames.shift();
         let presented=false;
@@ -45,6 +82,7 @@
           }
           ctx.transferFromImageBitmap(frame);
           if(nextGlass!==glass)back(nextGlass);
+          if(active||clock||overlay)motion(clock,opaque);
           presented=true;
           window.countDraw=(window.countDraw||0)+1;
         }catch{

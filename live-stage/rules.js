@@ -132,7 +132,8 @@ let lastMcpPatchReport = {
 
 const VALID_SECTIONS = new Set(['intro', 'verse', 'pre_chorus', 'chorus', 'ochisabi', 'interlude', 'bridge', 'outro']);
 const VALID_ROLES = new Set(['vistas', 'figures', 'halves', 'faces', 'emptyStage']);
-const VALID_TRANSITIONS = new Set(['cut', 'mix', 'flash', 'wipe', 'dip', 'dve', 'glyph']);
+const VALID_TRANSITIONS = new Set(['cut', 'mix', 'flash', 'wipe', 'dip', 'dve', 'glyph',
+  'venueZoom','venueBeam','venueLed','venueCrowd','slash']);
 const VALID_LIGHTS = new Set(['auto', 'venue', 'blue', 'warm', 'violet', 'show']);
 const VALID_WALLS = new Set(['auto', 'off', 'text', 'live', 'feed', 'silk', 'tunnel', 'bars',
  'eclipseVortex', 'shutterGrid', 'monolithText', 'radialSunburst', 'kaleidoPrism', 'starfieldWarp']);

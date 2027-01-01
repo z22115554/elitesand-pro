@@ -199,6 +199,9 @@ test('面板共用函式：事故與舞台同一天只送一次、沒連上不�
   assert.deepEqual(sent, []);
   connected = true;
   for (let i = 0; i < 2; i++) { usage.scene('noel'); usage.incident('mixer_dropout'); usage.report('live_stage'); usage.outcome('mixer', false, 'timeout'); }
+  usage.scene('local-0123456789abcdef01234567');
+  usage.scene('local-1123456789abcdef01234567');
+  usage.scene('custom');
   usage.outcome('stage', true, 'ignored');
   assert.deepEqual(sent, [
     ['usage:report', { scene: 'noel' }], ['usage:report', { incident: 'mixer_dropout' }], ['usage:feature', { name: 'live_stage' }],

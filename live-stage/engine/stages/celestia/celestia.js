@@ -23,10 +23,17 @@ LiveStages.add('celestia',k=>{
        return mix(mix(h1(i),h1(vec2(j.x,i.y)),f.x),mix(h1(vec2(i.x,j.y)),h1(j),f.x),f.y);}
      float fb(vec2 v,float p){float s=0.,a=.53;for(int i=0;i<6;i++){s+=a*n1(v,p);v=v*2.+7.;p*=2.;a*=.49;}return s;}
      `+body});
-   const quad=new T.Mesh(new T.PlaneGeometry(2,2),m),old=renderer.getRenderTarget();
+   const quad=new T.Mesh(new T.PlaneGeometry(2,2),m),camera=new T.Camera();
    quad.frustumCulled=false;
-   renderer.setRenderTarget(rt);renderer.render(quad,new T.Camera());renderer.setRenderTarget(old);
-   quad.geometry.dispose();m.dispose();reusable.push(rt);
+   const paint=()=>{
+     const old=renderer.getRenderTarget();
+     try{renderer.setRenderTarget(rt);renderer.render(quad,camera)}
+     finally{renderer.setRenderTarget(old)}
+   };
+   // If a newer stage wins before painting, the texture and its unused
+   // program still belong to this scene's normal disposal path.
+   reusable.push(rt,quad.geometry,m);
+   if(!k.deferMap?.(quad,camera,paint))paint();
    return rt.texture
  }
  // R: stone veins. G: fine grain. B: cloud.
@@ -167,6 +174,7 @@ LiveStages.add('celestia',k=>{
    c+=vec3(1.,.86,.62)*f*(.16+.60*eclipse)*ao;
    c+=metal*eclipse*1.5*exp(-abs(length(p.xy-HEART.xy)-2.9)*1.1)*step(p.z,-4.)*(.30+.70*f);
    c+=metal*lamps(p,n,v,.9)*.40;
+   c=mix(c,esMetal(c,n,v,.29),ao*.55);
    c+=metal*showTint*bloom*.09;
    gl_FragColor=vec4(soft(c*area(hall.z)*lum()),1.);}`;
  const velvetCode=`void main(){
@@ -490,7 +498,15 @@ LiveStages.add('celestia',k=>{
  const goldLeaf=new T.Mesh(leafG,leafM);goldLeaf.frustumCulled=false;goldLeaf.visible=false;own.add(goldLeaf);
 
  // ------------------------------------------------------------ mirror deck
- const floorM=make(`uniform sampler2D mirrorMap;uniform float mirrorOn;uniform vec2 frame;
+ // Respect the operator's finish even when the high quality planar pass
+ // is available. The softer finish uses the broad house reflection only.
+ const mirrorGain={value:1};
+ function setDeckReflection(finish,allowMirror){
+   const gain=finish==='dry'?0:finish==='soft'?.32:finish==='glass'?1.18:1;
+   mirrorGain.value=gain;
+   X.mirrorOn.value=+(allowMirror&&gain>=1)
+ }
+ const floorM=make(`uniform sampler2D mirrorMap;uniform float mirrorOn,mirrorGain;uniform vec2 frame;
  float line(float d,float w){float f=fwidth(d);return (1.-smoothstep(w,w+f*1.4,abs(d)))*min(1.,(w+f*.4)/(f+.0001)+.25);}
  // Analytic stand-in for the mirror pass: the window, the star and the candle tiers.
  vec3 imagined(vec3 p,vec3 r){
@@ -512,11 +528,12 @@ LiveStages.add('celestia',k=>{
    vec3 g=texture2D(grainMap,p*.17).rgb;
    vec3 ref=reflect(-v,vec3(0.,1.,0.));
    vec2 wobble=(texture2D(grainMap,p*.9).gb-.5)*.004;
-   vec3 m;
+   vec3 m=vec3(0.);
    if(mirrorOn>.5){
      vec2 uv=gl_FragCoord.xy/frame+wobble;
      m=textureLod(mirrorMap,uv,.7).rgb*.70+textureLod(mirrorMap,uv,2.8).rgb*.30;
-   }else m=imagined(p3,normalize(ref+vec3(wobble.x*6.,0.,wobble.y*6.)));
+   }else if(mirrorGain>0.)m=imagined(p3,normalize(ref+vec3(wobble.x*6.,0.,wobble.y*6.)));
+   m*=mirrorGain;
    float fres=.34+.60*pow(1.-sat(v.y),3.);
    vec3 c=(vec3(.011,.012,.030)+vec3(.060,.052,.082)*g.r*.55)*(skylight*1.5+.25)*lum();
    c*=area(hall.x);c+=m*fres*1.55;
@@ -537,13 +554,14 @@ LiveStages.add('celestia',k=>{
      +vec3(1.,.70,.38)*eclipse*.22*showLight;
    c=mix(c,gilt,d*(1.-smoothstep(16.,30.,far)));
    float shade=pcf(p3,vec3(0.,1.,0.));
+   c=esDeck(c,p3,.26,.44*(1.-mirrorOn));
    c+=keylight*.022*shade*(1.-eclipse)*showLight;
    c+=stencilLight(p3);
    c+=lamps(p3,vec3(0.,1.,0.),v,.0)*(.16+.10*g.b+.05*sheen);
    c+=vec3(1.,.88,.70)*.085*exp(-r*r*.45)*showLight;
    c*=1.-singer*(.74*exp(-sq(p.x*3.45)-sq(p.y*6.7))+.20*exp(-2.*r*r));
    gl_FragColor=vec4(c,1.);}`);
- floorM.uniforms={...floorM.uniforms,mirrorMap:X.mirrorMap,mirrorOn:X.mirrorOn,frame:X.frame};
+ floorM.uniforms={...floorM.uniforms,mirrorGain,mirrorMap:X.mirrorMap,mirrorOn:X.mirrorOn,frame:X.frame};
  const deck=new T.Mesh(new T.CircleGeometry(16.5,128).rotateX(-PI/2),floorM);
  deck.position.z=2;deck.frustumCulled=false;own.add(deck);root.add(own);
  for(const [radius,tube,y] of [[16.5,.10,-.06],[16.62,.05,-.26]])plain(new T.TorusGeometry(radius,tube,8,160).rotateX(PI/2).translate(0,y,2),0xe0a955,mats.Gold);
@@ -612,7 +630,7 @@ LiveStages.add('celestia',k=>{
  const free=new T.Quaternion(),flat=new T.Quaternion(),euler=new T.Euler(),tint=[0,0,0];
  const spin=[.13,-.17,.21,-.26,.33],lean=[.35,-.6,.9,-1.15,.5];
  let layout='';
- hooks.push((t,level,c)=>{
+ hooks.push((t,level,c,finish)=>{
    const q=quality(),still=c?.talk||c?.fx===0;
    const state=Object.fromEntries(stagePose(c).map((x,i)=>[keys[i],x]));
    X.open.value=state.open;X.bloom.value=state.bloom;X.align.value=state.align;X.eclipse.value=state.eclipse;
@@ -631,7 +649,8 @@ LiveStages.add('celestia',k=>{
    X.rain.value=rain;goldLeaf.visible=rain>.004;
    shafts.visible=q.full&&state.open>.35&&state.eclipse<.98;
    halo.visible=star.visible=state.eclipse<.995;
-   X.mirrorOn.value=+q.mirror;X.frame.value.set(image.width,image.height);X.fine.value=+q.full;
+   setDeckReflection(finish,q.mirror);
+   X.frame.value.set(image.width,image.height);X.fine.value=+q.full;
    const mode=[q.full,q.crystals].join();
    if(mode!==layout){
      layout=mode;

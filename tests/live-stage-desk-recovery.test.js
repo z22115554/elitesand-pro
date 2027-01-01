@@ -197,8 +197,14 @@ test('Standalone and OBS renderer boot into the normal standby plan without an i
     const plan = ctx.LivePV.plan(await vm.runInContext(boot, ctx));
     assert.equal(plan.musicOnly, true); assert.equal(plan.meta.id, 'standby');
   }
+  let warmups = 0;
+  ctx.window.StageStinger = {prepareVenues: () => warmups++};
   ctx.params = new URLSearchParams('open=1');
   assert.equal(await vm.runInContext(boot, ctx), 'local');
+  assert.equal(warmups, 1);
+  ctx.quickTweaks = {lessFx: true};
+  await vm.runInContext(boot, ctx);
+  assert.equal(warmups, 1, 'reduced effects skip the venue shader warmup');
   ctx.params = new URLSearchParams('host=1');
   await assert.rejects(vm.runInContext(boot, ctx), /請從聲嶼控台啟動/);
 });

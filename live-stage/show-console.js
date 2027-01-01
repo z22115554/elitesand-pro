@@ -191,6 +191,7 @@ window.ShowConsole=(()=>{
    }
    const back=button('交還場館',()=>P.drop(...P.arenaKeys,'crowdAct'),'link');
    back.title='保留其他接管項目';nav.append(back);box.append(nav);
+   if(track.world.scene==='tidal'&&window.LiveHall)box.append(LiveHall.control(false));
    if(hallPage==='audience'){
      box.append(grid('crowdAct',P.catalog.crowdAct,4))
    }else if(hallPage==='score'){

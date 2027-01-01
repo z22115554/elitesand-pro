@@ -48,7 +48,7 @@ function remapShowCams(i=null){
      if(!channels.includes(edit[field]))delete edit[field]
    }
  }
- saveScore()
+ if(!globalThis.VenueChange?.afterBuild?.(saveScore))saveScore()
 }
 const macros=[
  ['靜謐主歌','side','off','blue'],['暖光流影','gleam','silk','warm'],['副歌大字','mark','off','show'],
@@ -100,7 +100,7 @@ function sceneIntent(t,s=plan[atShot(t)],i=plan.indexOf(s),live=liveLook){
 function paintCues(reuse=false){
  const old=$('marks'),duration=track.meta.duration;
  const look=s=>s.cueEdit?'set':s.key?'key':'';
- // Only opacity inputs request reuse. A new song, edited cue or replaced strip
+ // Opacity and desk mode can reuse marks. A new song, cue or replaced strip
  // must still work even when the most recent full repaint hasn't run yet.
  if(reuse===true&&old._cueDuration===duration&&old.children.length===plan.length&&
     plan.every((s,i)=>old.children[i]._cueStart===s.start&&old.children[i].className===look(s)))return;

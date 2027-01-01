@@ -6,7 +6,8 @@
 // Keep-out: the curved LED wall, its masts and both portrait screens travel through
 // |x| < 7, -5.6 < z < 2.6 at any height below the ironwork. That deck stays flat and
 // empty. Every solid here lives outside a 7 m drum centred on HUB.
-LiveStages.add('noel',kit=>{
+// Yield at component boundaries so a live build can service VTS and OBS.
+LiveStages.add('noel',function* (kit){
  const {T,V,Q,Y,halves,PI,tau,cos,sin,sqrt,abs,pow,rgb,U,hooks,glowGroup,mood,shader,place,geom,spot,floorSpot,foot}=kit;
  mood(0x34477c,0x9db9f2,0x0f1a3a,V(-6.6,8.6,4.4));
  const HUB=-1.6,DECK=2.38,lite=typeof isLite!=='undefined'&&isLite;
@@ -85,7 +86,9 @@ LiveStages.add('noel',kit=>{
  // Sky and floor sit behind almost everything. Draw them once the solids have
  // filled the depth buffer, and only the pixels that remain pay for their shading.
  const behind=(g,m,p=V())=>{const o=new T.Mesh(g,m);o.position.copy(p);o.renderOrder=.5;o.frustumCulled=false;glowGroup.add(o);return o};
- const matter=(code,uniforms={},options={})=>shader(courtyard+code,{...extra,...uniforms},options);
+ // The grain atlas already has an independent, tileable random red channel.
+ const matter=(code,uniforms={},options={})=>shader(courtyard+code,
+   {...extra,noiseField:U.esGrain,...uniforms},{...options,defines:{...options.defines,SAMPLED_NOISE:1}});
  // One material dresses every static solid. Kind and pigment ride on the vertices,
  // so the whole courtyard bakes into a handful of draws.
  const ASHLAR=0,STONE=1,SNOW=2,WOOD=3,GOLD=4,IRON=5,VELVET=6,GLAZE=7,COPPER=8,SLATE=9,GLOW=10,SKIN=11,PANE=12,PAPER=13,SATIN=14,CARPET=15;
@@ -232,6 +235,7 @@ LiveStages.add('noel',kit=>{
      float bright=max(.035,mix(.045,1.,fres));
      c+=metal>0.?pig*env*(1.15+.6*fres)*ao+pig*warm*.12:env*bright*gloss*1.7*ao;
    }
+   if(metal>0.)c=mix(c,esMetal(c,n,eye,.31),.63*metal);
    if(sheenAmt>0.)c+=ink*(warm+amb*house()*1.5+.35*beams)*pow(1.-facing,2.4)*sheenAmt;
    vec3 h=normalize(direct+eye);
    c+=keylight*pow(sat(dot(n,h)),mix(18.,120.,sat(gloss+metal)))*(gloss*.7+metal*.9)*shade*house();
@@ -491,6 +495,7 @@ LiveStages.add('noel',kit=>{
    vec3 mir=nightMirror(p,normalize(rr),rough);
    float dry=.25+1.10*min(1.,sheen);
    c+=mir*(fres*1.25+.10)*gloss*(dry+.42*frost)*mix(.72,1.,ao);
+   c=mix(c,esDeck(c,p,rough,.51),sat(gloss));
    c+=beams*gloss*(.10+.25*fres);
    vec3 metal=vec3(.92,.64,.30)*(surroundings(rr)*1.5+warm*.6+.18*house());
    c=mix(c,metal*ao,brass*.92);
@@ -630,6 +635,7 @@ LiveStages.add('noel',kit=>{
      [[-.13,-.34],[-.13,.03],[-.10,.07],[.10,.07],[.13,.03],[.13,-.34]],22,limePale,STONE)
  }
 
+ yield;
  const balusters=[lite?7:12,6].map((seg,far)=>{
    const m=solidMesh(),e=far?0:.010,P=[[.05,.06],[.055,.10],[.032,.14],[.036,.18],[.064,.28],[.060,.36],[.036,.50],[.030,.58],[.048,.61],[.034,.65],[.05,.68]];
    block(m,0,.01,0,.125,.10,.125,limePale,STONE,null,1,e);
@@ -660,6 +666,7 @@ LiveStages.add('noel',kit=>{
  const strip=(r,a,b,y)=>u=>{const t=lerp(a,b,u);return {p:polar(r,t,y),s:inward(t)}};
  balustrade(strip(7.12,-.455,.455,DECK+.02),6.4,24,0);
  balustrade(strip(12.3,-.61,.61,DECK),14.8,34);
+ yield;
  for(const s of halves){
    for(const r of [7.12,8.78])balustrade(u=>{const t=s*lerp(FOOT-.028,HEAD+.02,u);return {p:polar(r,t,yLine(t)+.055),s:inward(t)}},r*.55+1.1,r<8?18:22,r<8?0:1);
    balustrade(u=>({p:polar(lerp(9.15,12.05,u),s*.615,DECK),s:V(-s*cos(.615),0,-sin(.615))}),2.9,10);
@@ -738,6 +745,7 @@ LiveStages.add('noel',kit=>{
    put(lantern,p,Q(0,rot),V(scale,scale,scale));
    star(p.clone().add(V(0,.30*scale,0)),1.75*scale,0xffa04a,0)
  }
+ yield;
  for(const [r,a,y,h] of newels){
    const p=polar(r,a,y);put(pier,p,Q(0,-a),V(1.05,h,1.05));
    if(abs(a)>.3||r>8)lamp(p.clone().add(V(0,1.035*h,0)),abs(a)>1?1.12:1,-a)
@@ -787,6 +795,7 @@ LiveStages.add('noel',kit=>{
    block(yard,p.x,.19,p.z,.25,.38,.26,limePale,STONE,q);block(yard,p.x,1.16,p.z,.19,1.56,.14,limePale,STONE,q);block(yard,p.x,1.95,p.z,.25,.10,.22,limePale,STONE,q)
  }
 
+ yield;
  // ---------------------------------------------------------------- fir boughs
  // One painted bough, mipmapped, feeds the tree, the forest, wreaths and garlands.
  const boughMap=(()=>{
@@ -910,6 +919,7 @@ LiveStages.add('noel',kit=>{
    return silhouette
  }
 
+ yield;
  // ---------------------------------------------------------------- the tree
  const treeZ=-11.05,treeY=DECK+.46,treeH=5.72,treeR=2.0;
  const crown=firTree(0,treeY,treeZ,treeH,treeR,lite?17:22,lite?24:32,.06);
@@ -940,6 +950,7 @@ LiveStages.add('noel',kit=>{
  };
  const glass=[bauble(0xb3172b,GLAZE),bauble(gilt,GOLD),bauble(0xd9c7b0,GOLD),bauble(0x243f86,GLAZE)];
  const holly=(()=>{const m=solidMesh();add(m,new T.SphereGeometry(1,6,4),0xb3172b,GLAZE);return bake(m)})();
+ yield;
  for(let i=0;i<(lite?84:132);i++){
    const u=.02+.88*pow((i+.5)/132*(lite?132/84:1),1.12),a=i*2.39996+.3*rnd(),s=(.128-.070*u)*(.74+.46*rnd());
    if(u>.93)continue;
@@ -977,6 +988,7 @@ LiveStages.add('noel',kit=>{
    }`}));
  rays.position.copy(starAt);rays.renderOrder=6;glowGroup.add(rays);
 
+ yield;
  // ---------------------------------------------------------------- palace wings
  const RP=14,BAY=.213,A0=.72,bays=6,W=2*RP*Math.tan(BAY/2);
  // Rooms behind the glass are ray-cast in the bay's own space: walls, ceiling and
@@ -1101,6 +1113,7 @@ LiveStages.add('noel',kit=>{
    return bake(m)
  })();
  for(const s of halves){
+   yield;
    for(let j=0;j<bays;j++){
      // The instance is a rotation, never a reflection. Mirrored bays share winding.
      const a=s*(A0+j*BAY),p=polar(RP,a),q=Q(0,-a);
@@ -1118,6 +1131,7 @@ LiveStages.add('noel',kit=>{
    sweep(yard,ring(RP,8.5),[[.02,0],[-.50,1.55],[-1.05,2.25],[-1.10,2.33],[-1.45,2.36]],40,slate,SLATE);
    sweep(yard,ring(RP+1.10,10.78),[[.10,0],[.06,.10],[-.4,.12]],40,limePale,STONE);
    sweep(yard,u=>({...ring(RP+1.20,10.86)(u),k:.12+.04*sin(u*53.)}),snowProfile.map(([x,y])=>[x*2.1,y]),60,snow,SNOW,{smooth:true});
+   yield;
    // Icicles below the cornice, clustered and uneven.
    for(let i=0;i<74;i++){
      const t=lerp(from,to,rnd()),l=.10+.34*pow(rnd(),2.2),p=polar(RP-.46,s*t,8.42);
@@ -1141,6 +1155,7 @@ LiveStages.add('noel',kit=>{
    }
  }
 
+ yield;
  // ---------------------------------------------------------------- greenery
  // Each loop leaves the knot, swells, folds round its tip and returns behind itself.
  function bowLoop(m,o,dir,face,L,D,half,n,col,kind,edge){
@@ -1189,6 +1204,7 @@ LiveStages.add('noel',kit=>{
    }
    put(bow,V(0,-r*.86,.10).applyQuaternion(q).add(p),q,V(r*1.7,r*1.7,r*1.7))
  };
+ yield;
  {
    const drape=(r,a,b,y,swags,drop,out)=>u=>{const t=lerp(a,b,u);return polar(r-out,t,(typeof y==='function'?y(t):y)-drop*pow(abs(sin(u*swags*PI)),.8))};
    garland(drape(7.12,-.455,.455,DECK+.80,4,.30,.17),7.0);
@@ -1207,6 +1223,7 @@ LiveStages.add('noel',kit=>{
    }
    const c=polar(6.88,0,DECK+.55);wreathAt(c,Q(),.40,lite?18:34)
  }
+ yield;
  // A forest outside the gate, thinning into the valley. Rooted at ground level.
  for(const [x,z,h,r] of [[-5.5,-17.1,6.3,1.75],[-3.9,-18.4,7.1,1.9],[3.7,-17.4,6.6,1.8],[5.7,-16.8,5.9,1.7],[-8.6,-19.6,7.4,2.0],[8.9,-19.2,7.2,2.0],[-1.7,-21.5,6.7,1.9],[1.6,-22.4,7.1,2.0]])
    firTree(x,-.1,z,h,r,lite?10:15,lite?10:16,.80,1,true);
@@ -1220,10 +1237,11 @@ LiveStages.add('noel',kit=>{
    for(let i=0;i<(lite?40:66);i++){const u=.02+.92*pow(i/66,1.1),b=i*2.4,R=shape(u)*.98;star(V(p.x+sin(b)*R,.44+h*(.075+.9*u),p.z+cos(b)*R),.26,0xffb860,1)}
  }
 
+ yield;
  // ---------------------------------------------------------------- props
  // Nutcracker guards: turned limewood, lacquered, with carved relief and real passementerie.
  // One body per flight. hand = +1/-1 puts the halberd on the outer side.
- const guardOf=hand=>{
+ function* guardOf(hand){
    const m=solidMesh(),red=0xa3141f,navy=0x17224c,black=0x100f16,flesh=0xe6b491,hair=0xece8e0,cream=0xe8dfcd,gold=gilt,D=(a,b)=>lite?b:a;
    const oval=(pts,y,col,kind,kz=1,seg=D(30,16),x=0,z=0)=>add(m,new T.LatheGeometry(pts.map(([r,h])=>new T.Vector2(Math.max(.0001,r),h)),seg),col,kind,new T.Matrix4().compose(V(x,y,z),Q(),V(1,1,kz)),1);
    // Tapered limb with rounded ends.
@@ -1246,6 +1264,7 @@ LiveStages.add('noel',kit=>{
      const c=at(0,.20,d);ball(m,c,[.036,.036,.036],gold,GOLD,q,12,8);for(const s of halves){const p=at(s*.075,.20,d);ball(m,p,a%PI?[.012,.014,.042]:[.042,.014,.012],gold,GOLD,Q(),10,6)}
    }
    const G=.365;
+   yield;
    // ---- boots
    for(const s of halves){
      const x=s*.130;
@@ -1262,6 +1281,7 @@ LiveStages.add('noel',kit=>{
      sweep(m,u=>({p:V(x+s*lerp(.100,.127,u),G+lerp(.51,.77,u),0),s:V(0,0,1),up:V(s,0,0)}),[[-.020,0],[-.018,.007],[.018,.007],[.020,0]],4,navy,GLAZE);
      sweep(m,u=>({p:V(x+s*lerp(.106,.133,u),G+lerp(.51,.77,u),0),s:V(0,0,1),up:V(s,0,0)}),[[-.007,0],[-.005,.005],[.005,.005],[.007,0]],4,gold,GOLD)
    }
+   yield;
    // ---- coat. The profile is kept so that braid and cord can lie on it.
    const KZ=.84,prof=[[.262,1.20],[.246,1.27],[.238,1.33],[.250,1.43],[.274,1.54],[.292,1.64],[.292,1.72],[.268,1.79],[.206,1.845],[.140,1.872]];
    oval(prof,0,red,GLAZE,KZ,D(44,24));
@@ -1284,6 +1304,7 @@ LiveStages.add('noel',kit=>{
    oval([[.246,1.205],[.268,1.208],[.270,1.262],[.244,1.266]],0,black,GLAZE,KZ,D(44,24));
    for(const y of [1.209,1.260])lace(u=>{const a=u*tau;return V(sin(a)*.271,y,cos(a)*.271*KZ)},44,.005);
    block(m,0,1.235,.231,.105,.082,.018,gold,GOLD,null,1,.008);block(m,0,1.235,.242,.070,.050,.010,black,GLAZE);ball(m,V(0,1.235,.246),[.018,.018,.010],gold,GOLD,Q(),10,8);
+   yield;
    // Hussar frogging: paired cords, trefoil ends, domed buttons in three rows.
    for(let i=0;i<6;i++){
      const y=1.335+i*.078,w=lerp(.52,.70,i/5);
@@ -1300,6 +1321,7 @@ LiveStages.add('noel',kit=>{
    oval([[.128,1.860],[.142,1.866],[.146,1.905],[.140,1.948],[.128,1.955]],0,navy,GLAZE,.92,D(32,18));
    for(const y of [1.868,1.948])lace(u=>{const a=u*tau;return V(sin(a)*.146,y,cos(a)*.146*.92)},32,.0058);
    for(const s of halves)for(const k of [0,1])lace(u=>{const a=s*(.22+k*.02);return V(sin(a)*(.150)+.016*cos(u*tau),1.907+.020*sin(u*tau)*(1-.2*k),cos(a)*.150*.92+.001)},10,.0036);
+   yield;
    // ---- arms
    for(const s of halves){
      const holds=s===hand,sh=V(s*.318,1.765,0),el=holds?V(s*.408,1.500,.030):V(s*.392,1.480,-.010),wr=holds?V(s*.385,1.375,.205):V(s*.392,1.215,.055);
@@ -1329,6 +1351,7 @@ LiveStages.add('noel',kit=>{
    // Aiguillette: two cords swing from the shoulder to the breast.
    for(const [d,r] of [[.085,.0062],[.125,.0062],[.105,.0048]])lace(u=>{const a=lerp(-hand*1.02,-hand*.06,u),y=lerp(1.800,1.700,u)-d*sin(u*PI);return on(a,Math.min(y,1.80),.016+.010*sin(u*PI))},22,r);
    for(const k of [0,1]){const a=-hand*(.12+.07*k),p=on(a,1.690,.020);rod(m,p,p.clone().add(V(0,-.050,.004)),.0070,gold,GOLD,6);rod(m,p.clone().add(V(0,-.050,.004)),p.clone().add(V(0,-.074,.004)),.0035,gold,GOLD,5)}
+   yield;
    // ---- head: carved, with a hinged jaw
    const HY=1.955,HZ=.94;
    oval([[.092,-.010],[.128,.008],[.158,.045],[.172,.095],[.181,.150],[.186,.210],[.184,.270],[.176,.330]],HY,flesh,SKIN,HZ,D(40,22));
@@ -1344,6 +1367,7 @@ LiveStages.add('noel',kit=>{
    lock([V(0,2.180,nz-.004),V(0,2.150,nz+.008),V(0,2.112,nz+.014)],.0165,flesh,SKIN,8,.7);
    for(const s of halves){
      const ck=face(s*.108,2.098);ball(m,ck.clone().multiply(V(.985,1,.985)),[.036,.031,.021],0xe58a7c,SKIN,Q(0,s*.62),18,10);
+     yield;
      // Eye: socket, ball, iris ring, pupil, glint, both lids.
      const ex=s*.066,ey=2.156,ep=face(ex,ey,-.006),eq=Q(0,s*.36),ef=V(sin(s*.36),0,cos(s*.36)),es=V(cos(s*.36),0,-sin(s*.36));
      ball(m,ep,[.0345,.0235,.016],0xf3eee4,GLAZE,eq,20,14);
@@ -1366,6 +1390,7 @@ LiveStages.add('noel',kit=>{
      const x=(i/(D(9,6)-1)-.5)*2,cx=x*(.088-.014*row),L=len*(1-.42*x*x)*(1+.08*sin(i*3.7+row)),z=.142+z0-.030*x*x;
      lock([V(cx,2.012-.012*row,z-.012),V(cx*1.16,2.012-L*.35,z+.030),V(cx*1.05+.010*sin(i*2.),2.012-L*.72,z+.056),V(cx*.62+.012*sin(i*2.+row),2.012-L,z+.052)],.0225-.002*row,hair,SKIN,D(7,6),.985)
    }
+   yield;
    // ---- shako
    const SY=2.262;
    oval([[.196,0],[.198,.02],[.196,.08],[.201,.18],[.212,.28],[.222,.345],[.224,.370],[.216,.384],[.10,.392],[0,.394]],SY,navy,GLAZE,.97,D(44,24));
@@ -1393,6 +1418,7 @@ LiveStages.add('noel',kit=>{
      for(const k of [0,1]){const o=p.clone().add(V(s*.010*k,-.045-.028*k,.010+.020*k));rod(m,p,o,.0042,gold,GOLD,5);ball(m,o,.0135,gold,GOLD,Q(),10,8);for(let i=0;i<9;i++){const a=i*tau/9;rod(m,o.clone().add(V(cos(a)*.008,-.006,sin(a)*.008)),o.clone().add(V(cos(a)*.0145,-.058,sin(a)*.0145)),.0032,gold,GOLD,4)}}
      for(let i=0;i<9;i++){const u=i/8,p=V(s*lerp(.198,.150,u*u),lerp(2.262,2.012,u),lerp(.052,.098,u));ball(m,p,[.010,.0165,.0165],gold,GOLD,Q(0,-s*.5),8,6)}
    }
+   yield;
    // Plume: a socket, a red base and layered ostrich fronds.
    {
      const o=hat(0,SY+.385,-.020);oval([[.012,-.012],[.024,0],[.020,.020],[.030,.036],[.022,.044]],o.y,gold,GOLD,1,14,0,o.z);
@@ -1405,6 +1431,7 @@ LiveStages.add('noel',kit=>{
        sweep(m,u=>({p:P(u),s:side,up:dir,w:.0125*pow(sin(PI*lerp(.18,1,u)),.7)+.0004,k:.0030}),[[-1,-1],[-.5,.4],[0,1],[.5,.4],[1,-1]],D(4,3),col,VELVET,{smooth:true})
      }
    }
+   yield;
    // ---- halberd
    {
      const x=hand*.385,z=.262,top=2.74;
@@ -1418,12 +1445,15 @@ LiveStages.add('noel',kit=>{
      add(m,plate([[.012,.030],[.060,.045,.110,.020],[.060,.070,.012,.080]],.006),steel,GOLD,new T.Matrix4().compose(V(x,top-.075,z-.003),Q(),V(-hand,1,1)));
      for(let i=0;i<D(16,9);i++){const a=i*tau/D(16,9);rod(m,V(x+cos(a)*.022,top-.150,z+sin(a)*.022),V(x+cos(a)*.034,top-.245,z+sin(a)*.034),.0060,i%3?berry:gold,i%3?VELVET:GOLD,4)}
    }
+   yield;
    return bake(m)
  };
  for(const s of halves){
+   yield;
    const p=polar(9.35,s*1.30);
-   put(guardOf(s),p,Q(0,Math.atan2(-p.x*.55,7-p.z)),V(.90,.90,.90));foot(p.x,0,p.z,1.7,1.5,.8)
+   put(yield* guardOf(s),p,Q(0,Math.atan2(-p.x*.55,7-p.z)),V(.90,.90,.90));foot(p.x,0,p.z,1.7,1.5,.8)
  }
+ yield;
  // Presents: a lidded box in printed paper, satin bands that hug both, and a full bow.
  const gift=(col,rib)=>{
    const m=solidMesh(),t=.010;
@@ -1462,6 +1492,7 @@ LiveStages.add('noel',kit=>{
    for(const [r,a,k] of [[10.0,1.51,1.25],[9.6,1.93,1.4]]){const p=polar(r,s*a);lamp(p,k,rnd());foot(p.x,0,p.z,.7,.7,.7)}
  }
  // Snow banks at the feet of the walls.
+ yield;
  const bank=(()=>{
    const m=solidMesh(),n=lite?20:36,R=[0,.12,.26,.42,.58,.74,.88,1];
    const P=(r,a)=>{const e=r*(1+.09*sin(a*5.)*r+.05*cos(a*3.)),x=e*cos(a),z=e*sin(a);
@@ -1487,6 +1518,7 @@ LiveStages.add('noel',kit=>{
  const archPt=(u,z,lift=0)=>{const a=PI*(1-u),e=lift;return V(cos(a)*(spanX+e*.8),spring+sin(a)*(crownY-spring+e),z)};
  const finial=(()=>{const m=solidMesh();lathe(m,0,0,0,[[0,0],[.07,.02],[.09,.09],[.05,.17],[.03,.22],[.06,.28],[0,.52]],gilt,GOLD,8);return bake(m)})();
  for(const [zi,z] of [1.25,-2.9,-6.9].entries()){
+   yield;
    const n=56;
    for(const dz of [-.11,.11])tubeAlong(yard,u=>archPt(u,z+dz),n,.042,iron,IRON,7);
    tubeAlong(yard,u=>archPt(u,z,.46),n,.050,iron,IRON,7);
@@ -1506,6 +1538,7 @@ LiveStages.add('noel',kit=>{
      foot(x,0,z,1.5,1.5,.7)
    }
  }
+ yield;
  // Curtains of light from the upstage arch, open in the middle for the tree.
  for(const s of halves)for(let i=0;i<(lite?9:15);i++){
    const x=s*(3.55+i*(lite?.66:.40)),top=chord(x,-6.9).y-.12,len=lerp(1.0,2.5,(.5+.5*sin(i*1.7+.4))*.6+.4*(i/15)),n=Math.round(len/.17),ph=rnd();
@@ -1542,6 +1575,7 @@ LiveStages.add('noel',kit=>{
    }
  });
 
+ yield;
  // ---------------------------------------------------------------- weather
  const flakes=(()=>{
    const n=lite?260:680,g=new T.InstancedBufferGeometry(),base=new T.PlaneGeometry();
@@ -1564,6 +1598,7 @@ LiveStages.add('noel',kit=>{
 
  // These two vertex shaders add varyings but leave the geometry in place.
  solid.userData.rigid=needles.userData.rigid=true;
+ yield;
  put(bake(yard));
  // Section energy comes straight from the cue, so scrubbing and a second camera agree.
  const energyOf=c=>{

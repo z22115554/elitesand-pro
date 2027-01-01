@@ -13,21 +13,31 @@ function prepareLyricCopies(canvas){
    if(current!==env.cut||revision!==LiveLyrics.revision){
      clear();current=env.cut;revision=LiveLyrics.revision
    }
-   const ring=current.layout==='circleWords'&&item.ghost===false&&item.size<=52;
+   // Cylinder's secondary rows have a per-letter transform and no ghost
+   // pass. Leave its large front row and the camera motion untouched.
+   const ring=item.ghost===false&&item.size<=52&&(current.layout==='circleWords'||
+     current.layout==='cylinder'&&typeof item.charFn==='function');
+   // Each of the wave's five to nine trails is a smaller copy of the
+   // same glyph. The leading letters have their own motion index (mi).
+   const trail=current.layout==='wave'&&item.ghost===false&&item.mi==null&&
+     item.color===env.sc?.sub&&item.text?.length===1;
    const depth=current.layout==='depthStack';
-   if((!ring&&!depth)||item.shadow||item.strokeDash||item.dash!=null||item.pieceFn)return;
+   // Banded extrusions stack several identical walls per glyph on each pass.
+   // Cache only those walls. Keep the moving face and stroke at native size.
+   const band=current.treat==='xoBandExtrude'&&item.extrude?.n>=2;
+   if((!ring&&!depth&&!trail&&!band)||item.shadow||item.strokeDash||item.dash!=null||item.pieceFn)return;
    const ctx=env.ctx;
    const scale=item.size*env.scale;
    // Pick the raster from the layout, independent of the camera's zoom.
    // A slow pan must not flip between slightly different hinted glyphs.
-   const size=ring?Math.max(32,Math.round(scale*1.7)):scale<=84?112:scale<=152?192:280;
+   const size=ring?Math.max(32,Math.round(scale*1.7)):trail?256:scale<=84?112:scale<=152?192:280;
    const z=size/px;
    const font=J.fontCSS(item.font,size);
    return (ch,layer)=>{
      const stroke=layer==='stroke';
-     if(ring){
+     if(ring||trail){
        if(layer!=='fill'||ch==='✦')return
-     }else if(layer!=='wall'&&!(stroke&&item.fill===false))return;
+     }else if(layer!=='wall'&&!(depth&&stroke&&item.fill===false))return;
      if(ch.length!==1||!ctx.imageSmoothingEnabled||ctx.filter!=='none'||ctx.globalCompositeOperation!=='source-over')return;
      const colour=stroke?ctx.strokeStyle:ctx.fillStyle;
      if(typeof colour!=='string'||ctx.shadowBlur||ctx.shadowOffsetX||ctx.shadowOffsetY)return;

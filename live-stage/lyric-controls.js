@@ -121,6 +121,13 @@
    let base=state;
    if(session.play&&typeof stopPass==='function'){
      stopPass();
+     if(session.play?.stopping){
+       // Returning from another venue is asynchronous. Merge slider changes
+       // into the live desk that will be restored, never into the recorded take.
+       const {undo}=session.play;
+       undo.opts={...undo.opts,lyricDetails:normalize(patch?{...undo.opts.lyricDetails,...patch}:defaults)};
+       return
+     }
      base=opts.lyricDetails;
    }
    opts.lyricDetails=normalize(patch?{...base,...patch}:defaults);

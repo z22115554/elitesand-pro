@@ -263,6 +263,7 @@ function stageProfile(scene=world?.scene){
 // Cameras can frame it out of view, but it must never disappear and teleport back on cuts.
 let showHasWall=false;
 function resolveShowWall(){
+ if(globalThis.StageLibrary?.get(track.world.scene)&&!stageProfile(track.world.scene).wallDefault)return showHasWall=false;
  if(track.world.scene==='studio')return showHasWall=false;
  if(opts.wall==='off'){showHasWall=false;return false}
  if(opts.wall!=='auto'){showHasWall=true;return true}
@@ -484,7 +485,9 @@ function stageShow(t,poses,pgm,keyed){
  // A direct song open skips chat. Finish only ready programs, at most two
  // per live frame, instead of querying dozens of uniforms on a lighting cue.
  const pending=lettering.pending;
- if(pending){
+ // Do not query unused variants of the outgoing rig while the live lens
+ // is moving. The next set warms its own programs under full cover.
+ if(pending&&!globalThis.VenueChange?.active){
    let budget=look.talk?Infinity:2;
    for(const p of pending){
      if(p.program&&!p.isReady())continue;
