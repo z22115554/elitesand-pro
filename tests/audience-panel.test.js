@@ -227,7 +227,21 @@ test('real panel, multi-document editor and stable drag handles share one staged
   await editor.locator('.ad-project-tab').first().locator('button').first().click();
   assert.equal(await editor.locator('#ad-event').inputValue(),'goal');
   await editor.locator('#ad-name').fill('Summer art');
+  // The passive library change and the explicit return selection both read
+  // the new library. Complete the superseded request while the newer one waits.
+  const pending=[];
+  let arrived;
+  const both=new Promise(resolve=>{arrived=resolve;});
+  const delay=route=>{pending.push(route);if(pending.length===2)arrived();};
+  await p.route(origin+'/api/audience',delay);
   await editor.locator('#ad-apply').click();
+  await Promise.race([both,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing library reload')),12000).unref())]);
+  const firstResponse=p.waitForResponse(r=>r.request()===pending[0].request());
+  await pending[0].continue();
+  await (await firstResponse).finished();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  for(const route of pending.slice(1))await route.continue();
+  await p.unroute(origin+'/api/audience',delay);
   await p.waitForFunction(()=>document.querySelector('.aud-artwork select').selectedOptions[0]?.text.includes('Summer art'));
   const art=await field('designId').inputValue();
   assert(art);

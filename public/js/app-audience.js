@@ -370,12 +370,20 @@
       if(label && label!==key)example.name=label;
     }
   }
-  async function load(force=false){
+  // A saved artwork selection and a passive refresh can overlap. Wait
+  // for the winning library snapshot before resolving the selected ID.
+  let latestLoad;
+  function load(force=false){
     if(!active())return;
-    const my=++job;
+    const id=++job;
+    const result=loadPanel(id,force);
+    latestLoad={id,result};
+    return result;
+  }
+  async function loadPanel(my,force){
     try{
       const [result,art]=await Promise.all([request(),catalog||fetch('/alert-show/catalog.json').then(res=>res.json())]);
-      if(my!==job)return;
+      if(my!==job)return latestLoad?.id===job?latestLoad.result:undefined;
       catalog=art;
       const next=JSON.stringify(result.library);
       const different=revision!==next;
@@ -404,7 +412,10 @@
         else if(stale())report(t('error.STALE_CONFIG'),true);
       }
       return true;
-    }catch(err){if(my===job)report(errorText(err),true);}
+    }catch(err){
+      if(my!==job)return latestLoad?.id===job?latestLoad.result:undefined;
+      report(errorText(err),true);
+    }
   }
   function refresh(){
     if(!active()||refreshTimer)return;
