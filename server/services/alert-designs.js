@@ -9,6 +9,7 @@ const { dataDir } = require('../utils/app-paths');
 const { atomicWriteRaw } = require('./atomic-store-file');
 const { MAX_FILE, mediaId, mediaType, sniffFormat } = require('./alert-media');
 const schema = require('../../public/js/alert-design');
+const rules = require('../../public/js/alert-rules');
 
 const EVENTS = schema.events;
 const MiB = 1024 * 1024;
@@ -31,6 +32,13 @@ function checkedJson(value, limit) {
   const json = JSON.stringify(value);
   check(Buffer.byteLength(json) <= limit, 'LIMIT_EXCEEDED');
   return json;
+}
+
+// An empty rule set must not grow an existing version-1 library, including
+// one that was already saved right at the size limit.
+function libraryJson(state) {
+  const { rules, ...original } = state;
+  return checkedJson(rules.length ? state : original, MAX_LIBRARY);
 }
 
 function cleanItem({ id, name, design } = {}) {
@@ -114,11 +122,11 @@ function createStore(root) {
       raw = fs.readFileSync(indexFile, 'utf8');
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      return (library = { version: 1, items: [], active: {} });
+      return (library = { version: 1, items: [], active: {}, rules: [] });
     }
     // 讀取失敗不可拿空索引覆蓋使用者的模板；直播則沿用內建演出。
     try {
-      const { version, items, active } = JSON.parse(raw);
+      const { version, items, active, rules: stored = [] } = JSON.parse(raw);
       check(version === 1 && Array.isArray(items) && items.length <= MAX_ITEMS);
       const records = items.map(cleanItem);
       check(records.every(({ id }) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)));
@@ -126,8 +134,8 @@ function createStore(root) {
       for (const [event, id] of Object.entries(active)) {
         check(records.some(item => item.id === id && item.design.event === event));
       }
-      const restored = { version, items: records, active };
-      checkedJson(restored, MAX_LIBRARY);
+      const restored = { version, items: records, active, rules: rules.normalize(stored, records) };
+      libraryJson(restored);
       return (library = restored);
     } catch (_) { throw new DesignError('STORE_UNAVAILABLE'); }
   }
@@ -147,13 +155,13 @@ function createStore(root) {
       for (const asset of assetList(design)) refs.add(asset);
     }
     const media = inventory().map(file => ({ ...file, used: refs.has(file.asset) }));
-    return { items, active, media };
+    return { items, active, media, ...(library.rules.length ? { rules: library.rules } : {}) };
   }
 
-  function commit(items, active, files = new Map()) {
+  function commit(items, active, files = new Map(), nextRules) {
     // 在匯入的素材寫入磁碟前，先確認包含預設值和指派的完整索引也能重新載入。
-    const next = items && { version: 1, items, active };
-    const json = next && checkedJson(next, MAX_LIBRARY);
+    const next = items && { version: 1, items, active, rules: nextRules || rules.prune(load().rules, items) };
+    const json = next && libraryJson(next);
     const created = [];
     try {
       if (files.size) {
@@ -258,6 +266,22 @@ function createStore(root) {
     return list();
   }
 
+  function updateRules(body) {
+    const state = load();
+    let next;
+    try { next = rules.replace(state.rules, body?.event, body?.rules, state.items); }
+    catch (_) { throw new DesignError('INVALID_RULE'); }
+    const refs = new Set(next.filter(r => r.enabled && r.event === body.event).flatMap(r => r.targets));
+    for (const item of state.items) if (refs.has(item.id)) ensureMedia(item.design);
+    commit(state.items, state.active, undefined, next);
+    return { rules: next, ...list() };
+  }
+
+  function rulesFor(event) {
+    try { return load().rules.filter(r => r.event === event); }
+    catch (_) { return []; }
+  }
+
   function removeAsset(asset) {
     const info = list().media.find(entry => entry.asset === asset);
     check(info, 'NOT_FOUND');
@@ -302,7 +326,7 @@ function createStore(root) {
     return zip.toBufferPromise();
   }
 
-  return { list, getDesign, resolveDesign, playbackDesign, setPendingDesigns, save, activate, remove,
+  return { list, getDesign, resolveDesign, playbackDesign, setPendingDesigns, save, activate, remove, updateRules, rulesFor,
     upload, removeAsset, verifiedMedia, importPackage, exportPackage };
 }
 

@@ -142,7 +142,8 @@
     const needsGlow=l=>l.glow||l.tracks?.glow?.length;
     const scene = comp.list.filter(l => l.effect!=='paint' && l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
     // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
-    const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0);
+    const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0)
+      + comp.list.reduce((sum,l)=>sum+(l.visible&&l.warp?l.w*l.h*(needsGlow(l)?4:2):0),0);
     let ticks=0,meterStart=0;
     let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
     const initial=resolution;
@@ -329,6 +330,7 @@
       }
       for (const layer of layers) {
         const { l, el } = layer;
+        if(!layer.piece&&l.warp)layer.warp=window.AlertDynamics.attach(el,l);
         if (!layer.piece && (l.stack?.length || l.grade)) {
           layer.stack = window.AlertStack.create(el,layer.ink?{...l,w:1920,h:1080}:l);
           layer.sample = time => comp.local(l,time);
@@ -354,6 +356,7 @@
     function frame(t, original) {
       if (closed) return;
       nativeDuration=original;
+      if(cues.context)cues.context.original=original;
       comp.reset();
       const b = design.base, duration = design.duration;
       ink?.reset();
@@ -413,7 +416,9 @@
         }
         if (!active) el.style.visibility = 'hidden';
         if (layer.sheet) paint(layer, visible);
+        layer.warp?.draw(visible||null,resolution);
         if (layer.stack) layer.stack.update(visible || null,comp.time(l,t),layer.sample);
+        if(visible&&l.mask)window.AlertMask.apply(el,l.mask,comp.time(l,t));
         if (video && visible && (!layer.started || layer.restartAt !== visible.restartAt)) {
           layer.started = true;
           layer.restartAt = visible.restartAt;
@@ -447,7 +452,12 @@
 
     // Move the existing still frame during a drag. Keep decoded media, fonts and the
     // script result alive until pointer-up, when the editor sends the final draft.
-    function reposition(key, box, t, ref) {
+    function repositionMany(items,t){
+      if(closed||!still||!nativeDuration||!Number.isFinite(t)||items.length>D.maxLayers)return;
+      for(const item of items)if(Number.isInteger(item?.key))reposition(item.key,item.box,t,null,true);
+      frame(t,nativeDuration);
+    }
+    function reposition(key, box, t, ref, batch=false) {
       if (closed || !still || !nativeDuration || !box) return;
       if (D.pieceKeys.includes(key) && !design.pieces[key] && ref) design.pieces[key] = D.piece(ref, design.duration);
       const item = Number.isInteger(key) ? design.layers[key] :
@@ -474,7 +484,7 @@
           }
         }
       }
-      frame(t, nativeDuration);
+      if(!batch)frame(t, nativeDuration);
     }
 
     function stop() {
@@ -501,7 +511,7 @@
       }
       return { ...pieces.info(), extents,inkBoxes:ink?.boxes };
     }
-    return { prepare, frame, reposition, stop, info, duration: design.duration, title: D.expand(design.title, values) };
+    return { prepare, frame, reposition, repositionMany, stop, info, duration: design.duration, title: D.expand(design.title, values) };
   }
   window.AlertDesignPlayer = { create };
 })();

@@ -1,9 +1,9 @@
 /* 通知編輯器、舞台與本機模板庫共用的檔案格式。所有座標是 1920×1080 的中心點，時間一律秒。 */
 (function (factory) {
   'use strict';
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'));
-  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush);
-})(function (catalog, M, Look, Brush) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'), require('./alert-author'), require('./alert-mask'), require('./alert-dynamics'), require('./alert-signals'));
+  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush, window.AlertAuthor, window.AlertMask, window.AlertDynamics, window.AlertSignals);
+})(function (catalog, M, Look, Brush, Author, Mask, Dynamics, Signals) {
   'use strict';
   // Only documented numbers and swatches can be addressed by animation paths.
   for(const spec of Brush.tools.values())for(const [id,field] of Object.entries(spec.params)){
@@ -209,6 +209,8 @@
   // Resolve once for the current event, including thresholds that a smaller event never reaches.
   function resolveCues(design, values) {
     const result = [];
+    // Playback metadata stays off the serialized cue list and user project.
+    Object.defineProperty(result,'context',{value:{design,values}});
     for (const c of design.cues || []) {
       let at = c.at;
       if (c.trigger !== 'time') {
@@ -297,6 +299,7 @@
     if (l.visible === false || t < l.delay || t >= until) return null;
     const original = l;
     if (l.tracks) l = M.styleAt(l,t,ease);
+    if(l.drivers&&cues.context)l=Signals.driven(l,t,cues.context,ease);
     const f = frameAt(l, t);
     let x = (l.x || 0) + (f?.dx || 0), y = (l.y || 0) + (f?.dy || 0);
     let scale = (f?.zoom ?? 100) * (l.groupScale ?? 100) / 10000, alpha = (l.opacity ?? 100) * (f?.alpha ?? 100) / 10000;
@@ -355,7 +358,9 @@
       caption: (signal && sync.lettering && signal.caption) || f?.caption || '',
       face: paint?.face || f?.face || l.finish, counter: f?.counter, skew, tear, smear, fx, tone: paint?.tone || f?.tone || l.tone, cycle, hue: (l.hue || 0) + (f?.shift || 0) };
     if(original!==l)pos.style=l;
-    return M.transform(pos,l,t,ease);
+    M.transform(pos,l,t,ease);
+    if(cues.context&&(l.distance||cues.context.design.lens?.blur)&&l.type)Signals.depth(pos,l,t,cues.context,frameAt);
+    return pos;
   }
   function tint(v) {
     return { hue: num(v.hue, -180, 180, 0), saturation: num(v.saturation, 0, 250, 100),
@@ -372,6 +377,10 @@
       out.groupScale=num(v.groupScale,1,400,100);
     }
     Look.normalize(out,v);
+    Dynamics.normalize(out,v);
+    if(v.mask)out.mask=Mask.normalize(v.mask,duration);
+    if(v.groupScale!=null)out.groupScale=num(v.groupScale,1,400,100);
+    Signals.normalizeLayer(out,v);
     return M.extend(out,v,duration,curves,bezier);
   }
   function basicLayer(v,duration) {
@@ -511,8 +520,9 @@
     check(input.components==null || (Array.isArray(input.components) && input.components.length<=limits.components));
     const components=(input.components||[]).map(v=>{
       check(obj(v) && Number.isInteger(v.id) && v.id>0 && v.id<=99999);
-      const sub=normalize({version:1,event,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole}, data);
-      return {id:v.id,name:str(v.name,60),duration:sub.duration,layers:sub.layers,cues:sub.cues,camera:sub.camera,whole:sub.whole};
+      const sub=normalize({version:1,event,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole,dials:v.dials,lens:v.lens}, data);
+      return {id:v.id,name:str(v.name,60),duration:sub.duration,layers:sub.layers,cues:sub.cues,camera:sub.camera,whole:sub.whole,
+        ...(sub.lens?{lens:sub.lens}:{}),...(sub.dials?{dials:sub.dials}:{})};
     });
     const table=new Map(components.map(v=>[v.id,v]));
     check(components.length===table.size);
@@ -559,7 +569,7 @@
       ...layout(input[key] || {}, w, h, x, y),
       ...motion(input[key] || {}, duration),
     });
-    return {
+    const out = {
       version: 1, splitParts: true, event, tier, variant, duration,
       base: { ...layout(b, 1920, 1080), ...motion(b, duration) },
       pieces, whole: motion(input.whole || {}, duration), camera, cues:(input.cues || []).map(v => cue(v,duration)),
@@ -582,10 +592,13 @@
       code: { enabled:c.enabled===true,html:str(c.html,8000),css:str(c.css,8000),js:str(c.js,4000),
         ...(c.draw ? {draw:str(c.draw,64000)} : {}), ...(c.params ? {params:M.params(c.params)} : {}) },
     };
+    Signals.normalize(out,input);
+    if(input.author)Author.normalize(out,input.author);
+    return out;
   }
   function assets(design) {
     const layers = [...design.layers, ...(design.components||[]).flatMap(c=>c.layers), ...Object.values(design.pieces || {}), design.titleBox, design.lineBox].filter(Boolean);
-    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio||[]).map(s=>s.asset), ...layers.map(l => l.asset || l.fontAsset)].filter(Boolean))];
+    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio||[]).map(s=>s.asset), ...layers.flatMap(l => [l.asset,l.fontAsset])].filter(Boolean))];
   }
   function values(message) {
     return {

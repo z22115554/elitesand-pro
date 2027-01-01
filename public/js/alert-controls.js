@@ -6,6 +6,7 @@
   const tracks = Array.from({length:8}, (_,i) => i+1);
   const cap = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
   let slotIndex = 0, cueIndex = 0;
+  let speedCurve = false;
   function inspector(api) {
     const { pane, l, design, text, t, input, options, row, check, button, num, combo, color,
       stringField, changed, seek, playhead, label, setTime, scrub, upload, accept, layerName, mount, canContain,
@@ -79,44 +80,156 @@
       n.onchange = () => { n.value = values[index]; };
       return n;
     }
-    function curve(o, prop='curve', title='curve') {
+    function curve(o, prop='curve', title='curve', frames=[], limits) {
       const list = prop==='curve' ? D.curves : D.curves.filter(v=>v!=='bezier' && v!=='hold');
       const choices = list.map(k=>['linear','hold','smooth'].includes(k)?t(k):tr(k));
       const s = combo(o,prop,list,choices,title==='curve' ? 'curve' : key(title));
       if (prop!=='curve') return;
       switchMenu(s,o,prop,k=>{ if(k==='bezier') o.handles = D.bezier(o.handles); });
-      if (o.curve!=='bezier') return;
-      const h=o.handles, {canvas,ctx,ink,clear,dot,cursor}=graph('curve','bezier');
-      const height = Math.max(1.65,Math.abs(h[1]-0.5)*2,Math.abs(h[3]-0.5)*2);
-      const y=v=>67+(0.5-v)*110/height;
-      const points=()=>[[12+256*h[0],y(h[1])],[12+256*h[2],y(h[3])]];
-      function paint() {
-        clear();
-        const [a,b]=points();
-        ctx.beginPath();ctx.moveTo(12,y(0));ctx.lineTo(...a);
-        ctx.moveTo(268,y(1));ctx.lineTo(...b);
-        ctx.lineWidth=1;ctx.strokeStyle=ink;ctx.stroke();
-        ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(12,y(0));
-        ctx.bezierCurveTo(...a,...b,268,y(1));ctx.stroke();
-        dot(...a);dot(...b);
+      const name=k=>'alertDesign.curves.'+k;
+      const word=k=>t(name(k));
+      const i=frames.indexOf(o), next=frames[i+1], span=next?next.at-o.at:1;
+      const shared=!('value' in o);
+      const numeric=next?['value','dx','dy','zoom','turn','alpha','shift','counter','shake','frequency']
+        .filter(k=>Number.isFinite(o[k])&&Number.isFinite(next[k])):[];
+      const preset={standard:[.25,.1,.25,1],slow:[.6,0,.85,.65],quick:[.15,.7,.25,1],
+        symmetric:[.42,0,.58,1],spring:[.28,1.5,.54,1]};
+      const convert={smooth:[1/3,0,2/3,1],linear:[1/3,1/3,2/3,2/3],
+        in:[1/3,0,2/3,0],out:[1/3,1,2/3,1],inOut:[.645,.045,.355,1],back:preset.spring};
+      const editable=o.curve==='bezier';
+      const h=editable?o.handles:D.bezier(convert[o.curve]);
+      const editor=text(pane,'div','','ad-segment');
+      const head=text(editor,'div','','ad-segment-head');
+      const seconds=f=>f.at.toFixed(2)+' s';
+      text(head,'small',next?seconds(o)+' → '+seconds(next):word('last')).title=word('segment');
+      if(!next&&i>0)button(head,name('previous'),()=>seek(frames[i-1].at));
+      const bar=text(editor,'div','','ad-segment-bar');
+      const field=text(bar,'select','','input');
+      field.id='ad-curve-field';
+      field.setAttribute('aria-label',shared?word('shared'):word('value'));
+      const labels=k=>k==='progress'||k==='value'?word(k):['shake','frequency','counter'].includes(k)?tr(k):t(k);
+      const initial=numeric.find(k=>o[k]!==next[k])||'progress';
+      options(field,[...numeric,'progress'].map(k=>[k,labels(k)]),initial);
+      const modes=['value','velocity'].map((k,j)=>{
+        const b=button(bar,name(k),()=>{speedCurve=!!j;paint();});
+        b.id='ad-curve-'+k;
+        return b;
+      });
+      const {canvas,ctx,ink,clear,cursor}=graph('curve','bezier');
+      editor.appendChild(canvas);
+      canvas.title=word('readout');
+      const read=text(editor,'output','','ad-segment-read');
+      const actions=text(editor,'div','','ad-segment-actions');
+      const presets=text(actions,'select','','input');
+      presets.id='ad-curve-presets';
+      presets.setAttribute('aria-label',word('presets'));
+      options(presets,[['',word('presets')],...Object.keys(preset).map(k=>[k,word(k)])],'');
+      function use(coords){
+        o.curve='bezier';o.handles=D.bezier(coords);changed(true);
       }
-      const matrix=text(pane,'div','','ad-matrix');
-      const fields=['X1','Y1','X2','Y2'].map((label,i)=>pair(matrix,'curve-'+i,label,h,i,i%2?-2:0,i%2?3:1,.01,paint));
+      presets.onchange=()=>{if(presets.value)use(preset[presets.value]);};
+      button(actions,name(editable?'reset':'custom'),()=>use(editable?preset.standard:h));
+      let fields=[],bounds,knobs=[],drag=-1,point=.5;
+      const dim=getComputedStyle(pane).getPropertyValue('--text-dim').trim();
+      const pretty=x=>Number(x.toFixed(2)).toLocaleString(I18n.current(),{maximumFractionDigits:2});
+      function paint(){
+        modes.forEach((b,i)=>b.setAttribute('aria-pressed',speedCurve===!!i?'true':'false'));
+        const key=field.value;
+        const a=key==='progress'?0:o[key],b=key==='progress'?100:next[key];
+        const k=b-a;
+        const range=key==='alpha'?[0,100]:key==='zoom'?[1,Infinity]:
+          key==='value'&&Array.isArray(limits)?limits:null;
+        const val=x=>{
+          const v=a+k*D.ease(o.curve,x,h);
+          return range?cap(v,...range):v;
+        };
+        function velocity(x){
+          if(o.curve==='hold')return 0;
+          const u=Math.max(0,x-.002),v=Math.min(1,x+.002);
+          return (val(v)-val(u))/((v-u)*span);
+        }
+        const sample=speedCurve?velocity:val;
+        const data=Array.from({length:129},(_,n)=>sample(n/128));
+        const slope=(x,y)=>k/span*y/Math.max(.005,x);
+        const handles=speedCurve?[slope(h[0],h[1]),slope(1-h[2],1-h[3])]:[a+k*h[1],a+k*h[3]];
+        if(drag<0){
+          const all=editable?[...data,...handles]:data;
+          const lo=Math.min(...all,speedCurve?0:a),hi=Math.max(...all,speedCurve?0:b);
+          const pad=(hi-lo||1)*.12;
+          bounds=[lo-pad,hi+pad];
+        }
+        const [lo,hi]=bounds,y=v=>122-(v-lo)/(hi-lo)*110;
+        const x=v=>12+v*256;
+        const from=[12,y(data[0])],to=[268,y(data[128])];
+        knobs=[[x(h[0]),y(handles[0])],[x(h[2]),y(handles[1])]];
+        clear();ctx.save();ctx.beginPath();ctx.rect(0,0,280,134);ctx.clip();
+        const stroke=(a,b,color)=>{
+          ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();
+        };
+        if(lo<0&&hi>0)stroke([12,y(0)],[268,y(0)],dim);
+        if(editable&&k){
+          ctx.setLineDash([3,2]);stroke(from,knobs[0],dim);stroke(to,knobs[1],dim);ctx.setLineDash([]);
+        }
+        ctx.beginPath();ctx.moveTo(...from);
+        if(o.curve==='hold'&&!speedCurve)ctx.lineTo(268,y(a));
+        else data.forEach((n,i)=>ctx.lineTo(x(i/128),y(n)));
+        ctx.lineTo(...to);
+        ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.stroke();
+        const dot=(px,py,r,ring)=>{
+          ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2);ctx.fillStyle=ring?dim:ink;ctx.fill();
+          if(ring){ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.stroke();}
+        };
+        if(editable&&k)for(const q of knobs)dot(...q,5,true);
+        stroke([x(point),12],[x(point),122],dim);
+        dot(x(point),y(sample(point)),3,false);
+        ctx.restore();
+        const unit=key==='progress'?'%':'';
+        read.textContent=(o.at+point*span).toFixed(2)+' s  ·  '+pretty(val(point))+unit+'  ·  '+pretty(velocity(point))+unit+'/s';
+        canvas.style.cursor=editable&&k?'grab':'crosshair';
+      }
+      if(editable){
+        const matrix=text(editor,'div','','ad-matrix');
+        fields=['X1','Y1','X2','Y2'].map((label,i)=>pair(matrix,'curve-'+i,label,h,i,i%2?-2:0,i%2?3:1,.01,paint));
+      }
+      field.onchange=paint;
+      // Existing inspector rows are built after this graph. Bind only to the
+      // current rows, never leave listeners on the persistent inspector pane.
+      queueMicrotask(()=>{
+        if(!canvas.isConnected)return;
+        for(const key of numeric){
+          const row=pane.querySelector('#ad-prop-'+key)?.parentElement;
+          row?.addEventListener('input',paint);
+        }
+      });
       paint();
       canvas.onpointerdown=e=>{
-        const [x0,y0]=cursor(e), [a,b]=points();
-        const dist=q=>Math.hypot(q[0]-x0,q[1]-y0);
-        const i=dist(a)<dist(b)?0:2;
-        canvas.setPointerCapture(e.pointerId);
-        canvas.onpointermove=event=>{
-          const [x,v]=cursor(event);
-          h[i]=+cap((x-12)/256,0,1).toFixed(2);
-          h[i+1]=+cap(.5+(67-v)*height/110,-2,3).toFixed(2);
-          fields.forEach((field,k)=>field.value=h[k]);
-          paint(); changed();
-        };
+        const [u,v]=cursor(e);
+        const dist=q=>Math.hypot(q[0]-u,q[1]-v);
+        const n=dist(knobs[0])<dist(knobs[1])?0:1;
+        if(editable&&dist(knobs[n])<=18&&(field.value==='progress'||next[field.value]!==o[field.value])){
+          drag=n;
+          canvas.setPointerCapture(e.pointerId);
+        }
       };
-      canvas.onlostpointercapture=()=>{canvas.onpointermove=null;};
+      canvas.onpointermove=e=>{
+        const [x,y]=cursor(e);
+        point=cap((x-12)/256,0,1);
+        if(drag>=0){
+          const [lo,hi]=bounds;
+          const v=hi-(y-12)/110*(hi-lo);
+          const a=field.value==='progress'?0:o[field.value];
+          const b=field.value==='progress'?100:next[field.value];
+          const i=drag*2;
+          h[i]=+point.toFixed(3);
+          const slope=v*span/(b-a);
+          const val=speedCurve?(drag?1-slope*(1-h[i]):slope*h[i]):(v-a)/(b-a);
+          h[i+1]=+cap(val,-2,3).toFixed(3);
+          fields.forEach((f,j)=>f.value=h[j]);
+          api.schedule();
+        }
+        paint();
+      };
+      canvas.onlostpointercapture=()=>{if(drag>=0){drag=-1;paint();changed();}};
     }
     function polygon() {
       const vertices = l.points;

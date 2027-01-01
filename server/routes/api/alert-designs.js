@@ -6,6 +6,7 @@ const requirePin = require('../../middleware/require-pin');
 const store = require('../../services/alert-designs');
 
 const errors = {
+  INVALID_RULE: [400, '通知觸發條件不正確'],
   INVALID_DESIGN: [400, '通知模板設定不正確'],
   BAD_ASSET: [400, '不支援的素材格式或尺寸'],
   BAD_PACKAGE: [400, '通知模板檔案無效或缺少素材'],
@@ -63,10 +64,11 @@ function receive(limit, badFile) {
 const router = express.Router();
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 router.get('/', requirePin, reserve, handle(() => ({
-  ...store.list(), pieceEditing: true, keyframes: true, composition: true, animationTools: true, studio: true,
+  rules: [], ...store.list(), pieceEditing: true, keyframes: true, composition: true, animationTools: true, studio: true,
 })));
 router.post('/', requirePin, handle(req => store.save(req.body)));
 router.post('/activate', requirePin, reserve, handle(req => store.activate(req.body)));
+router.post('/rules', requirePin, reserve, handle(req => store.updateRules(req.body)));
 router.delete('/:id', requirePin, reserve, handle(req => store.remove(req.params.id)));
 router.post('/asset', requirePin, reserve, receive(store.MAX_FILE, 'BAD_ASSET'), handle(req => store.upload(req.file.buffer)));
 router.delete('/asset/:asset', requirePin, reserve, handle(req => store.removeAsset(req.params.asset)));

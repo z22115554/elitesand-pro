@@ -258,9 +258,9 @@
     });
   }
   function restore(raw) {
-    if (raw === undefined) return { version: 1, items: [], active: {} };
+    if (raw === undefined) return { version: 1, items: [], active: {}, rules: [] };
     try {
-      const { version, items, active } = raw;
+      const { version, items, active, rules = [] } = raw;
       check(version === 1 && Array.isArray(items) && items.length <= MAX_ITEMS);
       check(active && typeof active === 'object' && !Array.isArray(active));
       const records = items.map(cleanItem);
@@ -271,7 +271,10 @@
       }
       for (const [event, id] of Object.entries(active)) check(ids.get(id) === event);
       const state = { version, items: records, active };
+      const restored = window.AlertRules.normalize(rules, records);
+      if (restored.length) state.rules = restored;
       json(state, MAX_LIBRARY);
+      state.rules = restored;
       return state;
     } catch (_) {
       // Never replace a damaged library with an empty one.
@@ -303,6 +306,7 @@
           capacity(files);
           value = action(state, files);
           if (!write) return;
+          if (!state.rules.length) delete state.rules;
           json(state, MAX_LIBRARY);
           capacity(files);
           const previous = new Set(rows.result.map(row => row.asset));
@@ -316,10 +320,10 @@
       };
     });
   }
-  function list({ items, active }, files) {
+  function list({ items, active, rules }, files) {
     const used = new Set(items.flatMap(item => refs(item.design)));
     const media = Array.from(files, ([asset, file]) => ({ ...describe(asset, file), used: used.has(asset) }));
-    return { items, active, media };
+    return { items, active, media, rules };
   }
   function save(state, files, body) {
     const { items, active } = state;
@@ -332,6 +336,7 @@
     const old = items[index]?.design.event;
     if (old && old !== item.design.event && active[old] === id) delete active[old];
     items[index < 0 ? items.length : index] = item;
+    state.rules = window.AlertRules.prune(state.rules, items);
     if (body.apply === true) active[item.design.event] = id;
     return { item, ...list(state, files) };
   }
@@ -346,6 +351,12 @@
       if (path === '/import') {
         for (const [asset, file] of body.files) if (!files.has(asset)) files.set(asset, file);
         return save(state, files, body.item);
+      }
+      if (path === '/rules') {
+        state.rules = window.AlertRules.replace(state.rules, body.event, body.rules, items);
+        const ids = new Set(state.rules.filter(r => r.enabled && r.event === body.event).flatMap(r => r.targets));
+        for (const item of items) if (ids.has(item.id)) requireFiles(item.design, files);
+        return list(state, files);
       }
       if (path === '/activate') {
         const { event, id } = body;
@@ -372,6 +383,7 @@
         const index = items.findIndex(entry => entry.id === id);
         check(index >= 0, 'NOT_FOUND');
         items.splice(index, 1);
+        state.rules = window.AlertRules.prune(state.rules, items);
         for (const event of Object.keys(active)) if (active[event] === id) delete active[event];
       }
       return list(state, files);

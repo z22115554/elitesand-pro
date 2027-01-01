@@ -402,7 +402,8 @@
     if (!message || typeof message !== 'object' || message.target !== 'alert-show-stage') return;
     if (message.type === 'play') { applyFace(message.face); play(message); }
     else if (message.type === 'layout' && designPlayer && current && message.id === current.id) {
-      designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
+      if(Array.isArray(message.items))designPlayer.repositionMany(message.items,message.frameAt);
+      else designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
     }
     else if (message.type === 'stop') stop('stopped');
     else if (message.type === 'face') applyFace(message.face);

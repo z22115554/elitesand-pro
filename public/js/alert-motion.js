@@ -14,7 +14,7 @@
   };
   const pct=[0,100], turn=[-1080,1080], rgb='rgb', xy=[-3840,3840], sec=[0,300];
   register('',{
-    x:xy,y:xy,angle:turn,opacity:pct,hue:[-360,360],brightness:[0,300],saturation:[0,300],
+    distance:[-100,100],x:xy,y:xy,angle:turn,opacity:pct,hue:[-360,360],brightness:[0,300],saturation:[0,300],
     anchorX:[-200,300],anchorY:[-200,300],groupScale:[1,400],shake:[0,180],
     size:[1,640],color:rgb,color2:rgb,stroke:rgb,edge:rgb,ink:rgb,accent:rgb,
     nameSize:[1,400],outline:[0,64],spacing:[-30,130],depth:[0,60],shadow:[0,80],
@@ -22,6 +22,7 @@
     slant:[-45,45],slantRight:[-45,45],fillOpacity:pct,border:[0,120],focusX:pct,focusY:pct,
     softness:pct,count:[0,240],period:[.1,60],speed:[.1,6],grow:sec,
   });
+  register('warp.',{strength:[0,100],speed:[-12,12],cycles:[.1,10],phase:[-360,360]});
   register('particles.',{originX:pct,originY:pct,spreadX:pct,spreadY:pct,direction:turn,cone:[0,360],
     velocity:[0,3600],gravity:[-4000,4000],wind:[-4000,4000],size:[1,480],sizeEnd:[0,480],spin:[-1440,1440],
     life:[.05,30],fade:pct,vary:pct});

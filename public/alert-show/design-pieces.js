@@ -16,6 +16,7 @@
       }
       if (!list.length) list.push('brightness(.76)', 'sepia(1)', 'saturate(7)', 'hue-rotate(' + (degrees - 42) + 'deg)');
     }
+    if (p.defocus) list.push('blur('+p.defocus+'px)');
     if (p.hue) list.push('hue-rotate(' + p.hue + 'deg)');
     if (l.brightness != null && l.brightness !== 100) list.push('brightness(' + l.brightness + '%)');
     if (l.saturation != null && l.saturation !== 100) list.push('saturate(' + l.saturation + '%)');

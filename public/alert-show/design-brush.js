@@ -169,7 +169,52 @@
     // Keep contiguous channels in source order on one canvas. Splitting or
     // reordering a run creates another compositing pass, never another scene.
     let motionSheet;
-    function paintList(c,list,time,box){
+    const maskAreas=new WeakMap();
+    // Anonymous drawing channels have no supplied bounds. Measure their
+    // combined ink in a small reusable buffer, before applying the mask.
+    let outline;
+    function inkArea(l){
+      if(!outline)outline=mk(320,180).getContext('2d',{willReadFrequently:true});
+      outline.clearRect(0,0,320,180);
+      outline.drawImage(motionSheet,0,0,320,180);
+      const data=outline.getImageData(0,0,320,180).data;
+      let left=320,right=-1,top=180,bottom=-1;
+      for(let i=3;i<data.length;i+=4){
+        if(data[i]<4)continue;
+        const n=i>>2,x=n%320,y=Math.floor(n/320);
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+      if(right<left)return {x:960,y:540,w:l.w,h:l.h,matrix:new DOMMatrix()};
+      return {x:(left+right+1)*3,y:(top+bottom+1)*3,
+        w:(right-left+1)*6,h:(bottom-top+1)*6,matrix:new DOMMatrix()};
+    }
+    function masked(c,l,time,box){
+      const pos=comp.sample(l,time);
+      if(!pos||pos.alpha<=0)return;
+      const surface=scratch[depth]||=document.createElement('canvas');
+      if(surface.width!==c.canvas.width||surface.height!==c.canvas.height){
+        surface.width=c.canvas.width;surface.height=c.canvas.height;
+      }
+      const local=surface.getContext('2d');
+      local.resetTransform();
+      local.clearRect(0,0,surface.width,surface.height);
+      local.setTransform(c.getTransform());
+      maskAreas.delete(l);
+      depth++;
+      try { paintList(local,[l],time,box,true); }
+      finally { depth--; }
+      const area=maskAreas.get(l);
+      if(!area)return;
+      window.AlertMask.paint(local,l.mask,comp.time(l,time),area);
+      c.save();
+      try{
+        c.resetTransform();
+        if(l.blend&&l.blend!=='normal')c.globalCompositeOperation=l.blend==='plus-lighter'?'lighter':l.blend;
+        c.drawImage(surface,0,0);
+      }finally{c.restore();}
+    }
+    function paintList(c,list,time,box,single=false){
       let batch;
       function flush(){
         if(!batch)return;
@@ -189,6 +234,16 @@
             c.scale(pos.scale*(l.flipX?-1:1),pos.scale*(l.flipY?-1:1));
             if(pos.skew)c.transform(1,0,Math.tan(pos.skew*Math.PI/180),1,0,0);
             c.translate(-960,-540);
+            if(l.mask){
+              const a=maskAreas.get(l)||inkArea(l);
+              a.matrix=c.getTransform().multiply(a.matrix);
+              maskAreas.set(l,a);
+              if(still&&indices.has(l)){
+                const m=a.matrix,r=Math.hypot(m.a,m.b);
+                boxes[indices.get(l)]={x:m.a*a.x+m.c*a.y+m.e,y:m.b*a.x+m.d*a.y+m.f,
+                  w:r*a.w,h:r*a.h,angle:Math.atan2(m.b,m.a)*180/Math.PI,inverse:[1,0,0,1]};
+              }
+            }
           }
           c.drawImage(motionSheet,0,0);
           c.restore();
@@ -196,6 +251,7 @@
         batch=null;
       }
       for(const l of list){
+        if(l.mask&&!single){flush();masked(c,l,time,box);continue;}
         if(l.brush.kind!=='motif'){flush();paint(c,l,time,box);continue;}
         const pos=comp.sample(l,time);
         if(!pos||pos.alpha<=0)continue;
@@ -205,15 +261,17 @@
         const kit=window.AlertMotifs.patterns.get(p.pattern);
         if(!kit||at<0||at>=kit.duration)continue;
         const rank=kit.slots.indexOf(p.slot);
-        const move=pos.x!==960||pos.y!==540||pos.angle||pos.skew||pos.scale!==1||l.flipX||l.flipY;
+        const move=!!l.mask||pos.x!==960||pos.y!==540||pos.angle||pos.skew||pos.scale!==1||l.flipX||l.flipY;
         if(batch&&(kit!==batch.kit||at!==batch.at||rank<=batch.rank||move))flush();
         if(!batch)batch={kit,at,items:new Map(),transform:move?{pos,l}:null};
         batch.rank=rank;
         const text=expand(pos.caption||b.translations?.[lang]?.text||p.text);
         const item={params:p,index:0,text,font:text?window.AlertFonts.family(l):'',
           image:images.get(l),alpha:Math.min(pos.alpha,1),filter:window.AlertPieces.filters(active,pos),
-          blend:l.blend==='normal'?'':l.blend==='plus-lighter'?'lighter':l.blend};
-        if(still&&indices.has(l)){
+          blend:l.mask||l.blend==='normal'?'':l.blend==='plus-lighter'?'lighter':l.blend};
+        if(l.mask){
+          item.bounds=(ctx,x,y,w,h)=>maskAreas.set(l,{x,y,w,h,matrix:ctx.getTransform()});
+        }else if(still&&indices.has(l)){
           const i=indices.get(l);
           item.bounds=(ctx,x,y,w,h)=>{
             const m=ctx.getTransform(),s=Math.hypot(m.a,m.b)*pos.scale;
@@ -239,7 +297,7 @@
         family:l.fontAsset || params.family && (l.systemFont || l.font===params.family)?window.AlertFonts.family(l):'',
         image:images.get(l),values,expand,signal,pos,...signal(beat)};
       const x=pos.x,y=pos.y;
-      const parent=still&&indices.has(l)?c.getTransform():null;
+      const parent=l.mask||still&&indices.has(l)?c.getTransform():null;
       c.save();
       try{
         if(pos.angle || pos.skew || pos.scale!==1 || l.flipX || l.flipY){
@@ -249,7 +307,7 @@
           if(pos.skew)c.transform(1,0,Math.tan(pos.skew*Math.PI/180),1,0,0);
           c.translate(-x,-y);
         }
-        if(!isolated && l.blend && l.blend!=='normal')c.globalCompositeOperation=l.blend==='plus-lighter'?'lighter':l.blend;
+        if(!isolated && !l.mask && l.blend && l.blend!=='normal')c.globalCompositeOperation=l.blend==='plus-lighter'?'lighter':l.blend;
         c.globalAlpha*=Math.min(1,pos.alpha);
         const filter=window.AlertPieces.filters(active,pos);
         if(filter)c.filter=filter;
@@ -278,10 +336,13 @@
               }
             }
           }
-          const inv=parent.inverse();
-          const h=Math.hypot(matrix.a,matrix.b);
-          boxes[indices.get(l)]={x:matrix.a*px+matrix.c*py+matrix.e,y:matrix.b*px+matrix.d*py+matrix.f,
-            w:bw*h,h:bh*h,angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI,inverse:[inv.a,inv.b,inv.c,inv.d]};
+          if(l.mask)maskAreas.set(l,{x:px,y:py,w:bw,h:bh,matrix});
+          if(still&&indices.has(l)){
+            const inv=parent.inverse();
+            const h=Math.hypot(matrix.a,matrix.b);
+            boxes[indices.get(l)]={x:matrix.a*px+matrix.c*py+matrix.e,y:matrix.b*px+matrix.d*py+matrix.f,
+              w:bw*h,h:bh*h,angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI,inverse:[inv.a,inv.b,inv.c,inv.d]};
+          }
         }
         const children=next=>paintList(c,members.get(l.group)||[],time,next);
         let p=pos.style?B.fields(schema.params,params):params;

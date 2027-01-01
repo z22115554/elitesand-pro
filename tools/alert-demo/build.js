@@ -33,6 +33,7 @@ function editor(source) {
     [/    SocketClient\.sendWithCallback\('overlay-show:settings:get'[\s\S]*?\n    \}\);/,
       '    settings = { alerts: { volume: 70, character: {} } };'],
     ["'/alert-show/media/' + file.asset", 'window.AlertDemoMedia(file.asset)'],
+    ["'/alert-show/media/' + s.asset", 'window.AlertDemoMedia(s.asset)'],
     [/'\/alert-show\//g, "'alert-show/"],
     ["      loadActive('sub');",
       "      const initial = window.AlertDemo.initial(official);\n      if (initial) load(initial); else loadActive(window.AlertDemo.event());"],

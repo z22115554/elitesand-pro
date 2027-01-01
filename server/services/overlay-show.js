@@ -28,6 +28,7 @@ const KIND_ALERT = 'alert';
 const OUTPUTS = Object.freeze(['lyrics', 'standalone']);
 const KIND_DONATION = 'donation';
 const donationTiers = require('./donation-tiers');
+const rules = require('../../public/js/alert-rules');
 const { catalogs, DEFAULT_LOCALE } = require('../../public/js/i18n');
 
 const CATALOG = require('../../public/alert-show/catalog.json');
@@ -317,6 +318,8 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   let seq = 0;
   let active = null;
   let activeTimer = null;
+  let mergeTimer = null;
+  const ruleState = new WeakMap(), simulationState = new WeakMap();
   const queue = [];
   const armed = new Map();       // entryId -> postcard（尚未演出）
   const shownEntries = new Set(); // 已演過的 entryId，避免暫停再播又演一次
@@ -370,6 +373,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         }
       }
       if (!waiting.length) clearReleaseTimer();
+      playNext();
       emitStatus();
     }
     if (settings.alerts.timing.singing === 'now' && waiting.length) releaseWaiting(); // 改成「馬上演」：等待中的也不用再等
@@ -410,6 +414,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   /** 還沒開演的退回等待（明信片跟著歌走，不退）。 */
   function holdQueued() {
+    cancelMergeTimer();
     const held = [];
     for (let i = queue.length - 1; i >= 0; i -= 1) {
       if (holdsForSong(queue[i])) held.unshift(queue.splice(i, 1)[0]);
@@ -474,8 +479,28 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     playNext();
   }
 
+  function cancelMergeTimer() {
+    if (mergeTimer !== null) timers.clearTimeout(mergeTimer);
+    mergeTimer = null;
+  }
+
   function playNext() {
+    cancelMergeTimer();
     if (hidden || active || !queue.length) return;
+    // A bounded window starts at the first accepted event. Keep its place
+    // in the existing FIFO so hiding, singing, clearing and limits still work.
+    const first = queue[0];
+    const delay = first.merge && first.merge.until - now();
+    if (delay > 0) {
+      mergeTimer = timers.setTimeout(() => {
+        mergeTimer = null;
+        delete first.merge;
+        playNext();
+      }, delay);
+      mergeTimer?.unref?.();
+      return;
+    }
+    delete first.merge;
     // 已開演的項目留在原來源；切換設定從下一場開始，clear 仍送回原來源。
     active = { ...queue.shift(), output: settings.output };
     if (active.kind === KIND_DONATION) {
@@ -515,11 +540,60 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     }
   }
 
-  function enqueue(show) {
+  // Only the display copy is accumulated. The input event, ID deduplication,
+  // payment amount, receipt and source accounting are never written here.
+  function combine(target, incoming) {
+    const p = target.payload;
+    if (p.eventType === 'donation') {
+      p.amount = Math.round((p.amount + incoming.amount) * 1e6) / 1e6;
+      p.amountText = donationTiers.formatAmount(p.amount, p.currency);
+    } else if (p.eventType === 'raid' || p.eventType === 'gift') {
+      p.n = Math.min(LIMITS.alertCountMax, p.n + (incoming.viewers ?? incoming.n));
+      if (p.viewers != null) p.viewers = p.n;
+    } else {
+      p.n = (p.n || 1) + 1;
+      if (p.eventType === 'resub') p.months = Math.max(p.months, incoming.months);
+    }
+    if (incoming.message && p.message !== incoming.message) {
+      p.message = cleanText([p.message, incoming.message].filter(Boolean).join(' / '), TEXT_LIMITS.message);
+    }
+    return target.id;
+  }
+
+  function enqueue(show, meta = {}) {
+    let remember;
     if (designs && !show.bypassWait && show.kind !== KIND_POSTCARD) {
       const p = show.payload;
       const type = show.kind === KIND_RAID ? 'raid' : p.eventType;
-      applyDesign(show, designs.playbackDesign({ event: type }));
+      let design;
+      const list = designs.rulesFor?.(type);
+      if (list?.length) {
+        const at = now();
+        const history = simulated(meta) ? simulationState : ruleState;
+        const anonymous = !!p.anonymous || !p.name;
+        const sample = { event: type, name: p.name, anonymous, count: p.n, viewers: p.viewers ?? p.n,
+          amountTwd: donationTiers.toTwd(p.amount, p.currency), months: p.months };
+        // Never expose a viewer ID or a rule condition on the public socket.
+        const key = JSON.stringify([anonymous, anonymous ? '' : String(meta.userId || '').slice(0, 128), anonymous ? '' : p.name.toLowerCase(),
+          p.source, p.currency, simulated(meta)]);
+        const selected = rules.select(list, sample, {
+          at, random, previous: rule => history.get(rule),
+          pending: rule => {
+            const eligible = s => s.merge?.rule === rule && s.merge.until > at && s.merge.key === key;
+            return queue.find(eligible) || waiting.find(eligible);
+          },
+        });
+        if (selected?.open) return combine(selected.open, p);
+        if (selected) {
+          const { id, rule } = selected;
+          design = designs.playbackDesign({ id });
+          if (design?.event === type) {
+            if (rule.mergeSec) show.merge = { rule, key, until: at + rule.mergeSec * 1000 };
+            remember = () => history.set(rule, { id, at });
+          } else design = null;
+        }
+      }
+      applyDesign(show, design || designs.playbackDesign({ event: type }));
     }
     // Keep newly arriving shows in the same FIFO while held shows count down.
     // A preview or a request postcard still bypasses this wait.
@@ -527,12 +601,14 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       if (waiting.length >= MAX_WAITING) return null;
       const held = { id: nextId(), ...show };
       waiting.push(held);
+      remember?.();
       emitStatus();
       return held.id;
     }
     if (queue.length >= MAX_QUEUE) return null;
     const full = { id: nextId(), ...show };
     queue.push(full);
+    remember?.();
     playNext();
     return full.id;
   }
@@ -563,7 +639,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return pick;
   }
 
-  function enqueueAlert(tierId, { variant = null, count = 0, name = '', bypassWait = false, eventType, months, message } = {}) {
+  function enqueueAlert(tierId, { variant = null, count = 0, name = '', bypassWait = false, eventType, months, message, eventId, userId } = {}) {
     const tier = TIER_BY_ID.get(tierId);
     if (!tier) return null;
     const type = tier.id === 'sub' && ['follow', 'resub'].includes(eventType) ? eventType : tier.group;
@@ -586,7 +662,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         volume: settings.alerts.volume,
         ...(titleOverride ? { titleOverride } : {}),
       },
-    });
+    }, { eventId, userId });
   }
 
   /** 主題的自訂標題（只有 donation-tiers 的 TITLE_THEMES 有）；沒填或不是可自訂的主題就是空字串。 */
@@ -624,25 +700,26 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       const pending = [...waiting, ...queue].filter(item => item.payload.eventType === 'follow').length;
       if (burst >= MAX_FOLLOWS || pending >= MAX_FOLLOWS) return { ok: false, reason: 'rate-limit' };
     }
-    const id = enqueueAlert('sub', { eventType: 'follow', name: viewer });
+    const id = enqueueAlert('sub', { eventType: 'follow', name: viewer, eventId, userId });
     if (id && real) recentFollowers.set(key, at);
     return id ? { ok: true, id, tier: 'sub', eventType: 'follow', waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
-  function queueSupport({ eventId = '', type = '', name = '', count = 1, userId, months, message } = {}) {
+  function queueSupport({ eventId = '', type = '', name = '', count = 1, userId, months, message, anonymous } = {}) {
     if (!['sub', 'resub', 'gift', 'follow'].includes(type)) return { ok: false, reason: 'unknown-type' };
     if (rememberEvent(String(eventId || ''))) return { ok: false, reason: 'duplicate' };
+    if (anonymous) { name = ''; message = ''; }
     if (type === 'follow') return queueFollow({ name, userId, eventId });
     if (type === 'gift') {
       if (!settings.alerts.giftEnabled) return { ok: false, reason: 'disabled' };
       const total = Math.max(1, Math.floor(Number(count) || 1));
       const tierId = enabledTier(tierForCount(total, 'g1', GIFT_STEPS, settings.alerts.giftMin), 'g1', GIFT_STEPS, settings.alerts.tierOff);
       if (!tierId) return { ok: false, reason: 'tier-off' };
-      const id = enqueueAlert(tierId, { count: total, name });
+      const id = enqueueAlert(tierId, { count: total, name, eventId, userId });
       return id ? { ok: true, id, tier: tierId, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
     }
     if (!settings.alerts.subEnabled) return { ok: false, reason: 'disabled' };
-    const id = enqueueAlert('sub', { name, eventType: type, months, message });
+    const id = enqueueAlert('sub', { name, eventType: type, months, message, eventId, userId });
     return id ? { ok: true, id, tier: 'sub', waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
@@ -728,7 +805,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         volume: settings.alerts.volume,
         ...(titleOverride ? { titleOverride } : {}),
       },
-    });
+    }, event);
     return id ? { ok: true, id, tier: tierId, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
@@ -762,14 +839,14 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     if (settings.raid.mode === 'show') {
       const tierId = enabledTier(tierForCount(count, 'r1', RAID_STEPS, settings.alerts.raidMin), 'r1', RAID_STEPS, settings.alerts.tierOff);
       if (!tierId) return { ok: false, reason: 'tier-off' };
-      const showId = enqueueAlert(tierId, { count: Math.max(1, count), name });
+      const showId = enqueueAlert(tierId, { count: Math.max(1, count), name, eventId });
       return showId ? { ok: true, id: showId, tier: tierId, waiting: isWaiting(showId) } : { ok: false, reason: 'queue-full' };
     }
     const id = enqueue({
       kind: KIND_RAID,
       durationMs: settings.raid.durationSec * 1000,
       payload: { name, viewers: count, style: settings.raid.style, eventType: 'raid' },
-    });
+    }, { eventId });
     return id ? { ok: true, id, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
@@ -833,9 +910,14 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   // ─── 主播操作 ───
 
-  function skip() { finishActive(); return true; }
+  function skip() {
+    if (!active && mergeTimer !== null) { queue.shift(); playNext(); }
+    else finishActive();
+    return true;
+  }
 
   function clearAll() {
+    cancelMergeTimer();
     queue.length = 0;
     waiting.length = 0;
     clearReleaseTimer();
