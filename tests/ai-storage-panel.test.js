@@ -26,7 +26,7 @@ test('every aiStorage string exists in all six languages, plain words, no emoji 
       const text = I18n.t(key);
       assert.ok(text && text !== key, `${key} ${locale}`);
       assert.ok(!/\p{Extended_Pictographic}/u.test(text), `${key} ${locale}: emoji`);
-      assert.ok(!/OBS|Streamlabs|XSplit/.test(text), `${key} ${locale}: product name`);
+      assert.ok(!/OBS|Stream[A-Za-z]+|X[A-Z][a-z]+/.test(text), `${key} ${locale}: product name`);
       // Technical words only in the secondary "technical detail" lines.
       if (!key.startsWith('aiStorage.reason.')) assert.ok(!/ACL|NTFS|junction|SHA-256|AppData/i.test(text), `${key} ${locale}: ${text}`);
     }
@@ -131,7 +131,7 @@ test('whats-new and NEW badge entries exist for the card', () => {
   const data = require('../public/js/whats-new-data.js');
   const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((r) => r.items)].find((entry) => entry.feature === 'ai-storage');
   assert.ok(item && item.title.length === LOCALES.length && item.desc.length === LOCALES.length);
-  assert.ok(item.desc.every((text) => !/OBS|Streamlabs|\p{Extended_Pictographic}/u.test(text)));
+  assert.ok(item.desc.every((text) => !/OBS|Stream[A-Za-z]+|\p{Extended_Pictographic}/u.test(text)));
   assert.ok(/'ai-storage': '\d{4}-\d{2}-\d{2}', \/\/ /.test(read('public/js/new-badges.js')));
   assert.ok(read('public/index.html').includes('data-new-feature="ai-storage"'));
 });

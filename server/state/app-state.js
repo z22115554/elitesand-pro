@@ -162,12 +162,11 @@ function createAppState(io, { onChristmasSong, onRestoreLiveSession = () => {}, 
     twitchReplySettings: twitchReplySettings.getDefaults(),
     twitchRequestSettings: twitchRequestSettings.getDefaults(),
     twitchRewardSettings: twitchRewardSettings.getDefaults(),
-    // BGM 待機音樂自動暫停/恢復（仿歌回救星雙軌切換）。enabled/volume/兩個延遲是使用者
+    // BGM 待機音樂自動暫停與恢復。enabled/volume/兩個延遲是使用者
     // 設定、可持久化；playing 是面板實際播放狀態的唯讀回報，只給其他端顯示用，不持久化
     // （重開程式時「上次是否在播」沒有意義，一律回到 false，見下方 restore／persist 兩處）。
     // 兩個延遲：使用者實測「唱歌暫停/播完後 BGM 立刻接回來」太突兀，可能還在調整麥克風、
-    // 準備下一首；不知道競品（歌回救星）確切怎麼算這段空白，所以直接做成可調參數，
-    // 不是硬編碼一個猜測值。
+    // 準備下一首，因此兩個等待時間都能調整。
     bgmSettings: { enabled: false, playing: false, ...bgmSettingsSchema.DEFAULTS },
   };
 

@@ -400,7 +400,7 @@ test('The settings offer other angles for 3D apps only, without touching the per
     assert.deepEqual(await page.evaluate(()=>window.back),[['back',rear,'premultiplied']]);
     assert.deepEqual(await page.locator('#spoutViews select').evaluateAll(l=>l.map(e=>e.getAttribute('aria-invalid'))),['false','false','true'],'marks the one it waits for');
     const seen=new Set();
-    for(const language of ['en','ja','ko','zh-CN','zh-TW']){
+    for(const language of ['en','ja','ko','zh-CN','es','zh-TW']){
       await page.evaluate(lang=>window.StageLocale.set(lang),language);
       const row=await page.locator('#spoutViews label,#spoutBack option:first-child,#spoutViewsHint').allTextContents();
       seen.add(row.join('/'));
@@ -409,7 +409,7 @@ test('The settings offer other angles for 3D apps only, without touching the per
       assert.equal(await at('spoutViews').getAttribute('aria-label'),await page.evaluate(()=>window.StageLocale.t?.('其他角度')??document.getElementById('spoutViews').getAttribute('aria-label')));
       if(process.env.ELITESAND_STAGE_SPOUT_SHOTS)await page.screenshot({path:path.join(process.env.ELITESAND_STAGE_SPOUT_SHOTS,'angles-'+language+'.png')});
     }
-    assert.equal(seen.size,5);
+    assert.equal(seen.size,6);
     const connected=await page.evaluate(()=>window.front.length);
     await at('spoutBack').selectOption('');
     assert.deepEqual((await page.evaluate(()=>window.back)).at(-1),['back']);

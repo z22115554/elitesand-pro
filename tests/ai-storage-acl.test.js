@@ -92,7 +92,7 @@ test('no streaming-software process check remains', () => {
   const path = require('node:path');
   for (const file of ['electron/ai-storage-acl.js', 'electron/ai-storage-startup.js', 'electron/shell.js', 'electron/ai-storage-i18n.js']) {
     const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-    assert.ok(!/Get-Process|streamlabs|obs\(32/i.test(text), file);
+    assert.ok(!/Get-Process|stream[a-z]*labs?\b|obs\(32/i.test(text), file);
   }
 });
 

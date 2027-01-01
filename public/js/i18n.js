@@ -5894,7 +5894,7 @@
     'playerMode.requests.notice.blockedNoTitle': ['{name} 點的歌在黑名單裡，已自動拒絕', 'The song {name} requested is on the blacklist and was turned down automatically', '{name} さんのリクエスト曲はブラックリストにあるため、自動で見送りました', '{name} 님이 신청한 곡은 차단 목록에 있어 자동으로 거절했습니다', '{name} 点的歌在黑名单里，已自动拒绝', 'Se rechazó automáticamente la petición de {name} porque la canción está en la lista negra'],
     'playerMode.requests.notice.blocked': ['「{title}」在黑名單裡，已自動拒絕 {name} 的點歌', '"{title}" is on the blacklist; {name}\'s request was turned down automatically', '「{title}」はブラックリストにあるため、{name} さんのリクエストを自動で見送りました', '"{title}"은(는) 차단 목록에 있어 {name} 님의 신청을 자동으로 거절했습니다', '“{title}”在黑名单里，已自动拒绝 {name} 的点歌', 'Se rechazó automáticamente la petición de {name} porque «{title}» está en la lista negra'],
 
-    // ─── BGM 待機音樂（2026-09-16 新增，仿歌回救星雙軌切換）───
+    // ─── BGM 待機音樂與歌曲切換───
     'nav.bgm': ['BGM', 'BGM', 'BGM', 'BGM', 'BGM', 'Música'],
     'bgm.title': ['BGM 待機音樂', 'BGM', 'BGM', 'BGM', 'BGM 待机音乐', 'Música de fondo'],
     'bgm.hint': [

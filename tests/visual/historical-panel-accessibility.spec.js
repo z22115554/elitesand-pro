@@ -2,7 +2,7 @@
 
 const { test, expect } = require('@playwright/test');
 
-const locales = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+const locales = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
 
 async function openPanel(page) {
   await page.addInitScript(() => {
@@ -148,14 +148,15 @@ test('the unsung menu follows only a played occurrence and closes on stale rows'
 test('tour copy and emergency shortcut guidance stay present across locales', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openPanel(page);
-  const navigation = /七個分頁|Seven tabs|7 つのタブ|7개 탭|七个分页/;
-  const disconnected = /灰[色的]|grey|회색/;
-  const three = /三件事|three things|3 つ|세 가지/;
+  const navigation = /分頁|top tabs|タブ|탭|选项卡|pestañas/;
+  const disconnected = /灰[色的]|gr[ea]y|회색|gris/;
   for (const value of locales) {
     await locale(page, value);
     await page.evaluate(() => OnboardingTour.debugStart(0));
     const body = page.locator('#tour-body');
     await expect(body).toBeVisible();
+    await expect(body).toHaveText(await translation(page, 'tour.step.navigation.body'));
+    await expect(body).toContainText('Live Stage');
     await expect(body).toHaveText(navigation);
     await expect(body).toHaveText(disconnected);
     await page.evaluate(() => OnboardingTour.debugGoTo(6));
@@ -163,7 +164,8 @@ test('tour copy and emergency shortcut guidance stay present across locales', as
     await page.locator('#tour-next').click();
     const completion = page.locator('#tour-complete-body');
     await expect(completion).toBeVisible();
-    await expect(completion).toHaveText(three);
+    await expect(completion).toHaveText(await translation(page, 'tour.complete.body'));
+    await expect(completion).toContainText('OBS');
     await page.locator('#tour-complete-use').click();
     await expect(completion).toBeHidden();
     await page.locator('[data-nav="general"]').evaluate(button => button.click());

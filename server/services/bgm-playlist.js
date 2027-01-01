@@ -1,7 +1,7 @@
 /**
  * BGM 待機清單：data/bgm-playlist.json
  *
- * 仿「歌回救星」的雙軌切換——唱歌時自動暫停 BGM，暫停/唱完自動恢復。BGM 只有一份清單
+ * 唱歌時自動暫停 BGM，暫停或唱完後自動恢復。BGM 只有一份清單
  * （不像收藏歌單可以建很多份），一樣只存媒體庫 id、不複製 track，音檔還在就零下載：
  * - 跟 library.json 分開存；媒體庫刪歌／清空時由 handler 呼叫 pruneTrackIds() 同步移除
  * - 純檔案、debounce 寫入，錯誤靜默降級（跟 saved-playlists.js 同一套慣例）

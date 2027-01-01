@@ -172,7 +172,7 @@ test('startup texts: six languages, the approved zh-TW wording, no product names
   for (const [key, values] of [...Object.entries(TEXT), ...Object.entries(ERRORS)]) {
     assert.equal(values.length, LOCALES.length, key);
     for (const value of values) {
-      assert.ok(value && !/OBS|Streamlabs|XSplit|Twitch Studio|\p{Extended_Pictographic}/u.test(value), `${key}: ${value}`);
+      assert.ok(value && !/OBS|Stream[A-Za-z]+|X[A-Z][a-z]+|Twitch [A-Z][a-z]+|\p{Extended_Pictographic}/u.test(value), `${key}: ${value}`);
       assert.ok(!/ACL|NTFS|junction|SHA-256|AppData/i.test(value), `${key}: ${value}`);
     }
   }
