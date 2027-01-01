@@ -301,6 +301,7 @@
     }
     // A swinging accessory or a lifted shoe can extend the bottom band
     // for one scan. A whole-body translation must still land immediately.
+    if (fixedStageCamera()) return;
     const dy = b.footV - stance.v;
     // Horizontal motion can make a shoe fall between two grid columns.
     // Keep the same floor through a one-row change on external auto input.
@@ -438,6 +439,7 @@
     }
     return true;
   }
+  let stanceWidth=0;
   function measureSpout(data, width, height) {
     const key = width + 'x' + height;
     if (dimensions !== key) {
@@ -457,6 +459,7 @@
         state.smooth.valid = false;
       }
       const measured = trackLowerOverlap(measure(data, result.cells), result);
+      stanceWidth=result.kept/measured.heightFrac;
       if (!baseline || baseline === placeholderBounds) baseline = copyBounds({}, measured);
       else copyBounds(baseline, measured);
       // Avoid switching reference back and forth when face tracking makes
@@ -468,7 +471,13 @@
     baseline ||= placeholderBounds;
     return alignedBounds(baseline);
   }
+  // A 3D camera is registered to the stage. Jumps, bows and a move
+  // towards the lens must not trigger a new ground line or size.
+  function fixedStageCamera() {
+    return external && anchor === 'auto' && !override && window.ViewCameras?.isFixed?.();
+  }
   function calibrate(b, now) {
+    if (fixedStageCamera() && lockedHeight && !wasClipped) return;
     if (plant?.height && !override) return;
     // A long-lived zoom or transition out of a cropped VTS view deserves a new baseline.
     const clipped = b.footV >= 0.999;
@@ -1422,7 +1431,7 @@
             const raw=baseline||b;
             window.StageSafety.frame({at:now,found:raw.found,opaque:alphaStatus==='opaque',
               uncertain,placeholder:raw.placeholder,h:raw.heightFrac,top:raw.topV,
-              foot:raw.footV,x:raw.footU,face:raw.faceU,size:dimensions});
+              foot:raw.footV,x:raw.footU,face:raw.faceU,size:dimensions,stanceWidth:fixedStageCamera()?stanceWidth:0});
             publishTexture();
           }
           const clipped = b.footV >= 0.999;

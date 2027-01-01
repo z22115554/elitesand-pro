@@ -500,7 +500,7 @@ LiveStages.add('noel',function* (kit){
    vec3 metal=vec3(.92,.64,.30)*(surroundings(rr)*1.5+warm*.6+.18*house());
    c=mix(c,metal*ao,brass*.92);
    c+=vec3(1.,.62,.26)*glow*hearth*.75;
-   c*=1.-singer*(.66*exp(-dot(p.xz*vec2(7.,24.),p.xz))+.15*exp(-dot(p.xz*vec2(2.4,2.8),p.xz)));
+   c*=singerContact(p.xz,vec2(7.,24.),vec2(2.4,2.8),vec2(.66,.15));
    gl_FragColor=vec4(airy(c,p),1.);
  }`,{frost});
  behind(new T.PlaneGeometry(64,58).rotateX(-PI/2),deck,V(0,0,-4));

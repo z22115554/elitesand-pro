@@ -16,6 +16,12 @@ function releaseDepth(renderer){
 }
 const common=`
 uniform float sec, level, singer, sheen, showLight, scenicLight;
+uniform vec3 singerFoot;
+float singerContact(vec2 p,vec2 core,vec2 halo,vec2 amount){
+ vec2 delta=p-singerFoot.xy;
+ vec2 q=delta*delta;
+ return 1.-singer*singerFoot.z*dot(amount,exp(-vec2(dot(q,core),dot(q,halo))));
+}
 uniform vec3 direct, skylight, keylight, atmospheric;
 uniform mat4 lightMatrix;
 uniform sampler2D shadowMapStage;
@@ -259,7 +265,7 @@ void main(){
     c*=.33+.67*hall.x;
     c+=stencilLight(p)*smoothstep(.8,.99,n.y);
    #endif
-   c*=1.-singer*(.84*exp(-dot(p.xz*vec2(10.,38.),p.xz))+.19*exp(-dot(p.xz*vec2(2.8,3.),p.xz)));
+   c*=singerContact(p.xz,vec2(10.,38.),vec2(2.8,3.),vec2(.84,.19));
  }
  // A 4 mm edge roll on cabinet panels. Fade with the pixel footprint
  // instead of adding polygons to every stair and speaker enclosure.
@@ -291,7 +297,7 @@ function* buildSteps(name,root,renderer,primeSurfaces,deferMap){
  const rt=new T.WebGLRenderTarget(shadowSize,shadowSize,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
  rt.depthTexture=new T.DepthTexture(shadowSize,shadowSize,T.UnsignedIntType);
  const rows=()=>Array.from({length:6},()=>new T.Vector4(0,8,0,0));
- const U={...surfaces.uniforms,sec:{value:0},level:{value:0},showLight:{value:1},singer:{value:0},sheen:{value:1},lightMatrix:{value:new T.Matrix4()},
+ const U={...surfaces.uniforms,sec:{value:0},level:{value:0},showLight:{value:1},singer:{value:0},singerFoot:{value:V(0,0,1)},sheen:{value:1},lightMatrix:{value:new T.Matrix4()},
  shadowMapStage:{value:rt.depthTexture},src:{value:rows()},dest:{value:rows().map(v=>v.set(0,0,0,1))},
  lightCol:{value:rows().map(()=>V())},direct:{value:V()},skylight:{value:V()},keylight:{value:V()},atmospheric:{value:V()}};
  if(name==='aurora'){

@@ -87,7 +87,11 @@
      if(b.h<.30||b.h>1)return 'size';
      if(b.face<.06||b.face>.94||b.x<.025||b.x>.975)return 'position';
      if(baseline){
-       if(b.h<baseline.h*.70||b.h>baseline.h*1.34)return 'size';
+       // A fixed 3D performer can crouch on the same floor. A zoom-out
+       // shrinks both dimensions. Keep the original limits for VTS.
+       const crouch=external&&baseline.stanceWidth>0&&b.stanceWidth>=baseline.stanceWidth*.82&&
+         Math.abs(b.foot-baseline.foot)<=.05&&b.size===baseline.size;
+       if(b.h<baseline.h*(crouch?.50:.70)||b.h>baseline.h*1.34)return 'size';
        if(!external&&Math.abs(b.x-baseline.x)>.34&&Math.abs(b.face-baseline.face)>.30)return 'position'
      }
      return ''

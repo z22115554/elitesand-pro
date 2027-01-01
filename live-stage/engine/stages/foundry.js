@@ -205,7 +205,7 @@ LiveStages.add('foundry',k=>{
    if(edge<.14)c=mix(c,vec3(.818,.498,.144),.826*step(.524,fract((p.x-p.y)*1.799))*smoothstep(.29,.82,grain));
    c*=.54+.46*pcf(worldP,vec3(0.,1.,0.));
    c=esDeck(c,worldP,.48,.63)*(.23+.77*hall.x)*sqrt(scenicLight)+stencilLight(worldP);
-   c*=1.-singer*(.81*exp(-dot(p*vec2(11.,36.),p))+.18*exp(-dot(p*vec2(2.8,3.),p)));
+   c*=singerContact(p,vec2(11.,36.),vec2(2.8,3.),vec2(.81,.18));
    gl_FragColor=vec4(c,1.);
  }`);
  box(0,-.498,-1.692,13.61,.986,8.58,ironwork,rust);

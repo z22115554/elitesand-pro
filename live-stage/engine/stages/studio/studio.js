@@ -59,7 +59,7 @@ LiveStages.add('studio', k => {
       vec3 l, lux=source(i,n,l);
       vec2 ray=-1.58*l.xz/max(.28,l.y);
       float arm=shade(stool,ray*.924,.094);
-      float shadow=shade(p,ray,.168);
+      float shadow=shade(p-singerFoot.xy,ray,.168)*singerFoot.z;
       illumination+=lux*(1.-floorMask*(.285*arm+.42*shadow*singer));
     }
     // Light wrap from the curved walls. The soft shoulder preserves detail
@@ -68,8 +68,7 @@ LiveStages.add('studio', k => {
     vec3 radiance=1.-exp(-.97*illumination);
     vec3 reflectance=bounce+(.495*radiance);
     float contact=1.-.36*exp(-max(0.,length(stool)-.192)*53.)-.17*exp(-dot(stool,stool)*5.);
-    vec2 footprint=p*vec2(3.55,11.7);
-    contact*=1.-singer*(.315*exp(-dot(footprint,footprint))+.165*exp(-dot(p,p)*3.));
+    contact*=singerContact(p,vec2(12.6025,136.89),vec2(3.),vec2(.315,.165));
     reflectance=mix(reflectance,esDeck(reflectance,worldP,.72,.19)*contact,floorMask);
     float grain=(hash(gl_FragCoord.xy)-.5)/275.;
     vec3 paper=reflectance*vec3(1.,.998,.992)*pow(max(.0,showLight),.58);

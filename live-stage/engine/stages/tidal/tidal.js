@@ -493,7 +493,7 @@ LiveStages.add('tidal',k=>{
      float delta=p.z-mix(2.35,-3.26,goldWalk);
      c+=dye(vec3(1.))*(.16+.63*upward)*exp(-delta*delta*3.1)*zones[7];
    }
-   c*=1.-singer*(.77*exp(-dot(p.xz*vec2(9.,38.),p.xz))+.18*exp(-centre*centre*4.));
+   c*=singerContact(p.xz,vec2(9.,38.),vec2(4.),vec2(.77,.18));
    gl_FragColor=vec4(gel(c)*master(),1.);
  }`,{targets,tones,rays,...floorFX});
  const eclipse=finish(vj+surfaceHeader+`

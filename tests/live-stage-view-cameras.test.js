@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),EventEmitter=require('node:events');
 const root=path.join(__dirname,'..','live-stage');
-const {measureView,fitView,nextLevel,pickView,holdView}=require('../live-stage/view-cameras.js');
+const {measureView,fitView,nextLevel,pickView,holdView,fixedLens,cameraSample,matchesFrame,selectTake}=require('../live-stage/view-cameras.js');
 const viewCamera=require('../live-stage/integrations/host/view-camera.cjs');
 const fitBack=(seen,front,aspect)=>fitView(seen,front,aspect,true);
 const vts='VTubeStudioSpout',warudo='Warudo',rear='直播設定';
@@ -42,6 +42,123 @@ test('A raised arm changes neither the size nor the floor line of the back pictu
   assert.equal(lifted.footV,90/96);
   // A broken front measurement can never blow the performer up.
   assert.ok(fitBack(measureView(grid()),{tall:40,headX:0},16/9).height<4.2);
+});
+
+test('A fixed camera constrains the lens, never a step, head turn, or the framing controls',()=>{
+  const pose={yaw:.54,elev:.3,d:6,h:2,roll:-.07,x:.4,target:[-.6,.83,1.1]};
+  for(const [view,heading] of [[null,0],['left',-25],['right',25]]){
+    const a=fixedLens(pose,view);
+    assert.equal(a.yaw,heading*Math.PI/180);
+    assert.equal(a.elev,0);
+    for(const k of ['roll','target','d','h','x'])assert.equal(a[k],pose[k]);
+  }
+  assert.equal(fixedLens({...pose,house:true},null).emptyStage,true);
+  assert.equal(fixedLens({...pose,house:true},'back').house,true);
+  assert.equal(fixedLens({...pose,emptyStage:true},'left').yaw,.54);
+  const feet=measureView(grid({x:64,arm:8}));
+  assert.notEqual(feet.footU,feet.headU);
+  assert.ok(Math.abs(feet.footU-2/3)<1e-6);
+});
+
+test('A fixed view never borrows a front, late, restarted or resized frame during the same take',()=>{
+  const late=selectTake({},'left',false,4);
+  assert.equal(selectTake(late,'left',true,4).view,null);
+  const live=selectTake({},'left',true,4);
+  assert.equal(live.view,'left');
+  assert.equal(selectTake(live,'left',false,4).lost,true);
+  assert.equal(selectTake(live,'left',true,4).lost,true);
+  const changed=selectTake({},'right',true,4);
+  assert.equal(selectTake(changed,'right',true,5).lost,true);
+  assert.equal(selectTake({},'right',true,5).view,'right');
+});
+
+test('A paired frame must match the actual pass time, direction and pitch even across the rear seam',()=>{
+  const a={yaw:Math.PI/6,elev:Math.PI/12,target:[.2,1,-.4],d:5,h:2,x:.4,roll:.1};
+  const front=cameraSample(a,34.4),back=cameraSample({...a,house:true},34.4);
+  assert.ok(Math.abs(front.yaw-30)<1e-8&&Math.abs(back.yaw+150)<1e-8);
+  assert.ok(Math.abs(back.elevation-15)<1e-8);
+  assert.ok(Math.abs(front.position[0]+back.position[0]-.4)<1e-8);
+  assert.ok(Math.abs(front.position[2]+back.position[2]+.8)<1e-8);
+  assert.equal(front.position[1],back.position[1]);
+  const frame={time:34.4,yaw:210,elevation:15,footV:.91,planeHeight:2.5,position:[.7,.3,-1]};
+  assert.ok(matchesFrame(back,frame));
+  assert.ok(!matchesFrame(front,frame));
+  for(const bad of [{yaw:-155},{elevation:-15},{time:34.4+1/60},{position:[.1,NaN,0]},
+    {position:[.1,.3]},{footV:1.01},{planeHeight:Infinity},{footU:NaN},{time:NaN}]){
+    assert.equal(matchesFrame(back,{...frame,...bad}),false)
+  }
+  assert.equal(matchesFrame(back,null),false)
+});
+
+test('Program locks survive a dissolve but not a cut, preview, resize or bad calibration',()=>{
+  const handlers={},c={performance:{now:()=>clock},setInterval:()=>0,Event,localStorage:{getItem(){},setItem(){}},
+    document:{getElementById:()=>null},location:{origin:'http://localhost'},
+    addEventListener:(event,fn)=>{handlers[event]=fn},dispatchEvent(){},
+    illuminateSinger(){},StageGpu:{receiveView:()=>7,paceView(){}},
+    VideoFrame:class{displayWidth=1600;displayHeight=900;close(){this.closed=true}},
+    PerformerSource:{externalSpout:true,getSpoutInput:()=>({name:warudo}),
+      getState:()=>({ready:false,sender:c.PerformerSource.externalSpout?warudo:vts}),getBounds:()=>({footU:.64})}};
+  let clock=10;
+  c.window=c;
+  vm.runInNewContext(fs.readFileSync(path.join(root,'engine/three.js'),'utf8'),c);
+  const T=c.THREE,cast=new T.Group();
+  c.player=new T.Mesh(new T.PlaneGeometry(4,2),new T.MeshBasicMaterial({map:new T.Texture({width:4,height:2})}));
+  vm.runInNewContext(fs.readFileSync(path.join(root,'view-cameras.js'),'utf8'),c);
+  const v=c.ViewCameras,a={view:'right',take:{},yaw:.22,elev:.09,d:34,y:1,h:2,x:0,roll:0};
+  v.setSender('right','Warudo Side');
+  function send(seq,sample){
+    const frame=new c.VideoFrame();
+    handlers.message({source:vm.runInNewContext('window',c),origin:c.location.origin,data:{
+      type:'elitesand-view-frame',view:'right',frame,grid:grid(sample),seq,streamId:7}});
+    return frame
+  }
+  function live(p=a,cap){v.programPass(true,true);return v.select(p,false,cap)}
+  v.programPass(false);
+  assert.equal(v.select(a).pose.view,null);
+  send(1);
+  const side=live();
+  assert.equal(side.pose.view,'right');
+  assert.ok(Math.abs(v.project(side,cast,side.pose).userData.floorX-.56)<1e-8);
+  send(2,{arm:9});
+  assert.equal(live().pose.view,'right');
+  assert.equal(send(3,{top:0,floor:96}).closed,true);
+  assert.equal(v.getState('right').ready,false);
+  assert.equal(live().pose.emptyStage,true);
+  send(4);
+  v.programPass(false);
+  assert.equal(v.select(a).pose.view,'right');
+  assert.equal(live().pose.emptyStage,true);
+  live({...a,view:null});
+  v.programPass(false);
+  v.select(a);
+  assert.equal(live().pose.view,'right');
+  clock+=650;
+  assert.equal(live().pose.emptyStage,true);
+  send(5);
+  live({...a,view:null});
+  const limited=live(a,p=>({...p,yaw:Math.min(.2,p.yaw)}));
+  assert.equal(limited.pose.view,null);
+  live({...a,view:null});
+  const short=live(a,p=>p.d>24?{...p,elev:.1}:p);
+  assert.ok(short.pose.d<=24&&short.pose.d>23.9);
+  assert.equal(short.pose.elev,0);
+  assert.equal(short.pose.view,'right');
+  const frame={footU:.2,footV:.86,planeHeight:2.5,texture:null,position:[-.6,.3,1.1]};
+  v.setSynchronizedSource(sample=>({...sample,...frame}));
+  assert.equal(v.pair(a,2),null);
+  assert.equal(v.project({paired:true,frame},cast,a),null);
+  frame.texture=c.player.material.map;
+  for(const yaw of [-179,-25,0,25,179])for(const house of [true,false]){
+    const p={...a,yaw:yaw*Math.PI/180,house};
+    frame.position[0]+=.17;
+    const mesh=v.project({paired:true,frame:v.pair(p,2)},cast,p);
+    const foot=mesh.localToWorld(new T.Vector3(frame.footU-.5,.5-frame.footV,0));
+    assert.ok(foot.distanceTo(new T.Vector3(...frame.position))<1e-8);
+    assert.equal(mesh.userData.floorX,frame.position[0]);
+    assert.ok(mesh.scale.x>0);
+  }
+  c.PerformerSource.externalSpout=false;
+  assert.equal(live(),null);
 });
 
 function receiver(){
@@ -271,6 +388,12 @@ test('The settings offer other angles for 3D apps only, without touching the per
     assert.ok(await at('spoutViews').isHidden(),'a draft changes nothing');
     await at('trialLink').click();
     assert.ok(await at('spoutViews').isVisible());
+    assert.equal(await at('spoutFixed').isChecked(),true);
+    await at('spoutFixed').uncheck();
+    assert.equal(await page.evaluate(()=>window.ViewCameras.fixedFor('Warudo')),false);
+    await at('spoutFixed').check();
+    assert.equal(await page.evaluate(()=>window.ViewCameras.fixedFor('VSeeFace')),false);
+    assert.equal(await page.evaluate(()=>window.ViewCameras.fixedFor('Warudo')),true);
     for(const id of ['spoutLeft','spoutRight','spoutBack'])assert.deepEqual(await at(id).locator('option').evaluateAll(o=>o.map(x=>x.value)),['','VSeeFace',rear]);
     assert.deepEqual(await page.evaluate(()=>window.back),[]);
     await at('spoutBack').selectOption(rear);

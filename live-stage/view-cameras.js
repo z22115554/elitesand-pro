@@ -3,7 +3,8 @@
 // Spout2 pictures: one from behind for the view of the house from on stage, and
 // one at each side of the front for the shots from that side, three-way splits
 // included. Walls, eye close-ups and every other shot keep the main picture.
-// Without a fresh frame a shot looks the way it always did.
+// Warudo uses fixed physical viewpoints. The original follow mode remains
+// available for flat sources, and VTube Studio never enters the 3D path.
 (function(){
  const size=96,edge=96,tall=2.01,staleMs=1500,fadeAfterMs=600,fade=.5,preRoll=.8;
  const views=['left','right','back'];
@@ -23,7 +24,12 @@
      const a=grid[4*(y*size+x)+3];
      if(a>=edge){sum+=(x+.5)*a;weight+=a}
    }
-   return {opaque:!clear,topV:top/size,footV:(bottom+1)/size,headU:sum/weight/size}
+   let feet=0,mass=0;
+   for(let y=Math.max(top,bottom-4);y<=bottom;y++)for(let x=0;x<size;x++){
+     const a=grid[4*(y*size+x)+3];
+     if(a>=edge){feet+=(x+.5)*a;mass+=a}
+   }
+   return {opaque:!clear,topV:top/size,footV:(bottom+1)/size,footU:feet/mass/size,headU:sum/weight/size}
  }
  // All cameras look at the same person. Take the height and the place on stage from
  // the front picture of the same moment, so a raised arm or a step changes nothing
@@ -62,8 +68,45 @@
    take.at=at;
    return take.on
  }
+ // Fixed cameras share a stage centre, scale and horizon. Constrain the lens,
+ // never the performer's blocking inside the incoming frame.
+ const degree=Math.PI/180;
+ function fixedLens(a,view){
+   if(a.emptyStage)return a;
+   if(a.house&&view!=='back')return {...a,emptyStage:true,view:null};
+   const yaw=(view==='left'?-25:view==='right'?25:0)*degree;
+   return {...a,yaw,elev:0,view}
+ }
+ // World heading is measured from +Z towards +X. A house shot is a half
+ // turn, not a reflected front shot. The stage applies roll and lens shift.
+ function cameraSample(a,time){
+   const yaw=a.yaw+(a.house?Math.PI:0),c=Math.cos(a.elev)*a.d;
+   const [x,y,z]=a.target||[0,a.y,0];
+   return {time,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))/degree,elevation:a.elev/degree,
+     roll:a.roll/degree,shift:a.x,house:!!a.house,distance:a.d,height:a.h,
+     position:[x+Math.sin(yaw)*c,y+Math.sin(a.elev)*a.d,z+Math.cos(yaw)*c],target:[x,y,z]}
+ }
+ function matchesFrame(sample,f){
+   if(!f||!Number.isFinite(f.time)||Math.abs(sample.time-f.time)>.0005||
+      !Number.isFinite(f.yaw)||!Number.isFinite(f.elevation)||Math.abs(f.elevation-sample.elevation)>.1||
+      Math.abs(Math.atan2(Math.sin((f.yaw-sample.yaw)*degree),Math.cos((f.yaw-sample.yaw)*degree)))>.1*degree)return false;
+   const pos=f.position;
+   return Number.isFinite(f.planeHeight)&&f.planeHeight>0&&f.planeHeight<=32&&
+     Number.isFinite(f.footV)&&f.footV>=0&&f.footV<=1&&
+     (f.footU===undefined||Number.isFinite(f.footU)&&f.footU>=0&&f.footU<=1)&&
+     (pos===undefined||Array.isArray(pos)&&pos.length===3&&pos.every(v=>Number.isFinite(v)&&Math.abs(v)<=100))
+ }
+ // Capture one signal per take. Once lost, do not reintroduce that view,
+ // even after a reconnect, or let the front turn up under a side lens.
+ function selectTake(state,requested,fresh,generation){
+   if(!state.open){
+     state.open=true;state.view=fresh?requested:null;state.generation=generation
+   }
+   if(state.view&&(!fresh||state.generation!==generation))state.lost=true;
+   return state
+ }
  if(typeof window==='undefined'&&typeof module==='object'){
-   module.exports={measureView,fitView,nextLevel,pickView,holdView};
+   module.exports={measureView,fitView,nextLevel,pickView,holdView,fixedLens,cameraSample,matchesFrame,selectTake};
    return
  }
  let lost=false,shown=null;
@@ -83,6 +126,7 @@
  }
  function forget(cam){
    drop(cam);
+   cam.generation++;cam.fixedFit=null;
    cam.seq=cam.seen=cam.goal=null;cam.frameSize='';cam.heights.length=0;cam.lastAt=0
  }
  function connect(cam){
@@ -145,11 +189,21 @@
  function measure(cam,grid,w,h){
    const seen=cam.seen=measureView(new Uint8Array(grid.buffer||grid,grid.byteOffset||0,grid.byteLength));
    if(!seen||seen.opaque)return;
+   // A raised hand can graze the top. Reject a clipped stance or a tiny
+   // silhouette, not natural upper-body motion inside a calibrated view.
+   if(isFixed()&&(seen.footV>=1||seen.footV-seen.topV<.16||seen.footU<.025||seen.footU>.975)){
+     cam.fixedFit=null;cam.heights.length=0;cam.goal=null;
+     return
+   }
    const fit=fitView(seen,frontView(),w/h,cam.view==='back'),{heights}=cam;
    heights.push(fit.height);
    if(heights.length>7)heights.shift();
    fit.height=heights.slice().sort((a,b)=>a-b)[heights.length>>1];
-   cam.goal={...fit,footV:seen.footV}
+   cam.goal={...fit,footV:seen.footV};
+   // A centred wide, unmirrored camera records its own steps and turns.
+   // Never recalculate its floor or scale from an arm raised during a song.
+   if(!cam.fixedFit&&seen.footV-seen.topV>=.16&&seen.topV>0&&seen.footV<1)
+     cam.fixedFit={height:fit.height,footV:seen.footV,centreU:.5}
  }
  function put(cam,frame,w,h){
    // This project's Three revision uses width/height to allocate its texture.
@@ -178,13 +232,13 @@
       !(w>0&&h>0&&w<=8192&&h<=9216&&w*h<=33554432)||!grid&&cam.frameSize!==w+'x'+h){f.close();return}
    cam.seq=m.seq;
    if(grid){
-     if(cam.frameSize!==w+'x'+h){cam.heights.length=0;cam.goal=null;cam.frameSize=w+'x'+h}
+     if(cam.frameSize!==w+'x'+h){cam.generation++;cam.fixedFit=null;cam.heights.length=0;cam.goal=null;cam.frameSize=w+'x'+h}
      measure(cam,m.grid,w,h)
    }
    // A solid background would stand on the stage as a board.
-   if(!cam.seen||cam.seen.opaque){
-     f.close();drop(cam);
-     setStatus(cam,cam.seen?'opaque':'waiting');
+   if(!cam.seen||cam.seen.opaque||!cam.goal){
+     f.close();drop(cam);cam.generation++;cam.fixedFit=null;
+     setStatus(cam,cam.seen?.opaque?'opaque':'waiting');
      cam.lastAt=performance.now();
      return
    }
@@ -242,6 +296,129 @@
    mesh.userData.lit=cam.level*cam.level*(3-2*cam.level);
    return mesh
  }
+ let synchronizedSource=null,locks=new WeakMap(),preferenceName='',fixed=false;
+ function fixedFor(name){
+   if(!name)return false;
+   if(preferenceName!==name){
+     preferenceName=name;
+     let value;
+     try{value=localStorage.getItem('live-stage.fixed-view.'+name)}catch{}
+     fixed=value==='1'||value!=='0'&&/^warudo/i.test(name)
+   }
+   return fixed
+ }
+ function setFixed(name,enabled){
+   if(!name||name.length>239)return false;
+   try{localStorage.setItem('live-stage.fixed-view.'+name,enabled?'1':'0')}catch{return false}
+   preferenceName='';locks=new WeakMap();
+   if(typeof dirty==='boolean')dirty=true;
+   return true
+ }
+ function isFixed(){
+   const input=window.PerformerSource;
+   return !!input?.externalSpout&&fixedFor(input.getSpoutInput().name)
+ }
+ // A monitor render cannot start, extend or re-arm an on-air take. Both
+ // sides of a dissolve stay on air until the outgoing one actually leaves.
+ let frameNo=0,onAir=true;
+ function programPass(active,begin=false){
+   if(begin)frameNo++;
+   onAir=active
+ }
+ function fitLens(a,view,confine){
+   const p=fixedLens(a,view);
+   if(!confine||p.emptyStage)return p;
+   const fits=q=>!q.emptyStage&&!!q.house===!!p.house&&Math.abs(p.yaw-q.yaw)<.00001&&Math.abs(p.elev-q.elev)<.00001;
+   const full=confine(p);
+   if(fits(full)||full.emptyStage)return full;
+   // Hit the aisle or the rake? Move the eye along its ray. A venue
+   // angle cap never fits a wider physical camera, even at minimum throw.
+   const tryAt=d=>confine({...p,d,h:p.fixedFocal?p.h*d/p.d:p.h});
+   let lo=Math.min(p.d,1.5),hi=p.d,best=tryAt(lo);
+   if(!fits(best))return {...full,emptyStage:true};
+   for(let i=0;i<9;i++){
+     const d=(lo+hi)/2,q=tryAt(d);
+     if(fits(q)){best=q;lo=d}else hi=d
+   }
+   return best
+ }
+ function select(a,talk,confine){
+   if(a.emptyStage)return null;
+   if(synchronizedSource){
+     const input=window.PerformerSource;
+     if(!input||input.externalSpout||!/^VTubeStudioSpout\d*$/i.test(input.getState?.()?.sender||''))
+       return {pose:a,paired:true}
+   }
+   if(!isFixed())return null;
+   const requested=a.house?'back':talk?null:a.view;
+   const cam=cams[requested];
+   if(!cam)return {pose:fitLens(a,null,confine)};
+   const at=performance.now(),age=at-cam.lastAt;
+   cam.usedAt=at;
+   if(cam.wanted)pace(cam,true);
+   const fresh=!!cam.tex&&!!cam.fixedFit&&age<fadeAfterMs;
+   const key=a.take||cam;
+   let take=onAir&&locks.get(key);
+   if(!take||take.requested!==requested||take.frame<frameNo-1||!frameNo&&at-take.at>staleMs){
+     take={requested};
+     if(onAir)locks.set(key,take)
+   }
+   take.at=at;take.frame=frameNo;
+   const candidate=fresh?fitLens(a,requested,confine):null;
+   selectTake(take,requested,fresh&&!candidate.emptyStage,cam.generation);
+   const pose=take.view?candidate||fitLens(a,take.view,confine):fitLens(a,null,confine);
+   if(take.lost)pose.emptyStage=true;
+   return {pose,cam:take.view&&!take.lost?cam:null,opacity:clamp((fadeAfterMs-age)/260,0,1)}
+ }
+ // Paired renderers supply one already projected, unmirrored frame per
+ // render pass, including each split column and both sides of transitions.
+ // The caller owns the texture. No cached frame is substituted on a miss.
+ function pair(a,time){
+   const sample=cameraSample(a,time);
+   let frame;
+   try{frame=synchronizedSource(sample)}catch{return null}
+   return matchesFrame(sample,frame)&&frame.texture?.isTexture&&frame.texture.image?frame:null
+ }
+ const projected={front:{view:'front',tex:null},back:{view:'back',tex:null}};
+ const centre=[0,0,0];
+ function project(binding,cast,a){
+   if(a.emptyStage||!player.visible||!player.material.map)return null;
+   const {cam,frame}=binding;
+   const source=projected[a.house?'back':'front'];
+   const tex=binding.paired?frame?.texture:cam?cam.tex:player.material.map;
+   if(!tex?.isTexture||!tex.image)return null;
+   if(source.mesh?.parent!==cast)build(source,cast);
+   const mesh=source.mesh,fit=cam?.fixedFit;
+   const height=frame?.planeHeight??fit?.height??player.geometry.parameters.height*player.scale.y;
+   const width=cam||frame?height*(tex.image.displayWidth||tex.image.width)/(tex.image.displayHeight||tex.image.height):
+     player.geometry.parameters.width*player.scale.x;
+   if(!(width>0&&height>0&&Number.isFinite(width)))return null;
+   if(mesh.material.map!==tex){
+     if(!mesh.material.map)mesh.material.needsUpdate=true;
+     mesh.material.map=tex
+   }
+   const root=frame?.position||centre;
+   const u=frame?(frame.footU??.5):(fit?.centreU??(.5-player.position.x/width));
+   const v=frame?.footV??(fit?.footV??(.5+player.position.y/height));
+   // Only the projection surface uses the lens basis. Translate the root in
+   // world axes AFTER the pivot offset, so a step never orbits the stage.
+   mesh.rotation.set(-a.elev,a.yaw+(a.house?Math.PI:0),0,'YXZ');
+   mesh.scale.set(width,height,1);
+   mesh.position.set((.5-u)*width,(v-.5)*height,0).applyQuaternion(mesh.quaternion);
+   mesh.position.x+=root[0];mesh.position.y+=root[1];mesh.position.z+=root[2];
+   mesh.material.color.copy(player.material.color);
+   mesh.material.opacity=player.material.opacity*(cam?binding.opacity:1);
+   mesh.userData.lit=1;
+   // All live views share one floor reference. A 2D sender cannot tell
+   // a lateral step from a change in depth. Only paired motion has world Z.
+   const feet=!frame&&window.PerformerSource?.getBounds?.()?.footU;
+   const floor=Number.isFinite(feet)?player.position.x+(feet-.5)*player.geometry.parameters.width*player.scale.x:0;
+   mesh.userData.floorX=root[0]+floor;
+   mesh.userData.floorZ=root[2];
+   mesh.userData.lift=root[1];
+   mesh.userData.bodyYaw=Number.isFinite(frame?.bodyYaw)?frame.bodyYaw*degree:0;
+   return mesh
+ }
  function show(mesh){
    if(shown===mesh)return;
    hide();
@@ -258,7 +435,7 @@
    let name='';
    try{name=localStorage.getItem(key)||''}catch{}
    cams[view]={view,key,name,wanted:false,streamId:null,live:false,status:'off',tex:null,mesh:null,seq:null,frameSize:'',
-     lastAt:0,startedAt:0,usedAt:-1e9,easedAt:0,level:0,levelAt:0,seen:null,heights:[],goal:null,
+     generation:0,fixedFit:null,lastAt:0,startedAt:0,usedAt:-1e9,easedAt:0,level:0,levelAt:0,seen:null,heights:[],goal:null,
      now:{height:0,footV:0,centreU:.5},takes:new WeakMap()}
  }
  const all=fn=>views.forEach(view=>fn(cams[view]));
@@ -285,7 +462,13 @@
  });
  const timer=setInterval(()=>all(sync),200);
  window.ViewCameras={
-   views,pick:pickView,pose,show,hide,
+   views,pick:pickView,pose,show,hide,select,pair,project,programPass,fixedFor,setFixed,isFixed,
+   setSynchronizedSource(fn){
+     if(fn!==null&&typeof fn!=='function')throw TypeError('Expected a frame provider or null');
+     if(fn===synchronizedSource)return;
+     synchronizedSource=fn;
+     locks=new WeakMap()
+   },
    sender:view=>cams[view].name,
    setSender(view,value){
      const cam=cams[view],next=typeof value==='string'&&value.length<=239?value:'';
@@ -299,7 +482,7 @@
    getState(view){
      const {name,status,live,tex,seq,frameSize,lastAt,now,level}=cams[view];
      return {sender:name,status,live,ready:!!tex,seq,size:frameSize,ageMs:lastAt?Math.round(performance.now()-lastAt):null,
-       height:now.height,centreU:now.centreU,level,shown:!!shown&&shown===cams[view].mesh}
+       height:now.height,centreU:now.centreU,level,shown:!!shown&&(shown===cams[view].mesh||!!tex&&shown.material.map===tex)}
    }
  }
 })();

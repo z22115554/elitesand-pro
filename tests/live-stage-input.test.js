@@ -81,7 +81,7 @@ function setup({hosted=false,storage,discover=!!storage,guard=false}={}) {
     source.disconnect();
     for (const f of frames) assert.equal(f.closed,1,'release frame '+f.seq);
   }
-  return {source,player,portrait,face,send,tick,connect,finish,routes,gpu:window.StageGpu,state:()=>source.getState(),expire:()=>stale?.(),
+  return {source,player,portrait,face,send,tick,connect,finish,routes,window,gpu:window.StageGpu,state:()=>source.getState(),expire:()=>stale?.(),
     safety:window.StageSafety,flush:()=>tasks.splice(0).forEach(fn=>fn()),
     hide:persisted=>handlers.get('pagehide')({persisted}),
     lose:()=>handlers.get('webglcontextlost')({preventDefault:noop}),
@@ -540,6 +540,41 @@ test('External performers can walk and stay off-centre, while manual calibration
   for(let i=0;i<15;i++)move(10);
   assert.ok(f.player.position.x<0,'VTS still recentres once the new stance settles');
   f.finish();
+});
+
+test('A 3D performer can jump, approach, hold a low pose and return without moving the calibrated frame',()=>{
+  const f=setup({storage:new Map()});
+  f.window.ViewCameras={isFixed:()=>true};
+  f.source.setSpoutInput('Warudo');f.connect();
+  f.send(1,full);f.tick();
+  const base=[f.player.position.x,f.player.position.y,f.player.scale.y];
+  const moved=silhouette({head:8,feet:8});
+  // Lift feet and keep the smaller silhouette for longer than the zoom detector.
+  moved.fill(0,4*96*71);
+  for(let i=2;i<=26;i++){
+    f.send(i,i<=20?moved:full);f.tick(100);
+    assert.deepEqual([f.player.position.x,f.player.position.y,f.player.scale.y],base);
+    if(i<=20)assert.ok(f.state().bounds.footV<.8&&f.state().bounds.footU>.5);
+  }
+  f.finish()
+});
+
+test('A guarded fixed 3D feed allows crouches with planted feet and rejects actual shrinkage',()=>{
+  const f=setup({hosted:true,guard:true,storage:new Map()});
+  f.window.ViewCameras={isFixed:()=>true};
+  f.source.setSpoutInput('Warudo');f.connect();
+  let seq=0;
+  const hold=grid=>{for(let i=0;i<14;i++){f.send(++seq,grid);f.tick(100)}};
+  hold(full);
+  const low=silhouette();
+  low.fill(0,0,4*96*36);
+  hold(low);
+  assert.equal(f.safety.getState().phase,'live');
+  hold(full);
+  for(let y=0;y<96;y++)for(let x=0;x<96;x++)if(Math.abs(x-48)>6)low[4*(96*y+x)+3]=0;
+  hold(low);
+  assert.equal(f.safety.getState().locked,true);
+  f.finish()
 });
 
 test('External pan tracks the displayed frame between sparse scans without moving on a repeated paint',()=>{

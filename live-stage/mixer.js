@@ -360,6 +360,7 @@ function redraw(t,now,still=null){
  updateScreens(t,poses,Math.max(keyed*clamp(keyAlpha/24),['live','feed'].includes(frameLook.wall)?1:0),
    (directed||frameLook.emptyStage)&&!holdLyrics&&!talk?(level>.5?next:pgm):null);
  stageShow(t,poses,pgm,keyed);
+ window.ViewCameras?.programPass?.(!still,!still);
  if(oneSide){
    feedCamera(t,cutToNext(bus.transition,level)?next:pgm,A)
  }else if(useSplit1x3){
@@ -369,8 +370,10 @@ function redraw(t,now,still=null){
  }else if(world.scene!=='studio'||incoming||manual||rescue||level||keyed||!studioObjectWipe(t,base,pgm)){
    feedCamera(t,wipe?wipePose(pgm,level,false):pgm,A,false,stripA);
  }
+ window.ViewCameras?.programPass?.(false);
  if(!still&&!stageOutput.accept(A.canvas))return false;
  if(needsB&&(!program60||!auxOnly||!pro&&!manual)){
+   window.ViewCameras?.programPass?.(!still&&level>0);
    const original=frameLook,pending=FlyDesk.state.pending;
    if(pending&&!talk){
      const light=pending.settings.light==='auto'?original.light:pending.settings.light;
@@ -387,7 +390,8 @@ function redraw(t,now,still=null){
        !extMonitors.pvw&&!extMonitors.mv&&!stageOutput.verifying;
      feedCamera(t,wipe?wipePose(next,level,true):next,B,false,stripB,localPV)
    }
-   frameLook=original
+   frameLook=original;
+   window.ViewCameras?.programPass?.(false)
  }
  // Keep a requested rescue shot on air over M/E without changing the selected bus.
  if(pro||manual)routeSubmix(t,poses,monitor,needsB,talk||(!still&&rescue&&layers.auxPG==='me'));
@@ -395,7 +399,9 @@ function redraw(t,now,still=null){
  mixCameras(composite,frameLook.glyph?'glyph':bus.transition,oneSide?0:level,dip);
  if(keyed>0&&keyAlpha>0){
    const p=move?.key?keyPose:poses[source];
+   window.ViewCameras?.programPass?.(!still);
    feedCamera(t,p,keyFill,true);
+   window.ViewCameras?.programPass?.(false);
    composite.save();
    // Subtle contrast vignette behind the bust so bright stage lamps don't wash out the face.
    if(bus.pg!==source && Math.abs(pgm.x-p.x)>.53){

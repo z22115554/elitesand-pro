@@ -114,7 +114,7 @@ LiveStages.add('pocket',k=>{
    vec2 p=worldP.xz;
    vec3 c=mix(vec3(.975,.759,.508),vec3(.985,.914,.709),smoothstep(-1.3,.7,p.x));
    c*=(.81+.04*noise(p*136.))+.17*src[0].w;
-   c*=1.-singer*(.78*exp(-dot(p*vec2(12.,38.),p))+.154*exp(-dot(p*vec2(3.,4.),p)));
+   c*=singerContact(p,vec2(12.,38.),vec2(3.,4.),vec2(.78,.154));
    gl_FragColor=vec4(c,1.);
  }`);
  drum(0,-.004,0,1.412,.008,white,badge,116);

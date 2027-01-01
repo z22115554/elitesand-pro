@@ -127,7 +127,7 @@ LiveStages.add('glacier',k=>{
    c+=flux*(.443+.049*grit+.046*sheen);
    float r2=dot(p.xz,p.xz);
    c+=vec3(.068,.081,.096)*exp(-r2*.83)*showLight;
-   c*=1.-singer*(.76*exp(-sq(p.x*3.45)-sq(p.z*6.7))+.25*exp(-2.*r2));
+   c*=singerContact(p.xz,vec2(11.9025,44.89),vec2(2.),vec2(.76,.25));
    gl_FragColor=vec4(c,1.);
  }`);
  const hardware=shader(light+`

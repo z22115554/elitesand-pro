@@ -63,7 +63,7 @@ LiveStages.add('lumen',k=>{
    c=esDeck(c,worldP,.51,.52);
    c*=.20+.80*hall.x;
    c+=stencilLight(worldP);
-   c*=1.-singer*(.71*exp(-dot(p*vec2(10.,38.),p))+.21*exp(-dot(p*vec2(2.8,3.),p)));
+   c*=singerContact(p,vec2(10.,38.),vec2(2.8,3.),vec2(.71,.21));
    gl_FragColor=vec4(c,1.);
  }`,wash);
  const unit=V(1,1,1);

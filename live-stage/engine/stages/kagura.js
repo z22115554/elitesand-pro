@@ -427,8 +427,7 @@ LiveStages.add('kagura',k=>{
    for(int i=0;i<6;i++){vec3 d=p-dest[i].xyz;wash+=lightCol[i]*src[i].w*exp(-dot(d,d)/(dest[i].w*dest[i].w));}
    vec3 col=base*(skylight*.95+keylight*.62*pcf(p,vec3(0.,1.,0.)))+base*wash*.9;
    col=mix(col,vec3(.86,.55,.22)*(.42+.55*dot(wash,vec3(.4)))+.05,sat(hem));
-   vec2 s=p.xz;
-   col*=1.-singer*(.80*exp(-dot(s*vec2(10.,38.),s))+.22*exp(-dot(s*vec2(2.8,3.),s)));
+   col*=singerContact(p.xz,vec2(10.,38.),vec2(2.8,3.),vec2(.80,.22));
    gl_FragColor=vec4(col*sqrt(max(0.,showLight)),1.);
  }`));
  shell((u,v)=>V((u-.5)*1.86,.006,-3.86+v*6.62),2,24,0xffffff,runner);

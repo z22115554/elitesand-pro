@@ -592,8 +592,8 @@ const stageClearance={
  celestia:[7.35,8.6,17]
 };
 const venueMargin=.96;
-function cameraInVenue(pose,scene){
- const yawLimit=42*rad;
+function cameraInVenue(pose,scene,orbit=false){
+ const yawLimit=orbit?Math.PI:42*rad;
  if(abs(pose.yaw)>yawLimit)pose={...pose,yaw:clamp(pose.yaw,-yawLimit,yawLimit)};
  const local=globalThis.StageLibrary?.get(scene);
  if(local)pose=StageLibrary.constraint(pose,scene);
@@ -625,6 +625,7 @@ const _deckScale=V();
 const glossVenueSet=new Set(['philharmonic','glacier','lumen','tidal','aurora','noel','celestia']);
 function polishedDeck(){
  const inverse={value:new T.Matrix4()},strength={value:0};
+ const shadowFoot={value:new T.Vector2()};
  const shadowAlpha={value:0},shadowDir={value:new T.Vector2(0,-1)},shadowYaw={value:new T.Vector2(1,0)},shadowLen={value:.75};
  const surface=new T.Mesh(new T.PlaneGeometry(3.6,4),new T.ShaderMaterial({
    transparent:true,depthWrite:false,uniforms:{face:{value:player.material.map},inverseSinger:inverse,strength},
@@ -654,9 +655,9 @@ function polishedDeck(){
  // Soft directional contact shadow under the performer's feet on non-studio decks.
  const shadowMesh=new T.Mesh(new T.PlaneGeometry(3.4,3.8),new T.ShaderMaterial({
    transparent:true,depthWrite:false,
-   uniforms:{alpha:shadowAlpha,lightDir:shadowDir,yawAxis:shadowYaw,shadowLen},
-   vertexShader:`varying vec2 floorXZ;void main(){
-     vec4 p=modelMatrix*vec4(position,1.);floorXZ=p.xz;
+   uniforms:{alpha:shadowAlpha,lightDir:shadowDir,yawAxis:shadowYaw,shadowLen,shadowFoot},
+   vertexShader:`varying vec2 floorXZ;uniform vec2 shadowFoot;void main(){
+     vec4 p=modelMatrix*vec4(position,1.);floorXZ=p.xz-shadowFoot;
      gl_Position=projectionMatrix*viewMatrix*p;
    }`,
    fragmentShader:`varying vec2 floorXZ;
@@ -687,9 +688,13 @@ function polishedDeck(){
      const kp=lights.key.position,kh=hypot(kp.x,kp.z);
      if(kh>.001)shadowDir.value.set(-kp.x/kh,-kp.z/kh);else shadowDir.value.set(0,-1);
      shadowLen.value=clamp(kh/Math.max(1.5,kp.y),.35,1.35);
-     const ry=cast.rotation.y;
+     const {floorX=0,floorZ=0,lift=0,bodyYaw}=flat.userData;
+     shadowFoot.value.set(floorX,floorZ);
+     shadowMesh.position.set(floorX,.012,floorZ-.35);
+     surface.position.set(floorX,.011,floorZ+1.5);
+     const ry=bodyYaw??cast.rotation.y;
      shadowYaw.value.set(cos(ry),-sin(ry));
-     shadowAlpha.value=player.material.opacity*(1-.55*singerLighting.dark.value)*(mirrorMove?.72:1);
+     shadowAlpha.value=flat.material.opacity*clamp(1-lift,0,1)*(1-.55*singerLighting.dark.value)*(mirrorMove?.72:1);
    }
    const glossVenue=glossVenueSet.has(world.scene);
    // A venue with a planar mirror already reflects the performer.
@@ -864,7 +869,13 @@ function sceneStrip(span,aperture){
 }
 function renderStage(t,a,keyOnly,span,monitor=null){
  const sceneImage=monitor||image,fullQuality=!!monitor||fitQuality();
- a=cameraInVenue(a,world.scene);
+ const views=window.ViewCameras;
+ const binding=views?.select?.(a,frameLook?.talk,p=>cameraInVenue(p,world.scene));
+ a=binding&&!binding.paired?binding.pose:cameraInVenue(a,world.scene,!!binding?.paired);
+ if(binding?.paired){
+   binding.frame=views.pair(a,t);
+   if(!binding.frame)a={...a,emptyStage:true}
+ }
  const {yaw,elev,d,h,x,roll,y}=a;
  const tx=a.target?a.target[0]:0,ty=a.target?a.target[1]:y,tz=a.target?a.target[2]:0;
  // From upstage, looking past the singer at the house. The flat source shows its
@@ -882,7 +893,7 @@ function renderStage(t,a,keyOnly,span,monitor=null){
  // The painted sky joins on the centre line. A quarter turn keeps the seam in the wings.
  if(a.house)for(const axis of [er,eu,en,ee]){const x=axis[0];axis[0]=axis[2];axis[2]=-x}
  lighting(a,t);
- if(world.scene==='studio')cast.rotation.set(0,0,0);
+ if(binding||world.scene==='studio')cast.rotation.set(0,0,0);
  else cast.rotation.set(-elev*.56*facing,yaw,0,'YXZ');
  player.material.color.setRGB(.975+.025*a.fire,.961,.97-.049*a.fire);
  const cue=singerLighting.cue=LiveStages.has(world.scene)?LiveLighting.score(t,a,frameLook):null;
@@ -893,12 +904,22 @@ function renderStage(t,a,keyOnly,span,monitor=null){
  // A 3D performer may send more cameras, with the real back and sides. The chat
  // camera keeps the picture that looks into the lens.
  window.ViewCameras?.hide();
- const angle=a.view&&!a.emptyStage&&!frameLook?.talk&&!keyOnly&&window.ViewCameras?.pose(a.view,cast,a.take)||null;
+ const angle=binding?views.project(binding,cast,a):
+   a.view&&!a.emptyStage&&!frameLook?.talk&&!keyOnly&&views?.pose(a.view,cast,a.take)||null;
+ if(binding&&!angle&&!a.emptyStage)a={...a,emptyStage:true};
+ const foot=singerLighting.stage?.singerFoot?.value;
+ if(foot){
+   const {floorX=0,floorZ=0,lift=0}=angle?.userData||player.userData;
+   foot.set(floorX,floorZ,a.emptyStage?0:clamp(1-lift,0,1)*(binding?angle.material.opacity:1))
+ }
  if(a.house)scenery.userData.house?.backlight(singerLighting,angle?angle.userData.lit:0);
  if(keyOnly){
    renderer.setRenderTarget(null);renderer.setClearColor(0,0);renderer.clear();
    if(a.emptyStage)return;
-   scenery.visible=false;renderer.render(environment,lens);scenery.visible=true;
+   scenery.visible=false;
+   if(angle)views.show(angle);
+   try{renderer.render(environment,lens)}
+   finally{scenery.visible=true;if(angle)views.hide()}
    return
  }
  scenery.userData.floorEcho?.(a,cue,angle||player);

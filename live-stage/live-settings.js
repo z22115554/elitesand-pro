@@ -33,6 +33,7 @@
  const external=()=>selected().name!==vtsName;
  let scan=0,scanning=false;
  // More cameras on a 3D performer, for the shots from those sides.
+ const fixed=by('spoutFixed');
  const angles=by('spoutViews'),angleSelects={left:by('spoutLeft'),right:by('spoutRight'),back:by('spoutBack')};
  const angleNotes={off:'每個角度在 3D 程式多放一台相機，各自送出透明背景的 Spout2。左前和右前以觀眾看過去為準，約轉 25 度，用在側拍和三分割。背後那台用在從台上看觀眾席。',
    waiting:'標示的相機還沒收到畫面，那個角度先用原本的畫面。',opaque:'標示的相機沒有透明背景，那個角度先用原本的畫面。',ready:'已收到所選相機的畫面。'};
@@ -61,9 +62,17 @@
    const states=Object.entries(angleSelects).map(([view,select])=>[select,window.ViewCameras.getState(view).status]);
    const worst=['opaque','waiting','ready'].find(k=>states.some(([,status])=>status===k))||'off';
    for(const [select,status] of states)select.setAttribute('aria-invalid',String(worst!=='ready'&&status===worst));
-   put('spoutViewsHint',angleNotes[worst])
+   const lock=window.ViewCameras.fixedFor?.(angleFront);
+   if(fixed)fixed.checked=!!lock;
+   put('spoutViewsHint',!lock?angleNotes[worst]:
+     worst==='waiting'||worst==='opaque'?'標示的機位缺少可用的透明全身畫面。斷訊時先切空景，下一鏡再選可用機位。':
+     '單路只拍正面，角色可自由走位。多機請等高、同焦段、對準同一舞台中心並關閉鏡像。從觀眾看，左前 −25°、右前 +25°、背後 180°。')
  }
  if(angles){
+   if(fixed)fixed.onchange=()=>{
+     if(!window.ViewCameras.setFixed(selected().name,fixed.checked))localError='無法儲存來源。';
+     draw()
+   };
    for(const [view,select] of Object.entries(angleSelects))select.onchange=()=>{
      if(!window.ViewCameras.setSender(view,select.value)){localError='無法儲存來源。';select.value=window.ViewCameras.sender(view)}
      select.title=select.value;draw()
