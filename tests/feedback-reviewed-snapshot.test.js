@@ -183,6 +183,7 @@ for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
       const i18n = window.I18n;
       i18n.setLocale(locale, { persist: false });
       assert.equal(i18n.current(), locale);
+      field('help-modal').contains = node => node === field('launch-btn');
       let outcome = failure;
       vm.runInNewContext(source('public/js/app-feedback.js'), {
         window, localStorage,
@@ -204,6 +205,7 @@ for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
         } },
       });
       field('launch-btn').click();
+      assert.equal(field('help-modal').hidden, true);
       assert.equal(field('modal').hidden, false);
       field('title').value = 'Synthetic title';
       field('title').input();

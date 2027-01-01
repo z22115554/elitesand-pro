@@ -17,6 +17,10 @@ const deviceForms = [];
 const originalOAuth = shared.fetchOAuth;
 shared.fetchOAuth = async (url, { body }) => {
   deviceForms.push(Object.fromEntries(body));
+  const failure = /^failure-([45]\d\d)$/.exec(body.get('refresh_token'));
+  if (failure) return { ok:false, status:Number(failure[1]), json:async () => ({
+    message:failure[1] === '500' ? 'Internal Server Error' : 'Invalid refresh token',
+  }) };
   if (url === shared.OAUTH_DEVICE) return { ok: true, json: async () => ({
     device_code: 'fixture', user_code: 'example', verification_uri: 'https://example.invalid/', expires_in: 600,
   }) };
@@ -89,46 +93,42 @@ test('舊授權或追隨訂閱失敗都保留聊天室、點歌及忠誠點數',
   }
 });
 
-test('失效登入下的舊活動清理照原排程重試，追隨開關與狀態查詢不另啟授權或重試', async t => {
+test('追隨與活動設定不另啟授權，永久失效立即停止，暫時故障只保留一次 EventSub 重連', async t => {
   const { createRetiredEventCleanup } = require('../server/services/retired-event-cleanup');
   const directory = fs.mkdtempSync(path.join(root, 'expired-'));
   fs.writeFileSync(path.join(directory, 'halloween-cauldron.json'), JSON.stringify({ rewardIds: { candy: 'fixture-reward' } }));
-  for (const granted of [false, true]) {
+  for (const granted of [false, true]) for (const code of [400, 401, 500]) {
     const { service, show, subscriptions } = fixture(t, { granted });
-    let refresh = 0, devices = 0, pending = null;
+    deviceForms.length = 0;
     service.auth.expiresAt = 1;
-    service.refreshToken = async () => { refresh += 1; throw new Error('Invalid refresh token'); };
+    service.auth.refreshToken = 'failure-' + code;
+    let devices = 0, cleanupRetries = 0;
     service.beginAuthorization = async () => { devices += 1; };
     const cleanup = createRetiredEventCleanup({ twitch: service, directory, timers: {
-      setTimeout(fn, delay) {
-        assert.equal(delay, 20000);
-        assert.equal(pending, null);
-        pending = fn;
-        return 1;
-      },
-      clearTimeout() { pending = null; },
+      setTimeout() { cleanupRetries += 1; return 1; }, clearTimeout() {},
     } });
     service.start();
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(service.status().connectionState, 'reconnecting');
+    const temporary = code === 500;
+    assert.equal(service.status().connectionState, temporary ? 'reconnecting' : 'authorization_required');
+    assert.equal(service.authNeedsReauth, !temporary);
     const reconnect = service.reconnectTimer;
-    assert.ok(reconnect);
-    await cleanup.run();
+    assert.equal(!!reconnect, temporary);
     for (let i = 0; i < 3; i += 1) {
-      const retry = pending;
-      pending = null;
       show.updateSettings({ alerts: { followEnabled: true } });
       for (let j = 0; j < 5; j += 1) assert.equal(service.status().followSubscriptionReady, false);
-      retry();
+      await service.syncAudienceSubscriptions('hype');
+      await cleanup.run();
       await new Promise(resolve => setImmediate(resolve));
-      assert.equal(refresh, 3 + i, '每回合僅原有活動清理額外更新一次');
+      assert.deepEqual(deviceForms.map(f => f.grant_type), ['refresh_token']);
+      assert.equal(cleanupRetries, 0);
       assert.equal(service.reconnectTimer, reconnect);
       assert.equal(devices, 0);
       assert.deepEqual(subscriptions, []);
       show.updateSettings({ alerts: { followEnabled: false } });
     }
     cleanup.stop();
-    assert.equal(pending, null);
+    service.stop();
   }
 });
 
