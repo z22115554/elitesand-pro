@@ -58,6 +58,7 @@
   let timeline = null;
   let trackId = '';
   let scoringEntryId = null;
+  let scoringPassAbandoned = false;
   let guideState = { status: 'none', progress: 0, code: '' };
   let guideToken = 0;
   const guideStartAttempts = new Map();
@@ -130,16 +131,17 @@
       return;
     }
     if (nextId !== trackId) {
-      scoringEntryId = null;
+      scoringEntryId = null; scoringPassAbandoned = false;
       changeTrack(nextId, s);
     } else if (s.confirmedEntryId && loopStart != null) {
       if (loopStartEntryId && loopStartEntryId !== s.confirmedEntryId) loopStart = null;
       else loopStartEntryId = s.confirmedEntryId;
     }
     if (s.confirmedEntryId) {
-      const newOccurrence = scoringEntryId && scoringEntryId !== s.confirmedEntryId;
+      const newOccurrence = scoringPassAbandoned || (scoringEntryId && scoringEntryId !== s.confirmedEntryId);
       scoringEntryId = s.confirmedEntryId;
-      // 同曲的另一列是新的一輪，不是手動倒帶；只有已確認的音源身分可以重置。
+      scoringPassAbandoned = false;
+      // 同曲的另一列或明確撤銷誤播後再載入是新的一輪，不是手動倒帶。
       // 已設循環仍由 feedback.playback 判斷其原有的列身分，不改變 A–B 等待規則。
       if (newOccurrence && !feedback.isLooping()) {
         engine.setPlaying(false, 0);
@@ -217,6 +219,18 @@
       }
     }
     return false;
+  }
+
+  // 標回未唱是撤銷本次播放，不是暫停或暫時未確認音源。保留完成的紀錄，
+  // 但清掉舊循環，並在下一次確認載入時開始新的評分輪次。
+  function onTrackUnloaded(event) {
+    if (event.detail?.reason !== 'marked-unplayed') return;
+    scoringPassAbandoned = true;
+    cardMicStart = false;
+    loopStart = null;
+    loopStartEntryId = null;
+    if (feedback.isLooping()) feedback.cancel();
+    renderLoopControls();
   }
 
   function changeTrack(id, s) {
@@ -1374,6 +1388,7 @@
       window.AppShared.subscribePracticePlayback(onPlayback);
       window.AppShared.subscribePracticePlaybackBoundary(onBoundary);
     }
+    window.addEventListener('track:unloaded', onTrackUnloaded);
     visible = root.classList.contains('is-active');
     if (visible) checkModel();
     feedbackPoll = setInterval(() => { if (visible && trackId) feedback.refresh(); }, 5000);

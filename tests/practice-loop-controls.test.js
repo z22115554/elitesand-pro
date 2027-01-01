@@ -26,6 +26,7 @@ const prod = {
     block('  function onPitch(', '  async function refreshDevices('),
     block('  let loopStart = null;', '  // 下一段：歌詞句之間空'),
     block("    ui.loop.addEventListener('click', onLoopClick);", "    document.addEventListener('keydown', (event) =>"),
+    block('    if (window.AppShared && window.AppShared.subscribePracticePlayback) {', "    visible = root.classList.contains('is-active');"),
   ].join('\n'),
 };
 
@@ -38,8 +39,10 @@ function node() {
   classList:{add(...c){c.forEach(x=>classes.add(x));},remove(...c){c.forEach(x=>classes.delete(x));},toggle(k,on){if(on)classes.add(k);else classes.delete(k);},contains:k=>classes.has(k)},
   appendChild(value){this.children.push(value);},setAttribute(){},getBoundingClientRect:()=>({top:0,left:0,width:100,height:50,right:100})};
 }
-function fixture({ playbackDuration = 6, throughInput = false } = {}){
- const els=new Map(),root=node(),UI={loop:node(),loopCancel:node(),nextSection:node()};
+function fixture({ playbackDuration = 6, throughInput = false, source = 'demo', historyStore = null } = {}){
+ const listeners=new Map();
+ const bgmCalls=[],mixerCalls=[],unloaded=[],issued=[],stopHandlers=new Map(); let nextTake=0;
+ const els=new Map(),root=node(),UI={loop:node(),loopCancel:node(),nextSection:node(),latency:{value:0}};
  const canvas={...node(),clientWidth:0,clientHeight:0,getContext:()=>new Proxy({},{get:()=>()=>({addColorStop(){}})})};
  const doc={querySelector:()=>null,createElement:node,getElementById(k){if(!els.has(k))els.set(k,node());return els.get(k);}};
  root.querySelector=(s)=>{const p=/data-ps="([^"]+)"/.exec(s)[1];return p==='canvas'?canvas:doc.getElementById(p);};
@@ -47,8 +50,24 @@ function fixture({ playbackDuration = 6, throughInput = false } = {}){
  const scene={source:0,playing:true},seekOwners=[],seeks=[],calls=[],sent=[],toasts=[],ctx={currentTime:0};
  const s={track:{id:'synthetic-a',entryId:'row-A',title:'A'},confirmedEntryId:'row-A',valid:true,playing:true,pitchShift:0,playbackRate:1,durationSeconds:playbackDuration,sourceTime:0,contextTime:0,
    audioContext:ctx,generation:1,outputLatencySeconds:0};
- const c=vm.createContext({performance,document:doc,window:{devicePixelRatio:1},requestAnimationFrame:()=>0,cancelAnimationFrame:noop,getComputedStyle:()=>({getPropertyValue:()=>''}),
-  ui:UI,scene,seeks,seekOwners,calls,sent,toasts,s,root,ctx,throughInput,detector:{mode:'demo',ctx},snapshot:null,timeline:null,lastPlaying:false,trackId:'synthetic-a',scoringEntryId:null,
+ function request(route,options){
+   calls.push([route,options]);
+   if(!historyStore)throw Error('halt request in offline demo');
+   if(route==='/takes'&&options?.method==='POST'){
+     const take={...JSON.parse(options.body),id:'record-'+(historyStore.length+1),createdAt:new Date(2026,0,1,0,historyStore.length).toISOString(),contextFingerprint:'fixture'};
+     historyStore.push(take);return Promise.resolve({take,comparison:{comparable:false,improvedLines:[]}});
+   }
+   if(route.startsWith('/takes?'))return Promise.resolve({takes:historyStore.slice()});
+   if(route.startsWith('/takes/')&&options?.method!=='DELETE')return Promise.resolve({take:historyStore.find(x=>x.id===route.slice(7))});
+   if(route.startsWith('/challenges?'))return Promise.resolve({challenge:null});
+   if(route==='/challenge-settings')return Promise.resolve({viewerRequestsEnabled:false});
+   throw Error('unexpected practice request: '+route);
+ }
+ const window={devicePixelRatio:1,PracticeCards:{playbackStarted:noop,issue:(take,owner)=>issued.push({take,owner})},AppBgm:{syncWithPlayback:(...args)=>bgmCalls.push(args)},
+   addEventListener(type,fn){listeners.set(type,fn)},
+   dispatchEvent(evt){unloaded.push(evt);listeners.get(evt.type)?.(evt)}};
+ const c=vm.createContext({performance,document:doc,window,requestAnimationFrame:()=>0,cancelAnimationFrame:noop,getComputedStyle:()=>({getPropertyValue:()=>''}),
+  ui:UI,scene,seeks,seekOwners,calls,sent,toasts,s,root,ctx,throughInput,detector:{mode:source,ctx},request,makeId:()=> 'local-take-'+(++nextTake),snapshot:null,timeline:null,lastPlaying:false,trackId:'synthetic-a',scoringEntryId:null,scoringPassAbandoned:false,
   cardMicStart:false,calibration:null,calibrationStartedPaused:false,guideState:{status:'ready'},syncLatencyProfile:noop,renderKey:noop,hideVerdict:noop,changeTrack:()=>assert.fail('different track left fixture'),
   attachCurrentDetector:()=>assert.fail('different input left fixture'), toast:(k)=>toasts.push(k),t:(k,p)=>p?k+':'+p.a:k,console});
  for(const key of ['clock','score','fx','engine','feedback'])vm.runInContext(prod[key],c);
@@ -56,7 +75,7 @@ function fixture({ playbackDuration = 6, throughInput = false } = {}){
   const engine=PracticeEngine.createPracticeEngine({role:'panel',root,clock:()=>throughInput ? currentClock(true) : ({t:scene.source,playing:scene.playing,tempo:s.playbackRate}),
    onFinish:take=>feedback.finish(take),onSync:message=>sent.push(message)});
   const feedback=PracticeFeedback.create({engine,document,getOptions:()=>({allowOctave:false}),getSnapshot:()=>snapshot,getSource:()=>detector.mode,
-   getContext:()=>({}),makeId:()=> 'local-take',t,request:(...item)=>{calls.push(item); throw Error('halt request in offline demo');},
+   getContext:()=>({}),makeId,t,request,
    seek:(value,options)=>{if(!snapshot.valid)return false;seeks.push([value,options.resume]);seekOwners.push(snapshot.track.entryId);return true;},send:message=>sent.push(message)});
   engine.setGuide(PracticeScoring.prepareGuide({guideId:'g',trackId:'synthetic-a',duration:6,tuning:0,
    lines:[{start:.3,end:5.6,text:'Synthetic',words:[{text:'Synthetic',start:.3,end:5.6}]}],
@@ -66,6 +85,51 @@ function fixture({ playbackDuration = 6, throughInput = false } = {}){
   globalThis.result={onPlayback,onBoundary,onPitch,engine,feedback};
  `,c);
  const app=c.result;
+ const panelSource=read('app-playback.js');
+ const stopBegin=panelSource.indexOf("  SocketClient.on('play:stop', (payload) => {");
+ const stopEnd=panelSource.indexOf("  audioPlayer.addEventListener('timeupdate'",stopBegin);
+ assert.ok(stopBegin>=0&&stopEnd>stopBegin);
+ const panelState={currentTrackIndex:0};
+ vm.runInNewContext(panelSource.slice(stopBegin,stopEnd),{
+   SocketClient:{on:(event,fn)=>stopHandlers.set(event,fn)},state:panelState,window,
+   AppShared:{renderPlaylist:noop},VocalScenes:{syncWithPlayback:(...args)=>mixerCalls.push(args)},
+   CustomEvent:class{constructor(type,init){this.type=type;this.detail=init?.detail}},
+   // Actual stopPlayback disposes the source; feed its authoritative invalid snapshot.
+   stopPlayback(){scene.playing=false;app.onPlayback({...s,confirmedEntryId:null,valid:false,playing:false,sourceTime:0,contextTime:null});},
+ });
+ function stopPanel(payload){stopHandlers.get('play:stop')(payload);}
+ function markUnplayed(entry='row-A'){
+   const a={...s.track,entryId:'row-A'},b={...s.track,entryId:'row-B'};
+   const playState={playlist:[a,b],currentTrack:a,isPlaying:true,currentTrackStarted:true,currentTime:scene.source,
+      playedEntryIds:new Set(['row-A','row-B']),lastPlayedEntryId:'row-A'};
+   const session={songs:[{entryId:'history-B',playlistEntryId:'row-B'},{entryId:'history-A',playlistEntryId:'row-A'}]};
+   const handlers=new Map(),events=[];
+   const serverSource=fs.readFileSync(path.join(__dirname,'../server/routes/handlers/playback.js'),'utf8');
+   const setlistSource=fs.readFileSync(path.join(__dirname,'../server/routes/handlers/setlist.js'),'utf8');
+   const stopAt=serverSource.indexOf('function stopLiveTrack('),stopTo=serverSource.indexOf('\n/**',stopAt);
+   const markAt=setlistSource.indexOf('  function clearPlayedRow(');
+   const markTo=setlistSource.indexOf('  // 已唱歌單單獨刪一筆',markAt);
+   assert.ok(stopAt>=0&&stopTo>stopAt&&markAt>=0&&markTo>markAt);
+   const ctx={playState},io={emit(event,payload){events.push([event,payload]);if(event==='play:stop')stopPanel(payload);}};
+   vm.runInNewContext(serverSource.slice(stopAt,stopTo)+'\n'+setlistSource.slice(markAt,markTo),{
+     socket:{on:(event,fn)=>handlers.set(event,fn)},playState,session,io,ctx,log:{info:noop},
+     emitSetlist:noop,broadcastState:noop,persistState:noop,Set,
+   });
+   const handler=handlers.get('playlist:mark-unplayed');
+   const send=(confirm)=>{let result;handler({entryId:entry,trackId:a.id,confirm},r=>result=r);return result};
+   let result=send();
+   if(entry==='row-A'){
+     assert.equal(result.code,'CONFIRM');assert.equal(events.length,0);
+     result=send(result.confirm);
+     assert.equal(playState.currentTrack,null);assert.equal(playState.isPlaying,false);
+     assert.deepEqual(events.map(x=>x[0]),['play:stop']);
+   }else{
+     assert.equal(playState.currentTrack,a);assert.equal(events.length,0);
+   }
+   assert.equal(result.ok,true);assert.equal(playState.playedEntryIds.has(entry),false);
+   assert.equal(session.songs.some(row=>row.playlistEntryId===entry),false);
+   return {playState,session,events};
+ }
  function step(t,playing=true,tick=true){
    const at=audioEpoch+t/s.playbackRate;
    ctx.currentTime=at;scene.source=t;scene.playing=playing;
@@ -97,7 +161,7 @@ function fixture({ playbackDuration = 6, throughInput = false } = {}){
    if(invalid)app.onPlayback({...s,confirmedEntryId:null,valid:false,playing:false,sourceTime:0,contextTime:null});
  }
  function unconfirmedSelection(entryId){s.track={...s.track,entryId};s.confirmedEntryId=null;}
- return {app,UI,els,doc,scene,ctx,step,pitch,end,seeks,seekOwners,generation,setPlaybackContext,switchEntry,unconfirmedSelection,calls,sent,toasts};
+ return {app,UI,els,doc,scene,ctx,step,pitch,end,seeks,seekOwners,generation,setPlaybackContext,switchEntry,unconfirmedSelection,calls,sent,toasts,markUnplayed,stopPanel,bgmCalls,mixerCalls,unloaded,issued};
 }
 test('ordinary A–B on paused valid source keeps the working range and one seek', async()=>{
  const f=fixture();f.step(1,false,false);await Promise.resolve();f.UI.loop.click();
@@ -325,4 +389,77 @@ test('manually rewinding the same confirmed row still gives a partial rather tha
  f.end();
  assert.equal(f.app.engine.getTake().scope.type,'partial');
  assert.equal(f.app.engine.getTake().scope.end,6);
+});
+
+test('marking the playing row unplayed retires the abandoned scoring pass but preserves the same guide', async()=>{
+ const f=fixture({throughInput:true});f.setPlaybackContext(2,1.25,0);f.step(0,true,false);
+ for(let i=0;i<200;i++)f.pitch(i/100);
+ f.step(2,true,false);assert.ok(f.app.engine._state.pitchTrace.length>50);
+ const before=f.app.engine._state.pitchTrace.length;
+ const {session}=f.markUnplayed();await Promise.resolve();
+ assert.equal(f.app.engine._state.pitchTrace.length,before,'ordinary prior scoring display stays until the next confirmed source');
+ assert.equal(session.songs.length,1);assert.equal(session.songs[0].playlistEntryId,'row-B');
+ assert.deepEqual(f.bgmCalls,[[false,'end']]);assert.deepEqual(f.mixerCalls,[[false,'end']]);
+ f.generation(2);f.setPlaybackContext(-3,.75,2.5);f.step(0,false,false);
+ await Promise.resolve();f.step(0,true,false);
+ for(let i=0;i<598;i++)f.pitch(i/100);
+ f.end();const take=f.app.engine.getTake();
+ assert.equal(take.scope.type,'full');assert.equal(take.score,100);assert.equal(take.key,-3);
+ assert.equal(take.tempo,.75);assert.equal(take.mixedContext,false);
+ assert.equal(f.app.engine.getGuide().guideId,'g');assert.deepEqual(f.seeks,[]);
+});
+test('an explicit mark-unplayed clears an old waiting A and cancels an active A–B without another seek',async()=>{
+ const marker=fixture();marker.step(1,false,false);await Promise.resolve();marker.UI.loop.click();
+ assert.equal(marker.UI.loopCancel.hidden,false);marker.markUnplayed();await Promise.resolve();
+ assert.equal(marker.UI.loop.textContent,'practice.loop.start');assert.equal(marker.UI.loopCancel.hidden,true);
+ const loop=fixture();await enterFirstLoop(loop,true);
+ const seekCount=loop.seeks.length;loop.markUnplayed();await Promise.resolve();
+ assert.equal(loop.app.feedback.isLooping(),false);assert.equal(loop.app.engine.getRange(),null);
+ loop.generation(3);loop.step(0,true,false);loop.step(2,true,false);
+ assert.equal(loop.seeks.length,seekCount);
+});
+test('a deliberately set new A after mark-unplayed can be adopted by the next confirmed row',async()=>{
+ const f=fixture();f.step(1,false,false);await Promise.resolve();f.UI.loop.click();
+ f.markUnplayed();await Promise.resolve();f.UI.loop.click();
+ assert.equal(f.UI.loop.textContent,'practice.loop.setB:0:00');
+ f.generation(2);f.step(3,false,false);await Promise.resolve();f.UI.loop.click();
+ assert.deepEqual(structuredClone(f.seeks),[[0,false]]);
+ assert.equal(f.app.feedback.isLooping(),true);
+});
+test('marking a different encore row unplayed leaves the current scoring pass and loop intact',async()=>{
+ const f=fixture();await enterFirstLoop(f,true);const old=f.app.engine.getRange();
+ f.markUnplayed('row-B');await Promise.resolve();
+ assert.equal(f.app.feedback.isLooping(),true);assert.deepEqual(f.app.engine.getRange(),old);
+ assert.deepEqual(f.bgmCalls,[]);assert.deepEqual(f.mixerCalls,[]);assert.deepEqual(f.unloaded,[]);
+});
+test('a naturally completed performance keeps its result through the ordinary stop notice',async()=>{
+ const f=fixture();f.step(0,true,false);
+ for(let i=0;i<598;i++)f.pitch(i/100);
+ f.end();const result=f.app.engine.getTake();assert.equal(result.scope.type,'full');
+ f.stopPanel({reason:'ended',playedEntryIds:['row-A'],lastPlayedEntryId:'row-A'});await Promise.resolve();
+ assert.equal(f.app.engine.getTake(),result);assert.equal(f.app.engine._state.result,result);
+ assert.equal(f.doc.getElementById('result').hidden,false);
+});
+
+test('mark-unplayed abandons only the current attempt, keeping an earlier completed mic take in history',async()=>{
+ const history=[];
+ const f=fixture({throughInput:true,source:'mic',historyStore:history});f.step(0,true,false);
+ const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ for(let i=0;i<598;i++)f.pitch(i/100);
+ f.end();await settle();await settle();
+ assert.equal(history.length,1);assert.equal(history[0].scope.type,'full');assert.equal(f.issued.length,1);
+ const first=structuredClone(history[0]);
+ f.generation(2);f.setPlaybackContext(0,1,7);f.step(0,true,false);
+ for(let i=0;i<200;i++)f.pitch(i/100);
+ f.step(2,true,false);
+ f.markUnplayed();await settle();
+ assert.equal(history.length,1);
+ f.generation(3);f.setPlaybackContext(-3,.75,10);f.step(0,true,false);
+ for(let i=0;i<598;i++)f.pitch(i/100);
+ f.end();await settle();await settle();
+ assert.equal(history.length,2);assert.deepEqual(history[0],first);
+ assert.equal(history[1].scope.type,'full');assert.equal(history[1].key,-3);
+ assert.equal(history[1].tempo,.75);assert.equal(history[1].mixedContext,false);
+ assert.equal(f.issued.length,2);assert.equal(f.issued[1].take.scope.type,'full');
+ assert.ok(f.calls.every(([,options])=>options?.method!=='DELETE'));
 });

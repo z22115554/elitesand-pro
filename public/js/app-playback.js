@@ -1926,7 +1926,7 @@
       globalThis.VocalScenes?.syncWithPlayback(false, 'end');
     }
     state.currentTrackIndex = -1;
-    window.dispatchEvent(new CustomEvent('track:unloaded'));
+    window.dispatchEvent(new CustomEvent('track:unloaded', { detail: { reason: payload?.reason } }));
     AppShared.renderPlaylist();
   });
 
