@@ -29,6 +29,7 @@ const OUTPUTS = Object.freeze(['lyrics', 'standalone']);
 const KIND_DONATION = 'donation';
 const donationTiers = require('./donation-tiers');
 const rules = require('../../public/js/alert-rules');
+const Events = require('../../public/js/alert-events');
 const { catalogs, DEFAULT_LOCALE } = require('../../public/js/i18n');
 
 const CATALOG = require('../../public/alert-show/catalog.json');
@@ -328,6 +329,16 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   const lastVariant = new Map(); // 等級 -> 上一次演的第幾種（同一級不連續重複）
   const waiting = [];            // 唱歌中先擱著的演出（還沒進佇列）
   designs?.setPendingDesigns?.(() => [active, ...waiting, ...queue].map(show => show?.payload?.design).filter(Boolean));
+  // Recording a contribution is independent of whether an animation may play.
+  // Rehearsals never enter the durable ledger.
+  let audience = null;
+  function attachAudience(service) { audience = service; }
+  function observe(event) {
+    if (!audience || simulated(event) || !event.eventId) return false;
+    try { return audience.observe(event); }
+    catch (error) { audience.fault(error); return false; }
+  }
+  function audienceSnapshot(output) { return audience?.snapshot(output); }
   let songPlaying = false;
   let hidden = false;            // 緊急隱藏中
   let releaseTimer = null;
@@ -426,6 +437,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   function setHidden(next) {
     if (hidden === !!next) return;
     hidden = !!next;
+    audience?.visibilityChanged();
     if (hidden) {
       holdQueued();
       // 試播不留到解除後才突然演出
@@ -470,12 +482,21 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     emitStatus();
   }
 
-  function finishActive() {
+  function finishActive(natural = false) {
     if (activeTimer) { timers.clearTimeout(activeTimer); activeTimer = null; }
     if (!active) return;
     const done = active;
     active = null;
     send('overlay-show:clear', { id: done.id, kind: done.kind }, done.output);
+    // A sequence occupies at most one slot. Offer the next page to the
+    // FIFO after pending alerts. Skip, clear and emergency hide end it.
+    if (natural && !hidden && done.sequence) {
+      const live = done.sequence.next();
+      if (live) enqueue({
+        kind:done.kind, durationMs:done.durationMs, fixed:true, requiresDesign:true,
+        owner:done.owner, sequence:done.sequence, payload:{...done.payload,live:Events.live(live)},
+      });
+    }
     playNext();
   }
 
@@ -516,7 +537,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       payload: active.payload,
     }, active.output);
     // 卡片多留一點讓退場動畫跑完；全畫面演出要等舞台載入，留更多。
-    activeTimer = timers.setTimeout(finishActive, active.durationMs + ((active.kind === KIND_ALERT || active.kind === KIND_DONATION) ? ALERT_START_SLACK_MS : 600));
+    activeTimer = timers.setTimeout(() => finishActive(true), active.durationMs + ((active.kind === KIND_ALERT || active.kind === KIND_DONATION) ? ALERT_START_SLACK_MS : 600));
     if (activeTimer && typeof activeTimer.unref === 'function') activeTimer.unref();
   }
 
@@ -550,6 +571,14 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     } else if (p.eventType === 'raid' || p.eventType === 'gift') {
       p.n = Math.min(LIMITS.alertCountMax, p.n + (incoming.viewers ?? incoming.n));
       if (p.viewers != null) p.viewers = p.n;
+    } else if (p.live) {
+      if (p.eventType==='bits') p.live.bits += incoming.live.bits;
+      else if (p.eventType==='reward') p.live.points += incoming.live.points;
+      else if (p.eventType==='superchat') {
+        p.amount = Math.round((p.amount + incoming.amount)*1e6)/1e6;
+        p.amountText = donationTiers.formatAmount(p.amount,p.currency);
+      } else if (Events.activities.includes(p.eventType)) p.live = incoming.live;
+      p.n = Math.min(LIMITS.alertCountMax,(p.n||0)+(incoming.n||0));
     } else {
       p.n = (p.n || 1) + 1;
       if (p.eventType === 'resub') p.months = Math.max(p.months, incoming.months);
@@ -562,7 +591,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   function enqueue(show, meta = {}) {
     let remember;
-    if (designs && !show.bypassWait && show.kind !== KIND_POSTCARD) {
+    if (designs && !show.bypassWait && !show.fixed && show.kind !== KIND_POSTCARD) {
       const p = show.payload;
       const type = show.kind === KIND_RAID ? 'raid' : p.eventType;
       let design;
@@ -571,11 +600,11 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         const at = now();
         const history = simulated(meta) ? simulationState : ruleState;
         const anonymous = !!p.anonymous || !p.name;
-        const sample = { event: type, name: p.name, anonymous, count: p.n, viewers: p.viewers ?? p.n,
+        const sample = { ...p.live, event: type, name: p.name, anonymous, count: p.n, viewers: p.viewers ?? p.n,
           amountTwd: donationTiers.toTwd(p.amount, p.currency), months: p.months };
         // Never expose a viewer ID or a rule condition on the public socket.
         const key = JSON.stringify([anonymous, anonymous ? '' : String(meta.userId || '').slice(0, 128), anonymous ? '' : p.name.toLowerCase(),
-          p.source, p.currency, simulated(meta)]);
+          p.source, p.currency, p.live?.key, p.live?.phase, simulated(meta)]);
         const selected = rules.select(list, sample, {
           at, random, previous: rule => history.get(rule),
           pending: rule => {
@@ -595,6 +624,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       }
       applyDesign(show, design || designs.playbackDesign({ event: type }));
     }
+    if (show.requiresDesign && !show.payload.design) return null;
     // Keep newly arriving shows in the same FIFO while held shows count down.
     // A preview or a request postcard still bypasses this wait.
     if ((hidden || ((songPlaying || releaseTimer !== null) && settings.alerts.timing.singing === 'wait')) && holdsForSong(show)) {
@@ -680,6 +710,8 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   function handleSupport(event = {}) {
     const result = queueSupport(event);
+    if (Events.native.includes(event.type) && !['unknown-type','no-name'].includes(result.reason))
+      observe({...event,source:event.source||'twitch'});
     return simulated(event) ? result : noteRealShow('alert', result);
   }
 
@@ -811,7 +843,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   /** 各來源的斗內（手動觸發、NekoLive）都走這裡：看總開關、去重、最低金額。 */
   function handleDonation(input = {}) {
-    return noteRealShow('donation', queueDonation(input));
+    const result = queueDonation(input);
+    const event = donationTiers.toDonationEvent(input);
+    if (event.amount>0 && !simulated(input) && observe({...event,type:'donation',currency:input.currency ?? 'TWD',at:input.at})) result.credited = true;
+    return noteRealShow('donation', result);
   }
 
   function queueDonation(input = {}) {
@@ -826,6 +861,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   function handleRaid(event = {}) {
     const result = queueRaid(event);
+    if (event.viewers>0) observe({...event, type:'raid',source:'twitch',name:event.fromName,count:event.viewers});
     return simulated(event) ? result : noteRealShow('alert', result);
   }
 
@@ -848,6 +884,41 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       payload: { name, viewers: count, style: settings.raid.style, eventType: 'raid' },
     }, { eventId });
     return id ? { ok: true, id, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
+  }
+
+  // New providers, goal milestones and one-shot activity cues use the same
+  // FIFO, wait/duck policy and rule selector as the original six events.
+  function cancelAudience(owner) {
+    if (!owner) return;
+    for (const list of [queue,waiting]) {
+      for (let i=list.length-1;i>=0;i--) if (list[i].owner === owner) list.splice(i,1);
+    }
+    if (active?.owner === owner) finishActive();
+    emitStatus();
+  }
+  function handleAudience(input = {}, { design, fixed = false, owner, sequence } = {}) {
+    const type = input.type;
+    if (!Events.events.includes(type)) return {ok:false,reason:'unknown-type'};
+    if (input.eventId && rememberEvent(String(input.eventId))) return {ok:false,reason:'duplicate'};
+    const anonymous = !!input.anonymous;
+    const payload = {
+      eventType:type, volume:settings.alerts.volume,
+      name:anonymous?'':cleanText(input.name,TEXT_LIMITS.name), anonymous,
+      message:anonymous?'':cleanText(input.message,TEXT_LIMITS.message),
+      source:cleanText(input.source,32), n:clampInt(input.count,1,0,LIMITS.alertCountMax),
+      months:clampInt(input.months,0,0,1200),
+      amount:Events.number(input.amount),amountText:cleanText(input.amountText,40),
+      currency:cleanText(input.currency,8),
+      live:Events.live(input.live || input),
+    };
+    if (sequence && (hidden || !owner || !fixed || typeof sequence.next !== 'function' ||
+        active?.owner === owner || queue.some(row => row.owner === owner) || waiting.some(row => row.owner === owner))) {
+      return {ok:false, reason:'unavailable'};
+    }
+    const show = { kind:KIND_ALERT, payload, fixed, requiresDesign:true, owner, sequence };
+    if (design) applyDesign(show,design);
+    const id = enqueue(show,input);
+    return id ? {ok:true,id,waiting:isWaiting(id)} : {ok:false,reason:payload.design?'queue-full':'no-design'};
   }
 
   // ─── 點歌明信片 ───
@@ -929,7 +1000,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   function test(kind, options = {}) {
     if (hidden) return null; // 隱藏中看不到，排進去只會在解除時突然演出
     if (kind === KIND_ALERT && options.designId) {
-      const design = designs?.playbackDesign({ id: options.designId });
+      const design = designs?.playbackDesign({ id: options.designId, draft:true });
       if (!design) return null;
       const donation = design.event === 'donation';
       const show = {
@@ -940,6 +1011,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
           months: clampInt(options.months, 0, 0, 1200),
           message: cleanText(options.message, TEXT_LIMITS.message),
           amountText: cleanText(options.amountText, 24),
+          ...(options.live ? {live:Events.live(options.live)} : {}),
         },
       };
       applyDesign(show, design);
@@ -1000,7 +1072,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
 
   return {
     getSettings, updateSettings,
-    handleRaid, handleSupport, handleDonation, armPostcard, dropPostcard, onTrackChanged, onTrackPlaying,
+    attachAudience, audienceSnapshot, handleAudience, cancelAudience, handleRaid, handleSupport, handleDonation, armPostcard, dropPostcard, onTrackChanged, onTrackPlaying,
     skip, clearAll, test, snapshot,
     setSongState, setHidden, releaseWaiting, clearWaiting, status,
   };

@@ -91,7 +91,7 @@
     if(pos.skew)c.transform(1,0,Math.tan(pos.skew*Math.PI/180),1,0,0);
     c.translate(-960,-540);
   }
-  function create({comp,design,values,world,canvas,surfaces=new Map(),media,mediaReady,jobs,still,onStop,lang}){
+  function create({comp,design,values,world,canvas,surfaces=new Map(),media,mediaReady,jobs,still,onStop,lang,boardScale}){
     const images=new Map(),members=new Map(),runs=new Map(),roots=[],boxes={};
     const indices=new Map(design.layers.map((l,i)=>[l,i]));
     const brushes=comp.list.filter(l=>l.effect==='paint');
@@ -363,7 +363,7 @@
       const schema=B.tools.get(kind),t=comp.time(l,time),signal=clocks(l,time);
       const e={x:pos.x,y:pos.y,t,m:(t-start)*active.speed,elapsed:pos.elapsed,layer:active,box,
         family:l.fontAsset || params.family && (l.systemFont || l.font===params.family)?window.AlertFonts.family(l):'',
-        image:images.get(l),values,expand,signal,pos,...signal(beat)};
+        image:images.get(l),values,expand,signal,pos,lang,...signal(beat)};
       const x=pos.x,y=pos.y;
       const surface=(kind==='plate'||kind==='rectangle')&&(active.surface||l.surface);
       const parent=surface||l.mask||still&&indices.has(l)?c.getTransform():null;
@@ -392,6 +392,11 @@
             py=Math.min(...ys)+bh/2+(1-k)*params.fromY+k*params.toY+y-540;
           }
           if(kind==='plate'){bw=params.width;bh=params.height;}
+          if(schema.category==='data'){
+            const area=window.AlertBrushData.bounds(kind,params);
+            bw=area.w;bh=area.h;
+          }
+          if(schema.category==='ink'){bw=params.areaWidth;bh=params.areaHeight;}
           if(kind==='sprite'||kind==='cloud'||kind==='sea'){
             px+=(params.driftX||0)*e.m;py+=(params.driftY||0)*e.m;
             if(kind==='sea'){bw=params.useRadius?box.r*2:params.width;bh=Math.max(params.band,params.amplitude*2,40);}
@@ -453,9 +458,10 @@
         if(l.behind&&!l.inside)sheet.style.zIndex='-1';
         world.appendChild(sheet);
       }
-      const resize=Math.min(1,Math.sqrt(8/Math.max(1,runs.size)));
-      const width=Math.round(1920*resize),height=Math.round(1080*resize);
+      const maxScale=Math.min(1,Math.sqrt(8/Math.max(1,runs.size)));
       function render(t){
+        const resize=boardScale && !direct && !exits.size ? Math.min(maxScale,boardScale()) : maxScale;
+        const width=Math.round(1920*resize),height=Math.round(1080*resize);
         if(!direct && !run.some(r=>comp.sample(r,t))){
           if(sheet.width>1)sheet.width=sheet.height=1;
           sheet.style.visibility='hidden';

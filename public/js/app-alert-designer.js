@@ -85,7 +85,7 @@
   const owner = l => l.inside ? design.layers.find(f => f.group === l.inside) : null;
   const nextGroup = () => Array.from({ length: D.maxLayers }, (_, i) => i + 1)
     .find(id => !design.layers.some(l => l.group === id));
-  const eventLabels = { sub: 'alertShow.simSub', resub: 'alertShow.simResub', gift: 'alertShow.simGift', follow: 'alertShow.simFollow', raid: 'alertShow.simRaid', donation: 'donation' };
+  const E = D.Events, eventLabels = E.labels;
   const parts = ['faceBox', 'titleBox', 'lineBox'];
   const words = ['titleBox','lineBox','heading','byline','message','amount','openingTitle','openingCount',
     'middleTitle','middleCount','middleName','middleLabel','reaction','cue'];
@@ -156,8 +156,11 @@
   let allMotion = false;
   const undo = [], redo = [];
   let checkpoint, saved, lastField, lastEdit;
-  const sample = { name: 'Mika', months: 6, count: 5, viewers: 23, amount: 'NT$ 500', message: '' };
-  const root = '/api/alert-designs';
+  const sample = E.sample();
+  const host = window.AlertEditorHost;
+  let desk, revision, selection, opening=false;
+  const pendingOpens=[];
+  const picking = () => selection && selection.event === design?.event && !editing && !data.linked?.includes(itemId);
   const text = (parent, tag, value, cls) => {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -206,20 +209,7 @@
       d.showModal();
     });
   }
-  async function request(url, method = 'GET', body, binary) {
-    const form = body instanceof FormData;
-    const opts = { method, cache: 'no-store', headers: {} };
-    if (form) opts.body = body;
-    else if (body) {
-      opts.body = JSON.stringify(body);
-      opts.headers['Content-Type'] = 'application/json';
-    }
-    const r = await PinAuth.fetchWithPin(root + url, opts);
-    if (r.ok && binary) return r.blob();
-    const result = await r.json();
-    if (!r.ok) throw new Error(result.code || 'ERROR');
-    return result;
-  }
+  const request = host.request;
   async function work(fn) {
     if (busy) return;
     busy = true;
@@ -227,7 +217,10 @@
     status(t('working'));
     try { await fn(); }
     catch (err) {
-      const key = err.message === 'UPDATE_SERVER' ? 'updateServer' : err.message === 'LIMIT_EXCEEDED' ? 'full' :
+      const key = err.message === 'AUTH' ? 'alertDesign.studioWindow.locked' :
+        err.message === 'CONFLICT' ? 'alertDesign.studioWindow.conflict' :
+        err.message === 'DESIGN_IN_USE' ? 'alertDesign.studioWindow.inUse' :
+        err.message === 'UPDATE_SERVER' ? 'updateServer' : err.message === 'LIMIT_EXCEEDED' ? 'full' :
         ['BAD_ASSET','BAD_PACKAGE','INVALID_DESIGN','MISSING_ASSET'].includes(err.message) ? 'fileError' : 'error';
       status(t(key), true);
     } finally {
@@ -237,6 +230,7 @@
         el('editor').querySelectorAll('input, select, button:not([data-action="common.close"])').forEach(control => { control.disabled = true; });
       }
       el('foot-actions').inert = !design;
+      if(pendingOpens.length)queueMicrotask(openPending);
     }
   }
   function choose(accept, fn) {
@@ -276,13 +270,14 @@
     return D.normalize({ version: 1, event, variant: v.index, tier: v.tier, duration: v.dur, layers: [] }, catalog);
   }
   function load(item, event = 'sub',view=null) {
-    recovery.flush();workspace.home();
+    recovery.flush();workspace.home();selection=null;
     allMotion = false;
     if(!view){window.AlertControls.reset();Studio.reset();}
     solo=null;
     el('search').value='';
     presetId=item?.preset||'';
     itemId = item?.id || '';
+    revision = item?.revision || '';
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
     boxKey = '';
     syncScene();
@@ -299,7 +294,16 @@
     el('props').scrollTop=view?.scroll||0;
   }
   function loadActive(event) {
-    load(data.items.find(i => i.id === data.active[event]), event);
+    const active = data.items.find(i => i.id === data.active[event]);
+    if (!active && !E.native.includes(event)) {
+      const first = window.AlertRouting.example(official,event);
+      if (first) return load({ ...first, id:'', preset:'studio:'+first.id,
+        design:window.AlertRouting.convert(first.design,event,t(eventLabels[event]),catalog) });
+      const draft = defaultDesign(event);
+      draft.base.visible = draft.sound.enabled = false;
+      return load({name:t(eventLabels[event])+' · '+t('newBlank'),design:draft});
+    }
+    load(active, event);
   }
   function restTime() {
     return !design.base.visible && design.layers.length > 12
@@ -318,6 +322,10 @@
     el('undo').disabled = !undo.length;
     el('redo').disabled = !redo.length;
     const current = itemId && data.active[design.event] === itemId;
+    const pending = itemId && data.staged?.includes(itemId);
+    const linked = itemId && data.linked?.includes(itemId);
+    el('apply').textContent = t(picking() ? 'alertDesign.studioWindow.pick' : linked && !current ? 'alertDesign.studioWindow.publish':'apply');
+    desk?.render();
     el('unbind').hidden = !data.active[design.event];
     el('trial').disabled = el('export').disabled = !itemId || dirty;
     el('trial').title = el('export').title = dirty || !itemId ? t('needsSave') : '';
@@ -325,8 +333,8 @@
     el('convert').hidden=el('history').hidden=el('author').hidden=el('rules').hidden=!!editing;
     el('author').textContent=t(design.author?.fields.length?'alertDesign.author.quick':'alertDesign.author.title');
     el('copy').disabled = !itemId;
-    el('badge').textContent = dirty ? t('dirty') : current ? t('active') : '';
-    status(editing?tr('editing'):t(current ? 'activeEdit' : 'applyHint'));
+    el('badge').textContent = dirty ? t('dirty') : pending ? t('alertDesign.studioWindow.pending') : current ? t('active') : '';
+    status(editing?tr('editing'):t(picking() ? 'alertDesign.studioWindow.pickHint' : linked ? 'activeEdit' : 'applyHint'));
   }
   function save(apply, copy) {
     const name = el('name').value.trim();
@@ -338,11 +346,14 @@
     }
     work(async () => {
       const id = copy ? '' : itemId;
+      const pick = apply && picking() ? selection.pick : '';
       data = await request('', 'POST', {
-        ...(id ? { id } : {}), name: copy ? name.slice(0, 73) + ' (2)' : name,
-        design: D.normalize(design, catalog), apply,
+        ...(id ? { id, expectedRevision:revision, isolate:true,
+          publishOnly:!!(data.linked?.includes(id) && data.active[design.event] !== id) } : {}), name: copy ? name.slice(0, 73) + ' (2)' : name,
+        design: D.normalize(design, catalog), apply:apply && !pick,
       });
       itemId = data.item.id;
+      revision = data.item.revision || '';
       design = data.item.design;
       solo=null;presetId='';
       defaults = {};
@@ -352,7 +363,8 @@
       draft(true);
       lastField = null;
       refresh();
-      status(t(apply ? 'active' : 'saved') + ' · ' + data.item.name);
+      const returned = pick && host.returnProject(pick,itemId);
+      status(t(returned ? 'alertDesign.studioWindow.returned' : apply&&!pick ? 'active' : 'saved') + ' · ' + data.item.name);
     });
   }
   function snapshot() {
@@ -397,19 +409,12 @@
     if (ready && dialog.open) el('frame').contentWindow.postMessage({ ...command, target: 'alert-show-stage' }, location.origin);
   }
   function testValues() {
-    return {
-      name: sample.name, n: design.event === 'raid' ? sample.viewers : design.event === 'gift' ? sample.count : 0,
-      months: design.event === 'resub' ? sample.months : 0,
-      message: ['resub', 'donation'].includes(design.event) ? sample.message : '',
-      amountText: design.event === 'donation' ? sample.amount : '',
-    };
+    return E.message(design.event,sample);
   }
   function trial() {
     if (!itemId || dirty) return;
     const values = testValues();
-    SocketClient.sendWithCallback('overlay-show:test', {
-      kind: 'alert', designId: itemId, ...values, count: values.n,
-    }, result => {
+    host.trial({id:itemId, design, name:el('name').value, sample:values}, result => {
       if (!dialog.open) return;
       status(t(result?.ok ? 'alertShow.obsTestSent' : result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed'), !result?.ok);
     });
@@ -470,6 +475,7 @@
     if (m.type === 'frame') {inkBoxes=m.inkBoxes||{};discover(m);if(point(selected)?.effect==='paint')bounds();}
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
+      if (desk?.looping()) return preview(true);
       playhead = restTime();
       filterLayers();
       if (['motion','animate','audio'].includes(tab)||point(selected).tracks||point(selected).mask) inspector();
@@ -490,7 +496,7 @@
     el('event').value = design.event;
     options(el('library'), [['', t('new')],['blank',t('new')+' · '+t('newBlank')], ...data.items.filter(i => i.design.event === design.event)
       .map(i => [i.id, (data.active[design.event] === i.id ? t('current') + ' · ' : '') + i.name])], itemId);
-    const presets = D.choices(design.event, catalog);
+    const presets = E.native.includes(design.event) ? D.choices(design.event, catalog) : [];
     const examples=official.filter(p=>p.design.event===design.event);
     const menu=el('preset');
     options(menu,[['blank',t('newBlank')],...examples.map(p=>['studio:'+p.id,tr('official')+' · '+p.name])],'blank');
@@ -504,8 +510,7 @@
       g.label=t('alertDesign.convert.'+key);
       for(const v of presets)g.append(new Option(templateName(v),prefix+v.tier+':'+v.index));
     };
-    group('layered','layers:');
-    group('legacy','');
+    if (presets.length) { group('layered','layers:'); group('legacy',''); }
     const source=design.visualEvent||design.event;
     // A saved motion palette has no hidden preset id. Recognise complete
     // sets by their public channels, including designs made from scratch.
@@ -778,7 +783,7 @@
   function beginComposition(id,fresh=false){
     const component=design.components?.find(c=>c.id===id);
     if(editing || (!fresh&&!component))return;
-    editing={design,selected,dirty,itemId,saved,checkpoint,undo:undo.slice(),redo:redo.slice(),name:el('name').value,
+    editing={design,selected,dirty,itemId,revision,saved,checkpoint,undo:undo.slice(),redo:redo.slice(),name:el('name').value,
       presetId,playhead,solo,id,fresh,filter:el('search').value,now:el('now').checked};
     const draft=defaultDesign(design.visualEvent||design.event);
     // The component editor must preview the same data as its host.
@@ -805,8 +810,9 @@
       catch{return status(tr('limit'),true);}
     }
     editing=null;
+    if(pendingOpens.length)queueMicrotask(openPending);
     design=result;
-    ({itemId,dirty,saved,checkpoint,playhead,presetId,selected}=parent);
+    ({itemId,revision,dirty,saved,checkpoint,playhead,presetId,selected}=parent);
     solo=accept?null:parent.solo;
     if(accept&&parent.fresh)selected=result.layers.length-1;
     el('name').value=parent.name;
@@ -920,9 +926,8 @@
     if (key === 'lineBox' && design.caption) return design.caption;
     if (key === 'titleBox' && design.title) return design.title;
     if (['amount','middleCount','openingCount'].includes(key)) {
-      if (design.event === 'donation') return '{amount}';
-      if (design.event === 'raid') return '{viewers}';
-      return design.event === 'resub' ? '{months}' : '{count}';
+      const metric = D.metric[design.event] || D.metric[design.visualEvent];
+      return metric ? '{'+metric+'}' : '{name}';
     }
     if (key === 'message') return '{message}';
     if (key === 'middleName') return '{name}';
@@ -1211,6 +1216,7 @@
     if (workspace.up()||!drag) return;
     const moved = drag.moved;
     drag = null;
+    if(pendingOpens.length)queueMicrotask(openPending);
     if (moved) { setDirty(); if(point(selected).tracks){tracks();inspector();} }
     el('surface').classList.remove('snapX', 'snapY');
     preview();
@@ -1399,44 +1405,7 @@
     preview();
   }
   function scrub(field) {
-    field.classList.add('ad-scrub');
-    field.title = t('scrub');
-    field.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || !e.isPrimary || field.disabled) return;
-      const start = Number(field.value), x = e.clientX;
-      let moved = false;
-      const move = event => {
-        const dx = event.clientX - x;
-        if (!moved && Math.abs(dx) < 4) return;
-        if (!moved) {
-          moved = true;
-          field.focus({ preventScroll: true });
-          field.classList.add('dragging');
-          field.setPointerCapture(event.pointerId);
-          lastField = null;
-        }
-        event.preventDefault();
-        const step = Number(field.step) || 1;
-        const units = Math.round(dx * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1));
-        field.value = +Math.min(+field.max, Math.max(+field.min, start + step * units)).toFixed(3);
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      const stop = () => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', stop);
-        window.removeEventListener('pointercancel', stop);
-        window.removeEventListener('blur', stop);
-        if (moved) {
-          lastField = null;
-          field.classList.remove('dragging');
-          field.blur();
-        }
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', stop);
-      window.addEventListener('pointercancel', stop);
-      window.addEventListener('blur', stop);
-    });
+    window.AlertDesk.scrub(field, () => { lastField = null; });
   }
 
   function inspector() {
@@ -1451,7 +1420,7 @@
       parent:owner(l),selectTrack:()=>{inspector();tracks();},
       editing:!!editing,current:()=>dialog.open&&api.design===design,
       audioUrl:s=>{
-        if(s.asset)return '/alert-show/media/' + s.asset;
+        if(s.asset)return host.media(s.asset);
         const [tier,ix]=(s.source||sceneKey()).split(':');
         const frame=el('frame');
         return new URL(frame.contentWindow.__alertStage.sfxBase(tier,Number(ix))+'.ogg',frame.src).href;
@@ -1509,7 +1478,13 @@
           if (field === range) n.value = v;
           else if (range) range.value = v;
           if (key === 'w' || key === 'h') el('prop-' + (key === 'w' ? 'h' : 'w')).value = obj[key === 'w' ? 'h' : 'w'];
-          if (obj === sample) { updateSignals(); tracks(); schedule(); } else changed();
+          if (obj === sample) {
+            if (['target','current'].includes(key)) {
+              sample.progress=sample.target>0?Math.min(100,Math.round(sample.current/sample.target*10000)/100):0;
+              if (el('prop-progress')) el('prop-progress').value=sample.progress;
+            }
+            updateSignals(); tracks(); schedule();
+          } else changed();
         };
         field.onchange = () => {
           n.value = displayed();
@@ -1670,7 +1645,7 @@
         const hints = text(r, 'div', '', 'ad-vars');
         hints.setAttribute('aria-label', t('vars'));
         for (const variable of variables()) {
-          const b = button(hints, variable, () => {
+          const b = button(hints, E.variableKey(variable), () => {
             const tag = '{' + variable + '}';
             if (n.value.length - n.selectionEnd + n.selectionStart + tag.length > len) return;
             n.setRangeText(tag, n.selectionStart, n.selectionEnd, 'end');
@@ -1872,10 +1847,9 @@
         button(bar, 'swapArt', () => upload(images + ',video/webm', f => replaceArt(key, f)));
       }
       if (!style) button(bar, 'swapText', () => {
-        const credit = design.event === 'donation' ? '{amount}' : design.event === 'raid' ? '{viewers}' :
-          design.event === 'resub' ? '{months}' : design.event === 'gift' ? '{count}' : '{name}';
+        const credit = originalText('amount');
         const value = { heading: design.title || t(eventLabels[design.event]), byline: design.caption || '{name}',
-          amount: credit, message: ['donation','resub'].includes(design.event) ? '{message}' : '{name}' }[key];
+          amount: credit, message: D.eventFields[design.event].includes('message') ? '{message}' : '{name}' }[key];
         design.pieces[key] = D.piece({ ...l, visible: true, type: 'text', text: value || '{name}',
           size: Math.round(l.h * 0.73), wrap: key === 'message' }, design.duration);
         changed(true);
@@ -1950,11 +1924,39 @@
       Studio.envelope(api,a);
     } else if (tab === 'sample') {
       heading('local');
-      for (const key of variables()) {
-        if (['count', 'months', 'viewers'].includes(key)) num(sample, key, 1, 9999, 1, pane, t(key), false);
-        else stringField(sample, key, key === 'message' ? 140 : key === 'amount' ? 24 : 40, key, key === 'message');
+      const redrawSample = () => { updateSignals(); tracks(); schedule(); };
+      const buttons = text(pane,'div','','ad-actions');
+      button(buttons,'play',() => preview(true),true);
+      button(buttons,'alertDesign.live.reset',() => { Object.assign(sample,E.sample()); inspector(); redrawSample(); });
+      window.AlertConditions.test(api,sample,redrawSample);
+      for (const key of ['name', ...E.fields[design.event]]) {
+        const label = E.variableKey(key);
+        if (E.numeric.includes(key)) {
+          const min = key === 'delta' ? -1e12:0;
+          num(sample, key, min, key === 'progress'?100:1e12, 1, pane, t(label), false);
+        } else stringField(sample, key, key === 'message' ? 140 : key === 'amount' ? 24 : 80, label, key === 'message');
       }
-      button(pane, 'play', () => preview(true), true);
+      if (!E.native.includes(design.event)) {
+        note('alertDesign.live.sampleHint');
+        for (const kind of ['entries','choices','leaders']) {
+          const group=text(pane,'details','','ad-sample-list');
+          text(group,'summary',t('alertDesign.live.'+kind));
+          const field=text(group,'textarea','','input');
+          field.id='ad-sample-'+kind;
+          field.setAttribute('aria-label',group.firstElementChild.textContent);
+          field.maxLength=12000;
+          field.value=sample[kind].map(row=>(row.name||row.title||'')+', '+row.value).join('\n');
+          field.oninput=()=>{
+            const rows=field.value.split('\n').filter(line=>line.trim()).map(line=>{
+              const at=Math.max(line.lastIndexOf(','),line.lastIndexOf('，'));
+              const name=(at===-1?line:line.slice(0,at)).trim();
+              return {name,title:name,value:at===-1?1:Number(line.slice(at+1))||0,type:'custom'};
+            });
+            sample[kind]=E.rows(rows,kind,kind==='entries'?100:kind==='leaders'?10:25);
+            redrawSample();
+          };
+        }
+      }
     } else if (tab === 'code') {
       const c = design.code;
       button(pane, 'editSource', editSource);
@@ -1994,6 +1996,7 @@
         note('alertDesign.tool.start');
         return;
       }
+      window.AlertConditions.controls(api);
       if (native(selected) && !style) pieceOptions();
       if (typeof selected === 'number') {
         layerOptions();
@@ -2028,7 +2031,7 @@
         stringField(style, 'text', 500, 'text', true, true).placeholder = t('original');
         window.AlertFonts.picker(pane, style, changed, t('font'), t('fontFile'));
         num(style, 'size', 8, 320);
-        combo(style, 'weight', [400,500,600,700,800,900], [400,500,600,700,800,900]);
+        combo(style, 'weight', D.weights, D.weights);
         color('color', style);
         color('accent', style);
         num(style, 'nameSize', 25, 300);
@@ -2036,7 +2039,7 @@
         combo(style, 'finish', D.finishes, D.finishes.map(toolLabel), 'alertDesign.tool.finish');
         num(style, 'depth', 0, 40, 1, pane, toolLabel('depth'));
         num(style, 'rim', 0, 24, 1, pane, toolLabel('rim'));
-        if (['raid','gift','resub'].includes(design.event)||['raid','gift','resub'].includes(design.visualEvent)){
+        if (style.countUp || [...D.eventFields[design.event],...Object.keys(design.eventMap||{})].some(k=>E.counterFields.includes(k))){
           num(style,'countUp',0,design.duration,.01,pane,toolLabel('countUp'));
           extra.curve(style,'countCurve','countCurve');
         }
@@ -2188,7 +2191,7 @@
       const card = text(body, 'div', '', 'ad-file');
       if (file.kind === 'image' || file.kind === 'video') {
         const media = text(card, file.kind === 'video' ? 'video' : 'img');
-        media.src = '/alert-show/media/' + file.asset;
+        media.src = host.media(file.asset);
         media.muted = true;
         media.preload = 'metadata';
       } else text(card, 'strong', file.asset.split('.').pop().toUpperCase());
@@ -2254,7 +2257,7 @@
     button(act,'alertDesign.work.history',historyDialog).id='ad-history';
     button(act, 'save', () => save(false));
     button(act, 'saveAs', () => save(false, true)).id = 'ad-copy';
-    button(act, 'apply', () => save(true), true);
+    button(act, 'apply', () => save(true), true).id='ad-apply';
     button(act, 'common.close', close);
     const foot = el('foot-actions');
     foot.inert = true;
@@ -2366,6 +2369,13 @@
       playhead = Math.min(3, design.duration * 0.53);
       changed(true);
     }).title = t('switchBack');
+    const project = document.createElement('details');
+    project.className = 'ad-template-fold';
+    project.open = true;
+    const summary = text(project,'summary',t('alertDesign.studioWindow.projects'));
+    summary.id = 'ad-project-controls';
+    project.append(...left.children);
+    left.append(project);
     const header = text(left, 'div', '', 'ad-row ad-section');
     header.id='ad-layer-head';
     text(header, 'h4', t('layers'));
@@ -2482,6 +2492,12 @@
       scenePose,parentPose,matrix:i=>inkBoxes[i]?.inverse,bounds,
       post:items=>post({type:'layout',id:msgId,items,frameAt:playhead}),
     });
+    desk = window.AlertDesk.create({
+      dialog, el, text, button, ask, seek, status,
+      read:()=>({ name:el('name').value, dirty, editing, playhead, itemId, event:design?.event }),
+      allowed:()=>!!design && !busy && !drag && !editing && !dialog.querySelector('dialog[open]'),
+      load:openDocument, capture, resume,
+    });
     surface.onpointerdown = onPointer;
     surface.onpointermove = onMove;
     surface.onlostpointercapture = endDrag;
@@ -2489,8 +2505,98 @@
     el('frame').src = '/alert-show/stage.html?mute=1';
   }
 
+  function capture() {
+    recovery.flush();
+    return { itemId, revision, selection, event:design.event, dirty, saved, checkpoint, presetId, name:el('name').value,
+      view:{ selected, tab, playhead, scroll:el('props').scrollTop, now:el('now').checked },
+      undo:undo.slice(), redo:redo.slice(), sample:structuredClone(sample), search:el('search').value,
+      viewport:workspace.viewport(), filter:el('layers').scrollTop, left:el('left').scrollTop };
+  }
+  function resume(doc) {
+    const item = JSON.parse(doc.checkpoint);
+    Object.assign(sample,doc.sample);
+    load({...item, id:doc.itemId, revision:doc.revision, preset:doc.presetId},item.design.event,doc.view);
+    selection = doc.selection;
+    saved = doc.saved;
+    dirty = doc.dirty;
+    checkpoint = doc.checkpoint;
+    undo.push(...doc.undo);
+    redo.push(...doc.redo);
+    el('search').value = doc.search;
+    filterLayers();
+    el('layers').scrollTop = doc.filter;
+    el('left').scrollTop = doc.left;
+    workspace.restore(doc.viewport);
+    showState();
+  }
+  function openDocument(params) {
+    const event = D.events.includes(params.event) ? params.event : 'sub';
+    const item = params.item && data.items.find(record => record.id === params.item);
+    const original = params.template && official.find(record => record.id === params.template);
+    if (item) {
+      if (params.event && event !== item.design.event) {
+        load({name:item.name,design:window.AlertRouting.convert(item.design,event,t(eventLabels[event]),catalog)});
+      } else load(item);
+    } else if (params.preset) {
+      const [,source,tier,index]=String(params.preset).split(':');
+      const match=E.native.includes(source) && D.choices(source,catalog).find(v=>v.tier===tier && String(v.index)===index);
+      if (!match) return loadActive(event);
+      const draft=defaultDesign(source,match);
+      load({name:templateName(match),design:window.AlertRouting.convert(draft,event,t(eventLabels[event]),catalog)});
+    } else if (original) {
+      const project = params.event && event !== original.design.event
+        ? window.AlertRouting.convert(original.design,event,t(eventLabels[event]),catalog) : original.design;
+      load({ ...original, design:project, id:'',preset:'studio:'+original.id });
+    } else if (params.blank) {
+      const draft = defaultDesign(event);
+      draft.base.visible = draft.sound.enabled = false;
+      load({design:draft,name:t(eventLabels[event])+' · '+t('newBlank')});
+    } else loadActive(event);
+    if (params.pick && host.returnProject) {
+      selection={pick:String(params.pick).slice(0,100),event};
+      showState();
+    }
+    if (params.media) library();
+    if (params.fallback) status(t('alertDesign.studioWindow.fallback'));
+  }
+  window.addEventListener('alert-bindings',e=>{
+    if(!dialog.open || !design || !data || !e.detail)return;
+    const {active,linked,staged}=e.detail;
+    if(!active || !Array.isArray(linked) || !Array.isArray(staged))return;
+    Object.assign(data,{active,linked,staged});
+    if(!busy && itemId)showState();
+  });
+  // A named window can still be loading its library or writing an earlier
+  // save. Keep incoming projects in order until a document can be suspended.
+  async function openPending(){
+    if (!pendingOpens.length || opening || !dialog.open || !design || busy || drag || editing ||
+        dialog.querySelector('dialog[open]')) return;
+    const params=pendingOpens.shift();
+    opening=true;
+    let loaded=false;
+    try{
+      await work(async()=>{ data=await request('');loaded=true; });
+      if(loaded)desk?.add(params);
+    }finally{
+      opening=false;
+      if(pendingOpens.length)queueMicrotask(openPending);
+    }
+  }
+  window.addEventListener('alert-open-project',e=>{
+    if(!host.standalone || !e.detail)return;
+    pendingOpens.push(e.detail);
+    openPending();
+  });
+  dialog.addEventListener('close',()=>queueMicrotask(openPending),true);
+  window.addEventListener('beforeunload',event => {
+    if (dialog.open && (dirty || editing?.dirty || desk?.pending())) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
   async function close() {
-    if (busy || (dirty && !await ask('discard'))) return;
+    if (busy || (dirty || (!editing && desk?.pending())) && !await ask(!editing && desk?.pending() ?
+        'alertDesign.studioWindow.leave':'discard')) return;
     if(editing)return finishComposition(false);
     recovery.flush();
     cancelPreview();
@@ -2498,15 +2604,20 @@
     ready = false;
     drag = null;
     design = null;
+    desk?.destroy();
+    desk = null;
     dialog.close();
     dialog.replaceChildren();
+    pendingOpens.length=0;
+    if (host.standalone && window.opener) window.close();
     open.focus();
   }
-  dialog.oncancel = e => { e.preventDefault(); close(); };
+  dialog.oncancel = e => { e.preventDefault(); if (!host.standalone || editing) close(); };
   dialog.addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.isComposing || !design || busy || drag || dialog.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase();
+    if (desk?.shortcut(e)) { e.preventDefault(); return; }
     if(!playing&&workspace.shortcut(e)){e.preventDefault();return;}
     const mod = e.ctrlKey || e.metaKey;
     if (mod && key === 's') {
@@ -2536,7 +2647,7 @@
     if (dialog.open) return;
     build();
     dialog.showModal();
-    SocketClient.sendWithCallback('overlay-show:settings:get', {}, result => {
+    host.settings(result => {
       if (!dialog.open || !result?.settings) return;
       settings = result.settings;
       post({ type: 'character', character: settings.alerts.character });
@@ -2544,7 +2655,7 @@
     work(async () => {
       [data, catalog, official] = await Promise.all([request(''), ...['catalog','official'].map(id=>fetch('/alert-show/'+id+'.json').then(r=>r.json()))]);
       if (!data.studio) throw new Error('UPDATE_SERVER');
-      loadActive('sub');
+      openDocument(host.initial());
     });
   });
 })();

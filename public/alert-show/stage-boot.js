@@ -16,9 +16,33 @@
     if (/^\/alert-show\/[\w\-./?=&]+$/.test(value) && value.indexOf('//') === -1 && value.indexOf('..') === -1) out.set(key, value);
   });
   if (src.get('mascot') === 'none') out.set('mascot', 'assets/none.webp'); // 載不到＝不使用吉祥物
-  var keep = ['autoplay', 'n', 'name', 'lang', 'mute'];
+  var keep = ['autoplay', 'n', 'name', 'lang', 'mute', 'boards'];
   keep.forEach(function (key) { if (src.has(key)) out.set(key, src.get(key)); });
   history.replaceState(null, '', location.pathname + '?' + out.toString());
+
+  // Self-contained boards do not need the classic engine's eager image and
+  // font preload. Keep a single loader for the shared stage document. In the
+  // offline demo the engine is already bundled in script order.
+  if (document.currentScript?.dataset.runtime === 'engine.js') {
+    var boards = src.get('boards') === '1';
+    var loading;
+    var runtime = {
+      boards: boards,
+      load: function () {
+        if (!loading) loading = new Promise(function (resolve, reject) {
+          var script = document.createElement('script');
+          script.src = 'engine.js';
+          script.onload = function () { if (window.ready) resolve(); else reject(new Error('ENGINE')); };
+          script.onerror = function () { reject(new Error('ENGINE')); };
+          document.head.appendChild(script);
+        });
+        return loading;
+      }
+    };
+    window.AlertStageRuntime = runtime;
+    if (boards) document.getElementById('c').style.display = 'none';
+    else runtime.load().catch(function () { /* stage.js reports the failure */ });
+  }
 
   // 字型：演出畫面固定會出現的字已經在本機（fonts.css）。觀眾名字可能是任何字，
   // 線上時再向 Google Fonts 補字。兩個重點：

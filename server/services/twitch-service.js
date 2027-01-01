@@ -21,12 +21,17 @@ const {
 const installMethods = require('./twitch-service/install-methods');
 
 class TwitchService {
-  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, isFollowEnabled = () => false, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onPendingStorageFailure, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
+  constructor({ config, onStreamOnline, onStreamOffline, onRaid, onSupport, onAudienceEvent, isAudienceEnabled, isFollowEnabled = () => false, onSongRequest, onSongRequestExpired, onSongRequestCanceled, onSongRequestClosedExternally, onStatusChange, onRequestSettingsChange, onPanelAction, onPendingRequestsChanged, onPendingStorageFailure, onHistoryChanged, getPlaybackSnapshot, songKeys = null, practiceHistoryService = null, getPracticeHistoryService = null, pendingStore = requestStore, sessionStore = requestSessionStore, historyStore = requestHistoryStore, authStore = store, refundStore = refundDiskStore, timers = globalThis }) {
     this.config = config;
     this.onStreamOnline = onStreamOnline;
     this.onStreamOffline = onStreamOffline;
     this.onRaid = typeof onRaid === 'function' ? onRaid : null;
     this.onSupport = typeof onSupport === 'function' ? onSupport : null;
+    this.onAudienceEvent = typeof onAudienceEvent === 'function' ? onAudienceEvent : null;
+    this.isAudienceEnabled = isAudienceEnabled;
+    this.audienceSession = null;
+    this.audienceAccount = null;
+    this.audienceStreamStartedAt = 0;
     this.isFollowEnabled = isFollowEnabled;
     this.followSubscriptionReady = false;
     this.onSongRequest = onSongRequest;
@@ -164,6 +169,7 @@ class TwitchService {
       missingScopes: REQUIRED_SCOPES.filter((scope) => !this.hasScope(scope)),
       followAuthorized: this.hasScope(FOLLOW_SCOPE),
       followSubscriptionReady: !!this.wsSessionId && this.followSubscriptionReady,
+      audience: this.audienceStatus(),
       rewardAuthorized: this.hasScope(REDEMPTION_SCOPE),
       rewardSubscriptionReady: this.rewardSubscriptionReady,
       reward: { ...this.rewardSettings },
@@ -241,6 +247,8 @@ class TwitchService {
     this.wsSessionId = null;
     this.rewardSubscriptionReady = false;
     this.connectionState = 'stopped';
+    this.audienceAccount = null;
+    this.audienceSession = null;
     this.followSubscriptionReady = false;
     this.subscriptionState = 'idle';
     this.nextRetryAt = 0;
@@ -254,6 +262,8 @@ class TwitchService {
 installMethods(TwitchService, require('./twitch-service/authorization'));
 
 installMethods(TwitchService, require('./twitch-service/eventsub'));
+
+installMethods(TwitchService, require('./twitch-service/audience'));
 
 installMethods(TwitchService, require('./twitch-service/requests'));
 

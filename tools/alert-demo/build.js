@@ -22,23 +22,6 @@ function edit(source, pairs) {
   }
   return source;
 }
-function editor(source) {
-  return edit(source, [
-    ["  const root = '/api/alert-designs';",
-      "  window.addEventListener('beforeunload', event => { if (dialog.open && dirty) { event.preventDefault(); event.returnValue = true; } });"],
-    [/  async function request\([\s\S]*?(?=  async function work\()/,
-      '  const request = window.AlertDemoStore.request;\n'],
-    [/    const values = testValues\(\);\n    SocketClient\.sendWithCallback\('overlay-show:test'[\s\S]*?\n    \}\);/,
-      "    window.AlertDemo.preview(design, testValues(), el('name').value);"],
-    [/    SocketClient\.sendWithCallback\('overlay-show:settings:get'[\s\S]*?\n    \}\);/,
-      '    settings = { alerts: { volume: 70, character: {} } };'],
-    ["'/alert-show/media/' + file.asset", 'window.AlertDemoMedia(file.asset)'],
-    ["'/alert-show/media/' + s.asset", 'window.AlertDemoMedia(s.asset)'],
-    [/'\/alert-show\//g, "'alert-show/"],
-    ["      loadActive('sub');",
-      "      const initial = window.AlertDemo.initial(official);\n      if (initial) load(initial); else loadActive(window.AlertDemo.event());"],
-  ]);
-}
 function browserFonts(source) {
   return edit(source, [
     [/  async function localFont\(l\) \{[\s\S]*?(?=  async function load\()/,
@@ -114,6 +97,7 @@ function build() {
     }
   }
   group('fonts', /^ibm-plex-.*\.woff2$|^OFL-IBM-Plex\.txt$/);
+  group('fonts', /^(?:fraunces|jetbrains-mono|manrope)-latin-(?:normal|italic)\.woff2$|^OFL-(?:fraunces|jetbrains-mono|manrope)\.txt$/);
   group('alert-show/fonts', /\.woff2$|^OFL\.txt$/);
   group('alert-show/assets', /\.webp$/);
   group('alert-show/sfx', /\.ogg$/);
@@ -123,7 +107,7 @@ function build() {
     'licenses/js-interpreter-Apache-2.0.txt', 'licenses/js-interpreter-acorn-MIT.txt']) copy('vendor/' + f);
   copy('vendor/fflate.js', 'tools/alert-demo/node_modules/fflate/umd/index.js');
   copy('vendor/licenses/fflate-MIT.txt', 'tools/alert-demo/node_modules/fflate/LICENSE');
-  for (const f of ['base', 'font-picker', 'alert-designer']) {
+  for (const f of ['base', 'setlist-fonts', 'font-picker', 'alert-designer']) {
     const css = panel('css/' + f + '.css').replaceAll("url('/fonts/", "url('../fonts/");
     put('css/' + f + '.css', transformSync(css, { loader:'css', charset:'utf8' }).code);
   }
@@ -138,7 +122,8 @@ function build() {
   const shared = [...panel('index.html').matchAll(/<script src="\/(js\/alert-[a-z-]+\.js)"><\/script>/g)].map(m => m[1]);
   if (!shared.includes('js/alert-design.js') || !shared.includes('js/alert-brush-controls.js')) throw Error('Missing editor includes');
   for (const name of shared) put(name, js(name === 'js/alert-fonts.js' ? browserFonts(panel(name)) : panel(name)));
-  put('js/app-alert-designer.js', js(editor(panel('js/app-alert-designer.js'))));
+  put('js/editor-host.js', js(demo('editor-host.js')));
+  put('js/app-alert-designer.js', js(panel('js/app-alert-designer.js').replaceAll("'/alert-show/", "'alert-show/")));
   // Keep the editable individual sources next to the concatenated scripts.
   // Never include vendor code or the three sandbox workers in a page bundle.
   function bundle(name, parts) {
@@ -164,6 +149,8 @@ function build() {
       '  <link rel="preload" as="font" crossorigin href="' + name.slice('alert-show/'.length) + '">'),
   ].join('\n');
   const stagePage = edit(stage('stage.html'), [
+    ['<script src="stage-boot.js" data-runtime="engine.js"></script>',
+      '<script src="stage-boot.js"></script>\n  <script src="engine.js"></script>'],
     ['</head>', preload + '\n</head>'],
     ['  <script src="/js/font-assets.js"></script>\n', ''],
     ['<script src="/js/alert-fonts.js"></script>', '<script src="/js/alert-fonts.js"></script>\n  <script src="/js/fonts.js"></script>'],
@@ -181,7 +168,7 @@ function build() {
     throw Error('Review editor and renderer load order');
   }
   bundle('js/model.js', common);
-  bundle('js/editor.js', [...shared.slice(common.length), 'js/font-picker.js', 'js/fonts.js', 'js/storage.js', 'js/app-alert-designer.js']);
+  bundle('js/editor.js', [...shared.slice(common.length), 'js/font-picker.js', 'js/fonts.js', 'js/storage.js', 'js/editor-host.js', 'js/app-alert-designer.js']);
   bundle('alert-show/player.js', stageScripts.slice(common.length + 2));
   const scripts = ['js/languages.js', 'vendor/fflate.js', 'js/demo.js', 'js/model.js', 'js/editor.js'];
   put('index.html', html(edit(demo('index.html'), [['<!-- EDITOR -->', tags(scripts)]])));

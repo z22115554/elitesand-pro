@@ -35,7 +35,7 @@ const SERVER_REQUIRED_PUBLIC_JS = [
   'i18n.js', // 平安夜的 Twitch 獎勵名稱使用面板語系
   'audio-viz-settings.js', // server/routes/handlers/lyrics.js 共用音波背景設定的清理
   'custom-template-schema.js', // server/services/custom-template-*.js 共用客製模板 manifest／設定宣告的驗證
-  'alert-rules.js', 'alert-design.js', // 通知模板庫與 /alert-show/stage.html 共用模板格式
+  'alert-events.js', 'alert-publication.js', 'alert-routing.js', 'alert-activities.js', 'alert-rules.js', 'alert-design.js', // 通知模板庫與 /alert-show/stage.html 共用模板格式
   'playback-sequence.js', // server/state/app-state.js、handlers/playback.js 共用尾奏收尾秒數驗證
   'setlist-style-schema.js',
   'song-key-format.js', // server 端（歌單、Twitch !調性）與面板共用調名推導
@@ -53,7 +53,8 @@ const SERVER_REQUIRED_PUBLIC_JS = [
 // 安裝版排版模式整個不能用（開發環境吃原始檔，測不出來）。最後的 assertLocalScriptReferencesExist
 // 會掃所有腳本裡寫死的 '/js/….js' 路徑，漏列這裡會直接讓 release build 失敗。
 const RUNTIME_LOADED_PUBLIC_JS = [
-  'alert-brush-scene.js', 'alert-brush-type.js', 'alert-brush-fx.js', 'alert-motif-data.js', 'alert-brush.js',
+  'alert-convert.js', // alert-routing 間接載入，控台與獨立編輯器共用
+  'alert-brush-scene.js', 'alert-brush-type.js', 'alert-brush-fx.js', 'alert-motif-data.js', 'alert-brush-ink.js', 'alert-brush-data.js', 'alert-brush.js',
   'alert-motion.js', 'alert-look.js', 'alert-signals.js', 'alert-dynamics.js', // 舞台與模板驗證共用
   'alert-mask.js', 'alert-author.js', 'alert-surface.js', // alert-design 間接載入，舞台也需要原始路徑
   'alert-fonts.js', 'alert-geometry.js', 'font-assets.js', // 通知舞台獨立於面板，仍由 stage.html 依原路徑載入
@@ -307,6 +308,7 @@ const PAGE_BUNDLES = [
   { html: 'webgpu-separation-worker.html', bundleName: 'webgpu-separation-worker' },
   { html: 'practice-overlay.html', bundleName: 'practice-overlay' },
   { html: 'audience-overlay.html', bundleName: 'audience-overlay' },
+  { html: 'alert-editor.html', bundleName: 'alert-editor' },
 ];
 
 function scanForSoundTouchFingerprint(files) {

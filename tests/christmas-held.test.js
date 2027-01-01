@@ -38,7 +38,7 @@ test('聖誕活動已開啟：開關是關著的，伺服器載入真活動、so
   // NekoLive 斗內接進聖誕記帳：活動啟用時 onCampaignDonation 掛上 addChristmasDonation，
   // isEnabled 在活動進行中回 true，輪詢才會跑。
   assert.match(server, /onCampaignDonation: christmasEvent\.isActive\(\) \? socketApi\.addChristmasDonation : null,/);
-  assert.match(server, /isEnabled: \(\) => christmasEvent\.isActive\(\) \|\| !!overlayShow\.getSettings\(\)\.donations\?\.enabled,/);
+  assert.match(server, /isEnabled: \(\) => christmasEvent\.isActive\(\) \|\| !!overlayShow\.getSettings\(\)\.donations\?\.enabled \|\| audience\.needs\('donation'\),/);
   assert.match(socket, /addChristmasDonation\(event\) \{\s*\n\s*const result = christmasEvent\.addOrder\(event\);/);
 
   // 面板：伺服器回 ok 才打開入口；聖誕入口預設藏著，由 setAvailable 在執行時打開。

@@ -171,6 +171,9 @@
   const STAGE_URL = '/alert-show/stage.html';
   const params = (() => { try { return new URL(window.location.href).searchParams; } catch (_) { return new URLSearchParams(); } })();
   // 面板裡的預覽框和 Spout 輸出不出聲：聲音只從 OBS 的瀏覽器來源出一份。
+  const part = output==='standalone' && ['alerts','goals','activities'].includes(params.get('part')) ? params.get('part') : '';
+  const notices = !part || part==='alerts';
+  const boards = window.AudienceCanvas?.create({container:ensureRoot,part});
   const stageMuted = params.get('preview') === '1' || params.get('spout') === '1' || params.get('output') === 'spout';
   let stage = null;        // { frame, ready, pending }
   let stageShowId = '';
@@ -206,7 +209,7 @@
       if (stageTitles) postToStage({ type: 'titles', titles: stageTitles });
       if (stage.pending) { postToStage(stage.pending); stage.pending = null; }
     } else if (data.type === 'ended' || data.type === 'error') {
-      if (!data.id || data.id === stageShowId) stageShowId = '';
+      if (!data.id || data.id === stageShowId) { stageShowId = ''; boards?.overlap(false); }
     }
   });
 
@@ -214,6 +217,7 @@
     if (current) remove(current); // 卡片跟全畫面演出不同時出現
     const host = ensureStage();
     stageShowId = String(message.id || '');
+    boards?.overlap(true);
     const command = {
       type: 'play',
       id: stageShowId,
@@ -226,6 +230,11 @@
       muted: stageMuted,
     };
     if (payload.design && typeof payload.design === 'object') command.design = payload.design;
+    if (payload.live) {
+      command.live = payload.live;
+      command.anonymous = !!payload.anonymous;
+      command.amountText = String(payload.amountText || '');
+    }
     if (payload.eventType) command.eventType = String(payload.eventType);
     if (payload.months != null) command.months = Number(payload.months) || 0;
     if (message.kind === 'donation') {
@@ -244,11 +253,13 @@
     if (id && stageShowId && id !== stageShowId) return;
     stage.pending = null;
     stageShowId = '';
+    boards?.overlap(false);
     postToStage({ type: 'stop' });
   }
 
   /** 設定裡有開全畫面演出就先把舞台載好（字型、道具圖），第一次演出才不會慢半拍。 */
   function prepareStage(settings) {
+    if (!notices) return;
     if (!settings || typeof settings !== 'object') return;
     const alerts = settings.alerts || {};
     const raid = settings.raid || {};
@@ -264,6 +275,7 @@
   }
 
   function play(message) {
+    if (!notices) return;
     if (!message || typeof message !== 'object') return;
     const kind = message.kind;
     const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
@@ -301,11 +313,12 @@
     leave(current);
   }
 
+  if (part !== 'alerts') SocketClient.on('audience:boards', view => boards?.update(view));
   SocketClient.on('overlay-show:play', play);
   SocketClient.on('overlay-show:clear', clear);
   // 換歌、停止時伺服器會送 clear；斷線時直接收掉，避免畫面卡一張卡。
   SocketClient.on('overlay-show:settings', prepareStage);
-  function dropNow() { if (current) remove(current); stopAlert(''); }
+  function dropNow() { boards?.reset(); if (current) remove(current); stopAlert(''); }
   SocketClient.on('connection-change', (connected) => { if (!connected) dropNow(); });
   // 緊急隱藏：不跑退場動畫，當下就收掉。之後要不要開演由伺服器決定（隱藏中不會送 play）。
   SocketClient.on('emergency:hide', dropNow);

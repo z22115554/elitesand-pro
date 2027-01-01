@@ -243,7 +243,7 @@ module.exports = {
       .map((entry) => this.normalizeHistoryEntry(entry));
   },
 
-  startRequestSession(startedAt = Date.now()) {
+  startRequestSession(startedAt = Date.now(), confirmedLive = true) {
     const timestamp = Number(startedAt) || Date.now();
     if (!this.requestSession.session.startedAt || Math.abs(this.requestSession.session.startedAt - timestamp) > 5000) {
       this.requestSession.session = {
@@ -251,16 +251,20 @@ module.exports = {
       };
     }
     this.streamOnline = true;
+    if (confirmedLive) this.audienceStreamStartedAt = this.requestSession.session.startedAt;
     this.persistRequestSession();
   },
 
   stopRequestSession() {
     this.streamOnline = false;
+    this.audienceStreamStartedAt = 0;
+    this.audienceAccount?.first.clear();
     this.persistRequestSession();
   },
 
   ensureRequestSession() {
-    if (!this.requestSession.session.startedAt) this.startRequestSession(Date.now());
+    // A local fairness window does not prove that the channel is live.
+    if (!this.requestSession.session.startedAt) this.startRequestSession(Date.now(), false);
   },
 
   requestFairnessExempt(event) {

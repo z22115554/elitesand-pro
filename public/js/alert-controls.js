@@ -480,7 +480,7 @@
       button(bar,'common.delete',()=>{list.splice(cueIndex,1);changed(true);});
       stringField(c,'label',36,key('cueName'));
       channel(c);
-      const numeric=design.layers.filter(layer=>layer.type==='text' && layer.countUp && /\{(count|viewers|months)\}/.test(layer.text));
+      const numeric=design.layers.filter(layer=>layer.type==='text' && layer.countUp && D.Events.counters.test(layer.text));
       const use=layer=>{
         if(!layer) return;
         if(!layer.uid){

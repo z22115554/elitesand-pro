@@ -337,3 +337,303 @@ test('服務停止時不再採用已送出而晚回來的訂單', async () => {
   assert.deepEqual(f.campaign, []);
   assert.deepEqual(f.state.peek().seen, []);
 });
+
+function recoverySource(now, orders, handlers) {
+  const api = fakeNekolive({ orders });
+  const state = memoryStore({ seen: [] });
+  const auth = memoryStore({ accessToken: 'test', refreshToken: 'test', expiresAt: now + 3600e3, connectedAt: now - 24 * 3600e3 });
+  const open = () => createNekoliveService({ now: () => now, fetchImpl: api.fetch,
+    stores: { auth, state, logger: { warn() {} } }, ...handlers });
+  return { api, auth, state, open };
+}
+
+test('常駐目標用原付款時間補帳，跨門檻的新單只由一般通知觸發一次，重啟不重演', async t => {
+  const isolated = require('./helpers/isolated-data').createIsolatedDirs();
+  t.after(isolated.cleanup);
+  const { createAudienceLedger } = require('../server/services/audience-ledger');
+  const { toDonationEvent } = require('../server/services/donation-tiers');
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  const directory = isolated.env.ELITESAND_DATA_DIR;
+  let db = createAudienceLedger({ directory, now: () => now - 6 * 3600e3 });
+  const { id } = db.save({ target: 100, inputs: [{ type: 'donation', metric: 'amountTwd' }], celebrationId: 'studio:star' });
+  const old = { order_id: 'old', amount: 80, paid_at: at(now - 3 * 3600e3), nickname: 'A' };
+  const fresh = { order_id: 'cvs', amount: 10, created_at: at(now - 48 * 3600e3), paid_at: at(now - 5000) };
+  const added = { order_id: 'added', amount: 5, created_at: at(now), is_test: true, is_anonymous: true, nickname: 'private' };
+  const seen = { order_id: 'seen', amount: 10, paid_at: at(now - 10000) };
+  const before = { order_id: 'before', amount: 50, paid_at: at(now - 8 * 3600e3) };
+  const expired = { order_id: 'expired', amount: 50, paid_at: at(now - 4 * 24 * 3600e3) };
+  const calls = [], campaign = [], milestones = [];
+  function credit(d, recovery) {
+    calls.push([recovery, d.eventId, d.at]);
+    const outcome = db.ingest({ ...toDonationEvent(d), type: 'donation', at: d.at }, { recovery });
+    for (const item of outcome.celebrations) milestones.push([d.eventId, item.milestone]);
+    return { ok: false, reason: 'disabled', credited: outcome.changed };
+  }
+  const { open, state } = recoverySource(now, [added, fresh, fresh, seen, old, before, expired], {
+    onDonation: d => credit(d, false), onRecoverDonation: d => credit(d, true),
+    onCampaignDonation: d => campaign.push(d.eventId),
+  });
+  state.save({ seen: [{ id: 'seen', at: now - 1000 }] });
+  const service = open();
+  assert.equal((await service.poll({ slow: true })).shown, 2);
+  assert.deepEqual(calls, [[true, 'before', now - 8 * 3600e3], [true, 'old', now - 3 * 3600e3],
+    [true, 'seen', now - 10000], [false, 'cvs', now - 5000], [false, 'added', now]]);
+  assert.deepEqual(campaign, ['seen', 'cvs', 'added']);
+  assert.deepEqual(milestones, [['cvs', 100]]);
+  assert.equal(db.read(id).current, 105);
+  assert.equal(db.read(id).entries.at(-1).name, '');
+  assert.equal((await service.poll()).shown, 0);
+  assert.equal(calls.length, 5);
+  assert.equal(campaign.length, 6, '聖誕活動依舊可在每輪獨立重試');
+  db = createAudienceLedger({ directory, now: () => now });
+  calls.length = 0;
+  assert.equal((await open().poll({ slow: true })).shown, 0);
+  assert.equal(calls.length, 5);
+  assert(calls.every(([recovery]) => recovery));
+  assert.equal(db.read(id).current, 105);
+  assert.equal(db.read(id).total, 4);
+  assert.equal(milestones.length, 1);
+});
+
+test('補帳失敗不阻斷新通知與聖誕記帳，重試不會讓通知再播', async () => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  const old = { order_id: 'old', amount: 5, paid_at: at(now - 30 * 60e3) };
+  const fresh = { order_id: 'fresh', amount: 10, paid_at: at(now) };
+  const shown = [], recovery = [], campaign = [];
+  const { open } = recoverySource(now, [fresh, old], {
+    onDonation: d => { shown.push(d.eventId); return { ok: true }; },
+    async onRecoverDonation(d) {
+      recovery.push(d.eventId);
+      if (recovery.length === 1) throw new Error('private-disk-path');
+    },
+    onCampaignDonation: d => campaign.push(d.eventId),
+  });
+  const service = open();
+  const result = await service.poll();
+  assert.equal(result.reason, 'recovery_failed');
+  assert.doesNotMatch(JSON.stringify(service.status()), /private-disk-path/);
+  assert.deepEqual(shown, ['fresh']);
+  assert.deepEqual(campaign, ['fresh']);
+  assert.deepEqual(recovery, ['old']);
+  assert.equal((await service.poll()).ok, true);
+  assert.deepEqual(recovery, ['old', 'old', 'fresh']);
+  assert.equal(service.status().lastError, '');
+  assert.equal((await service.poll()).shown, 0);
+  assert.equal(recovery.length, 3);
+  assert.equal(shown.length, 1);
+});
+
+test('重疊分頁每筆只演一次，無效資料修正後仍能收到', async () => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  const order = i => ({ order_id: 'o-' + i, amount: '25', paid_at: at(now - i * 100) });
+  const first = Array.from({ length: 100 }, (_, i) => order(i));
+  const second = [order(99), order(100), { ...order(101), amount: 0 },
+    { ...order(102), paid_at: 'oops', created_at: at(now) }, { ...order(103), amount: true },
+    { ...order(104), order_id: {} }, { ...order(105), currency: '$12' }, { ...order(106), amount: '1e5' }];
+  const shown = [], recovered = [];
+  const { open } = recoverySource(now, [], {
+    fetchImpl: async url => jsonResponse(200, { data: {
+      orders: new URL(url).searchParams.get('page') === '1' ? first : second, pagination: { totalPages: 2 },
+    } }),
+    onDonation: d => shown.push(d.eventId),
+    onRecoverDonation: d => recovered.push(d.eventId),
+  });
+  const source = open();
+  assert.equal((await source.poll({ slow: true })).shown, 101);
+  assert.equal(new Set(shown).size, 101);
+  assert.equal(shown[0], 'o-100');
+  second.splice(0, second.length, order(101), order(102));
+  assert.equal((await source.poll({ slow: true })).shown, 2);
+  assert.deepEqual(shown.slice(-2), ['o-102', 'o-101']);
+  assert.deepEqual(recovered, []);
+});
+
+test('補帳等待期間停止服務，不再處理其餘訂單或儲存舊輪詢進度', async () => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  const old = { order_id: 'old', amount: 5, paid_at: at(now - 30 * 60e3) };
+  const fresh = { order_id: 'fresh', amount: 10, paid_at: at(now) };
+  let begin, finish;
+  const started = new Promise(resolve => { begin = resolve; });
+  const pending = new Promise(resolve => { finish = resolve; });
+  const calls = [];
+  const { open, state } = recoverySource(now, [fresh, old], {
+    onRecoverDonation(d) { calls.push(d.eventId); begin(); return pending; },
+    onDonation: d => calls.push(d.eventId),
+    onCampaignDonation: d => calls.push(d.eventId),
+  });
+  const service = open();
+  const poll = service.poll();
+  await started;
+  service.stop();
+  finish();
+  assert.deepEqual(await poll, { ok: false, reason: 'idle' });
+  assert.deepEqual(calls, ['old']);
+  assert.deepEqual(state.peek().seen, []);
+});
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const orderPage = (orders, totalPages = 1) => jsonResponse(200, { data: { orders, pagination: { totalPages } } });
+
+test('五分鐘回查不與快輪詢互搶，短頁及空頁後的跨日付款也能排在既有演出之後', async t => {
+  const start = Date.parse('2026-12-31T23:58:00Z');
+  let time = start;
+  const timers = new Map(), pages = [], sent = [];
+  const { createOverlayShow } = require('../server/services/overlay-show');
+  const show = createOverlayShow({ emit: (event, data) => { if (event === 'overlay-show:play') sent.push(data); },
+    store: { load: () => null, save() {} }, timers: { setTimeout: () => 0, clearTimeout() {} } });
+  show.updateSettings({ donations: { enabled: true } });
+  assert(show.handleDonation({ source: 'manual', eventId: 'first', amount: 25 }).ok);
+  const paid = { order_id: 'cvs', created_at: at(start - 2 * 86400e3), paid_at: at(start + 3 * 60e3),
+    amount: '12.50', currency: ' usd ', nickname: 'private', is_anonymous: 'true' };
+  const { open } = recoverySource(start, [], {
+    now: () => time,
+    timers: { setTimeout, clearTimeout,
+      setInterval(fn, period) { timers.set(fn, period); return fn; }, clearInterval(fn) { timers.delete(fn); } },
+    async fetchImpl(url) {
+      const query = new URL(url).searchParams;
+      const since = Date.parse(query.get('since')), page = Number(query.get('page'));
+      if (time === start || time - since < 86400e3) return orderPage([]);
+      pages.push(page);
+      return orderPage(page === 2 ? [] : page === 1 ? [{ ...paid, amount: '0x10' }] : [paid, paid], 3);
+    },
+    onDonation: d => show.handleDonation(d),
+  });
+  const source = open();
+  t.after(source.stop);
+  source.start();
+  await flush();
+  for (let i = 1; i <= 20; i++) {
+    time += 15000;
+    for (const [fn, interval] of timers) if ((time - start) % interval === 0) fn();
+    await flush();
+  }
+  assert.deepEqual(pages, [1, 2, 3]);
+  assert.equal((await source.poll({ slow: true })).shown, 0);
+  assert.equal(show.snapshot().queued, 1);
+  assert.equal(sent.length, 1);
+  show.skip();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].payload.amountText, 'US$12.5');
+  assert.equal(sent[1].payload.anonymous, true);
+  assert.doesNotMatch(JSON.stringify(sent), /private/);
+});
+
+test('暫停時捨棄未回來的訂單，恢復後只演新單，先前付款靜默補帳', async t => {
+  let enabled = true, time = Date.parse('2026-12-02T08:00:00Z'), finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const during = { order_id: 'paused', amount: 50, paid_at: at(time + 1000) };
+  const fresh = { order_id: 'live', amount: 20, paid_at: at(time + 2000) };
+  const calls = [], responses = [pending, orderPage([fresh, during])];
+  const source = recoverySource(time, [], {
+    now: () => time, isEnabled: () => enabled, fetchImpl: () => responses.shift(),
+    onDonation: d => calls.push(['live', d.eventId]), onRecoverDonation: d => calls.push(['recover', d.eventId]),
+  }).open();
+  t.after(source.stop);
+  source.start();
+  await flush();
+  enabled = false;
+  source.syncPolling();
+  finish(orderPage([during]));
+  await flush();
+  assert.deepEqual(calls, []);
+  assert.equal(source.status().polling, false);
+  time += 2000;
+  enabled = true;
+  source.syncPolling();
+  await flush();
+  assert.deepEqual(calls, [['recover', 'paused'], ['live', 'live']]);
+});
+
+test('啟動時已停用的來源，不把之後開啟前付的訂單排入演出', async t => {
+  let enabled = false, time = Date.parse('2026-12-02T08:00:00Z');
+  const calls = [];
+  const source = recoverySource(time, [{ order_id: 'earlier', amount: 25, paid_at: at(time + 15000) }], {
+    now: () => time, isEnabled: () => enabled,
+    onDonation: () => calls.push('live'), onRecoverDonation: () => calls.push('recover'),
+  }).open();
+  t.after(source.stop);
+  source.start();
+  assert.equal(source.status().polling, false);
+  time += 30000;
+  enabled = true;
+  source.syncPolling();
+  await flush();
+  assert.deepEqual(calls, ['recover']);
+});
+
+test('讀取訂單內容逾時可重試，429 等 Retry-After，壞回應不當成成功空頁', async () => {
+  let time = Date.parse('2026-12-02T08:00:00Z'), timeout, signal;
+  const responses = [
+    { ...jsonResponse(200, {}), json: () => new Promise(() => {}) },
+    { ...jsonResponse(429, {}), headers: { get: () => '90' } },
+    jsonResponse(200, { data: {} }), orderPage([]),
+  ];
+  const source = recoverySource(time, [], {
+    now: () => time, timers: { setTimeout(fn) { timeout = fn; return 1; }, clearTimeout() {} },
+    fetchImpl(url, options) { signal = options.signal; return responses.shift(); },
+  }).open();
+  const stalled = source.poll();
+  await flush();
+  timeout();
+  assert.equal((await stalled).reason, 'timeout');
+  assert(signal.aborted);
+  assert.equal((await source.poll()).reason, 'rate_limited');
+  time += 89999;
+  assert.equal((await source.poll()).reason, 'rate_limited');
+  assert.equal(responses.length, 2);
+  time++;
+  assert.equal((await source.poll()).reason, 'invalid');
+  assert.equal(source.status().lastPollAt, 0);
+  assert.deepEqual(await source.poll(), { ok: true, fetched: 0, shown: 0 });
+  assert.equal(source.status().lastError, '');
+});
+
+test('解除或換帳號後，遲來的刷新結果不能把舊登入寫回或讓新登入失效', async t => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  for (const unlink of [true, false]) {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const fallback = fakeNekolive();
+    const { auth, open } = recoverySource(now, [], {
+      isEnabled: () => false,
+      fetchImpl(url, options) {
+        if (new URLSearchParams(options.body).get('grant_type') === 'refresh_token') return pending;
+        return fallback.fetch(url, options);
+      },
+    });
+    auth.save({ ...auth.peek(), expiresAt: 0 });
+    const service = open();
+    t.after(service.stop);
+    const stale = service.poll();
+    await flush();
+    if (unlink) await service.disconnect();
+    else {
+      const state = new URL(service.beginAuthorization(3291).url).searchParams.get('state');
+      await service.completeAuthorization({ code: 'fixture', state });
+    }
+    finish(unlink ? jsonResponse(200, { access_token: 'old', refresh_token: 'old' })
+      : jsonResponse(400, { error: 'invalid_grant' }));
+    assert.equal((await stale).reason, 'idle');
+    assert.equal(auth.peek()?.refreshToken, unlink ? undefined : 'nkr_1');
+    assert.equal(service.status().needsReauth, false);
+    assert.equal(service.status().connected, !unlink);
+  }
+});
+
+test('登入回呼正在換 token 時解除連結，已取消的回呼無法恢復舊連線', async () => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const { auth, open } = recoverySource(now, [], {
+    fetchImpl: url => new URL(url).pathname === '/oauth/token' ? pending : jsonResponse(200, {}),
+  });
+  const service = open();
+  const state = new URL(service.beginAuthorization(3291).url).searchParams.get('state');
+  const login = service.completeAuthorization({ code: 'fixture', state });
+  await service.disconnect();
+  finish(jsonResponse(200, { access_token: 'late', refresh_token: 'late' }));
+  await assert.rejects(login, /已變更/);
+  assert.equal(auth.peek(), null);
+  assert.equal(service.status().connected, false);
+  assert.equal(service.status().polling, false);
+});

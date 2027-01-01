@@ -201,8 +201,16 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
     saveTimer = setTimeout(saveNow, 800);
   }
 
+  const amountRaised = () => donations.reduce((sum, d) => sum + d.amount, 0);
+  // Only ended campaigns whose orders are already denominated in TWD may
+  // offer a carry-over. No names, media, order IDs or decorations cross over.
+  function archivedGoal() {
+    if (!acceptOrders || ACTIVE_AT_STARTUP) return null;
+    const base = config.base + amountRaised();
+    return base > 0 ? {title:config.title, target:config.goal, base, endsAt:EVENT_END} : null;
+  }
   function snapshot(extra) {
-    const raised = donations.reduce((sum, d) => sum + d.amount, 0);
+    const raised = amountRaised();
     const base = {
       ...config,
       raised,
@@ -288,7 +296,7 @@ function createSeasonalEvent({ fileName, label, logTag, endsAt, styles, defaultT
   require('../utils/exit-hooks').onExit(() => { if (saveTimer) { clearTimeout(saveTimer); try { saveNow(); } catch (e) { /* 靜默 */ } } });
 
   return {
-    snapshot, setConfig, addDonation, addOrder, updateDonation, removeDonation, clearDonations, saveNow, setDecorator,
+    snapshot, archivedGoal, setConfig, addDonation, addOrder, updateDonation, removeDonation, clearDonations, saveNow, setDecorator,
     isActive: () => ACTIVE_AT_STARTUP, isActiveAt, EVENT_END,
     MAX_NAME_LENGTH, MAX_TITLE_LENGTH, STYLES, DEFAULT_TIERS, INGREDIENTS,
   };

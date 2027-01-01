@@ -50,29 +50,31 @@ function base64url(buffer) {
 }
 
 function parseTime(value) {
+  if (typeof value !== 'string') return NaN;
   const t = Date.parse(value);
   return Number.isFinite(t) ? t : NaN;
 }
 
 /** 訂單的時間：付款時間；補登的單沒有付款時間，改用建立時間。 */
 function orderTime(order) {
-  const paid = parseTime(order && order.paid_at);
-  return Number.isFinite(paid) ? paid : parseTime(order && order.created_at);
+  // 補登的付款欄是空值。付款時間受損的單先保留，等下次取得正確資料再處理。
+  return parseTime(order.paid_at == null || order.paid_at === '' ? order.created_at : order.paid_at);
 }
-
 
 /** 訂單 → 斗內事件（donation-tiers.toDonationEvent 的輸入）。欄位以 NekoLive API 文件的 Order 為準。 */
 function orderToDonation(order) {
   if (!order || typeof order !== 'object') return null;
-  const anonymous = order.is_anonymous === true;
+  const anonymous = ![undefined, null, false, 0, '0', 'false'].includes(order.is_anonymous);
   const name = anonymous ? '' : String(order.nickname || order.user_name || '');
+  const at = orderTime(order);
   return {
-    eventId: String(order.order_id || ''),
+    eventId: String(order.order_id || '').trim(),
+    ...(Number.isFinite(at) ? { at } : {}),
     source: 'nekolive',
     name,
     anonymous,
     amount: Number(order.amount),
-    currency: order.currency || 'TWD',
+    currency: typeof order.currency === 'string' ? order.currency.trim().toUpperCase() : 'TWD',
     message: typeof order.message === 'string' ? order.message : '',
   };
 }
@@ -101,12 +103,14 @@ function createDiskStores() {
 /**
  * @param {object} deps
  * @param {(event:object)=>object} deps.onDonation 收到新斗內時呼叫（overlay-show.handleDonation）
+ * @param {(event:object)=>void} [deps.onRecoverDonation] 常駐目標補帳，使用原訂單時間與識別碼，不重播演出
  * @param {(event:object)=>void} [deps.onCampaignDonation] 活動記帳回呼，自行保存訂單去重紀錄
- * @param {()=>boolean} [deps.isEnabled] 斗內演出或限時活動可用時才輪詢
+ * @param {()=>boolean} [deps.isEnabled] 斗內演出、常駐目標或限時活動可用時才輪詢
  * @param {(status:object)=>void} [deps.onStatus] 狀態變了通知面板
  */
 function createNekoliveService({
   onDonation,
+  onRecoverDonation = null,
   onCampaignDonation = null,
   isEnabled = () => true,
   onStatus = null,
@@ -124,13 +128,23 @@ function createNekoliveService({
   try { credentials = disk.auth.load() || null; } catch (_) { credentials = null; }
   let state = { seen: [] };
   try { state = { seen: [], ...(disk.state.load() || {}) }; } catch (_) { state = { seen: [] }; }
-  const seen = new Map((Array.isArray(state.seen) ? state.seen : []).map((item) => [String(item.id), Number(item.at) || 0]));
+  const seen = new Map();
+  for (const item of Array.isArray(state.seen) ? state.seen : []) {
+    if (item?.id) seen.set(String(item.id).trim(), Number(item.at) || 0);
+  }
+  // 此次執行已交給目標的訂單。重開後由帳本自己的持久去重紀錄確認；
+  // 舊版輪詢進度只有「演出看過」，不能拿來判斷是否已入帳。
+  const accounted = new Set();
 
   const pendingAuth = new Map(); // state -> { verifier, redirectUri, expiresAt }
   let refreshing = null;
   let fastTimer = null;
-  let slowTimer = null;
+  let nextLookback = 0;
+  let retryAt = 0;
+  let showSince = startedAt - STARTUP_GRACE_MS;
+  let paused = false;
   let polling = false;
+  let authAttempt = 0;
   let orderPollGeneration = 0;
   let unlinking = 0;
   let lastPollAt = 0;
@@ -140,7 +154,7 @@ function createNekoliveService({
     return {
       connected: !!credentials?.refreshToken,
       account: credentials?.account ? { name: credentials.account.name || '', uuid: credentials.account.uuid || '' } : null,
-      polling: !!fastTimer,
+      polling: fastTimer != null,
       lastPollAt,
       lastError,
       needsReauth: !!credentials?.needsReauth,
@@ -164,33 +178,55 @@ function createNekoliveService({
     const cutoff = now() - SEEN_KEEP_MS;
     for (const [id, at] of seen) if (at < cutoff) seen.delete(id);
     while (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value);
+    for (const id of accounted) if (!seen.has(id)) accounted.delete(id);
     try {
       disk.state.save({ seen: [...seen].map(([id, at]) => ({ id, at })), connectedAt: credentials?.connectedAt || 0 });
     } catch (error) { log.warn?.(`NekoLive 輪詢進度存檔失敗：${error.message}`); }
   }
 
   async function request(url, options = {}) {
-    const controller = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = controller ? timers.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = timers.setTimeout(() => {
+        controller.abort();
+        reject(Object.assign(new Error('NekoLive 連線逾時'), { code: 'timeout' }));
+      }, REQUEST_TIMEOUT_MS);
+    });
+    // 讀完回應才解除逾時，否則只收到標頭的斷線會讓輪詢永久卡住。
+    async function read() {
+      let response;
+      try { response = await fetchImpl(url, { ...options, signal: controller.signal, redirect: 'error' }); }
+      catch { throw Object.assign(new Error('NekoLive 連線失敗'), { code: 'network' }); }
+      let data = null;
+      if (url !== REVOKE_URL) {
+        try { data = await response.json(); } catch (_) { /* 由呼叫端判斷狀態 */ }
+        if (response.status === 429) {
+          const after = response.headers?.get?.('retry-after');
+          const wait = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - now();
+          const retryAt = now() + (Number.isSafeInteger(wait) && wait > 0 ? wait : 2 * FAST_POLL_MS);
+          throw Object.assign(new Error('NekoLive 請求太頻繁，稍後再試'), { code: 'rate_limited', retryAt });
+        }
+      }
+      return { response, data };
+    }
     try {
-      return await fetchImpl(url, { ...options, signal: controller?.signal, redirect: 'error' });
+      return await Promise.race([timeout, read()]);
     } finally {
-      if (timer) timers.clearTimeout(timer);
+      timers.clearTimeout(timer);
     }
   }
 
   async function tokenRequest(params) {
     const body = new URLSearchParams({ client_id: CLIENT_ID, ...params }).toString();
-    const response = await request(TOKEN_URL, {
+    const { response, data } = await request(TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body,
     });
-    let data = null;
-    try { data = await response.json(); } catch (_) { data = null; }
     if (!response.ok || !data || !data.access_token) {
-      const error = new Error((data && (data.error_description || data.error)) || `換 token 失敗（HTTP ${response.status}）`);
-      error.code = data && data.error ? String(data.error) : `http_${response.status}`;
+      const error = new Error(`NekoLive 授權失敗（HTTP ${response.status}）`);
+      error.code = data?.error === 'invalid_grant' ? 'invalid_grant' : `http_${response.status}`;
       throw error;
     }
     return data;
@@ -209,24 +245,29 @@ function createNekoliveService({
 
   /** 換新 token：同時只跑一個，大家等同一個結果。 */
   function refresh() {
-    if (refreshing) return refreshing;
     const current = credentials;
+    if (refreshing?.owner === current) return refreshing.promise;
     if (!current?.refreshToken) return Promise.reject(new Error('還沒連結 NekoLive'));
-    refreshing = tokenRequest({ grant_type: 'refresh_token', refresh_token: current.refreshToken })
+    const promise = tokenRequest({ grant_type: 'refresh_token', refresh_token: current.refreshToken })
       .then((data) => {
+        if (unlinking || current !== credentials) throw new Error('NekoLive 連線已變更');
         saveCredentials(credentialsFrom(data, current));
         return credentials.accessToken;
       })
       .catch((error) => {
-        if (error.code === 'invalid_grant') {
+        if (error.code === 'invalid_grant' && !unlinking && current === credentials) {
           // refresh token 失效（被撤銷、過期、或被別處換掉）：只能請主播重新連結
           saveCredentials({ ...current, accessToken: '', needsReauth: true });
           stopPolling();
         }
         throw error;
       })
-      .finally(() => { refreshing = null; notify(); });
-    return refreshing;
+      .finally(() => {
+        if (refreshing?.owner === current) refreshing = null;
+        notify();
+      });
+    refreshing = { owner: current, promise };
+    return promise;
   }
 
   async function accessToken() {
@@ -236,21 +277,20 @@ function createNekoliveService({
   }
 
   async function apiGet(pathname) {
+    const generation = orderPollGeneration;
     let token = await accessToken();
-    let response = await request(`${API_BASE}${pathname}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    function fetchData() {
+      if (generation !== orderPollGeneration || unlinking) throw new Error('NekoLive 連線已變更');
+      return request(`${API_BASE}${pathname}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    }
+    let { response, data } = await fetchData();
     if (response.status === 401) {
+      if (generation !== orderPollGeneration || unlinking) throw new Error('NekoLive 連線已變更');
       token = await refresh();
-      response = await request(`${API_BASE}${pathname}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      ({ response, data } = await fetchData());
     }
-    if (response.status === 429) {
-      const error = new Error('NekoLive 請求太頻繁，稍後再試');
-      error.code = 'rate_limited';
-      throw error;
-    }
-    let data = null;
-    try { data = await response.json(); } catch (_) { data = null; }
-    if (!response.ok) {
-      const error = new Error((data && (data.error_description || data.message || data.error)) || `NekoLive 回應 HTTP ${response.status}`);
+    if (!response.ok || data?.success === false) {
+      const error = new Error(`NekoLive 回應 HTTP ${response.status}`);
       error.code = `http_${response.status}`;
       throw error;
     }
@@ -290,19 +330,25 @@ function createNekoliveService({
   async function completeAuthorization({ code, state: stateKey, error: oauthError } = {}) {
     const entry = pendingAuth.get(String(stateKey || ''));
     pendingAuth.delete(String(stateKey || ''));
-    if (!entry || entry.expiresAt < now()) throw Object.assign(new Error('授權逾時或來源不明，請回聲嶼重新按「連結 NekoLive」'), { code: 'bad_state' });
-    if (oauthError) throw Object.assign(new Error('你在 NekoLive 取消了授權'), { code: String(oauthError) });
+    if (unlinking || !entry || entry.expiresAt < now()) throw Object.assign(new Error('授權逾時或來源不明，請回聲嶼重新按「連結 NekoLive」'), { code: 'bad_state' });
+    if (oauthError) throw Object.assign(new Error('你在 NekoLive 取消了授權'), { code: 'access_denied' });
     if (!code) throw Object.assign(new Error('NekoLive 沒有帶回授權碼'), { code: 'no_code' });
+    const attempt = ++authAttempt;
     const data = await tokenRequest({
       grant_type: 'authorization_code',
       code: String(code),
       redirect_uri: entry.redirectUri,
       code_verifier: entry.verifier,
     });
+    if (attempt !== authAttempt) throw new Error('NekoLive 連線已變更');
     orderPollGeneration++;
+    stopPolling();
+    lastPollAt = retryAt = 0;
+    accounted.clear();
     saveCredentials({ ...credentialsFrom(data), connectedAt: now(), account: null });
     try {
       const info = await apiGet('/me/account');
+      if (attempt !== authAttempt) return status();
       const acc = info && (info.data || info);
       saveCredentials({
         ...credentials,
@@ -311,6 +357,7 @@ function createNekoliveService({
     } catch (error) {
       log.warn?.(`NekoLive 帳號資料讀取失敗（不影響收斗內）：${error.message}`);
     }
+    if (attempt !== authAttempt) return status();
     lastError = '';
     syncPolling();
     notify();
@@ -321,6 +368,10 @@ function createNekoliveService({
     const current = credentials;
     // 不等遠端撤銷完成才停止採用訂單；已發出的舊輪詢可能在等待期間回來。
     orderPollGeneration++;
+    authAttempt++;
+    pendingAuth.clear();
+    lastPollAt = retryAt = 0;
+    accounted.clear();
     unlinking++;
     stopPolling();
     try {
@@ -345,15 +396,26 @@ function createNekoliveService({
   // ─── 輪詢 ───
 
   /**
-   * 訂單付款（沒有付款時間就看建立時間）是否在這次開程式（或連結）之後。
+   * 依付款時間從舊到新排序，跨頁重複的有效訂單只處理一次。
    * is_test 的單也演：實測只有主播在 NekoLive 後台「補登站外斗內」會出現在清單裡且標 is_test
    * （純「模擬通知」根本不會出現在清單），主播手動補登通常就是想讓它算進來（2026-11-25 使用者決定）。
    */
-  function isRecentOrder(order) {
-    if (!order?.order_id) return false;
-    const paidAt = orderTime(order);
-    const watermark = Math.max(Number(credentials?.connectedAt) || 0, startedAt - STARTUP_GRACE_MS);
-    return Number.isFinite(paidAt) && paidAt >= watermark;
+  function orderedDonations(orders) {
+    const unique = new Map();
+    for (const order of orders) {
+      if (typeof order?.order_id !== 'string' && !Number.isSafeInteger(order?.order_id)) continue;
+      if (typeof order.amount !== 'number' &&
+        !(typeof order.amount === 'string' && /^\d+(?:\.\d+)?$/.test(order.amount.trim()))) continue;
+      if (order.currency != null && (typeof order.currency !== 'string' || !/^[a-z]{3}$/i.test(order.currency.trim()))) continue;
+      const event = orderToDonation(order);
+      // toDonationEvent 會取前 120 字，不能讓截斷後同名的兩張單共用一筆。
+      if (!event?.eventId || event.eventId.length > 120 || !Number.isFinite(event.at) ||
+        !Number.isFinite(event.amount) || event.amount <= 0 || event.amount > Number.MAX_SAFE_INTEGER) continue;
+      // 新訂單可能在取多頁的間隙插到第一頁，造成相鄰頁尾、頁首重疊。
+      if (!unique.has(event.eventId)) unique.set(event.eventId, event);
+    }
+    return Array.from(unique.values()).sort((a, b) => a.at - b.at ||
+      Number(seen.has(b.eventId)) - Number(seen.has(a.eventId)));
   }
 
   async function fetchOrders(sinceMs, maxPages, generation) {
@@ -362,49 +424,74 @@ function createNekoliveService({
       const query = new URLSearchParams({ page: String(page), limit: String(PAGE_LIMIT), since: new Date(sinceMs).toISOString() });
       const data = await apiGet(`/me/orders?${query}`);
       if (generation !== orderPollGeneration) return [];
-      const orders = Array.isArray(data?.data?.orders) ? data.data.orders : [];
+      const orders = data?.data?.orders;
+      if (!Array.isArray(orders)) throw Object.assign(new Error('NekoLive 訂單格式不正確'), { code: 'invalid' });
       out.push(...orders);
       const totalPages = Number(data?.data?.pagination?.totalPages) || 1;
-      if (page >= totalPages || orders.length < PAGE_LIMIT) break;
+      // 分頁已明確告知還有下一頁時，即使本頁沒有成功付款的訂單，也要繼續讀取。
+      if (page >= totalPages) break;
     }
     return out;
   }
 
   async function poll({ slow = false } = {}) {
     if (unlinking || polling || !credentials?.refreshToken || credentials.needsReauth) return { ok: false, reason: 'idle' };
+    const startAt = now();
+    if (startAt < retryAt) return { ok: false, reason: 'rate_limited' };
     const generation = orderPollGeneration;
     polling = true;
     try {
       const lookback = slow ? SLOW_LOOKBACK_MS : FAST_LOOKBACK_MS;
-      const orders = await fetchOrders(now() - lookback, slow ? SLOW_MAX_PAGES : 1, generation);
+      const orders = await fetchOrders(startAt - lookback, slow ? SLOW_MAX_PAGES : 1, generation);
       if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
-      // 清單是新的在前；演的順序要舊的先
-      const recent = orders.filter(isRecentOrder).sort((a, b) => orderTime(a) - orderTime(b));
-      const fresh = recent.filter((order) => !seen.has(String(order.order_id)));
-      for (const order of orders) if (order?.order_id && !seen.has(String(order.order_id))) {
-        seen.set(String(order.order_id), now());
+      const events = orderedDonations(orders);
+      const watermark = Math.max(Number(credentials?.connectedAt) || 0, showSince);
+      const cutoff = now() - SLOW_LOOKBACK_MS;
+      let shown = 0, recoveryFailed = false;
+      for (const event of events) {
+        if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
+        const id = event.eventId;
+        const fresh = !seen.has(id);
+        if (fresh) seen.set(id, now());
+        // 舊進度先入帳，跨門檻的新單才會正常慶祝。同一輪的新單不走補帳。
+        if (fresh && event.at >= watermark && onDonation) {
+          try {
+            const result = onDonation({ ...event });
+            const outcome = typeof result?.then === 'function' ? await result : result;
+            if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
+            shown++;
+            // 演出和入帳分開判定。演出回傳 ok 卻未入帳時，下輪可重試補帳。
+            if (onRecoverDonation && (outcome?.credited || outcome?.ok === undefined)) accounted.add(id);
+          } catch (error) { log.warn?.('NekoLive 斗內排入演出失敗：' + error.message); }
+        } else if (onRecoverDonation && event.at >= cutoff && !accounted.has(id)) {
+          try {
+            const result = onRecoverDonation({ ...event });
+            if (typeof result?.then === 'function') await result;
+            if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
+            accounted.add(id);
+          } catch (_) { recoveryFailed = true; }
+        }
       }
-      let shown = 0;
-      for (const order of fresh) {
-        const event = orderToDonation(order);
-        if (!event) continue;
-        try { onDonation(event); shown += 1; } catch (error) { log.warn?.(`NekoLive 斗內排入演出失敗：${error.message}`); }
-      }
+      if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
       saveSeen();
       // 活動使用自己的永久去重紀錄，寫入失敗在下次輪詢重試，互動演出照常處理。
       let campaignError = null;
       if (onCampaignDonation) {
-        for (const order of recent) {
-          try { onCampaignDonation(orderToDonation(order)); }
+        for (const event of events) {
+          if (event.at < watermark) continue;
+          try { onCampaignDonation(event); }
           catch (error) { campaignError = error; }
         }
       }
       if (campaignError) throw campaignError;
+      if (recoveryFailed) throw Object.assign(new Error('NekoLive 目標補帳失敗，將於下次輪詢重試'), { code: 'recovery_failed' });
+      if (slow) nextLookback = startAt + SLOW_POLL_MS;
       lastPollAt = now();
       if (lastError) { lastError = ''; notify(); }
       return { ok: true, fetched: orders.length, shown };
     } catch (error) {
       if (generation !== orderPollGeneration) return { ok: false, reason: 'idle' };
+      if (error.code === 'rate_limited') retryAt = error.retryAt;
       const message = error.message || String(error);
       if (message !== lastError) { lastError = message; notify(); }
       return { ok: false, reason: error.code || 'error', error: message };
@@ -414,19 +501,29 @@ function createNekoliveService({
   }
 
   function stopPolling() {
-    if (fastTimer) { timers.clearInterval(fastTimer); fastTimer = null; }
-    if (slowTimer) { timers.clearInterval(slowTimer); slowTimer = null; }
+    if (fastTimer != null) { timers.clearInterval(fastTimer); fastTimer = null; }
   }
 
-  /** 有連結、斗內演出或活動可用時才輪詢；設定一改就呼叫一次。 */
+  /** 連結且有演出、目標或活動可用時才輪詢；設定一改就呼叫一次。 */
   function syncPolling() {
     const want = !unlinking && !!credentials?.refreshToken && !credentials.needsReauth && !!isEnabled();
-    if (!want) { if (fastTimer) { stopPolling(); notify(); } return; }
-    if (fastTimer) return;
-    fastTimer = timers.setInterval(() => { void poll(); }, FAST_POLL_MS);
-    slowTimer = timers.setInterval(() => { void poll({ slow: true }); }, SLOW_POLL_MS);
+    if (!want) {
+      // 也包含啟動時就停用、開台一段時間才打開的情況。恢復後只補帳，不補演。
+      if (!unlinking && credentials?.refreshToken && !credentials.needsReauth) paused = true;
+      if (fastTimer != null) {
+        orderPollGeneration++;
+        stopPolling();
+        notify();
+      }
+      return;
+    }
+    if (fastTimer != null) return;
+    if (paused) { showSince = now(); paused = false; }
+    // 同一計時器決定回查範圍。快慢輪詢同時到期或上一輪還沒結束時，
+    // 不會因為慢輪詢一直遇到 busy 而漏掉超商、ATM 跨日付款。
+    nextLookback = 0;
+    fastTimer = timers.setInterval(() => { void poll({ slow: now() >= nextLookback }); }, FAST_POLL_MS);
     fastTimer.unref?.();
-    slowTimer.unref?.();
     void poll({ slow: true });
     notify();
   }
@@ -449,6 +546,9 @@ function createNekoliveService({
   function start() { syncPolling(); }
   function stop() {
     orderPollGeneration++;
+    authAttempt++;
+    pendingAuth.clear();
+    if (fastTimer != null) paused = true;
     stopPolling();
     if (stopWatchingSavedLogin) { stopWatchingSavedLogin(); stopWatchingSavedLogin = null; }
   }

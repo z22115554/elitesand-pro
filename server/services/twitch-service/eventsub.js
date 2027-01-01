@@ -135,6 +135,7 @@ module.exports = {
   handleEventSubRevocation(message, ws) {
     if (this.ws !== ws) return;
     // 個別選用事件被撤銷時不要中斷聊天室與點歌。必要事件撤銷仍走下方的原有流程。
+    if (this.revokeAudienceSubscription(message?.payload?.subscription?.type)) return;
     if (message?.payload?.subscription?.type === 'channel.follow') {
       this.followSubscriptionReady = false;
       this.notifyStatusChange();
@@ -151,6 +152,7 @@ module.exports = {
     this.lastDisconnectedAt = Date.now();
     this.lastConnectionError = `EventSub 訂閱已撤銷（${status}），請重新連接 Twitch`;
     this.auth = null;
+    this.audienceAccount = null;
     try { this.authStore.clear(); } catch (err) { log.warn(`清除已撤銷 Twitch 授權失敗：${err.message}`); }
     this.connectionState = this.configured() ? 'authorization_required' : 'disabled';
     this.notifyStatusChange();
@@ -269,6 +271,7 @@ module.exports = {
       this.wsSessionId = message.payload.session.id;
       // 正常交接由 completeEventSubHandoff 沿用原訂閱，只有全新 session 需重設。
       this.followSubscriptionReady = false;
+      this.resetAudienceSubscriptions();
       const advertisedKeepalive = Number(message.payload?.session?.keepalive_timeout_seconds);
       this.eventSubKeepaliveSeconds = Number.isFinite(advertisedKeepalive) && advertisedKeepalive >= 10
         ? Math.min(MAX_EVENTSUB_KEEPALIVE_SECONDS, advertisedKeepalive)
@@ -283,7 +286,11 @@ module.exports = {
       this.nextRetryAt = 0;
       this.notifyStatusChange();
       log.info('Twitch EventSub 已連線，正在建立訂閱');
-      const stillCurrent = () => !this.closed && (!ws || this.ws === ws);
+      // A seamless transfer changes the transport while retaining this
+      // subscription set. A fresh welcome always replaces the set instead.
+      const session = this.audienceSession;
+      const stillCurrent = () => !this.closed && !!this.wsSessionId && this.audienceSession === session &&
+        this.auth?.userId === session.userId;
       try {
         await Promise.all([
           this.createSubscription('stream.online', { broadcaster_user_id: this.auth.userId }),
@@ -339,6 +346,11 @@ module.exports = {
           }
         }
         this.subscriptionState = 'ready';
+        // Run optional subscriptions independently of reward reconciliation,
+        // including when a broadcaster still has a token from an older version.
+        const audience = this.syncAudienceSubscriptions().catch(() => {
+          log.warn('Twitch 觀眾演出訂閱暫時無法同步，其他功能繼續運作');
+        });
         if (this.rewardSubscriptionReady) {
           try { await this.setManagedRewardPaused(this.rewardSettings.paused === true); }
           catch (error) { log.warn(`Twitch 獎勵暫停狀態同步失敗：${error.message}`); }
@@ -355,6 +367,7 @@ module.exports = {
         if (!stillCurrent()) return;
         log.info(`Twitch EventSub 訂閱完成：開台、下播、聊天室訊息${this.rewardSubscriptionReady ? '、忠誠點數兌換' : ''}`);
         this.notifyStatusChange();
+        await audience;
       } catch (err) {
         if (this.closed || (ws && this.ws !== ws)) return;
         this.subscriptionState = 'error';
@@ -387,6 +400,7 @@ module.exports = {
     const subscription = message.payload && message.payload.subscription;
     const event = message.payload && message.payload.event;
     if (!subscription || !event) return;
+    this.observeAudienceNotification(subscription.type, event, message.metadata);
     if (subscription.type === 'stream.online' || subscription.type === 'stream.offline') {
       this.streamEventRevision = (this.streamEventRevision || 0) + 1;
     }
@@ -408,8 +422,10 @@ module.exports = {
       }
     } else if (subscription.type === 'channel.follow') {
       try {
-        if (!this.isFollowEnabled() || !this.hasScope(FOLLOW_SCOPE)) return;
+        if (this.authNeedsReauth || !this.isFollowEnabled() || !this.hasScope(FOLLOW_SCOPE)) return;
+        if (this.subscriptionState === 'ready' && !this.followSubscriptionReady) return;
         if (!event.user_id || String(event.broadcaster_user_id) !== String(this.auth.userId)) return;
+        if (event.followed_at && !this.acceptAudienceEventId('follow', event.user_id + ':' + event.followed_at)) return;
         this.onSupport?.({
           type: 'follow', eventId: String(messageId || ''), userId: String(event.user_id),
           name: String(event.user_name || event.user_login || ''),
@@ -420,16 +436,22 @@ module.exports = {
     } else if (subscription.type === 'channel.chat.notification') {
       try {
         const support = toSupportEvent(event, message.metadata.message_id);
-        if (support) this.onSupport?.(support);
+        if (support && this.acceptAudienceEventId('support', event.message_id)) this.onSupport?.(support);
       } catch (err) {
         log.warn(`Twitch 訂閱通知處理失敗：${err.message}`);
       }
     } else if (subscription.type === 'channel.chat.message') {
       await this.handleChatMessage(event, message.metadata.message_id);
-    } else if (subscription.type === 'channel.channel_points_custom_reward_redemption.add') {
-      await this.handleRewardRedemption(event, message.metadata.message_id);
-    } else if (subscription.type === 'channel.channel_points_custom_reward_redemption.update') {
-      await this.handleRewardRedemptionUpdate(event);
+    } else if (subscription.type === 'channel.channel_points_custom_reward_redemption.add' ||
+      subscription.type === 'channel.channel_points_custom_reward_redemption.update') {
+      // Observation does not confer management rights. Inspect the grant
+      // itself even if the observer has since been turned off. Older local
+      // reconciliation callers can have no stored scope list or socket.
+      if (!this.auth?.userId || this.authNeedsReauth ||
+        ((this.wsSessionId || Array.isArray(this.auth.scopes)) && !this.hasScope(REDEMPTION_SCOPE))) return;
+      if (event.broadcaster_user_id && event.broadcaster_user_id !== this.auth.userId) return;
+      if (subscription.type.endsWith('.add')) await this.handleRewardRedemption(event, message.metadata.message_id);
+      else await this.handleRewardRedemptionUpdate(event);
     }
   },
 

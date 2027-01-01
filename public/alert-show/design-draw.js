@@ -6,6 +6,23 @@
   const num = (n, fallback = 0) => Number.isFinite(n) ? limit(n, -16384, 16384) : fallback;
   const rad = degrees => num(degrees) * Math.PI / 180;
 
+  // Both user programs receive this projection only. Never send a design,
+  // media URL, provider object, or even a raw row to the interpreter.
+  function eventData(values, fallback = '') {
+    const E = window.AlertDesign.Events;
+    const v = values || {};
+    const text = (value, n) => typeof value === 'string' ? value.slice(0, n) : '';
+    const type = text(v.event || v.type || fallback, 36);
+    const amount = text(v.amount, 40);
+    const match = amount.replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+    return {
+      ...E.live(v), type, event: type,
+      name: v.anonymous ? '' : text(v.name, 60), message: text(v.message, 400),
+      months: E.number(v.months), count: E.number(v.count), viewers: E.number(v.viewers),
+      amount, amountValue: match ? Number(match[0]) : 0,
+    };
+  }
+
   function color(value) {
     return typeof value === 'string' && /^(?:#[0-9a-f]{3,8}|[a-z]{1,24}|(?:rgba?|hsla?)\([\d.%+ ,/-]{1,80}\))$/i.test(value)
       ? value : '#ffffff';
@@ -199,11 +216,7 @@
     }
     const urls = sources(design, media), images = new Map(), loaded = new Map(), cancelLoads = new Set();
     let worker, watchdog, closed = false, pending, complete, requested, sent, painted;
-    const amount = String(values.amount || '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
-    const init = {
-      source: code.draw, duration: design.duration, params: code.params,
-      event: { ...values, type: values.event || design.event, amountValue: amount ? Number(amount[0]) : 0 },
-    };
+    let currentEvent = eventData(values, design.event), sentEvent, paintedEvent;
     function finish() {
       pending = null;
       complete?.();
@@ -253,17 +266,25 @@
     function request() {
       const first = sent === undefined;
       sent = requested;
+      const message = { t: sent };
+      if (first) Object.assign(message, { source: code.draw, duration: design.duration, params: code.params });
+      if (sentEvent !== currentEvent) message.event = sentEvent = currentEvent;
       watchdog = setTimeout(() => error('DRAW_LIMIT'), first ? 1500 : 450);
-      worker.postMessage(first ? { ...init, t: sent } : { t: sent });
+      worker.postMessage(message);
     }
     function frame(t) {
       if (closed || !Number.isFinite(t)) return;
       requested = limit(t, 0, design.duration);
       if (pending) return pending;
-      if (painted === requested) return;
+      if (painted === requested && paintedEvent === currentEvent) return;
       pending = new Promise(resolve => { complete = resolve; });
       request();
       return pending;
+    }
+    async function update(next) {
+      if (closed) return;
+      currentEvent = eventData(next, design.event);
+      return frame(requested);
     }
     async function accept({ data }) {
       clearTimeout(watchdog);
@@ -271,7 +292,7 @@
       if (data.error) return error(data.error);
       try {
         if (!Array.isArray(data.commands) || data.commands.length > 1200) throw new Error('DRAW_LIMIT');
-        if (!still || sent === requested) {
+        if (sentEvent === currentEvent && (!still || sent === requested)) {
           const jobs = new Map();
           for (const [op, id] of data.commands) {
             if (op !== 'image' || images.has(id) || jobs.has(id)) continue;
@@ -286,12 +307,13 @@
             }));
           }
           if (closed) return;
-          if (!still || sent === requested) {
+          if (sentEvent === currentEvent && (!still || sent === requested)) {
             render(ctx, data.commands, elements, motions, images);
             painted = sent;
+            paintedEvent = sentEvent;
           }
         }
-        if (sent !== requested) request(); else finish();
+        if (sent !== requested || sentEvent !== currentEvent) request(); else finish();
       } catch (err) {
         error(err.message === 'DRAW_IMAGE' || err.message === 'DRAW_LIMIT' ? err.message : 'DRAW_COMMAND');
       }
@@ -305,8 +327,120 @@
     } catch (_) {
       error('DRAW_SCRIPT');
     }
-    return { frame, stop };
+    return { frame, update, stop };
   }
 
-  window.AlertDrawing = { create };
+  // The iframe is a scriptless, fixed shell. The parent can update its text
+  // nodes without navigating it or resetting any CSS keyframes. Neither user
+  // content nor an interpolated result is ever part of the shell's markup.
+  async function createText({ world, code, values, onStop, fail }) {
+    if (!code?.enabled || !(code.html || code.css || code.js)) return null;
+    const { html = '', css = '', js = '' } = code;
+    if (css.length > 8000 || css.includes('<') || /@import|url\s*\(/i.test(css)) throw new Error('CSS');
+    if (html.length > 8000) throw new Error('HTML');
+    if (js.length > 4000) throw new Error('SCRIPT');
+    const input = document.createElement('template');
+    input.innerHTML = html;
+    const tags = ['div', 'span', 'p', 'b', 'i', 'em', 'strong', 'br', 'small', 'h1', 'h2', 'h3', 'section', 'aside', 'label', 'ruby', 'rt'];
+    const bindings = [];
+    let budget = 200;
+    function copy(src, parent, depth) {
+      if (--budget < 0 || depth > 14) throw new Error('HTML');
+      const doc = parent.ownerDocument;
+      if (src.nodeType === Node.TEXT_NODE) {
+        const node = doc.createTextNode('');
+        parent.appendChild(node);
+        bindings.push({ node, template: src.data });
+      } else if (src.nodeType === Node.ELEMENT_NODE) {
+        if (!tags.includes(src.localName)) throw new Error('HTML');
+        const dest = doc.createElement(src.localName);
+        dest.className = src.getAttribute('class') || '';
+        dest.id = src.id || '';
+        parent.appendChild(dest);
+        src.childNodes.forEach(child => copy(child, dest, depth + 1));
+      }
+    }
+    const frame = document.createElement('iframe');
+    Object.assign(frame.style, { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, pointerEvents: 'none' });
+    frame.setAttribute('sandbox', 'allow-same-origin');
+    frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><style></style><body>';
+    let closed = false, worker, watchdog, pending, complete, latest, sent;
+    function finish() {
+      clearTimeout(watchdog);
+      pending = null;
+      complete?.();
+      complete = null;
+    }
+    function stop() {
+      if (closed) return;
+      closed = true;
+      frame.onload = null;
+      frame.remove();
+      worker?.terminate();
+      finish();
+    }
+    function error() {
+      if (closed) return;
+      stop();
+      fail(new Error('SCRIPT'));
+    }
+    function bind(result) {
+      const data = { ...latest, result };
+      for (const { node, template } of bindings) {
+        const text = window.AlertDesign.expand(template, data);
+        if (node.data !== text) node.data = text;
+      }
+    }
+    function request() {
+      sent = latest;
+      watchdog = setTimeout(error, 1000);
+      worker.postMessage({ js, values: sent });
+    }
+    async function update(next) {
+      if (closed) return;
+      latest = eventData(next);
+      if (!worker) return bind('');
+      if (pending) return pending;
+      pending = new Promise(resolve => { complete = resolve; });
+      request();
+      return pending;
+    }
+
+    onStop(stop);
+    try {
+      await new Promise(resolve => {
+        complete = resolve;
+        frame.onload = finish;
+        watchdog = setTimeout(error, 2500);
+        world.appendChild(frame);
+      });
+      if (closed) return null;
+      frame.onload = null;
+      const doc = frame.contentDocument;
+      const content = doc.createDocumentFragment();
+      input.content.childNodes.forEach(child => copy(child, content, 0));
+      doc.querySelector('style').textContent = 'body{margin:0;color:white;font:64px sans-serif;overflow:hidden}' + css;
+      if (js.trim()) {
+        worker = new Worker('/alert-show/design-script.js');
+        worker.onerror = worker.onmessageerror = error;
+        worker.onmessage = ({ data }) => {
+          if (closed) return;
+          clearTimeout(watchdog);
+          if (typeof data?.result !== 'string') return error();
+          if (sent !== latest) return request();
+          bind(data.result);
+          finish();
+        };
+      }
+      await update(values);
+      if (closed) return null;
+      doc.body.appendChild(content);
+      return { update, stop };
+    } catch (err) {
+      stop();
+      throw err;
+    }
+  }
+
+  window.AlertDrawing = { create, createText };
 })();

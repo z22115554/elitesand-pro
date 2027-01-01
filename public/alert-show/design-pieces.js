@@ -56,13 +56,12 @@
         l.outline,l.rim,l.depth,l.font,l.systemFont,l.systemFontId,l.fontAsset,!!l.letters,l.countUp>0].join('/');
     }
     function tokenize(template) {
-      const pattern = l.countUp > 0 ? /(\{(?:name|viewers|count|months)\})/g : /(\{name\})/g;
+      const pattern = l.countUp > 0 ? D.Events.counterParts : /(\{name\})/g;
       return template.split(pattern).flatMap(part => {
         const name = part === '{name}';
-        const key = l.countUp > 0 && /^\{(viewers|count|months)\}$/.test(part) ? part.slice(1, -1) : '';
-        if (key && Number.isInteger(values[key]) && values[key] > 1) {
-          return [{ key, text: String(values[key]), name: false }];
-        }
+        const key = l.countUp > 0 && D.Events.counters.test(part) ? part.slice(1, -1) : '';
+        const sequence = key && D.Events.counter(values[key]);
+        if (sequence) return [{ key, text: sequence.text, sequence, name:false }];
         const s = name ? values.name || '' : D.expand(part, values);
         const chunks = l.letters ? graphemes(s) : l.wrap ? Array.from(s) : s.split(/(\n)/);
         return chunks.map(text => ({ name, text }));
@@ -89,7 +88,7 @@
         let digits, lastFont;
         function row() { rows.push({ runs: [], width: 0, limit: 0, height: size }); }
         row();
-        for (const { text, name, key } of tokens) {
+        for (const { text, name, key, sequence } of tokens) {
           if (text === '\n') { row(); continue; }
           const height = size * (name ? l.nameSize / 100 : 1);
           const font = F.weight(layer) + ' ' + height + 'px ' + family;
@@ -101,11 +100,20 @@
             widths?.set(cacheKey, advance);
           }
           if (key && !digits) digits = Array.from('0123456789', ch => c.measureText(ch).width);
-          const limit = key ? Math.max(advance, Math.max(...digits) * text.length) : advance;
+          let limit = advance;
+          if (key) {
+            const widest = Math.max(...digits);
+            let reserved = 0;
+            for (const ch of text) {
+              if (digits[ch] == null) digits[ch] = c.measureText(ch).width;
+              reserved += /[0-9]/.test(ch) ? widest : digits[ch];
+            }
+            limit = Math.max(advance,reserved);
+          }
           const last = rows.at(-1);
           if (l.wrap && last.limit && last.limit + limit > width) row();
           const line = rows.at(-1);
-          line.runs.push({ text, font, name, advance, height, key, full: advance });
+          line.runs.push({ text, font, name, advance, height, key, sequence, full: advance });
           line.width += advance;
           line.limit += limit;
           line.height = Math.max(line.height, height);
@@ -173,11 +181,11 @@
       }
       let vars;
       for (const { line, run } of counters) {
-        const target = values[run.key], n = 1 + Math.floor((target - 1) * progress);
+        const n = run.sequence.at(progress);
         if (run.n !== n) {
           run.n = n;
           run.text = String(n);
-          const advance = n === target ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
+          const advance = n === run.sequence.text ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
           line.width += advance - run.advance;
           run.advance = advance;
           changed = true;
@@ -248,7 +256,12 @@
       c.shadowColor = 'transparent';
     }
 
+    let generation = values.generation;
     function draw(p = {}, base = text) {
+      if (generation !== values.generation) {
+        source = null;
+        generation = values.generation;
+      }
       l = p.style || layer;
       const template = p.caption || base;
       const changed = source !== template || metrics() !== layoutKey;

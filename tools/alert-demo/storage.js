@@ -73,13 +73,17 @@
     check(text.length <= limit && encoder.encode(text).length <= limit, LIMIT);
     return text;
   }
-  function cleanItem({ id, name, design } = {}) {
+  function cleanItem({ id, name, design, revision } = {}) {
     const label = typeof name === 'string' ? name.replace(/[\0-\x1f\x7f]/g, '').trim() : '';
     check(label && label.length <= 80 && window.AlertDesign.events.includes(design?.event));
     let normalized;
     try { normalized = window.AlertDesign.normalize(design, catalog); }
     catch (_) { throw new StoreError('INVALID_DESIGN'); }
     const item = { id, name: label, design: normalized };
+    if (revision != null) {
+      check(typeof revision === 'string' && /^[a-f0-9-]{36}$/.test(revision));
+      item.revision = revision;
+    }
     json(item, MAX_JSON);
     return item;
   }
@@ -273,6 +277,7 @@
       const state = { version, items: records, active };
       const restored = window.AlertRules.normalize(rules, records);
       if (restored.length) state.rules = restored;
+      window.AlertPublication.validate(state,raw.published,d => window.AlertDesign.normalize(d,catalog),check);
       json(state, MAX_LIBRARY);
       state.rules = restored;
       return state;
@@ -320,10 +325,11 @@
       };
     });
   }
-  function list({ items, active, rules }, files) {
-    const used = new Set(items.flatMap(item => refs(item.design)));
+  function list(state, files) {
+    const { items, active, rules } = state;
+    const used = new Set([...items,...(state.published||[])].flatMap(item => refs(item.design)));
     const media = Array.from(files, ([asset, file]) => ({ ...describe(asset, file), used: used.has(asset) }));
-    return { items, active, media, rules };
+    return { items, active, media, rules, ...window.AlertPublication.status(state) };
   }
   function save(state, files, body) {
     const { items, active } = state;
@@ -331,13 +337,17 @@
     const index = items.findIndex(item => item.id === id);
     if (body?.id) check(index >= 0, 'NOT_FOUND');
     if (index < 0) check(items.length < MAX_ITEMS, LIMIT);
-    const item = cleanItem({ id, name: body?.name, design: body?.design });
+    const item = cleanItem({ id, name: body?.name, design: body?.design, revision:crypto.randomUUID() });
+    const pub = window.AlertPublication;
+    const live = pub.update(state,item,body,pub.linked(state).has(id),check);
+    if (live.length) state.published = live;
+    else delete state.published;
     requireFiles(item.design, files);
     const old = items[index]?.design.event;
     if (old && old !== item.design.event && active[old] === id) delete active[old];
     items[index < 0 ? items.length : index] = item;
     state.rules = window.AlertRules.prune(state.rules, items);
-    if (body.apply === true) active[item.design.event] = id;
+    if (body.apply === true && !body.publishOnly) active[item.design.event] = id;
     return { item, ...list(state, files) };
   }
   function edit(path, method, state, files, body) {
@@ -368,6 +378,7 @@
           check(item.design.event === event);
           requireFiles(item.design, files);
           active[event] = id;
+          if (state.published) state.published = state.published.filter(row => row.id !== id);
         }
         return list(state, files);
       }
@@ -376,13 +387,14 @@
       if (path.startsWith('/asset/')) {
         const asset = path.slice(7);
         check(files.has(asset), 'NOT_FOUND');
-        check(!items.some(item => refs(item.design).includes(asset)), 'ASSET_IN_USE');
+        check(![...items,...(state.published||[])].some(item => refs(item.design).includes(asset)), 'ASSET_IN_USE');
         files.delete(asset);
       } else {
         const id = path.slice(1);
         const index = items.findIndex(entry => entry.id === id);
         check(index >= 0, 'NOT_FOUND');
         items.splice(index, 1);
+        if (state.published) state.published = state.published.filter(row => row.id !== id);
         state.rules = window.AlertRules.prune(state.rules, items);
         for (const event of Object.keys(active)) if (active[event] === id) delete active[event];
       }

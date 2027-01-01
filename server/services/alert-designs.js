@@ -11,6 +11,7 @@ const { MAX_FILE, mediaId, mediaType, sniffFormat } = require('./alert-media');
 const schema = require('../../public/js/alert-design');
 const rules = require('../../public/js/alert-rules');
 
+const publication = require('../../public/js/alert-publication');
 const EVENTS = schema.events;
 const MiB = 1024 * 1024;
 const MAX_JSON = 4 * MiB;
@@ -41,12 +42,16 @@ function libraryJson(state) {
   return checkedJson(rules.length ? state : original, MAX_LIBRARY);
 }
 
-function cleanItem({ id, name, design } = {}) {
+function cleanItem({ id, name, design, revision } = {}) {
   const label = typeof name === 'string' ? name.replace(/[\0-\x1f\x7f]/g, '').trim() : '';
   check(label && label.length <= 80 && EVENTS.includes(design?.event));
   let normalized;
   try { normalized = schema.normalize(design); } catch (_) { throw new DesignError('INVALID_DESIGN'); }
   const item = { id, name: label, design: normalized };
+  if (revision != null) {
+    check(typeof revision === 'string' && /^[a-f0-9-]{36}$/.test(revision));
+    item.revision = revision;
+  }
   checkedJson(item, MAX_JSON);
   return item;
 }
@@ -110,6 +115,9 @@ function createStore(root) {
   const mediaDir = path.join(root, 'media');
   let library;
   let pendingDesigns = () => [];
+  let linkedDesigns = () => [];
+  let onLibraryChange = () => {};
+  function bindAudience({ linked, changed }) { linkedDesigns = linked; onLibraryChange = changed; }
 
   // 等待中的演出持有舊版模板快照。刪稿後仍要保留它正在用的素材。
   function setPendingDesigns(getter) { pendingDesigns = getter; }
@@ -126,7 +134,7 @@ function createStore(root) {
     }
     // 讀取失敗不可拿空索引覆蓋使用者的模板；直播則沿用內建演出。
     try {
-      const { version, items, active, rules: stored = [] } = JSON.parse(raw);
+      const { version, items, active, published, rules: stored = [] } = JSON.parse(raw);
       check(version === 1 && Array.isArray(items) && items.length <= MAX_ITEMS);
       const records = items.map(cleanItem);
       check(records.every(({ id }) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)));
@@ -135,6 +143,7 @@ function createStore(root) {
         check(records.some(item => item.id === id && item.design.event === event));
       }
       const restored = { version, items: records, active, rules: rules.normalize(stored, records) };
+      publication.validate(restored,published,d => schema.normalize(d),check);
       libraryJson(restored);
       return (library = restored);
     } catch (_) { throw new DesignError('STORE_UNAVAILABLE'); }
@@ -148,19 +157,29 @@ function createStore(root) {
       .map(({ name }) => describe(name, fs.statSync(path.join(mediaDir, name)).size));
   }
 
+  function summary() {
+    const { items, active, published } = load();
+    return { items:items.map(({id, name, design, revision}) => ({ id, name, event:design.event, revision })), active,
+      staged:(published || []).map(record => record.id), linked:[...publication.linked(load(),linkedDesigns())] };
+  }
+
   function list() {
     const { items, active } = load();
     const refs = new Set(items.flatMap(item => assetList(item.design)));
-    for (const design of new Set(pendingDesigns())) {
+    for (const design of new Set([...pendingDesigns(),...(library.published || []).map(row => row.design)])) {
       for (const asset of assetList(design)) refs.add(asset);
     }
     const media = inventory().map(file => ({ ...file, used: refs.has(file.asset) }));
-    return { items, active, media, ...(library.rules.length ? { rules: library.rules } : {}) };
+    return { items, active, media, ...publication.status(library,linkedDesigns()), ...(library.rules.length ? { rules: library.rules } : {}) };
   }
 
-  function commit(items, active, files = new Map(), nextRules) {
+  function commit(items, active, files = new Map(), nextRules, live = load().published) {
     // 在匯入的素材寫入磁碟前，先確認包含預設值和指派的完整索引也能重新載入。
     const next = items && { version: 1, items, active, rules: nextRules || rules.prune(load().rules, items) };
+    if (next && live?.length) {
+      const keep = live.filter(record => items.some(item => item.id === record.id));
+      if (keep.length) next.published = keep;
+    }
     const json = next && libraryJson(next);
     const created = [];
     try {
@@ -182,6 +201,7 @@ function createStore(root) {
       if (next) {
         atomicWriteRaw(indexFile, json);
         library = next;
+        try { onLibraryChange(); } catch { /* the committed file is authoritative */ }
       }
     } catch (error) {
       for (const file of created) {
@@ -230,15 +250,16 @@ function createStore(root) {
     const index = items.findIndex(item => item.id === id);
     if (body?.id) check(index >= 0, 'NOT_FOUND');
     if (index < 0) check(items.length < MAX_ITEMS, 'LIMIT_EXCEEDED');
-    const item = cleanItem({ id, name: body?.name, design: body?.design });
+    const item = cleanItem({ id, name: body?.name, design: body?.design, revision: randomUUID() });
+    const live = publication.update(load(),item,body,publication.linked(load(),linkedDesigns()).has(id),check);
     if (!files) ensureMedia(item.design);
     const next = items.slice();
     next[index < 0 ? items.length : index] = item;
     const bindings = { ...active };
     const old = items[index]?.design.event;
     if (old && old !== item.design.event && bindings[old] === id) delete bindings[old];
-    if (body.apply === true) bindings[item.design.event] = id;
-    commit(next, bindings, files);
+    if (body.apply === true && !body.publishOnly) bindings[item.design.event] = id;
+    commit(next, bindings, files, undefined, live);
     return { item, ...list() };
   }
 
@@ -254,12 +275,13 @@ function createStore(root) {
       ensureMedia(item.design);
       bindings[event] = id;
     }
-    commit(items, bindings);
+    commit(items, bindings, undefined, undefined, (load().published || []).filter(row => row.id !== id));
     return list();
   }
 
   function remove(id) {
     const { items, active } = load();
+    check(!linkedDesigns().includes(id), 'DESIGN_IN_USE');
     const rest = items.filter(item => item.id !== id);
     check(rest.length < items.length, 'NOT_FOUND');
     commit(rest, Object.fromEntries(Object.entries(active).filter(([, value]) => value !== id)));
@@ -298,17 +320,17 @@ function createStore(root) {
     return Object.freeze(value);
   }
 
-  function playbackDesign({ event, id }) {
+  function playbackDesign({ event, id, draft = false }) {
     if (!id && !EVENTS.includes(event)) return null;
     try {
       const { items, active } = load();
       const key = id || active[event];
-      const item = items.find(record => record.id === key);
+      const item = (!draft && library.published?.find(record => record.id === key)) || items.find(record => record.id === key);
       return item ? freeze(item.design) : null;
     } catch (_) { return null; }
   }
 
-  function getDesign(id) { return structuredClone(playbackDesign({ id })); }
+  function getDesign(id) { return structuredClone(playbackDesign({ id, draft:true })); }
   function resolveDesign(event) { return structuredClone(playbackDesign({ event })); }
 
   function importPackage(bytes) {
@@ -326,7 +348,7 @@ function createStore(root) {
     return zip.toBufferPromise();
   }
 
-  return { list, getDesign, resolveDesign, playbackDesign, setPendingDesigns, save, activate, remove, updateRules, rulesFor,
+  return { list, summary, bindAudience, getDesign, resolveDesign, playbackDesign, setPendingDesigns, save, activate, remove, updateRules, rulesFor,
     upload, removeAsset, verifiedMedia, importPackage, exportPackage };
 }
 

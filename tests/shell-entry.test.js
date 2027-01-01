@@ -251,3 +251,31 @@ test('desktop prompter uses a framed sandbox and only a live prompter child can 
     }
   }
 });
+
+test('studio opens only the local editor in a framed sandbox without prompter privileges', async () => {
+  const {desktop,windows,handlers,FakeWindow}=shellHarness({});
+  await desktop.start();
+  const main=windows[0], origin=new URL(main.loadedUrl).origin;
+  const url=origin+'/alert-editor?event=hype';
+  const result=main.open({url});
+  assert.equal(result.action,'allow');
+  const settings=result.overrideBrowserWindowOptions;
+  assert.equal(settings.frame,true);
+  assert.equal(settings.fullscreenable,true);
+  assert.equal(settings.webPreferences.contextIsolation,true);
+  assert.equal(settings.webPreferences.nodeIntegration,false);
+  assert.equal(settings.webPreferences.sandbox,true);
+  assert.equal(settings.webPreferences.preload,undefined);
+  const child=new FakeWindow();
+  main.webContents.emit('did-create-window',child,{url});
+  assert.equal(child.menuRemoved,true);
+  assert.equal(child.open({url}).action,'deny');
+  assert.equal(handlers.get('elitesand:prompter-pin-get')({sender:child.webContents}),null);
+  for(const target of [origin+'/panel',origin+'/alert-editor.html','https://example.test/alert-editor',
+      origin.replace('://','://someone@')+'/alert-editor']) {
+    assert.equal(main.open({url:target}).action,'deny');
+    let blocked=false;
+    child.webContents.emit('will-navigate',{preventDefault(){blocked=true;}},target);
+    assert.equal(blocked,true);
+  }
+});

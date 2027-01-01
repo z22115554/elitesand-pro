@@ -5,7 +5,8 @@
 })(function (D) {
   'use strict';
   const MAX_RULES = 24;
-  const metrics = { raid: 'viewers', gift: 'count', resub: 'months', donation: 'amountTwd' };
+  const metrics = { ...D.Events.metrics, donation:'amountTwd', superchat:'amountTwd' };
+  const decimal = event => ['donation','superchat','goal','milestone','twitchGoal'].includes(event);
   const check = ok => { if (!ok) throw Error('INVALID_RULE'); };
   const identity = value => String(value || '').trim().normalize('NFKC').replace(/^@/, '').toLowerCase();
   function day(date) {
@@ -46,9 +47,9 @@
       const start = calendar(r.start), end = calendar(r.end);
       check(r.yearly || !start || !end || start <= end);
       check(!r.anniversary || event === 'resub');
-      const maxValue = event === 'donation' ? 1e12 : event === 'resub' ? 1200 : 9999999;
-      const min = number(r.min, maxValue, event !== 'donation');
-      const max = number(r.max, maxValue, event !== 'donation');
+      const maxValue = decimal(event) ? 1e12 : event === 'resub' ? 1200 : 9999999;
+      const min = number(r.min, maxValue, !decimal(event));
+      const max = number(r.max, maxValue, !decimal(event));
       check((min == null && max == null) || metrics[event]);
       check(min == null || max == null || min <= max);
       return { id, event, enabled: r.enabled !== false, targets: r.targets.slice(), min, max, viewer: viewer.trim(),
@@ -108,8 +109,9 @@
   function open({ dialog, data, design, request, work, status, update }) {
     const t = key => I18n.t(key.includes('.') ? key : 'alertDesign.rules.' + key);
     const event = design.event, metric = metrics[event];
-    const labels = { sub: 'alertShow.simSub', resub: 'alertShow.simResub', gift: 'alertShow.simGift',
-      follow: 'alertShow.simFollow', raid: 'alertShow.simRaid', donation: 'alertDesign.donation' };
+    const labels = D.Events.labels;
+    const label = metric && !['months','viewers','count','amountTwd'].includes(metric)
+      ? t(D.Events.variableKey(metric)) : metric ? t(metric) : '';
     const templates = data.items.filter(item => item.design.event === event);
     const rows = (data.rules || []).filter(r => r.event === event).map(r => ({ ...r, targets: r.targets.slice() }));
     const name = id => templates.find(item => item.id === id)?.name || '';
@@ -282,9 +284,9 @@
       if (templates.length > 1) node(body, 'small', '', t('pool'));
       if (metric) {
         const range = node(body, 'div', 'adr-grid');
-        const opts = event === 'donation' ? { step: 'any' } : {};
-        field(range, row, 'min', t(metric) + ' · ' + t('min'), 'number', opts);
-        field(range, row, 'max', t(metric) + ' · ' + t('max'), 'number', opts);
+        const opts = decimal(event) ? { step: 'any' } : {};
+        field(range, row, 'min', label + ' · ' + t('min'), 'number', opts);
+        field(range, row, 'max', label + ' · ' + t('max'), 'number', opts);
       }
       const viewer = node(body, 'div', 'adr-grid');
       field(viewer, row, 'viewer', t('viewer'), 'text');
@@ -299,7 +301,7 @@
       node(body, 'small', '', t('hint'));
     }
     field(trial, test, 'name', t('alertDesign.name'), 'text');
-    if (metric) field(trial, test, 'value', t(metric), 'number', { step: event === 'donation' ? 'any' : '1', required: true });
+    if (metric) field(trial, test, 'value', label, 'number', { step: decimal(event) ? 'any' : '1', required: true });
     field(trial, test, 'date', t('date'), 'date', { required: true });
     const reset = button(trial, 'reset', clearTest);
     reset.hidden = true;

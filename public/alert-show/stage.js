@@ -6,9 +6,18 @@
  * - 演出本身是 engine.js 的 draw(t)；這裡管時間、音效、結束後清空畫布。
  * - 整頁透明，演完一定清空，不會在直播畫面上留下殘影（鐵則 11）。
  */
-(function () {
+(function initStage() {
   'use strict';
 
+  var runtime = window.AlertStageRuntime;
+  if (runtime && runtime.boards) {
+    post('ready', {});
+    return;
+  }
+  if (runtime && !window.ready) {
+    runtime.load().then(initStage, function () { post('error', { error:'ENGINE' }); });
+    return;
+  }
   var canvas = document.getElementById('c');
   var LANGS = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
   var raf = 0;
@@ -260,7 +269,22 @@
 
     stop('replaced');
     var mine = ++token;
-    current = { id: String(message.id || '') };
+    current = { id:String(message.id || ''), persistent:message.persistent === true };
+    var pendingState, acceptingUpdates = false;
+    if (current.persistent) current.update = function (data) {
+      if (!acceptingUpdates || !designPlayer) { pendingState = data; return; }
+      designPlayer.update(data);
+      var view = designPlayer.values;
+      window.alertConversion = designPlayer.eventCopy;
+      window.alertQuantity = designPlayer.quantity;
+      P.n = window.alertQuantity ?? (donation ? 1 : (data.n || 0));
+      P.msg = view.message;
+      P.amountText = view.amount;
+      setTitle(designPlayer.title || '');
+      if (don) window.setDonation(Object.assign(don,{name:view.name,amountText:view.amount,message:view.message}));
+      else window.setName(view.name);
+      if (window.alertConversion) Object.assign(CFG,window.alertConversion);
+    };
 
     // 換角色圖是非同步的：等最近一次換圖完成再開演，不會演到一半才換臉。
     window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '') + titleOverride); }).then(function () {
@@ -298,6 +322,9 @@
         Object.assign(CFG, window.alertConversion);
         if (P.titleOverride) CFG.title = P.titleOverride;
       }
+      acceptingUpdates = true;
+      if (pendingState && current.persistent) current.update(pendingState);
+      pendingState = null;
       var nativeDuration = Number(window.DUR) || 4;
       var duration = designPlayer ? designPlayer.duration : nativeDuration;
       var sound = !designPlayer && volume > 0 && !message.muted;
@@ -329,6 +356,7 @@
           lastNow = now;
           if (frames > 0) { if (gap > 34) slow += 1; if (gap > worst) worst = gap; }
           frames += 1;
+          if (message.persistent && designPlayer) t = window.AlertLive.timeAt(t,duration,designPlayer.playback);
           if (t >= duration) {
             raf = 0;
             clearDesign();
@@ -421,6 +449,7 @@
     var message = event.data;
     if (!message || typeof message !== 'object' || message.target !== 'alert-show-stage') return;
     if (message.type === 'play') { applyFace(message.face); play(message); }
+    else if (message.type === 'update' && current && current.persistent && message.id === current.id && message.payload) current.update(message.payload);
     else if (message.type === 'layout' && designPlayer && current && message.id === current.id) {
       if(Array.isArray(message.items))designPlayer.repositionMany(message.items,message.frameAt);
       else designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
@@ -440,7 +469,7 @@
     clearCanvas();
     post('ready', {});
     // 斗內演出的快取先建好（載好一秒後、而且沒有在演才做；馬上要演的時候不搶第一場的時間）
-    setTimeout(function () { if (!current && typeof window.warmDonation === 'function') window.warmDonation(function () { return !!current; }); }, 1000);
+    if (!new URLSearchParams(location.search).has('boards')) setTimeout(function () { if (!current && typeof window.warmDonation === 'function') window.warmDonation(function () { return !!current; }); }, 1000);
     var query = new URLSearchParams(location.search);
     // 有聲輸出才趁閒置預解碼延長用配樂；純預覽／Spout 不建這份音訊快取。
     if (query.get('mute') !== '1') {

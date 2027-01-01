@@ -27,19 +27,19 @@ test('release build preserves the stage schema and its local interpreter worker'
   const staging = dir('staging');
   const web = (...parts) => path.join(staging, 'public', ...parts);
   fs.mkdirSync(path.join(staging, 'server', 'services'), { recursive: true });
-  for (const name of ['js/alert-brush-scene.js', 'js/alert-brush-type.js', 'js/alert-brush-fx.js', 'js/alert-motif-data.js',
+  for (const name of ['js/alert-events.js', 'js/alert-publication.js', 'js/alert-brush-ink.js', 'js/alert-brush-data.js', 'js/alert-brush-scene.js', 'js/alert-brush-type.js', 'js/alert-brush-fx.js', 'js/alert-motif-data.js',
     'js/alert-surface.js','js/alert-signals.js','js/alert-dynamics.js','js/alert-author.js','js/alert-rules.js','js/alert-mask.js',
     'js/alert-brush.js','alert-show/design-brush.js','alert-show/motif-geometry.js','alert-show/design-motifs.js',
     'js/alert-motion.js', 'js/alert-look.js', 'alert-show/design-draw.js', 'alert-show/design-draw-worker.js',
     'alert-show/design-composition.js','js/alert-design.js', 'js/alert-geometry.js', 'js/alert-fonts.js', 'alert-show/design-stack.js', 'js/font-assets.js', 'vendor/js-interpreter.min.js', 'alert-show/catalog.json', 'alert-show/stage.html',
     'alert-show/design-pieces.js', 'alert-show/design-effects.js', 'alert-show/design-graphics.js',
-    'alert-show/design-stage.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
+    'alert-show/design-stage.js', 'alert-show/design-live.js', 'alert-show/design-script.js', ...TEMPLATE_IDS.map(id => 'js/lyric-template-' + id + '.js')]) {
     fs.mkdirSync(path.dirname(web(name)), { recursive: true });
     fs.writeFileSync(web(name), fixture(name));
   }
   for (const page of PAGE_BUNDLES) {
     fs.writeFileSync(web(page.html), page.html === 'index.html'
-      ? ['alert-motion','alert-look','alert-brush-scene','alert-brush-type','alert-brush-fx','alert-motif-data','alert-brush','alert-signals','alert-dynamics','alert-mask','alert-author','alert-surface','alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
+      ? ['alert-events','alert-motion','alert-look','alert-brush-scene','alert-brush-type','alert-brush-fx','alert-motif-data','alert-brush-ink','alert-brush-data','alert-brush','alert-signals','alert-dynamics','alert-mask','alert-author','alert-surface','alert-design','alert-geometry','font-assets','alert-fonts'].map(name => '<script src="/js/' + name + '.js"></script>').join('\n') : '');
   }
   const build = spawnSync(process.execPath, [require.resolve('../tools/build-production-bundles'), staging],
     { encoding: 'utf8', timeout: 30000 });
@@ -49,13 +49,15 @@ test('release build preserves the stage schema and its local interpreter worker'
   assert.equal(require(web('js/alert-design.js')).normalize(design()).duration, 4);
   const stage = vm.createContext({});
   stage.window = stage;
+  vm.runInContext(read('js/alert-events.js'), stage);
   vm.runInContext(read('js/alert-motion.js'), stage);
   vm.runInContext(read('js/alert-look.js'), stage);
-  for(const name of ['alert-brush-scene','alert-brush-type','alert-brush-fx','alert-motif-data','alert-brush']) vm.runInContext(read('js/'+name+'.js'),stage);
+  for(const name of ['alert-brush-scene','alert-brush-type','alert-brush-fx','alert-motif-data','alert-brush-ink','alert-brush-data','alert-brush']) vm.runInContext(read('js/'+name+'.js'),stage);
   vm.runInContext(read('alert-show/motif-geometry.js'),stage);
   vm.runInContext(read('alert-show/design-motifs.js'),stage);
   const [kit]=stage.AlertMotifData;
   assert.ok(stage.AlertMotifs.patterns.has(kit.id));
+  assert.ok(stage.AlertBrush.tools.has('collection') && stage.AlertBrush.tools.has('gauge'));
   assert.equal(stage.AlertBrush.read({kind:'motif'},5).params.pattern,kit.id);
   vm.runInContext(read('js/alert-signals.js'), stage);
   vm.runInContext(read('js/alert-dynamics.js'), stage);
@@ -74,7 +76,7 @@ test('release build preserves the stage schema and its local interpreter worker'
   assert.match(read('alert-show/stage.html'), /design-pieces\.js[\s\S]*design-stage\.js/);
   vm.runInContext(read('alert-show/design-pieces.js'), stage);
   assert.equal(typeof stage.AlertPieces.create, 'function');
-  const script = read('alert-show/design-stage.js').match(/new Worker\(['"]([^'"]+)['"]\)/)[1];
+  const script = read('alert-show/design-draw.js').match(/new Worker\(['"]([^'"]*design-script\.js)['"]\)/)[1];
   let posted;
   const worker = vm.createContext({ postMessage: x => { posted = x; } });
   worker.self = worker;
@@ -672,4 +674,24 @@ test('six event bindings keep their own design, timing, privacy rules and queued
   designs.activate({ event: 'sub', id: '' });
   svc.handleSupport({ type: 'sub', name: 'A' });
   assert.equal(plays.at(-1).payload.design, undefined);
+});
+
+test('counters preserve currency, separators, fractional units and reach a cue on the displayed value',()=>{
+  const D=require('../public/js/alert-design');
+  const {counter,counterFields,counters}=D.Events;
+  for(const k of counterFields) assert.equal(('{'+k+'}').match(counters)?.[1],k);
+  assert.equal(counter('NT$ 1,001').at(.5),'NT$ 501');
+  assert.equal(counter('€2,401.00').at(.5),'€1,200.50');
+  assert.equal(counter('120.08 USD').at(.5),'60.04 USD');
+  assert.equal(counter('120.08 USD').at(1),'120.08 USD');
+  assert.equal(counter(-15).at(.5),'-8');
+  assert.equal(counter(27.5).at(.8),'22.0');
+  assert.equal(counter(0),null);
+  assert.equal(counter('1/2'),null);
+  assert.equal(counter('no number'),null);
+  const d=D.normalize(design({event:'superchat',layers:[
+    {type:'text',uid:12,text:'{amount}',delay:.25,countUp:2}
+  ],cues:[{track:1,trigger:'value',source:12,value:321}]}));
+  assert.equal(D.resolveCues(d,{amount:'USD 642.00'})[0].at,1.25);
+  assert.deepEqual(D.resolveCues(d,{amount:'USD 320.99'}),[]);
 });

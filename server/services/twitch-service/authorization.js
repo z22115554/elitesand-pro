@@ -16,7 +16,7 @@ module.exports = {
     if (!this.configured()) throw new Error('尚未設定 Twitch Client ID');
     if (this.deviceAuthorization) return this.publicDeviceAuthorization();
     // 取得裝置碼與輪詢必須使用同一組授權，即使期間面板上的開關改變。
-    const scopes = (this.isFollowEnabled() ? [...REQUIRED_SCOPES, FOLLOW_SCOPE] : REQUIRED_SCOPES).join(' ');
+    const scopes = [...REQUIRED_SCOPES, ...(this.isFollowEnabled() ? [FOLLOW_SCOPE] : []), ...this.audienceScopes()].join(' ');
     const body = new URLSearchParams({
       client_id: this.config.twitchClientId,
       scopes,
@@ -164,6 +164,7 @@ module.exports = {
     this.deviceAuthorization = null;
     this.disconnectEventSub();
     this.auth = null;
+    this.audienceAccount = null;
     this.notifyStatusChange();
 
     let remote = { attempted: false, revoked: false, alreadyInvalid: false };

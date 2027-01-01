@@ -11,53 +11,6 @@
     return el;
   }
 
-  // The script runs in an interpreter on a disposable worker. It can only supply a text variable.
-  function scriptResult(values, source, onStop) {
-    if (!source.trim()) return Promise.resolve('');
-    return new Promise((resolve, reject) => {
-      const worker = new Worker('/alert-show/design-script.js');
-      const timer = setTimeout(() => finish(), 1000);
-      function finish(value) {
-        clearTimeout(timer);
-        worker.terminate();
-        if (typeof value === 'string') resolve(value); else reject(new Error('SCRIPT'));
-      }
-      onStop(() => finish(''));
-      worker.onmessage = e => finish(e.data?.result);
-      worker.onerror = () => finish();
-      worker.postMessage({ js: source, values });
-    });
-  }
-
-  // Only typographic elements are allowed. Text interpolation never becomes markup, URLs or CSS.
-  function codeLayer(world, code, values) {
-    if (code.css.includes('<') || /@import|url\s*\(/i.test(code.css)) throw new Error('CSS');
-    const input = document.createElement('template');
-    input.innerHTML = code.html;
-    const clean = document.createElement('div');
-    let limit = 200;
-    function copy(src, parent, depth) {
-      if (--limit < 0 || depth > 14) throw new Error('HTML');
-      if (src.nodeType === Node.TEXT_NODE) {
-        parent.appendChild(document.createTextNode(D.expand(src.textContent, values)));
-        return;
-      }
-      if (src.nodeType !== Node.ELEMENT_NODE) return;
-      const tag = src.localName;
-      if (!['div', 'span', 'p', 'b', 'i', 'em', 'strong', 'br', 'small', 'h1', 'h2', 'h3', 'section', 'aside', 'label', 'ruby', 'rt'].includes(tag)) throw new Error('HTML');
-      const dest = node(tag, parent);
-      dest.className = src.getAttribute('class') || '';
-      dest.id = src.id || '';
-      src.childNodes.forEach(child => copy(child, dest, depth + 1));
-    }
-    input.content.childNodes.forEach(child => copy(child, clean, 0));
-    const frame = node('iframe', null, { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, pointerEvents: 'none' });
-    frame.setAttribute('sandbox', '');
-    frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
-      '<style>body{margin:0;color:white;font:64px sans-serif;overflow:hidden}' + code.css + '</style>' + clean.innerHTML;
-    world.appendChild(frame);
-  }
-
   const F = window.AlertFonts;
   const textLayers = new WeakMap();
   function textLayer(box, l, values) {
@@ -119,30 +72,36 @@
     return pos;
   }
 
-  function create(message, canvas, defaultSound) {
+  function create(message, canvas, defaultSound, mount) {
     const design = D.normalize(message.design);
-    const raw = D.values({ ...message, design:null, eventType: design.event });
-    if (!raw.name || message.anonymous) {
-      raw.name = design.event === 'donation'
-        ? ({ 'zh-TW': '匿名', en: 'Anonymous', ja: '匿名', ko: '익명', 'zh-CN': '匿名' }[message.lang] || 'Anonymous')
-        : ({ 'zh-TW': '觀眾', en: 'Viewer', ja: '視聴者', ko: '시청자', 'zh-CN': '观众' }[message.lang] || 'Viewer');
-    }
-    const values=D.mapped(design,raw);
+    const values={};
     const copy=design.eventCopy;
-    const eventCopy=copy?Object.fromEntries(Object.entries({
-      title:copy.title,sub1:copy.byline,sub2:copy.detail,ticker:copy.ticker,medalText:copy.badge,unit:copy.unit??copy.title
-    }).map(([key,s])=>[key,D.expand(s,values)])):null;
+    const eventCopy=copy?{}:null;
     const metric=D.metric[design.visualEvent]||D.metric[design.event];
-    const quantity=metric&&design.visualEvent?D.quantity(values[metric]):null;
+    function project(input) {
+      const raw = D.values({ ...input, design:null, eventType:design.event });
+      if ((!raw.name || input.anonymous) && (!message.persistent || D.Events.inputs.includes(design.event))) {
+        raw.name = design.event === 'donation'
+          ? ({ 'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名' }[message.lang] || 'Anonymous')
+          : ({ 'zh-TW':'觀眾',en:'Viewer',ja:'視聴者',ko:'시청자','zh-CN':'观众' }[message.lang] || 'Viewer');
+      }
+      Object.assign(values,D.mapped(design,raw));
+      if (copy) for (const [key,template] of Object.entries({
+        title:copy.title,sub1:copy.byline,sub2:copy.detail,ticker:copy.ticker,medalText:copy.badge,unit:copy.unit??copy.title,
+      })) eventCopy[key] = D.expand(template,values);
+    }
+    project(message);
+    Object.defineProperty(values,'generation',{value:0,writable:true});
     const cues = D.resolveCues(design, values);
     const still = typeof message.frameAt === 'number';
     const surfaces=new Map();
-    const pieces = window.AlertPieces.create(design, values, positionAt, still, surfaces);
-    const world = node('div', document.body, {
+    const pieces = window.AlertPieces.create(design, values, (l,t,duration)=>positionAt(l,t,duration,cues), still, surfaces);
+    const world = node('div', mount || document.body, {
       position: 'absolute', left: '50%', top: '50%', width: '1920px', height: '1080px',
       overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none',
     });
-    world.id = 'design-stage';
+    if (mount) world.dataset.liveBoard=message.id;
+    else world.id = 'design-stage';
     const light = node('div', world, { position:'absolute', inset:'-50%', zIndex:1, opacity:0, visibility:'hidden' });
     let wholeScale = 1, wholeAngle = 0, wholeSkew = 0;
     const resize = () => { world.style.transform = 'translate(-50%, -50%) rotate(' + wholeAngle + 'deg) scale(' + Math.min(innerWidth / 1920, innerHeight / 1080) * wholeScale + ') skewX(' + wholeSkew + 'deg)'; };
@@ -228,7 +187,7 @@
         painter.paint(ctx, l, values, pos.elapsed, pos, image);
       } finally { ctx.restore(); }
     }
-    let ink, closed = false, draw = window.draw, soundtrack, drawing, portrait = null, nativeDuration;
+    let ink, closed = false, draw = window.draw, soundtrack, drawing, textCode, portrait = null, nativeDuration;
     const onStop = fn => cleanup.push(fn);
     const fail = error => {
       if (!closed && window.parent !== window) window.parent.postMessage({
@@ -284,7 +243,12 @@
       soundtrack=window.AlertComposition.soundtrack({design,message,defaultSound,media,fail,onStop,still});
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       const batches=window.AlertComposition.batches(design);
-      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,surfaces,media,mediaReady,jobs,still,onStop,lang:message.lang});
+      // Multiple live projects can contain many separate paint batches.
+      // Rasterise at the actual output scale, with a small margin for zoom.
+      const boardScale=mount?()=>Math.min(1,Math.max(.25,Math.ceil(
+        Math.min(innerWidth/1920,innerHeight/1080)*(window.devicePixelRatio||1)*(Number(mount.dataset.scale)||1)*8
+      )/8)):null;
+      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,surfaces,media,mediaReady,jobs,still,onStop,lang:message.lang,boardScale});
       for (const l of [...comp.list,...native,design.faceBox]) {
         if(l.visible&&l.surface?.asset){
           jobs.push(drawingImage(l.surface.asset,l).then(source=>surfaces.set(l,source)));
@@ -362,9 +326,7 @@
         if (layer.parent) layer.parent.clip.appendChild(layer.el);
       }
       if (code.enabled) {
-        jobs.push(scriptResult(values, code.js, onStop).then(result => {
-          if (!closed) codeLayer(world, code, { ...values, result });
-        }));
+        jobs.push(window.AlertDrawing.createText({world,code,values,onStop,fail}).then(result => { textCode=result; }));
       }
       await Promise.all(jobs.map(job => job.catch(fail)));
       if (closed) return;
@@ -391,12 +353,28 @@
         } catch(e){fail(e);}
         if(closed)return;
       }
-      window.alertPortrait = portrait;
-      window.alertCard = {};
-      window.alertCardStyle = design.card;
-      window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || '';
+      if (!mount) {
+        window.alertPortrait = portrait;
+        window.alertCard = {};
+        window.alertCardStyle = design.card;
+        window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || '';
+      }
       world.prepend(canvas);
       Object.assign(canvas.style, { position: 'absolute', left: 0, top: 0, width: (ink?.direct?1920:design.base.w) + 'px', height: (ink?.direct?1080:design.base.h) + 'px', objectFit: 'fill' });
+    }
+
+    // Values stay referentially stable for composition scopes and brushes.
+    // Preserve decoded images, particles and the current play head on input.
+    function update(next) {
+      if (closed) return;
+      project(next);
+      values.generation++;
+      if (!mount) window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || '';
+      if (design.cues.length) cues.splice(0,cues.length,...D.resolveCues(design,values));
+      for (const scope of new Set(comp.scopes.values())) {
+        if (scope.comp.cues?.length) scope.cues.splice(0,scope.cues.length,...D.resolveCues(scope.comp,values));
+      }
+      for (const job of [drawing?.update(values),textCode?.update(values)]) job?.catch(fail);
     }
 
     function frame(t, original) {
@@ -432,11 +410,11 @@
         }
       }
       for(const animation of animations)animation.tick(t);
-      if (pose(canvas, b, t, duration)) {
+      if (pose(canvas, b, t, duration, cues)) {
 
         if ((design.tier === 'sub' || design.tier === 'g1') && design.variant === 0) {
           for (const key of ['faceBox', 'titleBox', 'lineBox']) {
-            const l = design[key], pos = positionAt(l, t, duration);
+            const l = design[key], pos = positionAt(l, t, duration, cues);
             window.alertCard[key] = pos ? {
               x: pos.x, y: pos.y, angle: pos.angle, pos, filter: filters(l, pos), paint: pieces.card(l), w: l.w * pos.scale, h: l.h * pos.scale, opacity: pos.alpha * 100,
             } : { visible: false };
@@ -456,7 +434,7 @@
         if(layer.batch){layer.batch(t,resolution);continue;}
         const { el, l, video } = layer;
         const active = layer.parents.every(p => comp.sample(p,t));
-        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el,l,t,duration,cues,comp.sample(l,t)));
+        const visible = active && (layer.piece ? positionAt(l, t, duration, cues) : pose(el,l,t,duration,cues,comp.sample(l,t)));
         if(layer.light){
           layer.light.style.opacity=(visible?.flash||0)/100;
           if(visible?.flash)layer.light.style.backgroundColor=visible.flashColor;
@@ -540,12 +518,12 @@
       closed = true;
       window.removeEventListener('resize', resize);
       cleanup.forEach(fn => fn());
-      if (world.contains(canvas)) {
+      if (!mount && world.contains(canvas)) {
         document.body.prepend(canvas);
         canvas.removeAttribute('style');
       }
       world.remove();
-      window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
+      if (!mount) window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
     }
     function info() {
       const extents = {};
@@ -559,7 +537,9 @@
       }
       return { ...pieces.info(), extents,inkBoxes:ink?.boxes };
     }
-    return { prepare, frame, reposition, repositionMany, stop, info, values, eventCopy, quantity, duration: design.duration, title: D.expand(design.title, values) };
+    return { prepare, frame, update, reposition, repositionMany, stop, info, values, eventCopy,
+      get quantity() { return metric && design.visualEvent ? D.quantity(values[metric]) : null; },
+      duration:design.duration, playback:design.livePlayback, get title() { return D.expand(design.title, values); } };
   }
   window.AlertDesignPlayer = { create };
 })();

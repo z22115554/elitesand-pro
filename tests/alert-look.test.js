@@ -80,6 +80,14 @@ test('text keeps graphemes together and reflows only for a changed layout or cap
   sprite.draw({elapsed:2,caption:'C'});
   assert.deepEqual(draws.map(d=>d[0]),['C']);
   assert.equal(canvases,1);
+  const money=D.layer({type:'text',text:'{amount}',countUp:2,letters:{progress:100}});
+  const receipt=window.AlertPieces.sprite(money,{amount:'NT$1,201'}).attach({replaceChildren(){}});
+  const before=measures;
+  receipt.draw(D.poseAt(money,1,4));
+  assert.equal(draws.map(d=>d[0]).join(''),'NT$601');
+  receipt.draw(D.poseAt(money,2,4));
+  assert.equal(draws.map(d=>d[0]).join(''),'NT$1,201');
+  assert.equal(measures,before);
 });
 
 test('a rotated multi-stop fill reaches both sides and follows its color tracks', () => {

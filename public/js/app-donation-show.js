@@ -100,6 +100,7 @@
   }
 
   function resultText(result) {
+    if (result?.credited && !result.ok) return t('audience.credited');
     if (result?.ok) return result.waiting ? t('donation.resultWaiting', { tier: tierName(result.tier) }) : t('donation.resultPlayed', { tier: tierName(result.tier) });
     switch (result?.reason) {
       case 'disabled': return t('donation.resultDisabled');
@@ -300,7 +301,7 @@
     }, (result) => {
       ui.send.disabled = false;
       ui.result.textContent = resultText(result);
-      if (result?.ok) { ui.amount.value = ''; ui.message.value = ''; }
+      if (result?.ok || result?.credited) { ui.amount.value = ''; ui.message.value = ''; }
     });
   });
 

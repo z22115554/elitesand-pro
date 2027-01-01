@@ -6,7 +6,8 @@
 })(function(D){
   'use strict';
   const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
-  const fields=['count','viewers','months','amount','message'];
+  const E=D.Events, fields=E.variables;
+  const fieldKey=E.variableKey;
   function used(design) {
     const found=new Set();
     const original=design.visualEvent||design.event;
@@ -16,8 +17,10 @@
     // Inspect values only. Never evaluate or rewrite an author's scripts.
     const visit=v=>{
       if(typeof v==='string'){
-        for(const m of v.matchAll(/\{(viewers|count|months|amount|message)\}/g))found.add(m[1]);
+        for(const m of v.matchAll(/\{([a-zA-Z]+)\}/g))if(fields.includes(m[1]))found.add(m[1]);
       }else if(v&&typeof v==='object'){
+        if(v.brush?.params)for(const k of ['variable','targetKey'])found.add(v.brush.params[k]);
+        for(const rule of v.gate?.rules||[])found.add(rule.field);
         if(Array.isArray(v.drivers))for(const d of v.drivers)found.add(d.source);
         for(const a of Object.values(v))visit(a);
       }
@@ -38,7 +41,7 @@
     return used(design).filter(k=>!available.includes(k));
   }
   function suggest(key,target){
-    if(key==='message')return {value:''};
+    if(E.text.includes(key)&&key!=='amount')return {value:''};
     const field=D.metric[target];
     return field?{field}:{value:'1'};
   }
@@ -99,11 +102,11 @@
     sub:/subs?(?:cri(?:bed?|ption|ber))?|[訂订][閱阅]|サブスク|구독/i,
     resub:/resub(?:scribe)?|[續续][訂订]|継続|재구독/i,
   };
-  const tags={sub:'SUB',resub:'RESUB',gift:'GIFT',follow:'FOLLOW',raid:'RAID',donation:'TIP'};
+  const tags={...Object.fromEntries(E.events.map(id=>[id,id.toUpperCase()])),sub:'SUB',resub:'RESUB',gift:'GIFT',follow:'FOLLOW',raid:'RAID',donation:'TIP'};
   function wording(value,from,to,title,tag){
     if(from===to)return value;
     const compact=value.replace(/\s/g,'');
-    if(!terms[from].test(compact))return value;
+    if(!terms[from]?.test(compact))return value;
     if(/\{name\}/.test(value))return '{name}';
     if(/[★•·|]/.test(value))return tags[to]+' ★ '+title+' ★ ';
     if(/^[A-Z ]+$/.test(value))return tags[to];
@@ -210,14 +213,14 @@
       if(Object.keys(maps).length)text(fieldsArea,'p',T('mapping'));
       for(const [id,map] of Object.entries(maps)){
         const line=text(fieldsArea,'div','','ad-row');
-        const title=t(id);
+        const title=t(fieldKey(id));
         text(line,'span',title);
         const pick=text(line,'select','','input');
         pick.setAttribute('aria-label',title);
         pick.id='ad-convert-'+id;
-        const numeric=!['message','amount'].includes(id);
-        const sources=(numeric?[D.metric[event]].filter(Boolean):['name',...D.eventFields[event]]);
-        options(pick,[...sources.map(f=>[f,t(f)]),['fixed',T('fixed')]],map.field||'fixed');
+        const numeric=!E.text.includes(id);
+        const sources=numeric ? D.eventFields[event].filter(k=>E.numeric.includes(k)||k==='amount') : ['name',...D.eventFields[event]];
+        options(pick,[...sources.map(f=>[f,t(fieldKey(f))]),['fixed',T('fixed')]],map.field||'fixed');
         const box=input(line,numeric?'number':'text',map.value??(id==='message'?'':'1'),T('fixed')+' · '+title);
         box.classList.add('ad-constant');
         box.id=pick.id+'-value';
@@ -243,7 +246,7 @@
         if(['raid','gift'].includes(visual))labels.unit='convert.unit';
         for(const [id,s] of Object.entries(labels)){
           const title=t(s.includes('.')?'alertDesign.'+s:s);
-          const box=input(row(editor,title),'text',defaults[id]??T('unit.'+event),title);
+          const box=input(row(editor,title),'text',defaults[id]??(E.native.includes(event)?T('unit.'+event):''),title);
           box.id='ad-convert-copy-'+id;box.maxLength=id==='unit'?80:160;
           copy[id]=box;
         }

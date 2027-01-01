@@ -186,6 +186,7 @@ const SIDE_EFFECT_GET_PREFIXES = [
   '/api/announcements',    // ?force=1 強制抓遠端公告
   '/api/update-check',     // ?force=1 強制外連
   '/api/backup/',          // 換機備份狀態與操作（跨站不可讀寫）
+  '/api/audience',         // 常駐畫面、事件規則與貢獻紀錄
   '/api/alert-designs',    // 私人通知模板、素材清單與備份匯出
 ];
 const EXPENSIVE_GET_COOLDOWN_MS = 5000;
@@ -496,6 +497,10 @@ for (const [route, seasonal] of seasonalRoutes) {
 }
 
 // 跟唱視圖：給主播自己看的整句歌詞（不逐字），不是 OBS 疊加層，PIN 保護同控制面板/遙控器
+app.get('/alert-editor', (req, res) => {
+  sendNoCache(res, 'alert-editor.html');
+});
+
 app.get('/prompter', (req, res) => {
   sendNoCache(res, 'prompter.html');
 });
@@ -728,7 +733,8 @@ app.locals.notifyTypewriterStickersChanged = () => {
 const { TwitchService } = require('./services/twitch-service');
 // OBS 觀眾演出：共用一條佇列，畫面在歌詞來源或獨立的觀眾演出來源呈現。
 // 斗內來源（nekolive，下方建立）：斗內演出開關一改就重新決定要不要輪詢。
-const { emitOverlayEvent } = require('./routes/handlers/overlay-show');
+const { emitOverlayEvent, emitBoards } = require('./routes/handlers/overlay-show');
+let audience;
 let nekolive = null;
 const overlayShow = require('./services/overlay-show').createOverlayShow({
   designs: require('./services/alert-designs'),
@@ -738,10 +744,26 @@ const overlayShow = require('./services/overlay-show').createOverlayShow({
   onRealShow: (kind) => usageTelemetry.recordFeature(kind === 'donation' ? 'donation_show' : 'alert_show'),
   onSettingsChange: (settings) => {
     io.emit('overlay-show:settings', settings);
+    audience?.refresh();
     nekolive?.syncPolling();
   },
 });
 socketApi.setOverlayShow(overlayShow);
+audience = require('./services/audience').createAudience({
+  show:overlayShow, designs:require('./services/alert-designs'), getLocale:socketApi.getPanelLocale,
+  emit:(output, view) => emitBoards(io,output,view),
+  changed:(event={}) => require('./utils/socket-broadcast').emitToControlClients(io,'audience:changed',event),
+  sync:refreshType => {
+    nekolive?.syncPolling();
+    twitch.syncAudienceSubscriptions(refreshType).catch(error => audience.fault(error));
+  },
+});
+app.get('/alert-show/scenes/:token',requireMediaAccess,(req,res) => {
+  res.set('Cache-Control','no-store');
+  const scene = audience.scene(req.params.token);
+  return scene ? res.json(scene) : res.sendStatus(404);
+});
+require('./utils/exit-hooks').onExit(() => audience.close());
 let retiredEventCleanup = null;
 let christmasReward = null;
 let cardTwitch;
@@ -751,7 +773,9 @@ const twitch = new TwitchService({
   onStreamOffline: (event) => socketApi.stopTwitchSession(event),
   onRaid: (event) => overlayShow.handleRaid(event),
   onSupport: (event) => overlayShow.handleSupport(event),
-  isFollowEnabled: () => overlayShow.getSettings().alerts.followEnabled,
+  isFollowEnabled: () => overlayShow.getSettings().alerts.followEnabled || audience.needs('follow'),
+  isAudienceEnabled: type => audience.needs(type),
+  onAudienceEvent: event => audience.ingest(event),
   onSongRequest: (request) => socketApi.dispatchTwitchSongRequest(request),
   onSongRequestExpired: (requestId) => socketApi.expireTwitchSongRequest(requestId),
   onSongRequestCanceled: (requestId) => socketApi.cancelTwitchSongRequest(requestId),
@@ -792,6 +816,7 @@ socketApi.setChristmasReward(christmasReward);
 twitch.setRedemptionInterceptor(retiredEventCleanup.handleRedemption);
 twitch.addRedemptionInterceptor(christmasReward.handleRedemption);
 cardTwitch = require('./services/practice-card-twitch').install(twitch);
+app.use('/api/audience',require('./routes/api/audience').createRouter({audience, show:overlayShow, twitch, campaigns:seasonalRoutes}));
 app.use(require('./routes/twitch-auth')(twitch));
 twitch.start();
 
@@ -799,7 +824,8 @@ twitch.start();
 nekolive = require('./services/nekolive-service').createNekoliveService({
   onDonation: (event) => overlayShow.handleDonation(event),
   onCampaignDonation: christmasEvent.isActive() ? socketApi.addChristmasDonation : null,
-  isEnabled: () => christmasEvent.isActive() || !!overlayShow.getSettings().donations?.enabled,
+  onRecoverDonation: event => audience.recoverDonation(event),
+  isEnabled: () => christmasEvent.isActive() || !!overlayShow.getSettings().donations?.enabled || audience.needs('donation'),
   onStatus: (status) => require('./utils/socket-broadcast').emitToControlClients(io, 'nekolive:status', status),
 });
 app.use(require('./routes/nekolive-auth')(nekolive, { getPort: () => server.address()?.port || Number(PORT) }));

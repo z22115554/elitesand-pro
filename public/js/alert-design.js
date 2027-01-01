@@ -1,9 +1,9 @@
 /* 通知編輯器、舞台與本機模板庫共用的檔案格式。所有座標是 1920×1080 的中心點，時間一律秒。 */
 (function (factory) {
   'use strict';
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'), require('./alert-author'), require('./alert-mask'), require('./alert-dynamics'), require('./alert-signals'), require('./alert-surface'));
-  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush, window.AlertAuthor, window.AlertMask, window.AlertDynamics, window.AlertSignals, window.AlertSurface);
-})(function (catalog, M, Look, Brush, Author, Mask, Dynamics, Signals, Surface) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'), require('./alert-author'), require('./alert-mask'), require('./alert-dynamics'), require('./alert-signals'), require('./alert-surface'), require('./alert-events'));
+  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush, window.AlertAuthor, window.AlertMask, window.AlertDynamics, window.AlertSignals, window.AlertSurface, window.AlertEvents);
+})(function (catalog, M, Look, Brush, Author, Mask, Dynamics, Signals, Surface, Events) {
   'use strict';
   // Only documented numbers and swatches can be addressed by animation paths.
   for(const spec of Brush.tools.values())for(const [id,field] of Object.entries(spec.params)){
@@ -13,7 +13,8 @@
       M.fields.set(path,Array.isArray(prev)?[Math.min(min,prev[0]),Math.max(max,prev[1])]:[min,max]);
     }else if(typeof field==='string'&&/^#[\da-f]{6}$/i.test(field))M.fields.set(path,'rgb');
   }
-  const events = ['sub', 'resub', 'gift', 'follow', 'raid', 'donation'];
+  const { events, fields:eventFields, metrics:metric, variables } = Events;
+  const weights = Object.freeze([100,200,300,400,500,600,700,800,900]);
   const effects = ['none', 'fade', 'slide', 'bounce', 'zoom', 'float', 'rise', 'leftIn', 'rightIn', 'topIn', 'slam', 'glitch', 'smear'];
   const { limits } = M;
   const maxLayers = limits.layers;
@@ -40,8 +41,8 @@
     confetti: { count: 160, multi: true, intensity: 90 }, led: { count: 96, multi: true, intensity: 90 },
     burst: { count: 1, grow: 0.45, intensity: 90 }, flash: { count: 1, grow: 0.14, intensity: 65 },
   };
-  const fonts = ['Noto Sans TC', 'LXGW WenKai TC', 'Dela Gothic One', 'Noto Sans JP', 'Noto Sans KR', 'Arial', 'Georgia', 'monospace'];
-  const vars = ['name', 'months', 'count', 'amount', 'message', 'viewers', 'event'];
+  const fonts = ['Noto Sans TC', 'LXGW WenKai TC', 'Dela Gothic One', 'Noto Sans JP', 'Noto Sans KR', 'Arial', 'Georgia', 'monospace', 'Fraunces', 'Manrope', 'JetBrains Mono'];
+  const vars = ['name','event',...variables];
   // Named drawing groups inside the original animations. Store only the groups the user edited.
   const pieceKeys = ['figure','pet','heading','byline','amount','message','plate','rim','effect','backdrop',
     'badge','item','confetti','ticker','accent','intro','sleigh','tree','globe','snow','gift','star','ribbon',
@@ -198,6 +199,7 @@
     check(v.frames == null || (Array.isArray(v.frames) && v.frames.length <= maxFrames));
     const frames = (v.frames || []).map(k => keyframe(camera && obj(k) ? { ...k, camera:true } : k, duration)).sort((a,b) => a.at - b.at);
     return {
+      ...(!camera && v.gate ? {gate:Events.gate(v.gate)} : {}),
       frames: frames.filter((k, i) => k.at !== frames[i + 1]?.at), colorFx: pick(v.colorFx, colorFx),
       tone: color(v.tone, '#ffc762'), period: num(v.period, 0.5, 12, 2),
       shake: num(v.shake, 0, 80, 0),
@@ -229,10 +231,10 @@
         const first = l=>restart(l) ? Math.min(...design.cues.filter(v=>v.trigger==='time' &&
           v.at>=l.delay && v.track===l.link.track).map(v=>v.at)) : l.delay;
         const origin=first(layer);
-        const key = layer.text?.match(/\{(viewers|count|months)\}/)?.[1];
-        const total = values[key];
-        if (c.trigger === 'value' && (!total || c.value > total)) continue;
-        const fraction = c.trigger === 'percent' ? c.value/100 : total === 1 ? 0 : (Math.ceil(c.value)-1)/(total-1);
+        const key = layer.text?.match(Events.counters)?.[1];
+        const sequence = Events.counter(values[key]);
+        if (c.trigger === 'value' && (!sequence || c.value > sequence.total)) continue;
+        const fraction = c.trigger === 'percent' ? c.value/100 : sequence.crossing(c.value);
         if (fraction > 1) continue;
         const stop = Math.min(design.duration,...[layer,...ancestors].map(l=>l.end>l.delay?l.end:design.duration));
         const earliest = Math.max(origin,parentStart,...ancestors.map(first));
@@ -296,7 +298,7 @@
   }
   function poseAt(l, t, duration, cues = []) {
     const until = l.end > l.delay ? l.end : duration;
-    if (l.visible === false || t < l.delay || t >= until) return null;
+    if (l.visible === false || t < l.delay || t >= until || (l.gate && !Events.allowed(l.gate,cues.context?.values))) return null;
     const original = l;
     if (l.tracks) l = M.styleAt(l,t,ease);
     if(l.drivers&&cues.context)l=Signals.driven(l,t,cues.context,ease);
@@ -471,7 +473,7 @@
       countUp: num(v.countUp, 0, limits.duration, 0), countCurve: pick(v.countCurve,curves,'linear'),
       autoFit: v.autoFit === true, originalText: v.originalText === true,
       systemFont: str(v.systemFont, 256), systemFontId: typeof v.systemFontId === 'string' && /^[A-Za-z0-9_-]{16,32}$/.test(v.systemFontId) ? v.systemFontId : '',
-      size: num(v.size, 8, 320, 78), weight: pick(v.weight, [100, 200, 300, 400, 500, 600, 700, 800, 900], 900),
+      size: num(v.size, 8, 320, 78), weight: pick(v.weight, weights, 900),
       color: color(v.color, '#ffffff'), accent: color(v.accent, '#ffcc65'), nameSize: num(v.nameSize, 25, 300, 100),
       outline: num(v.outline, 0, 30, 6), stroke: color(v.stroke, '#211929'), shadow: num(v.shadow, 0, 60, 8),
       align: pick(v.align, ['center', 'left', 'right']), wrap: v.wrap === true,
@@ -492,9 +494,6 @@
   }
   // A visual family determines artwork and timing. The receiving event
   // alone determines which live fields are available (and which data is private).
-  const eventFields={sub:[],follow:[],resub:['months','message'],gift:['count'],raid:['viewers'],donation:['amount','message']};
-  const metric={resub:'months',gift:'count',raid:'viewers',donation:'amount'};
-  const variables=['count','viewers','months','amount','message'];
   function normalizeEvent(out,raw) {
     if(raw.visualEvent!=null&&raw.visualEvent!==out.event)out.visualEvent=raw.visualEvent;
     if(raw.eventMap!=null){
@@ -504,12 +503,12 @@
         check(variables.includes(key)&&!eventFields[out.event].includes(key)&&obj(v));
         if(v.field!=null){
           check(v.value==null&&(eventFields[out.event].includes(v.field)||v.field==='name'));
-          check(['message','amount'].includes(key)||!['name','message'].includes(v.field));
+          check(Events.text.includes(key) || Events.numeric.includes(v.field) || v.field==='amount');
           map[key]={field:v.field};
         }else{
           check(typeof v.value==='string'||Number.isFinite(v.value));
           const value=String(v.value);
-          if(!['message','amount'].includes(key))check(value.trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=1e12);
+          if(!Events.text.includes(key))check(value.trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=1e12);
           map[key]={value:str(value,160)};
         }
       }
@@ -534,16 +533,18 @@
       if(available.includes(key))continue;
       const binding=design.eventMap?.[key];
       const replacement=binding?.field?raw[binding.field]:binding?.value;
-      values[key]=key==='message'||key==='amount'?String(replacement??''):quantity(replacement);
+      if (!binding && !Object.hasOwn(raw,key)) continue;
+      values[key]=Events.text.includes(key)?String(replacement??''):quantity(replacement);
     }
     return values;
   }
   function choices(event, data = catalog) {
-    const group = event === 'resub' || event === 'follow' ? 'sub' : event;
+    if (!events.includes(event)) return [];
+    const group = event === 'resub' || event === 'follow' || !Events.native.includes(event) ? 'sub' : event;
     const rows = group === 'donation' ? data.donation : data.tiers.filter(t => t.group === group);
     return rows.flatMap(t => t.variants.map(v => ({ tier: t.id, ...v })))
       // These five use the editable headline/name line, without a subscription-specific scene.
-      .filter(v => event !== 'follow' || v.index < 5);
+      .filter(v => (Events.native.includes(event) && event !== 'follow') || v.index < 5);
   }
   function normalize(input, data = catalog) {
     check(obj(input) && input.version === 1 && events.includes(input.event));
@@ -652,6 +653,11 @@
       Surface.normalize(out[name],input[name],asset);
       M.extend(out[name],input[name],duration,curves,bezier);
     }
+    if (input.livePlayback) {
+      const {mode,from,to} = input.livePlayback;
+      const end = num(to, .01, duration, duration);
+      out.livePlayback = {mode:pick(mode,['loop','hold','pingpong']), from:num(from,0,end-.01,0), to:end};
+    }
     normalizeEvent(out,input);
     Signals.normalize(out,input);
     if(input.author)Author.normalize(out,input.author);
@@ -663,15 +669,16 @@
   }
   function values(message) {
     return mapped(message.design,{
-      name: str(message.name, 60), months: num(message.months, 0, 9999, 0),
+      ...((message.live || !Events.native.includes(message.eventType)) ? Events.live(message.live) : {}),
+      name: message.anonymous ? '' : str(message.name, 60), months: num(message.months, 0, 9999, 0),
       count: num(message.n, 0, 9999999, 0), amount: str(message.amountText, 40), message: str(message.message, 400),
       viewers: message.eventType === 'raid' ? num(message.n, 0, 9999999, 0) : 0, event: pick(message.eventType, events),
     });
   }
   function expand(text, values) {
-    return text.replace(/\{([a-z]+)\}/g, (all, key) => Object.hasOwn(values, key) ? String(values[key]) : all);
+    return text.replace(/\{([a-zA-Z]+)\}/g, (all, key) => Object.hasOwn(values, key) && ['string','number'].includes(typeof values[key]) ? String(values[key]) : all);
   }
-  return { normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, fonts, vars,
+  return { Events, normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, weights, fonts, vars,
     curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
     limits, keyframe, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

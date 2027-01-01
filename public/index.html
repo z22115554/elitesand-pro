@@ -18,10 +18,12 @@
   <link rel="stylesheet" href="/css/card-vault.css">
   <link rel="stylesheet" href="/css/practice-showcase.css">
   <link rel="stylesheet" href="/css/onboarding-tour.css">
+  <link rel="stylesheet" href="/css/setlist-fonts.css">
   <link rel="stylesheet" href="/css/font-picker.css">
   <link rel="stylesheet" href="/css/template-picker.css">
   <link rel="stylesheet" href="/css/custom-templates.css">
   <link rel="stylesheet" href="/css/alert-designer.css">
+  <link rel="stylesheet" href="/css/audience-panel.css">
   <link rel="stylesheet" href="/css/player-mode.css">
 </head>
 <body data-i18n-auto>
@@ -2589,9 +2591,18 @@
             <div class="playlist-head">
               <div>
                 <p id="overlay-show-title" class="eyebrow m-0 overlay-show-title"><span data-i18n="overlayShow.title">觀眾演出</span><span data-new-badge-slot></span></p>
-                <p class="sub" data-i18n="overlayShow.hint">在選定的 OBS 來源上一次播放一個演出。</p>
+                <div class="aud-nav">
+                  <div class="segmented wrap" id="audience-tabs" role="group" aria-labelledby="overlay-show-title">
+                    <button type="button" data-audience="alerts" class="active" aria-pressed="true" data-i18n="audience.alerts">通知</button>
+                    <button type="button" data-audience="goals" aria-pressed="false" data-i18n="audience.goals">目標與裝飾</button>
+                    <button type="button" data-audience="activities" aria-pressed="false" data-i18n="audience.activities">活動</button>
+                    <button type="button" data-audience="library" aria-pressed="false" data-i18n="audience.library">素材與模板</button>
+                  </div>
+                  <span id="audience-status" class="field-hint" role="status"></span>
+                </div>
               </div>
-              <button id="alert-design-open" class="btn btn-sm" type="button" data-new-feature="alert-designer" data-i18n="alertDesign.title">自訂通知</button>
+              <button id="audience-studio-open" class="btn btn-sm btn-primary" type="button" data-i18n="alertDesign.studioWindow.open">獨立編輯器</button>
+              <button id="alert-design-open" class="btn btn-sm" type="button" data-new-feature="alert-designer" data-i18n="audience.inline">快速編輯</button>
               <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
             </div>
 
@@ -2613,7 +2624,14 @@
               <p id="overlay-show-output-hint" class="field-hint overlay-show-source-hint" data-i18n="overlayShow.outputHint">先將下方網址新增為 OBS 瀏覽器來源，再切到「獨立觀眾演出來源」。切換從下一個演出開始生效。</p>
             </div>
 
-            <div class="overlay-show-columns">
+            <details id="audience-output" class="aud-fold">
+              <summary data-i18n="audience.split">分開輸出</summary>
+              <div id="audience-output-controls"></div>
+            </details>
+            <div id="audience-shortcuts" class="aud-actions" hidden></div>
+            <div id="audience-quick"></div>
+            <div id="audience-pane" hidden></div>
+            <div id="audience-classic" class="overlay-show-columns">
               <div class="overlay-show-col">
                 <div class="overlay-show-group" id="alert-show-group" data-new-feature="alert-show">
                   <div class="overlay-show-group-head">
@@ -5948,12 +5966,15 @@
   <script src="/js/app-public-requests.js"></script>
   <script src="/js/app-overlay-show.js"></script>
   <script src="/js/app-alert-show.js"></script>
+  <script src="/js/alert-events.js"></script>
   <script src="/js/alert-motion.js"></script>
   <script src="/js/alert-look.js"></script>
   <script src="/js/alert-brush-scene.js"></script>
   <script src="/js/alert-brush-type.js"></script>
   <script src="/js/alert-brush-fx.js"></script>
   <script src="/js/alert-motif-data.js"></script>
+  <script src="/js/alert-brush-ink.js"></script>
+  <script src="/js/alert-brush-data.js"></script>
   <script src="/js/alert-brush.js"></script>
   <script src="/js/alert-signals.js"></script>
   <script src="/js/alert-dynamics.js"></script>
@@ -5963,6 +5984,7 @@
   <script src="/js/alert-design.js"></script>
   <script src="/js/alert-fonts.js"></script>
   <script src="/js/alert-convert.js"></script>
+  <script src="/js/alert-routing.js"></script>
   <script src="/js/alert-geometry.js"></script>
   <script src="/js/alert-rules.js"></script>
   <script src="/js/alert-bindings.js"></script>
@@ -5974,8 +5996,18 @@
   <script src="/js/alert-motif-controls.js"></script>
   <script src="/js/alert-brush-controls.js"></script>
   <script src="/js/alert-draw-controls.js"></script>
+  <script src="/js/alert-activities.js"></script>
+  <script src="/js/alert-conditions.js"></script>
+  <script src="/js/alert-publication.js"></script>
+  <script src="/js/alert-desk.js"></script>
+  <script src="/js/app-alert-host.js"></script>
   <script src="/js/app-alert-designer.js"></script>
   <script src="/js/app-donation-show.js"></script>
+  <script src="/js/audience-canvas.js"></script>
+  <script src="/js/audience-fields.js"></script>
+  <script src="/js/audience-goals.js"></script>
+  <script src="/js/audience-channels.js"></script>
+  <script src="/js/app-audience.js"></script>
   <script src="/js/app-playlist.js"></script>
   <script src="/js/playback-sequence.js"></script>
   <script src="/js/app-bgm.js"></script>

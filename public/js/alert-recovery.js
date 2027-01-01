@@ -5,7 +5,7 @@
   const key=k=>'alertDesign.work.'+k;
   const tr=k=>I18n.t(key(k));
   const maxRows=36,maxBytes=24*1024*1024;
-  const database='es-alert-recovery-v1:'+location.pathname.replace(/index\.html$/,'');
+  const database='es-alert-recovery-v1:'+(window.AlertEditorHost?.standalone || /^\/(?:panel|alert-editor)(?:\.html)?$/.test(location.pathname) ? '/' : location.pathname.replace(/index\.html$/,''));
   let open,pending,timeout,last='';
   function db(){
     return open ||= new Promise((resolve,reject)=>{

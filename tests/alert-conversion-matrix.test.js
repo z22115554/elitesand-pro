@@ -29,13 +29,15 @@ function checkVisuals(expected, actual, context) {
   assert.deepEqual(D.normalize(JSON.parse(JSON.stringify(actual)), catalog), actual, context + ' normalization');
 }
 
-test('every native and authored official alert can switch to all six events and back', () => {
+test('every native and authored official alert can switch to every registered event and back', () => {
   const sources = D.events.flatMap(event => D.choices(event, catalog).map(template => ({
     id: [event, template.tier, template.index].join('-'), design: native(event, template),
   }))).concat(official);
   assert.equal(new Set(sources.map(s => s.id)).size, sources.length);
   assert(sources.length >= 105);
-  assert.deepEqual([...D.events].sort(), ['donation', 'follow', 'gift', 'raid', 'resub', 'sub']);
+  assert.deepEqual([...D.Events.native].sort(), ['donation', 'follow', 'gift', 'raid', 'resub', 'sub']);
+  assert.deepEqual([...D.events].sort(), [...D.Events.native,'bits','reward','firstChat','chat','custom',
+    'membership','superchat','hype','poll','prediction','goal','milestone','credits','twitchGoal'].sort());
   for (const { id, design } of sources) {
     const snapshot = structuredClone(design);
     const original = D.normalize(design, catalog);
@@ -214,7 +216,8 @@ test('converted designs survive storage, ZIP import and both live and test playb
     const input = { eventId: event, name: 'Mika', count: 17, months: 6, message: 'Hi' };
     const result = event === 'raid' ? service.handleRaid({ ...input, viewers: 17, fromName: input.name })
       : event === 'donation' ? service.handleDonation({ ...input, amount: 100, currency: 'TWD', anonymous: true })
-      : service.handleSupport({ ...input, type: event });
+      : D.Events.native.includes(event) ? service.handleSupport({ ...input, type: event })
+      : service.handleAudience({ ...input, type:event, live:{progress:35} });
     assert(result.ok, event);
     const payload = checkPlay();
     if (event === 'raid' || event === 'gift') assert.equal(payload.n, 17);

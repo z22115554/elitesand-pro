@@ -38,6 +38,8 @@ function emitOverlayEvent(io, event, payload, output) {
 function sendSettingsToDisplay(socket, service) {
   if (!service || !outputForClient(socket.clientType)) return false;
   socket.emit('overlay-show:settings', service.getSettings());
+  const boards = service.audienceSnapshot?.(outputForClient(socket.clientType));
+  if (boards?.rows?.length) socket.emit('audience:boards', boards);
   return true;
 }
 
@@ -119,6 +121,7 @@ function registerOverlayShowHandlers(io, socket, { getOverlayShow }) {
     if (kind === 'donation') options = donationInput(payload);
     if (kind === 'alert' && typeof payload.designId === 'string' && payload.designId) {
       options.designId = payload.designId.slice(0, 100);
+      options.live = payload.live;
       options.amountText = typeof payload.amountText === 'string' ? payload.amountText.slice(0, 24) : '';
     }
     if (service.status().hidden) { reply(ack, { ok: false, code: 'OVERLAY_TEST_HIDDEN', error: '緊急隱藏中，解除後才能試播' }); return; }
@@ -187,5 +190,6 @@ module.exports = registerOverlayShowHandlers;
 module.exports.sendSettingsToDisplay = sendSettingsToDisplay;
 module.exports.joinOutputRoom = joinOutputRoom;
 module.exports.emitOverlayEvent = emitOverlayEvent;
+module.exports.emitBoards = (io,output,payload) => io.to(OUTPUT_ROOMS[output]).emit('audience:boards',payload);
 module.exports.AUDIENCE_CLIENT_TYPE = AUDIENCE_CLIENT_TYPE;
 module.exports.buildSimulatedEvent = buildSimulatedEvent;

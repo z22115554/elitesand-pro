@@ -36,7 +36,10 @@ function sample(time) {
   delete vm.FUNCTION_PROTO.properties.constructor;
 
   const expose = (key, value) => vm.setProperty(root, key, value);
-  expose('event', record(vm, eventData));
+  // The host has already projected the event through AlertEvents.live. Copy
+  // its rows as real interpreter arrays, anew for every sample (including
+  // scrubbing), so writes to a choice cannot affect subsequent frames.
+  expose('event', vm.nativeToPseudo(eventData || {}));
   expose('params', record(vm, parameters));
   expose('t', time);
   expose('time', time);
@@ -81,10 +84,10 @@ self.onmessage = ({ data }) => {
       if (typeof data.source !== 'string' || data.source.length > 64000) throw new Error('LIMIT');
       // Parse the source itself once. Event and parameter text are always data.
       program = new self.JSInterpreter('(function(){\n"use strict";\n' + data.source + '\n})();').ast;
-      eventData = data.event;
       parameters = data.params;
       duration = data.duration;
     }
+    if (data.event) eventData = data.event;
     if (!Number.isFinite(data.t)) throw new Error('VALUE');
     self.postMessage({ commands: sample(data.t) });
   } catch (err) {

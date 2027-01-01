@@ -101,12 +101,12 @@
       changed(true);
     });
     add.id='ad-bind-add';add.disabled=!next||list.length>=16;
-    const metric={resub:'months',gift:'count',raid:'viewers',donation:'amount'}[design.event];
+    const E=window.AlertEvents;
     const sources=[['dial',tr('dial')]];
     if(!editing)sources.push(['audio',tr('audio')]);
-    if(metric)sources.push([metric,t(metric)]);
+    for (const id of E.fields[design.event]) if(E.numeric.includes(id)||id==='amount')sources.push([id,t(E.variableKey(id))]);
     for(const [key,map] of Object.entries(design.eventMap||{})){
-      if(key!=='message')sources.push([key,t(key)+' → '+(map.field?t(map.field):map.value)]);
+      if(E.numeric.includes(key)||key==='amount')sources.push([key,t(E.variableKey(key))+' → '+(map.field?t(E.variableKey(map.field)):map.value)]);
     }
     for(const d of list){
       const container=text(pane,'section','','ad-binding');

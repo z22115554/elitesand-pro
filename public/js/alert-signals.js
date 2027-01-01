@@ -1,15 +1,15 @@
 /* Numeric bindings are data, not expressions. Sound envelopes are sampled
  * once during authoring so muted previews, exports and seeks agree. */
 (function(factory){
-  if(typeof module!=='undefined'&&module.exports)module.exports=factory(require('./alert-motion'));
-  else window.AlertSignals=factory(window.AlertMotion);
-})(function(M){
+  if(typeof module!=='undefined'&&module.exports)module.exports=factory(require('./alert-motion'),require('./alert-events'));
+  else window.AlertSignals=factory(window.AlertMotion,window.AlertEvents);
+})(function(M,Events){
   'use strict';
   const fps=30;
   const limit=(x,lo,hi,fallback=lo)=>Number.isFinite(x)?Math.max(lo,Math.min(hi,x)):fallback;
   function check(v){if(!v)throw new TypeError('INVALID_DESIGN');}
   function inputId(design,s){return s.asset||s.source||design.tier+':'+design.variant;}
-  const sources=['dial','audio','viewers','months','count','amount'];
+  const sources=['dial','audio','amount',...Events.numeric];
   function fields(l){
     return [...M.fields.keys()].filter(k=>Array.isArray(M.fields.get(k))&&(k==='groupScale'||k==='distance'||typeof M.get(l,k)==='number'));
   }

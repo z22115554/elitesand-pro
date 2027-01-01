@@ -281,6 +281,8 @@
     }
     setup();
     return {sync,reset,choose,extend,active,chosen,bounds,down,move,up,shortcut,batchPane,action,timeline,
+      viewport:()=>({zoom,tx,ty}),
+      restore(view){zoom=view.zoom;tx=view.tx;ty=view.ty;setZoom(zoom);},
       home(){reset();setZoom(1);}};
   }
   window.AlertWorkspace={create};

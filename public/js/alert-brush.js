@@ -1,9 +1,10 @@
 /* Typed, editable canvas primitives. This schema is shared by the store, GUI and renderer. */
 (function(factory){
   if(typeof module!=='undefined' && module.exports)module.exports=factory(
-    require('./alert-brush-scene'), require('./alert-brush-type'), require('./alert-brush-fx'), require('./alert-motif-data'));
-  else window.AlertBrush=factory(window.AlertBrushScene,window.AlertBrushType,window.AlertBrushFx,window.AlertMotifData);
-})(function(scene,type,fx,kits){
+    require('./alert-brush-scene'), require('./alert-brush-type'), require('./alert-brush-fx'), require('./alert-motif-data'),
+    require('./alert-brush-data'), require('./alert-brush-ink'));
+  else window.AlertBrush=factory(window.AlertBrushScene,window.AlertBrushType,window.AlertBrushFx,window.AlertMotifData,window.AlertBrushData,window.AlertBrushInk);
+})(function(scene,type,fx,kits,data,ink){
   'use strict';
   kits=kits||[];
   const scalar=[0,-8000,8000,.01], sec=[0,0,300,.01], span=[.4,.001,300,.01], power=[0,-50,50,.001];
@@ -32,7 +33,7 @@
       stop:[1,0,1,.01],alpha:[1,0,1,.01],fade:sec,relative:false}},
     transition:{params:{kind:['smear','slice','crt'],span:[.5,.01,300,.01],tail:[0,0,300,.01]}},
   }};
-  const sources={core,scene,type,fx}, tools=new Map();
+  const sources={core,scene,type,fx,...(data?{data}:{}),...(ink?{ink}:{})}, tools=new Map();
   for(const [category,source] of Object.entries(sources)){
     for(const [kind,spec] of Object.entries(source.specs)){
       if(tools.has(kind))throw new Error('Duplicate brush '+kind);

@@ -85,6 +85,41 @@ fill("#ffffff");
 text(event.name, cx, cy + radius * 0.68, 68, 840);`;
   let example = 'badge';
 
+  const live = `var rows = event.choices.slice(0, 5);
+var total = 0;
+for (var i = 0; i < event.choices.length; i++) {
+  total += event.choices[i].value;
+}
+if (!rows.length) {
+  rows = [{title: event.unit || event.name, value: event.current}];
+  total = event.target;
+}
+var tint = params.tint || "#ffba41";
+var x = 448, y = 528 - 45 * rows.length;
+beginPath();
+roundRect(x - 48, y - 106, 1120, 154 + 90 * rows.length, 36);
+fill("#17171de8");
+paint();
+fill("#ffffff");
+text(event.title || event.type, x, y - 48, 48, 828, "left");
+fill(tint);
+text(event.remaining ? event.remaining + " s" : event.winner, x + 1024, y - 48, 36, 180, "right");
+for (var j = 0; j < rows.length; j++) {
+  var row = rows[j], bar = total > 0 ? Math.min(1, row.value / total) : 0;
+  fill(row.won ? tint : "#ffffff");
+  text(row.title, x, y + 36, 34, 262, "left");
+  text(row.value, x + 1024, y + 36, 34, 146, "right");
+  fill("#393944");
+  fillRect(x + 285, y + 22, 570, 28);
+  fill(tint);
+  fillRect(x + 285, y + 22, 570 * bar, 28);
+  if (bar > 0) {
+    fill("#ffffff");
+    circle(x + 285 + 570 * bar, y + 36, 6 + 2 * Math.sin(t * 4));
+  }
+  y += 90;
+}`;
+
   function inspector(api) {
     const { pane, design, text, t, heading, input, options, button, stringField, changed, status, ask, layerName } = api;
     const tr = name => t(key(name));
@@ -94,16 +129,16 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
     const samples = text(bar, 'select', '', 'input');
     samples.id = 'ad-draw-example';
     samples.setAttribute('aria-label', tr('sample'));
-    options(samples, [['badge', tr('badge')], ['comet', tr('comet')]], example);
+    options(samples, [['badge', tr('badge')], ['comet', tr('comet')], ['live', tr('liveSample')]], example);
     samples.onchange = () => { example = samples.value; };
     button(bar, key('apply'), async () => {
       const values = example === 'badge' ? { speed: 60, tint: '#ffba41', icon: 'ship', unit: tr('unit') }
-        : { speed: 2.5, tint: '#5bd9ff', radius: 460, shake: false };
+        : example === 'live' ? { tint: '#ffba41' } : { speed: 2.5, tint: '#5bd9ff', radius: 460, shake: false };
       const params = { ...code.params, ...values };
       if (Object.keys(params).length > 64) return status(tr('full'), true);
       if ((code.draw?.trim() || Object.keys(values).some(k => Object.hasOwn(code.params || {}, k))) &&
           !await ask(key('replace'))) return;
-      Object.assign(code, { enabled: true, draw: example === 'badge' ? badge : comet, params });
+      Object.assign(code, { enabled: true, draw: { badge, comet, live }[example], params });
       changed(true);
       status(tr('applied'));
     });
@@ -208,6 +243,12 @@ text(event.name, cx, cy + radius * 0.68, 68, 840);`;
     }
     group('data', ['t · time · duration · width · height', 'params.key · rand(seed)',
       'event.name · event.message · event.type · event.months · event.count · event.viewers · event.amount · event.amountValue']);
+    group('liveData', ['event.bits · event.points · event.title · event.key · event.source · event.unit',
+      'event.current · event.target · event.progress · event.total · event.delta · event.milestone',
+      'event.level · event.remaining · event.phase · event.winner · event.clockOrigin',
+      'event.entries[i] → {name, anonymous, value, at, type} × 100',
+      'event.choices[i] → {title, value, won} × 25', 'event.leaders[i] → {name, anonymous, value} × 10',
+      'if (event.choices.length) text(event.choices[0].title, 960, 540);']);
     group('transform', ['save() · restore() · translate(x,y)', 'rotate(deg) · scale(x,y) · alpha(0…1)']);
     group('paint', ['fill(color) · stroke(color,px) · lineWidth(px)',
       'fillRect(x,y,w,h) · strokeRect(x,y,w,h) · circle(x,y,r)']);

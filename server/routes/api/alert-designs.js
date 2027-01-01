@@ -6,6 +6,8 @@ const requirePin = require('../../middleware/require-pin');
 const store = require('../../services/alert-designs');
 
 const errors = {
+  CONFLICT: [409, '模板已從其他視窗更新'],
+  DESIGN_IN_USE: [409, '目標或活動仍在使用這份模板'],
   INVALID_RULE: [400, '通知觸發條件不正確'],
   INVALID_DESIGN: [400, '通知模板設定不正確'],
   BAD_ASSET: [400, '不支援的素材格式或尺寸'],

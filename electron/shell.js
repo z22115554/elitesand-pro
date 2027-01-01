@@ -261,6 +261,12 @@ function isPrompterUrl(rawUrl, port) {
   }
 }
 
+function isAlertEditorUrl(rawUrl, port) {
+  if (!isTrustedLocalUrl(rawUrl, port)) return false;
+  const url = new URL(rawUrl);
+  return url.pathname === '/alert-editor' && !url.username && !url.password;
+}
+
 // 跟唱視窗「置頂」偏好：只記在桌面版 userData，下次開跟唱視窗沿用。
 const PROMPTER_WINDOW_FILE = 'prompter-window.json';
 function readPrompterPin(userDataPath, fsImpl = fs) {
@@ -1905,6 +1911,17 @@ function createElectronShell({
       // 跟唱視圖用一般原生視窗（有系統標題列與關閉鈕），不像主視窗走自家 frame:false
       // 那套自訂標題列——這個子視窗沒有配對的 IPC 控制鈕，用 frame:false 反而會開出一個
       // 關不掉的視窗（使用者實測回報：Electron 打不開、看預覽窗找不到退出按鈕，根因就是這裡）。
+      if (isAlertEditorUrl(url, port)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            show: !headless, width: 1520, height: 940, minWidth: 940, minHeight: 600,
+            title: 'Elitesand Pro', frame: true, maximizable: true, fullscreenable: true, resizable: true,
+            backgroundColor: '#191817', icon: path.join(shellRoot, 'assets', 'elitesand-pro.ico'),
+            webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: true },
+          },
+        };
+      }
       if (isPrompterUrl(url, port)) {
         return {
           action: 'allow',
@@ -1938,7 +1955,7 @@ function createElectronShell({
       }
       childWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       childWindow.webContents.on('will-navigate', (event, url) => {
-        if (!isTrustedLocalUrl(url, port)) event.preventDefault();
+        if (isAlertEditorUrl(details?.url, port) ? !isAlertEditorUrl(url, port) : !isTrustedLocalUrl(url, port)) event.preventDefault();
       });
     });
     const installerLocale = consumeInstallerLocale(app.getPath('userData'));
@@ -2493,6 +2510,7 @@ module.exports = {
   isLrcRedCreditUrl,
   isSpoutGuideUrl,
   isPrompterUrl,
+  isAlertEditorUrl,
   readPrompterPin,
   writePrompterPin,
   probeHealth,
