@@ -468,7 +468,7 @@ test('cancelling never changes songs; a finished song does not block the request
 
 test('the empty playlist still notifies preparation tools after rendering the placeholder',()=>{
   const start=pl.indexOf('  function notifyPlaylistRendered()');
-  const renderAt=pl.indexOf('  function renderPlaylist()');
+  const renderAt=pl.indexOf('  function renderPlaylist(');
   assert.ok(renderAt>=0);
   const end=pl.indexOf('  const pendingPlaylistRowRemovals',renderAt);
   assert.ok(end>renderAt);
@@ -476,7 +476,7 @@ test('the empty playlist still notifies preparation tools after rendering the pl
   const dom={playlist:{innerHTML:'<div>previous row</div>'},playlistCount:{textContent:'previous count'}};
   const state={playlist:[],currentTrackIndex:-1};
   const context=vm.createContext({
-    state,dom,selectedTrackKeys,selectionMode:true,playlistFilterQuery:'',
+    state,dom,selectedTrackKeys,selectionMode:true,playlistFilterQuery:'',marqueeObserver:null,visibleMarqueeRows:new Set(),
     normalizeFilterText:String,reconcileSelectedTracks:()=>{},escapeHtml:String,
     t:(key,opts)=>opts?key+':'+opts.count:key,
     syncPlaylistTools:count=>captures.push(['tools',count]),

@@ -119,7 +119,11 @@ function loadPlaylist(source = fs.readFileSync(path.join(root, 'public/js/app-pl
     globalThis.__playlist = {
       renderPlaylist, setSelectionMode, toggleTrackSelection, getSelectionKey,
       toggleVisibleTrackSelection,
-      filter(query, mode = 'all') { playlistFilterQuery = query; playlistFilterMode = mode; renderPlaylist(); },
+      filter(query, mode = 'all') {
+        playlistFilterQuery = query;
+        playlistFilterMode = mode;
+        renderPlaylist({ filterOnly: true });
+      },
     };
   })();`);
   vm.runInNewContext(instrumented, sandbox, { filename: 'app-playlist.js' });

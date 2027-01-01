@@ -76,7 +76,7 @@ async function fixture(size, { reason = 'batch', inLive = false, currentOnly = f
     'state', 'dom', 'normalizeFilterText', 'reconcileSelectedTracks', 'isTrackPlayed', 'getSelectionKey',
     'trackMatchesFilter', 'selectedTrackKeys', 'playlistExtrasMarkup', 'extrasSourceByRow', 't',
     'syncPlaylistTools', 'schedulePlaylistMarqueeUpdate', 'notifyPlaylistRendered', 'playlistFilterQuery', 'selectionMode', 'escapeHtml',
-    'const paintRemainingTime = () => {}, playlistArtistText = track => track.artist || "";\n' + slice(playlist, '  function renderPlaylist() {', '  const pendingPlaylistRowRemovals') + 'return renderPlaylist;',
+    'const marqueeObserver=null, visibleMarqueeRows=new Set(), paintRemainingTime = () => {}, playlistArtistText = track => track.artist || "";\n' + slice(playlist, '  let renderedPlaylist, renderedTrackIndex;', '  const pendingPlaylistRowRemovals') + 'return renderPlaylist;',
   )(state, dom, (x) => x, () => {}, () => false, (t) => t.id, () => true,
     new Set(), () => { counts.rows++; return ''; }, new WeakMap(), (k) => k,
     () => {}, () => {}, () => { counts.rendered++; }, '', false, (value) => value);

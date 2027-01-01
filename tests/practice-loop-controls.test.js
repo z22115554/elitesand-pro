@@ -67,7 +67,7 @@ function fixture({ playbackDuration = 6, throughInput = false, source = 'demo', 
    addEventListener(type,fn){listeners.set(type,fn)},
    dispatchEvent(evt){unloaded.push(evt);listeners.get(evt.type)?.(evt)}};
  const c=vm.createContext({performance,document:doc,window,requestAnimationFrame:()=>0,cancelAnimationFrame:noop,getComputedStyle:()=>({getPropertyValue:()=>''}),
-  ui:UI,scene,seeks,seekOwners,calls,sent,toasts,s,root,ctx,throughInput,detector:{mode:source,ctx},request,makeId:()=> 'local-take-'+(++nextTake),snapshot:null,timeline:null,lastPlaying:false,trackId:'synthetic-a',scoringEntryId:null,scoringPassAbandoned:false,
+  visible:true,ui:UI,scene,seeks,seekOwners,calls,sent,toasts,s,root,ctx,throughInput,detector:{mode:source,ctx},request,makeId:()=> 'local-take-'+(++nextTake),snapshot:null,timeline:null,lastPlaying:false,trackId:'synthetic-a',scoringEntryId:null,scoringPassAbandoned:false,
   cardMicStart:false,calibration:null,calibrationStartedPaused:false,guideState:{status:'ready'},syncLatencyProfile:noop,renderKey:noop,hideVerdict:noop,changeTrack:()=>assert.fail('different track left fixture'),
   attachCurrentDetector:()=>assert.fail('different input left fixture'), toast:(k)=>toasts.push(k),t:(k,p)=>p?k+':'+p.a:k,console});
  for(const key of ['clock','score','fx','engine','feedback'])vm.runInContext(prod[key],c);
@@ -417,6 +417,15 @@ test('an explicit mark-unplayed clears an old waiting A and cancels an active Aâ
  assert.equal(loop.app.feedback.isLooping(),false);assert.equal(loop.app.engine.getRange(),null);
  loop.generation(3);loop.step(0,true,false);loop.step(2,true,false);
  assert.equal(loop.seeks.length,seekCount);
+});
+test('mark-unplayed during a pending loop seek ignores its late acknowledgement',async()=>{
+ const f=fixture();await enterFirstLoop(f,false);
+ f.markUnplayed();await Promise.resolve();
+ f.generation(2);f.step(0,false,false);
+ f.generation(3);f.step(0,true,false);f.step(2,true,false);await Promise.resolve();
+ assert.equal(f.app.feedback.isLooping(),false);
+ assert.equal(f.seeks.length,1);
+ assert.equal(f.issued.length,0);
 });
 test('a deliberately set new A after mark-unplayed can be adopted by the next confirmed row',async()=>{
  const f=fixture();f.step(1,false,false);await Promise.resolve();f.UI.loop.click();

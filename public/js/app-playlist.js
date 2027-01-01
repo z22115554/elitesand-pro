@@ -135,6 +135,7 @@
   }
 
   function reconcileSelectedTracks() {
+    if (!selectedTrackKeys.size) return;
     const currentTrackIndex = state.currentTrackIndex;
     const validKeys = new Set(state.playlist.map((track, index) => (
       index === currentTrackIndex ? null : getSelectionKey(track)
@@ -407,7 +408,9 @@
     document.addEventListener('pointerdown', (event) => {
       if (target && !rowMenu.contains(event.target)) closeMenu();
     }, true);
-    document.addEventListener('playlist:rendered', () => { if (target && !targetTrack()) closeMenu(); });
+    const checkMenu = () => { if (target && !targetTrack()) closeMenu(); };
+    document.addEventListener('playlist:rendered', checkMenu);
+    document.addEventListener('playlist:filtered', checkMenu);
     rowMenu.addEventListener('focusout', closeMenu);
     dom.playlist.addEventListener('scroll', closeMenu);
     window.addEventListener('resize', closeMenu);
@@ -626,11 +629,11 @@
   }
   // 跑馬燈的文字動畫只改 transform，不改量測用的 span 寬度。
   // 整份清單先讀完所有寬度，再寫有變動的 class / 樣式，避免交錯造成重排。
-  function updateMarquee(scopeEl) {
-    const els = Array.from((scopeEl || dom.playlist).querySelectorAll('.marquee-text'));
+  function updateMarquee(scopeEl, elements = (scopeEl || dom.playlist).querySelectorAll('.marquee-text')) {
+    const els = Array.from(elements);
     const measured = els.map((el) => {
       const span = el.querySelector('span');
-      return span ? span.scrollWidth - el.clientWidth : null;
+      return span ? (span.scrollWidth || el.scrollWidth) - el.clientWidth : null;
     });
     els.forEach((el, i) => {
       const overflow = measured[i];
@@ -651,13 +654,38 @@
     });
   }
   let playlistMarqueeFrame = 0;
+  const visibleMarqueeRows = new Set();
+  const marqueeObserver = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (target.parentNode !== dom.playlist) continue;
+        if (isIntersecting) {
+          visibleMarqueeRows.add(target);
+        } else if (visibleMarqueeRows.delete(target)) {
+          target.querySelectorAll('.is-overflowing').forEach(el => el.classList.remove('is-overflowing'));
+        }
+      }
+      schedulePlaylistMarqueeUpdate();
+    })
+    : null;
+
+  function forgetMarqueeRow(row) {
+    marqueeObserver?.unobserve(row);
+    visibleMarqueeRows.delete(row);
+  }
+
   function schedulePlaylistMarqueeUpdate() {
     if (playlistMarqueeFrame) return;
     playlistMarqueeFrame = requestAnimationFrame(() => {
       playlistMarqueeFrame = 0;
-      updateMarquee(dom.playlist);
+      const visible = marqueeObserver
+        ? Array.from(visibleMarqueeRows).flatMap(row => Array.from(row.querySelectorAll('.marquee-text')))
+        : undefined;
+      updateMarquee(dom.playlist, visible);
     });
   }
+  window.addEventListener?.('resize', schedulePlaylistMarqueeUpdate);
+  document.fonts?.addEventListener?.('loadingdone', schedulePlaylistMarqueeUpdate);
   // 設定「現在播放」標題/歌手（頂部大字），文字過長時比照播放清單加跑馬燈滾動。
   function setMarqueeText(el, text) {
     if (!el) return;
@@ -677,22 +705,39 @@
     if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('playlist:rendered'));
   }
 
-  function renderPlaylist() {
+  let renderedPlaylist, renderedTrackIndex;
+  let renderedRows;
+  function sameRenderedRow(track,i) {
+    const old = renderedRows[i];
+    return old.track === track && old.entryId === track.entryId && old.id === track.id
+      && old.title === track.title && old.artist === track.artist && old.duration === track.duration
+      && old.missing === track.audioMissing && old.played === (i !== renderedTrackIndex && isTrackPlayed(track,i,renderedTrackIndex));
+  }
+  function renderPlaylist({ filterOnly = false } = {}) {
     const playlist = state.playlist;
     const currentTrackIndex = state.currentTrackIndex;
     const filterQuery = normalizeFilterText(playlistFilterQuery).trim();
     reconcileSelectedTracks();
-    // 剩餘時間仍從目前列往後估算：跳過的前排雖未唱，連續播放不會往前補播。
-    remainingEstimate = { count: playlist.length, entryId: playlist[currentTrackIndex]?.entryId, duration: 0, total: 0 };
-    for (let i = Math.max(0, currentTrackIndex); i < playlist.length; i++) {
-      if (i !== currentTrackIndex && isTrackPlayed(playlist[i], i, currentTrackIndex)) continue;
-      const duration = Number(playlist[i]?.duration);
-      if (!Number.isFinite(duration) || duration <= 0) continue;
-      if (i === currentTrackIndex) remainingEstimate.duration = duration;
-      remainingEstimate.total += duration;
+    const nodes = dom.playlist.children;
+    const reuseRows = filterOnly && playlist.length && playlist === renderedPlaylist
+      && currentTrackIndex === renderedTrackIndex && nodes.length === playlist.length
+      && renderedRows.length === playlist.length && playlist.every(sameRenderedRow);
+    if (!reuseRows) {
+      // 剩餘時間仍從目前列往後估算：跳過的前排雖未唱，連續播放不會往前補播。
+      remainingEstimate = { count: playlist.length, entryId: playlist[currentTrackIndex]?.entryId, duration: 0, total: 0 };
+      for (let i = Math.max(0, currentTrackIndex); i < playlist.length; i++) {
+        if (i !== currentTrackIndex && isTrackPlayed(playlist[i], i, currentTrackIndex)) continue;
+        const duration = Number(playlist[i]?.duration);
+        if (!Number.isFinite(duration) || duration <= 0) continue;
+        if (i === currentTrackIndex) remainingEstimate.duration = duration;
+        remainingEstimate.total += duration;
+      }
+      paintRemainingTime();
     }
-    paintRemainingTime();
     if (playlist.length === 0) {
+      renderedRows = renderedPlaylist = null;
+      marqueeObserver?.disconnect();
+      visibleMarqueeRows.clear();
       selectedTrackKeys.clear();
       selectionMode = false;
       dom.playlist.innerHTML = `
@@ -707,7 +752,8 @@
     // （尤其是 <img class="pi-cover">，重建等於強迫瀏覽器重新解碼圖片）；只有真的新增/
     // 順序改變的位置才重建該列。短時間連續加很多首歌時，這讓每次 render 只需要處理「新
     // 增的那幾列」，不會把已經在清單裡的歌全部重新蓋一次，避免 O(歌曲數²) 的重複解圖成本。
-    const existing = Array.from(dom.playlist.children);
+    const existing = reuseRows ? null : Array.from(dom.playlist.children);
+    if (!reuseRows) renderedRows = [];
     let visibleCount = 0;
     let selectedCount = 0;
     let selectableVisibleCount = 0;
@@ -725,6 +771,11 @@
           selectableVisibleCount += 1;
           if (!isSelected) allVisibleSelected = false;
         }
+      }
+      if (reuseRows) {
+        const row = renderedRows[i].row;
+        if (row.hidden === isVisible) row.hidden = !isVisible;
+        return;
       }
       const key = track.id != null ? String(track.id) : `${track.title}|${track.artist}|${i}`;
       const node = existing[i];
@@ -783,16 +834,30 @@
         fresh.hidden = hidden;
         fresh.innerHTML = playlistItemMarkup(track, i, selectionKey, isActive, isSelected, extrasMarkup);
         extrasSourceByRow.set(fresh, extrasMarkup);
-        if (node) dom.playlist.replaceChild(fresh, node); else dom.playlist.appendChild(fresh);
+        if (node) {
+          forgetMarqueeRow(node);
+          dom.playlist.replaceChild(fresh, node);
+        } else dom.playlist.appendChild(fresh);
+        marqueeObserver?.observe(fresh);
+        existing[i] = fresh;
       }
+      renderedRows.push({row: existing[i], track, entryId: track.entryId, id: track.id,
+        title: track.title, artist: track.artist, duration: track.duration, missing: track.audioMissing, played: isPlayed});
     });
     // 清掉多餘的尾端節點（歌曲被移除時清單變短）
     while (dom.playlist.children.length > playlist.length) {
+      forgetMarqueeRow(dom.playlist.lastChild);
       dom.playlist.removeChild(dom.playlist.lastChild);
     }
     syncPlaylistTools(visibleCount, selectedCount, selectableVisibleCount,
       selectableVisibleCount > 0 && allVisibleSelected);
     schedulePlaylistMarqueeUpdate();
+    if (reuseRows) {
+      if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('playlist:filtered'));
+      return;
+    }
+    renderedPlaylist = playlist;
+    renderedTrackIndex = currentTrackIndex;
     notifyPlaylistRendered();
   }
 
@@ -904,7 +969,7 @@
     playlistFilterMode = 'all';
     if (dom.playlistFilter) dom.playlistFilter.value = '';
     if (dom.playlistFilterMode) dom.playlistFilterMode.value = 'all';
-    renderPlaylist();
+    renderPlaylist({ filterOnly: true });
     if (dom.playlistFilter) dom.playlistFilter.focus();
   }
 
@@ -970,7 +1035,7 @@
       const query = field.value || '';
       if (query === playlistFilterQuery) return;
       playlistFilterQuery = query;
-      renderPlaylist();
+      renderPlaylist({ filterOnly: true });
     };
     field.addEventListener('compositionstart', () => { composing = true; });
     field.addEventListener('compositionend', () => { composing = false; apply(); });
@@ -979,7 +1044,7 @@
   if (dom.playlistFilterMode) {
     dom.playlistFilterMode.addEventListener('change', (e) => {
       playlistFilterMode = e.target.value || 'all';
-      renderPlaylist();
+      renderPlaylist({ filterOnly: true });
     });
   }
   if (dom.btnPlaylistFilterClear) dom.btnPlaylistFilterClear.addEventListener('click', clearPlaylistFilter);

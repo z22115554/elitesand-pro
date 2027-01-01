@@ -221,6 +221,7 @@ function paintedEditFixture({rows=[live,a,b],active=live,playing=false}={}){
     safeHttpUrl:()=>'',playlistExtrasMarkup:()=>'',
     reconcileSelectedTracks(){},isTrackPlayed:()=>false,trackMatchesFilter:()=>true,
     syncPlaylistTools(){},normalizeFilterText:s=>s,schedulePlaylistMarqueeUpdate(){},renderLyricsPreview(){},
+    marqueeObserver:null,visibleMarqueeRows:new Set(),forgetMarqueeRow(){},
   });
   vm.runInContext([
    cut(app,'  let playlist = [];','  // 對外暴露當前歌曲'),

@@ -122,7 +122,7 @@
     const nextId = s && s.valid && s.track ? String(s.track.id) : '';
     const previous = snapshot;
     snapshot = s;
-    Promise.resolve().then(renderLoopControls);   // 跳轉出循環範圍時控制器會自己停，按鈕字跟上
+    if (visible || loopStart != null) Promise.resolve().then(renderLoopControls);
     syncLatencyProfile();
     // 播完、停止或載入中：播放器暫時沒有歌。只停止計分，畫面與結算留著；換成另一首歌才清掉
     if (!nextId) {
@@ -170,7 +170,7 @@
     engine.setKey(s.pitchShift || 0);
     if (previous && previous.valid && String(previous.track.id) === nextId
       && (previous.pitchShift !== s.pitchShift || previous.playbackRate !== s.playbackRate)) feedback.contextChanged();
-    renderKey();
+    if (visible) renderKey();
     if (feedback.playback(s)) { lastPlaying = s.playing; return; }
     // 跳轉（拖進度、手機遙控）由引擎自己從時鐘偵測，這裡只轉播放／暫停
     if (s.playing !== lastPlaying) {
@@ -1163,7 +1163,8 @@
 
   function renderKey() {
     const key = window.AppShared.getPitchShift ? window.AppShared.getPitchShift() : 0;
-    ui.keyValue.textContent = key > 0 ? `+${key}` : String(key || 0);
+    const label = key > 0 ? `+${key}` : String(key || 0);
+    if (ui.keyValue.textContent !== label) ui.keyValue.textContent = label;
   }
 
   // ── 模型（高精度音高元件）───────────────────────────────────────────────
@@ -1362,6 +1363,7 @@
       renderObsUrls(); // 設定頁也有這個網址
       if (!visible) return;
       renderKey();
+      renderLoopControls();
       feedback.refresh();
       checkModel();
       if (trackId && ['loading', 'none'].includes(guideState.status)) loadGuide(trackId, guideToken);
@@ -1390,7 +1392,11 @@
     }
     window.addEventListener('track:unloaded', onTrackUnloaded);
     visible = root.classList.contains('is-active');
-    if (visible) checkModel();
+    if (visible) {
+      renderKey();
+      renderLoopControls();
+      checkModel();
+    }
     feedbackPoll = setInterval(() => { if (visible && trackId) feedback.refresh(); }, 5000);
     window.addEventListener('pagehide', () => clearInterval(feedbackPoll));
   }
