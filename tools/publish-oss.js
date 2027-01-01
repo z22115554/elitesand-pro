@@ -212,6 +212,8 @@ const STAGE_SOURCE = [
   /^(?:index\.html|obs\.html|LICENSES\.txt|schema\/live-stage-defaults\.js)$/,
   /^[\w-]+\.(?:js|css)$/,
   /^engine\/(?:stages\/(?:[\w-]+\/)?)?[\w-]+\.js$/,
+  /^import\/(?:glb-loader|glb-worker|three-gltf)\.js$/,
+  /^venue\/(?:(?:fitting|fixture-light|fixture-rig|lang|library|picker)\.js|picker\.css)$/,
   /^integrations\/host\/[\w-]+\.c?js$/,
   /^integrations\/obs\/(?:desk\.cjs|pgm\.js|live-stage-clock\.lua)$/,
   /^integrations\/spout\/(?:[\w-]+\.(?:cjs|cpp|h)|build-(?:native|window)\.cmd)$/,
