@@ -143,7 +143,9 @@
     }
     let header;
     const toggles=new Map();
+    let stripColor;
     function begin(container){
+      stripColor=null;
       board=container;dots=[];points=[...(doc().markers||[])];
       const ruler=text(board,'div','','ad-track ad-axis-head');
       const head=text(ruler,'button',tr('tracks'));
@@ -309,7 +311,9 @@
         const strip=text(lane,'canvas','','ad-key-strip');
         strip.width=600;strip.height=10;
         const ctx=strip.getContext('2d');
-        ctx.fillStyle=getComputedStyle(board).getPropertyValue('--text-dim');
+        // Read the theme once per rebuild, before adding hundreds of rows.
+        stripColor??=getComputedStyle(board).getPropertyValue('--text-dim');
+        ctx.fillStyle=stripColor;
         for(const k of frames)ctx.fillRect(k.at*600/len(),3,2,4);
         return;
       }

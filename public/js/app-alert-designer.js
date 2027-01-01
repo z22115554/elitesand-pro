@@ -8,8 +8,17 @@
   const Paint=window.AlertBrushControls;
   let inkBoxes={},authorPreview=null,workspace;
   const recovery=window.AlertRecovery;
+  let recoveryFailed=false;
+  function recoveryStatus(failed){
+    if(failed===recoveryFailed)return;
+    recoveryFailed=failed;
+    if(!dialog.open||!design)return;
+    const message=t('alertDesign.work.storageError');
+    if(failed)status(message,true);
+    else if(el('status').textContent===message)showState();
+  }
   function draft(saved=false){
-    if(checkpoint)recovery.record(checkpoint,()=>status(t('alertDesign.work.storageError'),true),saved);
+    if(checkpoint)recovery.record(checkpoint,recoveryStatus,saved);
   }
   function historyDialog(){
     if(editing||busy)return;
@@ -341,6 +350,7 @@
     el('author').textContent=t(design.author?.fields.length?'alertDesign.author.quick':'alertDesign.author.title');
     el('copy').disabled = !itemId;
     el('badge').textContent = dirty ? t('dirty') : pending ? t('alertDesign.studioWindow.pending') : current ? t('active') : '';
+    if(recoveryFailed)return status(t('alertDesign.work.storageError'),true);
     status(editing?tr('editing'):t(picking() ? 'alertDesign.studioWindow.pickHint' : linked ? (current ? 'activeEdit' : 'alertDesign.studioWindow.linkedHint') : 'applyHint'));
   }
   function save(apply, copy) {
@@ -464,7 +474,15 @@
     preview(false);
     stageState('failed');
   }
+  // Reuse only a confirmed, silent frame of the current document. A pending
+  // design change, playback or failed load always invalidates the stage.
+  let stillReady=false;
+  function reuseStill(){
+    return stillReady && ready && msgId && !playing && !warning && !drag &&
+      !authorPreview && !design.code.enabled && !design.base.visible;
+  }
   function cancelPreview() {
+    stillReady=false;
     clearTimeout(timer);
     timer = null;
     cancelAnimationFrame(raf);
@@ -557,7 +575,7 @@
       minQuality=Math.min(minQuality,m.quality??100);
       meter(m);
     }
-    if (m.type === 'frame') {inkBoxes=m.inkBoxes||{};discover(m);if(point(selected)?.effect==='paint')bounds();}
+    if (m.type === 'frame') {stillReady=true;inkBoxes=m.inkBoxes||{};discover(m);if(point(selected)?.effect==='paint')bounds();}
     if (m.type === 'started' && playing) { start = performance.now()-previewFrom*1000; raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
       if(m.perf)meter(m.perf);
@@ -571,7 +589,7 @@
     if (m.type === 'error' || m.type === 'design-warning') {
       warning = true;
       status(t(['CSS', 'HTML', 'SCRIPT'].includes(m.error)||m.error?.startsWith('DRAW_') ? 'codeError' : 'loadError'), true);
-    } else if (m.type === 'frame' && !warning && el('status').classList.contains('ad-error')) showState();
+    } else if (m.type === 'frame' && !warning && [t('loadError'),t('codeError')].includes(el('status').textContent)) showState();
   });
   function schedule() {
     if (timer) return;
@@ -1516,12 +1534,13 @@
     timeline.finish(top);
     updateTime();
   }
-  function seek(time) {
+  function seek(time,reuse=false) {
     playhead = Math.max(0, Math.min(design.duration - 0.001, time));
     filterLayers();
     if (['motion','animate','audio'].includes(tab)||point(selected).tracks||point(selected).mask) inspector();
     updateTime();
-    preview();
+    if(reuse && reuseStill())post({type:'seek',id:msgId,frameAt:playhead});
+    else preview();
   }
   function scrub(field) {
     window.AlertDesk.scrub(field, () => { lastField = null; });
@@ -2616,7 +2635,14 @@
       changed(true);
     }).id = 'ad-restore';
     for (const key of ['style','motion','animate','stack','audio','sample','code']) {
-      const b=button(el('tabs'), key==='stack'?pro(key):key==='animate'?sk(key):key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
+      const b=button(el('tabs'), key==='stack'?pro(key):key==='animate'?sk(key):key, () => {
+        const affectsTracks=value=>value==='audio'||value==='animate'||(value==='motion'&&allMotion);
+        const redraw=affectsTracks(tab)||affectsTracks(key);
+        tab=key;
+        inspector();
+        if(redraw)tracks();
+        el('props').scrollTop=0;
+      });
       b.dataset.action=key;
       if(['motion','animate'].includes(key))b.title=t('alertDesign.studioWindow.'+key+'Tip');
     }
@@ -2643,7 +2669,7 @@
     const player = el('player');
     button(player, 'play', () => playing ? seek(playhead) : preview(true)).id = 'ad-play';
     const seekInput = input(player, 'range', playhead, t('position'));
-    Object.assign(seekInput, { id: 'ad-seek', step: 0.01, min: 0, oninput: () => seek(+seekInput.value) });
+    Object.assign(seekInput, { id: 'ad-seek', step: 0.01, min: 0, oninput: () => seek(+seekInput.value,true) });
     text(player, 'output').id = 'ad-clock';
     const timebar = el('timebar');
     text(timebar, 'h4', t('timeline'));
@@ -2671,7 +2697,7 @@
       post:items=>post({type:'layout',id:msgId,items,frameAt:playhead}),
     });
     desk = window.AlertDesk.create({
-      dialog, el, text, button, ask, seek, status,
+      dialog, el, text, button, ask, seek:time=>seek(time,true), status,
       read:()=>({ name:el('name').value, dirty, editing, playhead, duration:design?.duration, itemId, event:design?.event }),
       allowed:()=>!!design && !busy && !drag && !editing && !dialog.querySelector('dialog[open]'),
       load:openDocument, capture, resume,palette:()=>layerTools.palette(),
@@ -2898,7 +2924,12 @@
       syncBoxes();
     }
     // Position changes leave the layer list and track layout intact.
-    updateSignals();remember(selected);setDirty();bounds();schedule();
+    updateSignals();remember(selected);setDirty();bounds();
+    if(reuseStill() && !workspace.active() && Number.isInteger(selected) && !point(selected).tracks){
+      const {x,y,w,h}=point(selected);
+      post({type:'layout',id:msgId,key:selected,box:{x,y,w,h,frame:selectedFrame()},frameAt:playhead,
+        reportFrame:point(selected).effect==='paint'});
+    }else schedule();
   }
   dialog.addEventListener('keydown',editorKey);
   // Rebuilding the layer list can leave focus on body until the next click.
@@ -2908,8 +2939,13 @@
       editorKey(e);
     }
   });
-  open.addEventListener('click', () => {
-    if (dialog.open) return;
+  let openingEditor=false;
+  open.addEventListener('click', async () => {
+    if (dialog.open || openingEditor) return;
+    // Finish the previous tab's handoff before exposing a new editable document.
+    openingEditor=true;
+    try { await recovery.start(recoveryStatus); }
+    finally { openingEditor=false; }
     build();
     dialog.showModal();
     host.settings(result => {

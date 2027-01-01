@@ -179,7 +179,7 @@
   // Adjacent layers that can be drawn without changing blend or stacking order.
   // Keep masks, nested groups, custom drawing and animated filters on their own
   // surfaces. A batch owns only the pixels, never the editable layer objects.
-  function flatRuns(design) {
+  function flatRuns(design, staticImage=()=>false) {
     const map = new Map();
     if (design.layers.length < 16 || design.lens?.blur || (design.code.enabled && design.code.draw) ||
         design.layers.some(l=>l.visible && l.brush?.kind === 'transition')) return map;
@@ -200,6 +200,7 @@
           !l.tracks && (l.groupScale??100)===100 && !l.frames.some(k=>k.zoom!==100) &&
           l.opacity===100 && l.frames.every(f=>f.alpha===100) && l.enter==='none' && l.exit==='none';
       }
+      if(l.type==='image')return !!l.asset && staticImage(l.asset);
       return l.type==='text' || l.brush?.kind==='illustration' ||
         (l.effect==='shape' && l.w<=256 && l.h<=256) ||
         (l.effect==='particles' && l.particles.kind!=='image' && l.particles.blend==='normal' &&
@@ -209,7 +210,7 @@
     let run=[],count=0;
     function end(){
       // Existing vector-only and shape-only groups have their own fast paths.
-      if(run.length>=16 && count<4 && (run.some(l=>l.type==='text'||l.stack?.length||l.effect==='particles') ||
+      if(run.length>=16 && count<4 && (run.some(l=>l.type==='text'||l.type==='image'||l.stack?.length||l.effect==='particles') ||
           run.some(l=>l.effect!==run[0].effect))){
         map.set(run[0],run);
         for(let i=1;i<run.length;i++)map.set(run[i],null);
@@ -252,7 +253,24 @@
     return {sheet,w:l.w,h:l.h};
   }
 
-  function composite(items,world,comp,values,ink,still,extents,total) {
+  // Match object-fit and object-position without clipping the entire batch.
+  function drawImage(ctx,l,image) {
+    if(!image)return;
+    const {w,h,fitRule:fit}=l;
+    const mode=fit?.mode || (l.lock?'contain':'fill');
+    if(mode==='fill')return ctx.drawImage(image,-w/2,-h/2,w,h);
+    const x=(fit?.x??50)/100,y=(fit?.y??50)/100;
+    const iw=image.naturalWidth,ih=image.naturalHeight;
+    if(mode==='cover'){
+      const scale=Math.max(w/iw,h/ih),sw=w/scale,sh=h/scale;
+      ctx.drawImage(image,(iw-sw)*x,(ih-sh)*y,sw,sh,-w/2,-h/2,w,h);
+    }else{
+      const scale=Math.min(w/iw,h/ih),dw=iw*scale,dh=ih*scale;
+      ctx.drawImage(image,(w-dw)*x-w/2,(h-dh)*y-h/2,dw,dh);
+    }
+  }
+
+  function composite(items,world,comp,values,ink,still,extents,total,images) {
     const probe=values.__preflight;
     const sheet=document.createElement('canvas'), ctx=sheet.getContext('2d');
     sheet.width=1920;sheet.height=1080;
@@ -343,7 +361,8 @@
         const sx=l.flipX?-1:1,sy=l.flipY?-1:1;
         ctx.setTransform(a*sx,b*sx,-b*sy,a*sy,p.x*scale,p.y*scale);
         ctx.globalAlpha=Math.min(1,p.alpha);
-        if(art)art(ctx,0,0,l.w,l.h,p);
+        if(l.type==='image')drawImage(ctx,l,images.get(l.asset));
+        else if(art)art(ctx,0,0,l.w,l.h,p);
         else if(label){
           ctx.drawImage(label.source,label.x,label.y,label.sw,label.sh,label.left,label.top,label.w,label.h);
         }

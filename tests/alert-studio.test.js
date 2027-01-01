@@ -139,6 +139,19 @@ test('dense scene batching preserves order, guards isolated effects and leaves a
   for(const l of shapes.keys())assert(!map.has(l));
   assert.equal(JSON.stringify(scene),before);
   assert.equal(C.flatRuns({...scene,code:{enabled:true,draw:'example'}}).size,0);
+  const asset='a'.repeat(64)+'.png';
+  const mixed=D.normalize({...base,layers:Array.from({length:4},()=>[
+    text,shape,ink,{type:'image',asset,enter:'none',exit:'none',fitRule:{mode:'cover',x:0,y:100},
+      tracks:{opacity:frames(10,90)}}
+  ]).flat()});
+  assert.equal(C.flatRuns(mixed).size,0);
+  const images=C.flatRuns(mixed,key=>key===asset);
+  assert.deepEqual([...images.get(mixed.layers[0])],mixed.layers);
+  for(const guard of [{blend:'screen'},{mask:{}},{surface:{}},{inside:1},{tracks:{hue:frames(10,20)}}]){
+    const layers=mixed.layers.slice();
+    layers[3]={...layers[3],...guard};
+    assert.equal(C.flatRuns({...mixed,layers},()=>true).size,0);
+  }
   const labels=D.normalize({...base,layers:Array(16).fill(text)});
   for(const extra of [{inside:1},{blend:'screen'},{mask:{}},{warp:{}},{grade:{}},{drivers:[{}]},
     {surface:{}},{link:{track:1}},{tracks:{size:frames(10,20)}},{enter:'glitch'},{behind:true}]){

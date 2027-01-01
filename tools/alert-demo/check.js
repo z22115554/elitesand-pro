@@ -381,6 +381,49 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
     assert.equal(tracks.sound.asset, '');
     assert.match(tracks.audio[0].asset, /\.wav$/);
     await page.keyboard.press('Escape');
+
+    // Read from a second window. Opening Versions in the editing window
+    // would force a flush and mask a missing checkpoint during typing.
+    const reader=await context.newPage();
+    await reader.goto(url+'?event=follow&blank=1&lang=en');
+    await view(reader);
+    await page.bringToFront();
+    await page.evaluate(async()=>{
+      const name=document.getElementById('ad-name');
+      for(let i=1;i<=16;i++){
+        name.value='Continuous draft '+i;
+        name.dispatchEvent(new Event('input',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,45));
+      }
+    });
+    await reader.locator('#ad-history').click();
+    const recent=reader.locator('.ad-version-list .ad-row').filter({hasText:'Continuous draft '});
+    await expect(recent).toHaveCount(1);
+    const checkpoint=await recent.locator('strong').textContent();
+    assert.ok(Number(checkpoint.split(' ').at(-1))>=5);
+    await recent.locator('button').click();
+    await expect(reader.locator('#ad-name')).toHaveValue(checkpoint+' (2)');
+    await expect(reader.locator('#ad-library')).toHaveValue('');
+    await expect(reader.locator('#ad-trial')).toBeDisabled();
+    await reader.locator('#ad-tabs [data-action="code"]').click();
+    await reader.locator('[data-action="editSource"]').click();
+    const restored=JSON.parse(await reader.locator('#ad-json').inputValue());
+    const savedDraft=D.normalize(tracks);
+    assert.deepEqual(restored.audio,savedDraft.audio);
+    assert.deepEqual(restored.layers,savedDraft.layers);
+    assert.equal(restored.code.enabled,false);
+
+    await reader.keyboard.press('Escape');
+    await reader.locator('#ad-name').fill('Last edit before closing');
+    reader.on('dialog',d=>d.accept());
+    const closed=reader.waitForEvent('close');
+    await reader.close({runBeforeUnload:true});
+    await closed;
+    const reopened=await context.newPage();
+    await reopened.goto(url+'?event=follow&blank=1&lang=en');
+    await view(reopened);
+    await reopened.locator('#ad-history').click();
+    await expect(reopened.locator('.ad-version-name strong').first()).toHaveText('Last edit before closing');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

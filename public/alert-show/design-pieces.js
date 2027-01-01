@@ -63,8 +63,25 @@
         const sequence = key && D.Events.counter(values[key]);
         if (sequence) return [{ key, text: sequence.text, sequence, name:false }];
         const s = name ? values.name || '' : D.expand(part, values);
-        const chunks = l.letters || (l.fitRule && l.wrap) ? graphemes(s) : l.wrap ? Array.from(s) : s.split(/(\n)/);
-        return chunks.map(text => ({ name, text }));
+        const chunks = l.letters || l.wrap ? graphemes(s) : s.split(/(\n)/);
+        const parts=chunks.map(text => ({ name, text }));
+        if(l.wrap){
+          // Prefer spaces in Latin and Korean captions. Keep the individual
+          // glyphs for letter animation and for words wider than the frame.
+          for(let i=0;i<parts.length;){
+            if(/\s/u.test(parts[i].text)){i++;continue;}
+            const start=i;
+            while(i<parts.length&&!/\s/u.test(parts[i].text))i++;
+            if(i-start>1){
+              const word=chunks.slice(start,i).join('');
+              if(/[\p{Script=Latin}\p{Script=Hangul}]/u.test(word)&&
+                  !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)){
+                parts[start].word=chunks.slice(start,i);
+              }
+            }
+          }
+        }
+        return parts;
       });
     }
 
@@ -84,21 +101,22 @@
       c.letterSpacing = l.spacing + 'px';
       function measure(size) {
         const rows = [];
-        const widths = l.letters && new Map();
+        const widths = l.letters || l.wrap ? new Map() : null;
+        function advanceOf(text,name){
+          const id=widths && (name?'n':'g')+text;
+          let value=widths?.get(id);
+          if(value===undefined){value=c.measureText(text).width;widths?.set(id,value);}
+          return value;
+        }
         let digits, lastFont;
         function row() { rows.push({ runs: [], width: 0, limit: 0, height: size }); }
         row();
-        for (const { text, name, key, sequence } of tokens) {
+        for (const { text, name, key, sequence, word } of tokens) {
           if (text === '\n') { row(); continue; }
           const height = size * (name ? l.nameSize / 100 : 1);
           const font = F.weight(layer) + ' ' + height + 'px ' + family;
           if (lastFont !== font) { c.font = font; lastFont = font; }
-          const cacheKey = widths && (name ? 'n' : 'g') + text;
-          let advance = widths?.get(cacheKey);
-          if (advance === undefined) {
-            advance = c.measureText(text).width;
-            widths?.set(cacheKey, advance);
-          }
+          const advance=advanceOf(text,name);
           if (key && !digits) digits = Array.from('0123456789', ch => c.measureText(ch).width);
           let limit = advance;
           if (key) {
@@ -111,7 +129,19 @@
             limit = Math.max(advance,reserved);
           }
           const last = rows.at(-1);
-          if (l.wrap && last.limit && last.limit + limit > width) row();
+          if(l.wrap && last.limit){
+            const span=word ? word.reduce((sum,ch)=>sum+advanceOf(ch,name),0) : limit;
+            if(last.limit+(span>width?limit:span)>width){
+              if(/^\s+$/u.test(text))continue;
+              const tail=last.runs.at(-1);
+              if(tail && /^\s+$/u.test(tail.text)){
+                last.limit-=tail.advance;
+                last.width-=tail.advance;
+                tail.advance=0;
+              }
+              row();
+            }
+          }
           const line = rows.at(-1);
           line.runs.push({ text, font, name, advance, height, key, sequence, full: advance });
           line.width += advance;

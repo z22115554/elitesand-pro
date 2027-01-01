@@ -181,7 +181,7 @@
   .ad-center { gap:7px; }
   .ad-head,.ad-foot { padding-block:8px; }
 }
-@media(max-width:930px),(max-height:575px) {
+@media(max-width:799px),(max-height:499px) {
   #alert-designer[open] { overflow:auto; display:block; }
   #ad-editor { display:block; }
   .ad-grid { grid-template-columns:minmax(180px,2fr) minmax(255px,3fr); }
@@ -401,7 +401,7 @@
 #alert-designer .ad-zoom button:last-child { border-radius:0 4px 4px 0; }
 #ad-foot-actions { flex-shrink:0; }
 @media(max-height:780px){#ad-viewport { max-width:calc((95vh - 340px) * 16 / 9); }}
-@media(max-width:980px){#ad-viewport { max-width:650px; }#ad-foot-actions{flex-shrink:1;}}
+@media(max-width:980px){#ad-viewport { max-width:650px; }}
 @media(max-width:540px){#alert-designer #ad-player{flex-wrap:wrap;}#alert-designer #ad-seek{min-width:70px;} .ad-zoom{margin-left:auto;} }
 
 
@@ -525,7 +525,7 @@ body[data-alert-editor] #alert-designer, #alert-designer:is(.ad-full,.ad-maximiz
 .ad-divider { display:none; }
 #ad-editor.ad-no-left #ad-left, #ad-editor.ad-no-right .ad-right,
 #ad-editor.ad-no-bottom :is(#ad-timebar,#ad-tracks) { display:none; }
-@media (min-width:931px) and (min-height:576px) {
+@media (min-width:800px) and (min-height:500px) {
   #ad-editor .ad-grid {
     --left:min(var(--desk-left,clamp(212px,18vw,304px)),32%);
     --right:min(var(--desk-right,clamp(288px,23vw,368px)),38%);
@@ -559,7 +559,7 @@ body[data-alert-editor] #alert-designer, #alert-designer:is(.ad-full,.ad-maximiz
   #alert-designer #ad-player .ad-zoom { margin-left:auto; }
   #ad-meter { display:none; }
 }
-@media (max-width:930px),(max-height:575px) {
+@media (max-width:799px),(max-height:499px) {
   #ad-editor .ad-stage-fit { width:100%; }
   .ad-projects { max-width:100%; }
   #ad-editor .ad-head { gap:5px; }
@@ -751,7 +751,11 @@ body[data-alert-editor] #alert-designer, #alert-designer:is(.ad-full,.ad-maximiz
 .ad-file .ad-usage { width:100%; }
 .ad-file { min-width:0; }
 #ad-relink .ad-row span,#ad-relink .ad-row button { flex-shrink:0; }
-#ad-editor #ad-layer-head #ad-creation-open { white-space:nowrap; }
+#ad-editor #ad-layer-head #ad-creation-open, #ad-editor #ad-restore {
+  white-space:normal; max-width:100%; overflow-wrap:anywhere;
+}
+#ad-editor #ad-batch { flex-basis:102px; }
+#ad-editor .ad-event-heading { flex-wrap:wrap; }
 .ad-list-page { content-visibility:auto; }
 #ad-tracks .ad-list-page .ad-track,#ad-layers .ad-list-page .ad-layer { content-visibility:visible; }
 #ad-layers .ad-list-page+.ad-list-page { border-top:1px solid var(--border); }
@@ -778,9 +782,61 @@ body[data-alert-editor] #alert-designer, #alert-designer:is(.ad-full,.ad-maximiz
   #ad-editor #ad-left { padding:9px; }
 }
 @media(max-width:980px){ #ad-editor #ad-layout { min-width:70px; max-width:118px; } }
-@media(min-width:931px) and (max-width:1300px) {
-  #ad-editor #ad-name { width:clamp(115px,18vw,220px); margin-left:0; min-width:110px; }
+@media(min-width:800px) and (max-width:1300px) {
+  #ad-editor #ad-name { width:clamp(115px,15vw,220px); margin-left:0; min-width:110px; }
   #ad-editor #ad-actions { flex-shrink:0; gap:5px; }
-  #ad-editor #ad-title { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #ad-editor #ad-title { min-width:0; font-size:14px; line-height:1.15; overflow-wrap:anywhere; }
+}
+#ad-status { min-width:0; overflow-wrap:anywhere; }
+/* Keep the preview and both editing panels in reach on small laptops. */
+@media(min-width:800px) and (min-height:500px) {
+  #alert-designer #ad-status { max-height:4.4em; overflow-y:auto; scrollbar-width:thin; }
+}
+@media(min-width:800px) and (max-width:1010px) and (min-height:500px) {
+  #ad-editor:not(.ad-no-left) .ad-grid { --left:min(var(--desk-left,21vw),28%); }
+  #ad-editor:not(.ad-no-right) .ad-grid { --right:min(var(--desk-right,clamp(250px,29vw,285px)),36%); }
+  #ad-editor .ad-head, #alert-designer .ad-foot { padding:5px 8px; }
+  #ad-editor .ad-center { padding:6px; gap:4px; }
+  #ad-editor #ad-badge { flex:none; }
+  #ad-editor #ad-actions, #ad-foot-actions { gap:4px; }
+  #ad-editor #ad-actions > .btn, #ad-foot-actions .btn { padding-inline:4px; }
+  #ad-editor #ad-tabs button { padding-block:5px; }
+  #ad-editor #ad-layer-head { gap:4px; padding-top:7px; }
+  #ad-editor #ad-left .ad-tools button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+}
+@container (max-width:470px) {
+  #ad-editor #ad-previewbar { gap:4px; }
+  #ad-editor #ad-previewbar strong { flex:1 1 68px; line-height:1.22; }
+  #ad-editor #ad-player { gap:3px; }
+  #ad-editor #ad-play, #ad-editor .ad-zoom button, #ad-editor #ad-timebar .btn { padding-inline:4px; }
+  #ad-editor #ad-clock { font-size:10px; }
+  #ad-editor #ad-duration { width:54px; }
+}
+@container (max-width:410px) {
+  #ad-editor #ad-timebar { column-gap:3px; }
+  #ad-editor #ad-timebar .btn { padding-inline:2px; font-size:11px; }
+}
+@container (max-width:365px) {
+  #ad-editor #ad-player .ad-zoom button { padding-inline:2px; }
+  #ad-editor #ad-player .ad-frame-command { min-width:22px; padding-inline:1px; }
+  #ad-editor #ad-seek { min-width:24px; }
+  #ad-editor #ad-timebar { column-gap:2px; }
+  #ad-editor #ad-timebar label { font-size:11px; }
+}
+/* At smaller sizes, put the first editing actions alongside the preview. */
+@media(min-width:600px) and (max-width:799px), (min-width:600px) and (max-height:499px) {
+  #ad-editor:not(.ad-no-right) .ad-grid { grid-template-columns:minmax(0,1fr) max(250px,39%); grid-template-rows:max-content 1fr; }
+  #ad-editor:not(.ad-no-right) .ad-center { grid-column:1; grid-row:1; container-type:inline-size; padding:6px; gap:4px; }
+  #ad-editor:not(.ad-no-right) #ad-left { grid-column:1; grid-row:2; }
+  #ad-editor:not(.ad-no-right) .ad-right { grid-column:2; grid-row:1/3; }
+  #ad-editor .ad-stage-fit #ad-viewport { max-width:min(100%,64vh); }
+}
+@media(max-width:599px) {
+  #ad-editor .ad-center { container-type:inline-size; }
+  #ad-editor .ad-grid:has(.ad-blank-start) .ad-right { order:-2; grid-row:1; grid-column:1/-1; }
+  #ad-editor .ad-grid:has(.ad-blank-start) .ad-center { grid-row:2; }
+  #ad-editor .ad-blank-start { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+  #ad-editor .ad-blank-start h4 { grid-column:1/-1; }
+  #ad-editor .ad-blank-start .btn { white-space:normal; }
 }
 /* /alert-layouts */

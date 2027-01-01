@@ -1058,7 +1058,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     }
     if (kind === KIND_POSTCARD) {
       return enqueue({
-        kind: KIND_POSTCARD,
+        kind: KIND_POSTCARD, bypassWait: true,
         durationMs: settings.postcard.durationSec * 1000,
         payload: { title: 'Sample Song', artist: 'Sample Artist', name: 'Sample', message: 'Thanks for the stream! Please sing this one for my friend.', style: settings.postcard.style },
       });

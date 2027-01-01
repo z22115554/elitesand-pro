@@ -42,6 +42,31 @@ test('真試播佇列分開已排隊與已開始派發，但不宣稱 OBS 播放
   assert.equal(request(handlers(null)['overlay-show:test']).code, 'OVERLAY_TEST_UNAVAILABLE');
 });
 
+test('緊急隱藏會清除全部待播試播，解除時只恢復真正的待播通知', () => {
+  const plays = [];
+  const service = createOverlayShow({
+    store: { load: () => null, save() {} },
+    timers: { setTimeout: () => 1, clearTimeout() {} },
+    emit(event, data) { if (event === 'overlay-show:play') plays.push(data); },
+  });
+  service.updateSettings({ alerts: { subEnabled: true } });
+  const trial = handlers(service)['overlay-show:test'];
+  assert.ok(request(trial, { kind: 'raid' }).ok);
+  for (const payload of [{ kind: 'postcard' }, { kind: 'donation', tier: 'd2' }, { kind: 'alert', tier: 'sub' }, { kind: 'raid' }]) {
+    assert.ok(request(trial, payload).ok);
+  }
+  const sub = service.handleSupport({ type: 'sub', eventId: 'keep-me', name: 'Viewer' });
+  assert.ok(sub.ok);
+  service.setHidden(true);
+  assert.equal(request(trial, { kind: 'postcard' }).code, 'OVERLAY_TEST_HIDDEN');
+  assert.equal(service.snapshot().queued, 0);
+  assert.equal(service.status().waiting, 1);
+  service.setHidden(false);
+  assert.equal(service.snapshot().active.id, sub.id);
+  service.skip();
+  assert.deepEqual(plays.map(p => p.kind), ['raid', 'alert']);
+});
+
 test('舞台自然謝幕只取消尚無中繼資料的待播音效，不截短已出聲的尾音', async () => {
   const noop = () => {};
   let frame;

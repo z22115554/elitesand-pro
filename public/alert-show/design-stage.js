@@ -3,6 +3,24 @@
   'use strict';
   const D = window.AlertDesign;
   const media = key => '/alert-show/media/' + key;
+  // Media keys are content hashes. Cache the format, never decoded pixels.
+  const staticImages=new Map();
+  function singleFrame(header) {
+    const view=new DataView(header);
+    if(view.byteLength<26)return false;
+    if(view.getUint32(0)===0x52494646 && view.getUint32(8)===0x57454250){
+      return view.getUint32(12)!==0x56503858 || !(view.getUint8(20)&2);
+    }
+    if(view.getUint32(0)!==0x89504e47)return false;
+    // APNG must declare acTL before IDAT. Unknown / very large headers
+    // stay on the native image path along with videos and animated media.
+    for(let i=8;i+8<=view.byteLength;i+=view.getUint32(i)+12){
+      const type=view.getUint32(i+4);
+      if(type===0x6163544c)return false;
+      if(type===0x49444154)return true;
+    }
+    return false;
+  }
   const clamp = n => Math.min(1, Math.max(0, n));
   function node(tag, parent, css) {
     const el = document.createElement(tag);
@@ -118,19 +136,20 @@
     resize();
     const cleanup = [], layers = [], animations = [], masks = new Map();
     const comp=window.AlertComposition.expand(design,values,cues);
-    const flat=window.AlertComposition.flatRuns(design);
+    let flat=window.AlertComposition.flatRuns(design,key=>!key.endsWith('.gif') && staticImages.get(key)!==false);
     const flatExtents=new Map();
     const needsGlow=l=>l.glow||l.tracks?.glow?.length;
-    const scene = comp.list.filter(l => !flat.has(l) && l.effect!=='paint' && l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
-    // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
-    const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0)
-      + comp.list.reduce((sum,l)=>sum+(l.visible&&l.warp?l.w*l.h*(needsGlow(l)?4:2):0),0);
+    function pixelArea(){
+      const scene = comp.list.filter(l => !flat.has(l) && l.effect!=='paint' && l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
+      // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
+      return scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0)
+        + comp.list.reduce((sum,l)=>sum+(l.visible&&l.warp?l.w*l.h*(needsGlow(l)?4:2):0),0);
+    }
     const sheetCount=comp.list.filter(l=>l.visible&&l.surface&&l.effect!=='paint').length;
     const sheetBudget=38000000/Math.max(1,sheetCount);
     const emitters=[];
     let ticks=0,meterStart=0,workMs=0,last=0,stalls=0,fast=0,step=1,overdraw=false;
-    let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
-    const initial=resolution;
+    let initial=1,resolution=1;
     function surface(box) {
       const sheet = node('canvas', box, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
       sheet.width = sheet.height = 1;
@@ -243,8 +262,41 @@
         return mediaReady(img, url);
       } finally { clearTimeout(timer); }
     }
+    async function prepareImages(images,jobs){
+      const sources=new Map();
+      const assets=()=>new Set([...flat.keys()].filter(l=>l.type==='image').map(l=>l.asset));
+      const inspect=[...assets()].filter(key=>!key.endsWith('.jpg')&&!staticImages.has(key));
+      if(inspect.length){
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),1800);
+        onStop(()=>controller.abort());
+        await Promise.all(inspect.map(async key=>{
+          try{
+            const response=await fetch(media(key),{signal:controller.signal});
+            if(!response.ok)return;
+            const blob=await response.blob();
+            const single=singleFrame(await blob.slice(0,65536).arrayBuffer());
+            if(closed)return;
+            if(staticImages.size>=1024)staticImages.delete(staticImages.keys().next().value);
+            staticImages.set(key,single);
+            if(single)sources.set(key,blob);
+          }catch{ /* Native media loading below handles errors and retries. */ }
+        }));
+        clearTimeout(timeout);
+        if(closed)return;
+        flat=window.AlertComposition.flatRuns(design,key=>key.endsWith('.jpg')||staticImages.get(key)===true);
+      }
+      initial=resolution=Math.min(1,Math.max(.5,innerWidth/1920),Math.sqrt(38000000/Math.max(1,pixelArea())));
+      for(const key of assets()){
+        const url=sources.has(key)?URL.createObjectURL(sources.get(key)):null;
+        jobs.push(mediaReady(new Image(),url||media(key)).then(img=>images.set(key,img))
+          .finally(()=>{if(url)URL.revokeObjectURL(url);}));
+      }
+    }
     async function prepare() {
-      const jobs = [];
+      const jobs = [], images=new Map();
+      await prepareImages(images,jobs);
+      if(closed)return;
       function loadText(l) {
         const ready=F.load(l,values,onStop);
         jobs.push(Promise.race([ready,new Promise(resolve=>setTimeout(resolve,l.fontAsset||l.systemFont?1500:400))]));
@@ -275,7 +327,7 @@
         if(flat.has(l)){
           if(l.type==='text')loadText(l);
           const group=flat.get(l);
-          if(group)layers.push(window.AlertComposition.composite(group,world,comp,values,ink,still,flatExtents,flat.size));
+          if(group)layers.push(window.AlertComposition.composite(group,world,comp,values,ink,still,flatExtents,flat.size,images));
           continue;
         }
         if(l.effect==='paint'){

@@ -350,7 +350,10 @@
         var lastNow = t0;
         post('started', { id: current.id, tier: tier, variant: variant, duration: duration });
         if (designPlayer && Number.isFinite(message.frameAt)) {
-          var drawOnce = designPlayer.frame(Math.max(0, Math.min(duration - 0.001, message.frameAt)), nativeDuration);
+          current.seek = function (time) {
+            return designPlayer.frame(Math.max(0, Math.min(duration - 0.001, time)), nativeDuration);
+          };
+          var drawOnce = current.seek(message.frameAt);
           return Promise.resolve(drawOnce).then(function () {
             if (mine === token && designPlayer) post('frame', Object.assign({ id: current.id }, designPlayer.info()));
           });
@@ -456,9 +459,16 @@
     if (!message || typeof message !== 'object' || message.target !== 'alert-show-stage') return;
     if (message.type === 'play') { applyFace(message.face); play(message); }
     else if (message.type === 'update' && current && current.persistent && message.id === current.id && message.payload) current.update(message.payload);
+    else if (message.type === 'seek' && designPlayer && current && current.seek && message.id === current.id && Number.isFinite(message.frameAt)) {
+      try {
+        current.seek(message.frameAt);
+        post('frame', Object.assign({ id: current.id }, designPlayer.info()));
+      } catch (_) { post('error', { id: current.id, error: 'DESIGN' }); }
+    }
     else if (message.type === 'layout' && designPlayer && current && message.id === current.id) {
       if(Array.isArray(message.items))designPlayer.repositionMany(message.items,message.frameAt);
       else designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
+      if (message.reportFrame && current.seek) post('frame', Object.assign({ id: current.id }, designPlayer.info()));
     }
     else if (message.type === 'stop') stop('stopped');
     else if (message.type === 'face') applyFace(message.face);
