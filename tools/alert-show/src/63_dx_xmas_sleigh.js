@@ -25,7 +25,7 @@ load('../assets/xmas8_celebration.png').then((im) => { XS8T_IMG.cele = im; });
 // ---------- titles in five languages and palettes for theme 8 (50_donation_core.js stays untouched) ----------
 const XS8T_TITLE = {
   'zh-TW': ['驚喜送到!', '滿天星光!', '禮物雨!!'],
-  'zh-CN': ['心意送到!', '雪夜星光!', '宝物雨!!'],
+  'zh-CN': ['心意送到!', '雪夜星光!', '礼物雨!!'],
   ja: ['贈り物到着!', '星降る夜!', '空から贈り物!!'],
   ko: ['선물 도착!', '메리 크리스마스!', '선물 가득!!'],
   es: ['¡ENTREGA ESPECIAL!', '¡TRINEO BAJO LA LUNA!', '¡LLUVIA DE REGALOS!'],

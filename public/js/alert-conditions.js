@@ -29,7 +29,7 @@
           const pair=text(body,'div','','ad-condition');
           select(api,pair,'field',fields,rule.field,field=>{
             gate.rules[index]=initial(field);commit();
-          },id=>t(E.variableKey(id)));
+          },id=>t(E.variableKey(id,design)));
           select(api,pair,'operator',E.operators(rule.field),rule.op,op=>{
             rule.op=op;
             if(op==='range')rule.max=rule.max??100;

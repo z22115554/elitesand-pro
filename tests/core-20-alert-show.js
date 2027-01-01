@@ -364,6 +364,12 @@ test('訂閱演出：面板入口標 NEW、設定不存 localStorage、每一種
   ok(script.includes('event.origin !== window.location.origin || event.source !== ui.frame.contentWindow'));
   const { catalogs } = require('../public/js/i18n');
   const has = (key) => SHOW_LOCALES.every((lang) => catalogs[lang]?.[key]?.trim());
+  for (const tier of overlay.CATALOG.donation) {
+    for (const { index } of tier.variants) {
+      ok(has(`donation.theme${index}`), `缺斗內主題 donation.theme${index}`);
+      ok(has(`donation.v.${tier.id}.${index}`), `缺斗內演出名稱 donation.v.${tier.id}.${index}`);
+    }
+  }
   for (const tier of overlay.CATALOG.tiers) {
     ok(has(`alertShow.tier.${tier.id}`), `缺等級名稱 alertShow.tier.${tier.id}`);
     for (const variant of tier.variants) ok(has(`alertShow.v.${tier.id}.${variant.index}`), `缺演出名稱 alertShow.v.${tier.id}.${variant.index}`);
@@ -718,6 +724,23 @@ test('斗內演出：斗內等級可以有空號（目錄只列有登記的主�
   ok(/\(tier\?\.variants \|\| \[\]\)\.forEach\(\(variant\) => \{\s*if \(Number\.isInteger\(variant\.index\)\)/.test(panel), '面板照 variant.index 收主題（不是照陣列位置）');
 });
 
+test('演出依實際人數與贈訂數使用單複數', () => {
+  const vm = require('vm');
+  const { buildEngine, loadEngine } = require('../tools/alert-show/build');
+  const win = loadEngine(buildEngine());
+  for (const [locale, one, many] of [['en', 'with 1 viewer', 'with 2 viewers'], ['es', 'con 1 espectador', 'con 2 espectadores']]) {
+    for (const count of [1, 2]) {
+      const run = code => vm.runInContext(code, win);
+      run(`setLang('${locale}'); P.n = ${count}; setTier('r1', 0)`);
+      eq(run('CFG.sub2'), count === 1 ? one : many);
+      eq(run("LX('lblRaid')"), (locale === 'en' ? ['RAIDER!', 'RAIDERS!'] : ['PERSONA', 'PERSONAS'])[count - 1]);
+      run("setTier('g1', 0)");
+      eq(run('CFG.sub2'), count === 1 ? '1 sub' : '2 subs');
+      eq(run("LX('lblGift0')"), count === 1 ? 'SUB' : 'SUBS');
+    }
+  }
+});
+
 test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字），匿名依語言顯示，標題與金額照資料', () => {
   const vm = require('vm');
   const { buildEngine, loadEngine } = require('../tools/alert-show/build');
@@ -732,6 +755,7 @@ test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字
   eq(a.dur, 13);
   const b = run(`setLang('en'); JSON.stringify({ name: P.name, title: CFG.title })`);
   eq(b.name, 'Anonymous');
+  eq(run(`setLang('ja'); JSON.stringify(CFG.sub1.replace(/\\s/g, ''))`), '匿名さんから');
   eq(b.title, 'STANDING OVATION!!');
   const c = run(`setLang('zh-TW'); setTier('d4', 1); setDonation({ name: '星見', anonymous: false, amountText: '¥500', message: '<b>hi</b>' }); JSON.stringify({ name: P.name, msg: P.msg, title: CFG.title })`);
   eq(c.name, '星見');

@@ -110,8 +110,9 @@
     const t = key => I18n.t(key.includes('.') ? key : 'alertDesign.rules.' + key);
     const event = design.event, metric = metrics[event];
     const labels = D.Events.labels;
-    const label = metric && !['months','viewers','count','amountTwd'].includes(metric)
-      ? t(D.Events.variableKey(metric)) : metric ? t(metric) : '';
+    const metricKey = metric === 'amountTwd' ? (event === 'superchat' ? 'paymentTwd' : metric)
+      : metric && D.Events.variableKey(metric, event);
+    const label = metricKey ? t(metricKey) : '';
     const templates = data.items.filter(item => item.design.event === event);
     const rows = (data.rules || []).filter(r => r.event === event).map(r => ({ ...r, targets: r.targets.slice() }));
     const name = id => templates.find(item => item.id === id)?.name || '';

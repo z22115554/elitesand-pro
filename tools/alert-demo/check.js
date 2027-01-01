@@ -58,6 +58,9 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
       await expect(q('html')).toHaveAttribute('lang', locale);
       await expect(q('#demo-language option')).toHaveCount(LOCALES.length);
       await expect(q('#demo-language')).toHaveValue(locale);
+      const saveHint = await page.evaluate(() => window.I18n.t('alertDesign.needsSave'));
+      assert.equal(saveHint, catalogs[locale]['alertDesign.demoNeedsSave']);
+      assert.doesNotMatch(saveHint, /OBS/);
       await expect(q('#ad-name')).toHaveValue(catalogs[locale]['alertDesign.example.name.' + sample.id]);
       await page.setViewportSize({ width: 1024, height: 720 });
       await page.evaluate(() => document.fonts.ready);
@@ -66,6 +69,18 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
       assert.deepEqual(clipped, [], locale);
       await page.setViewportSize({ width: 1366, height: 768 });
     }
+    // Local fonts are opt-in. The toolbar must have a label before access is granted.
+    await page.goto(url + '?event=custom&blank=1&lang=es');
+    await view(page);
+    await click('addText');
+    await q('.ad-font-picker .font-picker-trigger').first().click();
+    await expect(q('.ad-font-picker .font-picker-toolbar button').first()).toHaveText('Ver fuentes locales');
+    await page.keyboard.press('Escape');
+    await click('motion');
+    await expect(q('#ad-prop-enter option[value="leftIn"]')).toHaveText(catalogs.es['alertDesign.leftIn']);
+    await expect(q('#ad-prop-exit option[value="leftIn"]')).toHaveText(catalogs.es['alertDesign.leftOut']);
+    await click('sample');
+    await expect(q('label[for="ad-prop-count"]')).toContainText(catalogs.es['alertDesign.live.count']);
     await page.goto(url + '?template=' + sample.id);
     await view(page);
     await expect(q('#ad-event option')).toHaveCount(D.events.length);

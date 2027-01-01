@@ -17,7 +17,7 @@ const GEN_L10N = {
   ja: { genRaidBig: (n) => `${n} 人` },
   ko: { genRaidBig: (n) => `${n}명` },
   es: { genRaidBig: (n) => viewersEs(n).toUpperCase() },
-  en: { genRaidBig: (n) => `${n} RAIDERS` },
+  en: { genRaidBig: (n) => Number(n) === 1 ? '1 RAIDER' : `${n} RAIDERS` },
 };
 const genPick = (byLang) => (byLang ? byLang[curLang()] || byLang['zh-TW'] || '' : '');
 for (const l of Object.keys(GEN_L10N)) Object.assign(L10N[l], GEN_L10N[l]);

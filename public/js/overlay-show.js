@@ -140,7 +140,7 @@
     body.appendChild(meter);
     const text = node('div', 'os-raid-text');
     text.appendChild(node('div', 'os-raid-title', t('overlayShow.raidThanks', { name: payload.name || '' })));
-    text.appendChild(node('div', 'os-raid-count', t('overlayShow.raidViewers', { count: payload.viewers || 0 })));
+    text.appendChild(node('div', 'os-raid-count', t(Number(payload.viewers) === 1 ? 'overlayShow.raidViewerOne' : 'overlayShow.raidViewers', { count: payload.viewers || 0 })));
     body.appendChild(text);
     card.appendChild(body);
     card.appendChild(node('div', 'os-raid-progress'));

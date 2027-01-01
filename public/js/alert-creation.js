@@ -335,7 +335,7 @@
     function stages(){
       const layer=doc.layers[head()],s=layer?.stages;
       const fields=[...new Set([...D.eventFields[doc.event],...Object.keys(doc.eventMap||{}),...S.stageSources])].filter(k=>S.stageSources.includes(k));
-      const field=control('source',{list:fields.map(k=>[k,t(D.Events.variableKey(k))]),value:s?.field||fields[0]});
+      const field=control('source',{list:fields.map(k=>[k,t(D.Events.variableKey(k,doc))]),value:s?.field||fields[0]});
       const duration=Math.max(.02,round((layer?.end||doc.duration)-(layer?.delay||0)));
       const steps=structuredClone(s?.steps||[{min:0,from:0,to:round(duration/2),mode:'hold'},
         {min:10,from:round(duration/2),to:duration,mode:'loop'}]);
@@ -419,7 +419,9 @@
       const details=text(form,'small','','ad-note');
       select.onchange=()=>{
         const v=get()?.data;
-        details.textContent=v?((isClip?v.layers.length+' '+tr('layers'):(v.frames||[]).length+' '+tr('keys'))+' · '+v.duration+' s'):tr('empty');
+        const count=isClip?v?.layers.length:v?.frames?.length||0;
+        const unit=isClip?(count===1?'layerOne':'layers'):(count===1?'keyOne':'keys');
+        details.textContent=v?count+' '+tr(unit)+' · '+v.duration+' s':tr('empty');
       };
       select.onchange();select.disabled=!own.length;
       const line=text(form,'div',null,'ad-row');

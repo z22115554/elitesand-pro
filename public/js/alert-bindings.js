@@ -105,9 +105,9 @@
     const E=window.AlertEvents;
     const sources=[['dial',tr('dial')]];
     if(!editing)sources.push(['audio',tr('audio')]);
-    for (const id of E.fields[design.event]) if(E.numeric.includes(id)||id==='amount')sources.push([id,t(E.variableKey(id))]);
+    for (const id of E.fields[design.event]) if(E.numeric.includes(id)||id==='amount')sources.push([id,t(E.variableKey(id,design.event))]);
     for(const [key,map] of Object.entries(design.eventMap||{})){
-      if(E.numeric.includes(key)||key==='amount')sources.push([key,t(E.variableKey(key))+' → '+(map.field?t(E.variableKey(map.field)):map.value)]);
+      if(E.numeric.includes(key)||key==='amount')sources.push([key,t(E.variableKey(key,design))+' → '+(map.field?t(E.variableKey(map.field,design.event)):map.value)]);
     }
     for(const d of list){
       const container=text(pane,'section','','ad-binding');

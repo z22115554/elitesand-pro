@@ -40,7 +40,15 @@
   const numeric = ['count','viewers','months','bits','points','current','target','progress','total','delta','level','remaining','milestone','page','pages','people'];
   const text = ['message','amount','title','unit','phase','winner','key'];
   const variables = [...numeric,...text];
-  const variableKey = id => ['count','viewers','months','amount','message','name','event'].includes(id) ? id : 'alertDesign.live.'+id;
+  // Converted templates may keep variables bound to the original event.
+  function variableKey(id, context) {
+    const event = typeof context === 'string' ? context
+      : context?.eventMap?.[id] ? context.visualEvent : context?.event;
+    if (id === 'months' && event === 'membership') return 'alertDesign.live.membershipMonths';
+    if (id === 'amount' && event !== 'donation') return 'alertDesign.live.amount';
+    if (id === 'count' && event !== 'gift') return 'alertDesign.live.count';
+    return ['count','viewers','months','amount','message','name','event'].includes(id) ? id : 'alertDesign.live.'+id;
+  }
   const number = (value, max=1e12, min=0) => Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : 0;
   const clean = (value, max=100) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,max) : '';
   const counterFields = [...numeric,'amount'];

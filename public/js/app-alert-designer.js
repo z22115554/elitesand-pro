@@ -1730,7 +1730,7 @@
         const hints = text(r, 'div', '', 'ad-vars');
         hints.setAttribute('aria-label', t('vars'));
         for (const variable of variables()) {
-          const b = button(hints, E.variableKey(variable), () => {
+          const b = button(hints, E.variableKey(variable,design), () => {
             const tag = '{' + variable + '}';
             if (n.value.length - n.selectionEnd + n.selectionStart + tag.length > len) return;
             n.setRangeText(tag, n.selectionStart, n.selectionEnd, 'end');
@@ -1989,7 +1989,8 @@
       num(target, 'end', 0, design.duration, 0.05);
       note('durationHint');
       combo(target, 'enter', D.effects);
-      combo(target, 'exit', D.effects);
+      const exitNames = { leftIn:'leftOut', rightIn:'rightOut', topIn:'topOut' };
+      combo(target, 'exit', D.effects, D.effects.map(effect => t(exitNames[effect] || effect)));
       num(target, 'speed', 0.2, 4, 0.1);
       num(target, 'shake', 0, 80, 1, pane, toolLabel('shake'));
       num(target, 'repeat', 1, 30);
@@ -2022,7 +2023,7 @@
       button(buttons,'alertDesign.live.reset',() => { Object.assign(sample,E.sample(design.event)); inspector(); redrawSample(); });
       window.AlertConditions.test(api,sample,redrawSample);
       for (const key of ['name', ...E.fields[design.event]]) {
-        const label = E.variableKey(key);
+        const label = E.variableKey(key,design);
         if (E.numeric.includes(key)) {
           const min = key === 'delta' ? -1e12:0;
           num(sample, key, min, key === 'progress'?100:1e12, 1, pane, t(label), false);

@@ -561,9 +561,9 @@ function xt9t_d3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris',
 
 // ---------- registration, titles (six languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
 const XT9T_TITLES = {
-  'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '亮起来!', '星星亮了!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
+  'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '灯串亮了!', '满树星光!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
   es: ['¡DESTELLOS!', '¡LUCES ENCENDIDAS!', '¡BRILLA EL ÁRBOL!'],
-  ko: ['등불 고마워!', '감사의 등불!', '크리스마스 등불!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
+  ko: ['반짝반짝!', '불이 켜졌어요!', '트리 가득 별빛!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
 };
 for (const l of Object.keys(XT9T_TITLES)) ['d1', 'd2', 'd3'].forEach((id, i) => { DON_L10N[l].donTitle[id][9] = XT9T_TITLES[l][i]; });
 DON_PAL.d1[9] = 'gold'; DON_PAL.d2[9] = 'red'; DON_PAL.d3[9] = 'red';

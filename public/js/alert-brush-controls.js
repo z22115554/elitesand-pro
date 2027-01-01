@@ -321,7 +321,7 @@
     const isMeta=['beat','transition'].includes(kind);
     if(spec.group)api.members();
     const name=k=>label(kind,k);
-    const tokenLabel=k=>events?.variables.includes(k)?t(events.variableKey(k)):name(k);
+    const tokenLabel=k=>events?.variables.includes(k)?t(events.variableKey(k,design)):name(k);
     heading(key(spec.category,kind));
     if(kind!=='transition'){
       const timing=text(pane,'div','','ad-matrix');
@@ -406,7 +406,7 @@
       }else if(top && (k==='text'||k==='target')){
         const choices=text(pane,'div','','ad-vars');
         for(const variable of api.variables()){
-          const b=text(choices,'button',t(events?.variableKey(variable) || variable),'btn btn-sm btn-ghost');b.type='button';
+          const b=text(choices,'button',t(events?.variableKey(variable,design) || variable),'btn btn-sm btn-ghost');b.type='button';
           b.onclick=()=>{
             const token='{'+variable+'}';
             if(k==='target')n.value=token;

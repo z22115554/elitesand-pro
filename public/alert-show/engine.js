@@ -1,4 +1,4 @@
-window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげこさしそぞたちっつでとなにのはぱへほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゼソゾチッツテトドニノバパビピフブプマミムメャュョリルレロン・ーヿ㐀一七三上下不且世丘並中串临主之乐乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團圣在地场址坐垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害家容實寫寬寶寸对射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿挂指按挖捲掃掉排掛探接控推描插換揪揭援搖搭撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱树校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹橇機橡橫檔檢檻次欢歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑满滴滾滿漏演漫漲漸潮激濾瀏火灯灰炮炸点為热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示礼神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聖聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订证诞说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰迎近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鎮鏡鐘镇長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚驾骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구권급기긴께꽃나내노눈뉴니님다대도독드득등뜨량레려로를리림립마매메명물박발별보볼부불비빛사살상새서선설속손수스습승시신썰아악야어에와외요운워원으을응의이익자장잭전점지집착참청초촤컬쾅쿠크큰탑터템트티파판팟필함합했형호획후힯！（）＋，／：；＝？～";
+window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげこさしそぞたちっつでとなにのはぱへほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゼソゾチッツテトドニノバパピフブプマミムメャュリルレロン・ーヿ㐀一七三上下不与且世丘並中串临主之乐乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啦啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團圣在地场址坐垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害家容寄實寫寬寶寸对射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿挂指按挖捲掃掉排掛探接控推描插換揪揭援搖搭撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱树校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹橇機橡橫檔檢檻次欢歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑满滴滾滿漏演漫漲漸潮激濾瀏火灯灰炮炸点為烟热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲画界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示礼神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聖聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订讯证诞说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰迎近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鎮鏡鐘镇長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구궁권규급기긴께꽃나내노눈뉴니님다대도독드득등뜨량레를리림립마매메명모물박반발별보볼불빛사살상새서선설셨속손수스습승시신썰쏟아악야어에와왔외요우운워원을응의이익인자장잭전점져졌지집짝착참청초촤컬켜쾅쿠크큰탑템트티파판팟필함합했형호획후힯！（）＋，／：；＝？～";
 // 抖內「大物降臨」激熱演出：draw(t) 純函式逐格算圖，1920x1080
 const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
 const cv = document.getElementById('c');
@@ -5757,7 +5757,7 @@ const L10N = {
     lblGift: '份訂閱!', lblRaid: '位夥伴來了!', lblGift0: '份訂閱', unit: '人', ppl: (n) => `${n} 人`, medal: (n) => `${n}人`,
     gift: '贈訂', victory: '大勝利!!', extra: '號外!!', ex1: '號', ex2: '外', fleet: '艦隊，全員到齊！', pass: ' ・ 登船證', notice1: '送出了 1 份訂閱', tickerR: 'RAID ★ 大艦隊來襲 ★', viewer: '觀眾' },
   'zh-CN': {
-    title: { sub: '感谢订阅!', g1: '赠送订阅!', g5: '赠订 ×{n}!', g10: '赠订 ×{n}!!', g25: '大量赠订!!', g50: '大佬降临!!', g100: '神降临!!', r1: '突袭来了!', r2: '突袭驾到!', r3: '突袭驾到!!', r4: '超大突袭!!' },
+    title: { sub: '感谢订阅!', g1: '赠送订阅!', g5: '赠订 ×{n}!', g10: '赠订 ×{n}!!', g25: '大量赠订!!', g50: '大佬降临!!', g100: '神明降临!!', r1: '突袭来了!', r2: '突袭来啦!', r3: '突袭来啦!!', r4: '超大突袭!!' },
     sub1Gift: (name) => `${name} 送出了`, sub2Gift: (n) => `${n} 份订阅`, sub1Sub: (name) => `${name}`, sub2Sub: '订阅了!', sub1Raid: (name) => `${name} 带着`, sub2Raid: (n) => `${n} 位伙伴来了`,
     nameGift: (name, n) => `${name} 送出了 ${n} 份订阅`, nameSub: (name) => `${name} 订阅了`, raidLine: (name, n) => `${name} 带着 ${n} 位伙伴`,
     speechSub: (name) => `谢谢 ${name} 的订阅！`, speechGift: (name, n) => `谢谢 ${name} 送的 ${n} 份订阅！`,
@@ -5765,31 +5765,31 @@ const L10N = {
     gift: '赠订', victory: '大胜利!!', extra: '号外!!', ex1: '号', ex2: '外', fleet: '舰队，全员到齐！', pass: ' ・ 登船证', notice1: '送出了 1 份订阅', tickerR: 'RAID ★ 大舰队来袭 ★', viewer: '观众' },
   ja: {
     title: { sub: 'サブスク感謝!', g1: 'サブギフ!', g5: 'ギフト ×{n}!', g10: 'ギフト ×{n}!!', g25: '大量ギフト!!', g50: '大物降臨!!', g100: '神降臨!!', r1: 'レイド来た!', r2: 'レイド襲来!', r3: 'レイド襲来!!', r4: '大レイド襲来!!' },
-    sub1Gift: (name) => `${name} さんから`, sub2Gift: (n) => `${n} 個のサブギフト`, sub1Sub: (name) => `${name} さん`, sub2Sub: 'サブスク登録!', sub1Raid: (name) => `${name} さんが`, sub2Raid: (n) => `${n} 人でレイド!`,
-    nameGift: (name, n) => `${name} さんから ${n} 個のサブギフト`, nameSub: (name) => `${name} さんがサブスク登録`, raidLine: (name, n) => `${name} さんが ${n} 人とレイド`,
-    speechSub: (name) => `${name} さん、サブスクありがとう！`, speechGift: (name, n) => `${name} さん、${n} 個のギフトありがとう！`,
-    lblGift: 'サブギフト!', lblRaid: '人でレイド!', lblGift0: '個ギフト', unit: '人', ppl: (n) => `${n} 人`, medal: (n) => `${n}人`,
-    gift: 'ギフト', victory: '大勝利!!', extra: '号外!!', ex1: '号', ex2: '外', fleet: '艦隊、全員集合！', pass: ' ・ 乗船券', notice1: '1 個のサブギフト', tickerR: 'RAID ★ 大艦隊襲来 ★', viewer: '視聴者' },
+    sub1Gift: (name) => `${name} さんから`, sub2Gift: (n) => `${n} 件のサブスクギフト`, sub1Sub: (name) => `${name} さん`, sub2Sub: 'サブスク登録!', sub1Raid: (name) => `${name} さんが`, sub2Raid: (n) => `${n} 人でレイド!`,
+    nameGift: (name, n) => `${name} さんから ${n} 件のサブスクギフト`, nameSub: (name) => `${name} さんがサブスク登録`, raidLine: (name, n) => `${name} さんが ${n} 人とレイド`,
+    speechSub: (name) => `${name} さん、サブスクありがとう！`, speechGift: (name, n) => `${name} さん、サブギフ ${n} 件ありがとう！`,
+    lblGift: '件のサブギフ!', lblRaid: '人でレイド!', lblGift0: '件のギフト', unit: '人', ppl: (n) => `${n} 人`, medal: (n) => `${n}人`,
+    gift: 'ギフト', victory: '大勝利!!', extra: '号外!!', ex1: '号', ex2: '外', fleet: '艦隊、全員集合！', pass: ' ・ 乗船券', notice1: 'サブスクギフト 1 件', tickerR: 'RAID ★ 大艦隊襲来 ★', viewer: '視聴者' },
   ko: {
-    title: { sub: '구독 감사!', g1: '구독 선물!', g5: '선물 ×{n}!', g10: '선물 ×{n}!!', g25: '대량 선물!!', g50: '큰손 강림!!', g100: '신 강림!!', r1: '레이드 도착!', r2: '레이드 습격!', r3: '레이드 습격!!', r4: '초대형 레이드!!' },
-    sub1Gift: (name) => `${name} 님이`, sub2Gift: (n) => `구독 ${n}개 선물`, sub1Sub: (name) => `${name} 님`, sub2Sub: '구독했어요!', sub1Raid: (name) => `${name} 님이`, sub2Raid: (n) => `${n}명과 레이드!`,
-    nameGift: (name, n) => `${name} 님이 구독 ${n}개 선물`, nameSub: (name) => `${name} 님이 구독`, raidLine: (name, n) => `${name} 님이 ${n}명과 함께`,
-    speechSub: (name) => `${name} 님, 구독 감사합니다!`, speechGift: (name, n) => `${name} 님, 구독 ${n}개 감사합니다!`,
-    lblGift: '구독 선물!', lblRaid: '명과 레이드!', lblGift0: '개 선물', unit: '명', ppl: (n) => `${n}명`, medal: (n) => `${n}명`,
+    title: { sub: '구독 감사!', g1: '구독 선물!', g5: '선물 ×{n}!', g10: '선물 ×{n}!!', g25: '대량 선물!!', g50: '큰손 강림!!', g100: '신 강림!!', r1: '레이드 도착!', r2: '레이드가 왔어요!', r3: '대규모 레이드!!', r4: '초대형 레이드!!' },
+    sub1Gift: (name) => `${name}님이`, sub2Gift: (n) => `구독 ${n}개 선물`, sub1Sub: (name) => `${name}님`, sub2Sub: '구독했어요!', sub1Raid: (name) => `${name}님이`, sub2Raid: (n) => `${n}명과 함께 왔어요!`,
+    nameGift: (name, n) => `${name}님이 구독 ${n}개 선물!`, nameSub: (name) => `${name}님이 구독했어요!`, raidLine: (name, n) => `${name}님이 ${n}명과 함께 왔어요!`,
+    speechSub: (name) => `${name}님, 구독 감사합니다!`, speechGift: (name, n) => `${name}님, 구독 ${n}개 선물 감사합니다!`,
+    lblGift: '구독 선물!', lblRaid: '명과 함께 왔어요!', lblGift0: '개 선물', unit: '명', ppl: (n) => `${n}명`, medal: (n) => `${n}명`,
     gift: '선물', victory: '대승리!!', extra: '호외!!', ex1: '호', ex2: '외', fleet: '함대, 전원 집합!', pass: ' ・ 승선권', notice1: '구독 1개 선물', tickerR: 'RAID ★ 대함대 습격 ★', viewer: '시청자' },
   es: {
     title: { sub: '¡NUEVA SUB!', g1: '¡SUB DE REGALO!', g5: '¡REGALO ×{n}!', g10: '¡REGALO ×{n}!', g25: '¡LLUVIA DE SUBS!', g50: '¡DE LEYENDA!', g100: '¡NIVEL DIOS!', r1: '¡RAID!', r2: '¡LLEGA UNA RAID!', r3: '¡ALERTA DE RAID!', r4: '¡RAID MASIVA!' },
     sub1Gift: (name) => `${name} regaló`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: '¡Se suscribió!', sub1Raid: (name) => `${name} llega`, sub2Raid: (n) => `con ${viewersEs(n)}`,
     nameGift: (name, n) => `${name} regaló ${subCount(n)}`, nameSub: (name) => `${name} se suscribió`, raidLine: (name, n) => `${name} llega con ${viewersEs(n)}`,
     speechSub: (name) => `¡Gracias por suscribirte, ${name}!`, speechGift: (name, n) => `¡Gracias por regalar ${subCount(n)}, ${name}!`,
-    lblGift: () => Number(CFG.n) === 1 ? '¡SUB!' : '¡SUBS!', lblRaid: () => Number(CFG.n) === 1 ? 'PERSONA' : 'PERSONAS', lblGift0: 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
+    lblGift: () => Number(CFG.n) === 1 ? '¡SUB!' : '¡SUBS!', lblRaid: () => Number(CFG.n) === 1 ? 'PERSONA' : 'PERSONAS', lblGift0: () => Number(CFG.n) === 1 ? 'SUB' : 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
     gift: 'REGALO', victory: '¡VICTORIA!', extra: '¡EXTRA!', ex1: 'EX', ex2: 'TRA', fleet: '¡LLEGÓ LA FLOTA!', pass: '', notice1: 'regaló 1 sub', tickerR: 'RAID ★ RAID MASIVA ★', viewer: 'Espectador' },
   en: {
     title: { sub: 'NEW SUB!', g1: 'GIFT SUB!', g5: 'GIFT ×{n}!', g10: 'GIFT ×{n}!!', g25: 'MEGA GIFT!!', g50: 'LEGENDARY!!', g100: 'GODLIKE!!', r1: 'RAID!', r2: 'RAID INCOMING!', r3: 'RAID ALERT!!', r4: 'MEGA RAID!!' },
-    sub1Gift: (name) => `${name} gifted`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: 'subscribed!', sub1Raid: (name) => `${name} is raiding`, sub2Raid: (n) => `with ${n} viewers`,
+    sub1Gift: (name) => `${name} gifted`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: 'subscribed!', sub1Raid: (name) => `${name} is raiding`, sub2Raid: (n) => Number(n) === 1 ? 'with 1 viewer' : `with ${n} viewers`,
     nameGift: (name, n) => `${name} gifted ${subCount(n)}`, nameSub: (name) => `${name} subscribed`, raidLine: (name, n) => `${name} raids with ${n}`,
     speechSub: (name) => `Thanks for the sub, ${name}!`, speechGift: (name, n) => `Thanks for ${subCount(n)}, ${name}!`,
-    lblGift: 'GIFT SUBS!', lblRaid: 'RAIDERS!', lblGift0: 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
+    lblGift: () => Number(CFG.n) === 1 ? 'GIFT SUB!' : 'GIFT SUBS!', lblRaid: () => Number(CFG.n) === 1 ? 'RAIDER!' : 'RAIDERS!', lblGift0: () => Number(CFG.n) === 1 ? 'SUB' : 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
     gift: 'GIFT', victory: 'VICTORY!!', extra: 'EXTRA!!', ex1: 'EX', ex2: 'TRA', fleet: 'THE FLEET HAS ARRIVED!', pass: '', notice1: 'gifted 1 sub', tickerR: 'RAID ★ MEGA RAID ★', viewer: 'Viewer' },
 };
 const curLang = () => (L10N[P.lang] ? P.lang : 'zh-TW');
@@ -6111,20 +6111,20 @@ const DON_L10N = {
     mgSfx1: '轟轟轟', mgSfx2: '斬！', mgSfx3: '轟！！', mgAtk: (n) => `${n} 的必殺斗內！`, mgCrit: '會心一擊！',
     pxFound: (n) => `${n} 發現了傳說寶箱！`, pxGot: (n, a) => `${n} 獲得了 ${a}！`, pxRare: '傳說', pxItem: '物品說明' },
   'zh-CN': { anon: '匿名', sub1Don: (n) => `${n} 打赏了`, from: (n) => `来自 ${n}`, thanks: '谢谢你的打赏！',  mkPrize: '头奖',
-    donTitle: { d1: ['应援收到!', '参加奖!', '打赏感谢!'], d2: ['全场应援!', '四奖!', '热打赏!'], d3: ['大屏幕感谢!!', '三奖!!', '激热!!'], d4: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '花火打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
-    nwShow: '打赏快报', nwFlash: '速报', nwMsg: '观众留言', nwExtra: '号外', nwIndex: '打赏指数', cyStamp: '感谢',
+    donTitle: { d1: ['收到应援!', '参与奖!', '感谢打赏!'], d2: ['全场应援!', '四等奖!', '热力打赏!'], d3: ['大屏致谢!!', '三等奖!!', '激热!!'], d4: ['全场起立!!', '夜市大奖!!', '激热打赏!!', '紧急快报!!', '谢谢你!!', '必杀打赏!!', '烟花打赏!!', '传说宝箱!!', '雪夜大奖!!', '星光!!', '水晶球之光!!'] },
+    nwShow: '打赏快报', nwFlash: '快讯', nwMsg: '观众留言', nwExtra: '号外', nwIndex: '打赏指数', cyStamp: '感谢',
     mgSfx1: '轰轰轰', mgSfx2: '斩！', mgSfx3: '轰！！', mgAtk: (n) => `${n} 的必杀打赏！`, mgCrit: '会心一击！',
     pxFound: (n) => `${n} 发现了传说宝箱！`, pxGot: (n, a) => `${n} 获得了 ${a}！`, pxRare: '传说', pxItem: '物品说明' },
-  ja: { anon: '匿名さん', sub1Don: (n) => `${n} さんから`, from: (n) => `${n} さんより`, thanks: '投げ銭ありがとう！', mkPrize: '一等賞',
-    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大型ビジョン感謝!!', '三等賞!!', '激アツ!!'], d4: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
+  ja: { anon: '匿名', sub1Don: (n) => `${n} さんから`, from: (n) => `${n} さんより`, thanks: '投げ銭ありがとう！', mkPrize: '一等賞',
+    donTitle: { d1: ['応援ありがとう!', '参加賞!', '投げ銭感謝!'], d2: ['みんなで応援!', '四等賞!', 'アツい投げ銭!'], d3: ['大画面で感謝!!', '三等賞!!', '激アツ!!'], d4: ['総立ち!!', '屋台大当たり!!', '激アツ投げ銭!!', '緊急速報!!', 'ありがとう!!', '必殺投げ銭!!', '打ち上げ花火!!', '伝説の宝箱!!', '雪の贈り物!!', 'ツリーに光を!!', '雪の世界!!'] },
     nwShow: '投げ銭ニュース', nwFlash: '速報', nwMsg: '視聴者コメント', nwExtra: '号外', nwIndex: '投げ銭指数', cyStamp: '感謝',
     mgSfx1: 'ゴゴゴ', mgSfx2: 'ズバッ！', mgSfx3: 'ドォン！！', mgAtk: (n) => `${n} の必殺投げ銭！`, mgCrit: 'クリティカル！',
     pxFound: (n) => `${n} は 伝説の宝箱を 見つけた！`, pxGot: (n, a) => `${n} は ${a} を 手に入れた！`, pxRare: 'レジェンド', pxItem: 'アイテム説明' },
-  ko: { anon: '익명', sub1Don: (n) => `${n} 님의 후원`, from: (n) => `${n} 님으로부터`, thanks: '후원 감사합니다!', mkPrize: '1등',
-    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사!!', '3등!!', '대박!!'], d4: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
+  ko: { anon: '익명', sub1Don: (n) => `${n}님의 후원`, from: (n) => `${n}님이 보내셨어요`, thanks: '후원 감사합니다!', mkPrize: '1등',
+    donTitle: { d1: ['응원 고마워!', '참가상!', '후원 감사!'], d2: ['다 함께 응원!', '4등!', '뜨거운 후원!'], d3: ['전광판 감사 인사!!', '3등!!', '대박!!'], d4: ['기립박수!!', '야시장 대박!!', '잭팟 후원!!', '긴급 속보!!', '고마워!!', '필살 후원!!', '불꽃 후원!!', '전설의 보물상자!!', '크리스마스 선물!!', '등불이 가득!!', '선물이 가득!!'] },
     nwShow: '후원 뉴스', nwFlash: '속보', nwMsg: '시청자 메시지', nwExtra: '호외', nwIndex: '후원 지수', cyStamp: '감사',
-    mgSfx1: '쿠구구', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n} 님의 필살 후원!`, mgCrit: '크리티컬!',
-    pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`, pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`, pxRare: '전설', pxItem: '아이템 설명' },
+    mgSfx1: '쿠구궁', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n}님의 필살 후원!`, mgCrit: '크리티컬!',
+    pxFound: (n) => `${n}님이 전설의 보물 상자를 발견했다!`, pxGot: (n, a) => `${n}님, ${a} 획득!`, pxRare: '전설', pxItem: '아이템 설명' },
   es: { anon: 'Anónimo', sub1Don: (n) => `${n} donó`, from: (n) => `De ${n}`, thanks: '¡GRACIAS!', mkPrize: '1.er PREMIO',
     donTitle: { d1: ['¡GRACIAS POR EL APOYO!', '¡BUEN INTENTO!', '¡GRACIAS POR DONAR!'], d2: ['¡TODOS A ANIMAR!', '¡4.º PREMIO!', '¡QUÉ DONACIÓN!'], d3: ['¡EN PANTALLA GIGANTE!', '¡3.er PREMIO!', '¡QUÉ ACIERTO!'], d4: ['¡OVACIÓN DE PIE!', '¡GRAN PREMIO!', '¡PREMIO MAYOR!', '¡ÚLTIMA HORA!', '¡GRACIAS!', '¡GOLPE FINAL!', '¡FUEGOS ARTIFICIALES!', '¡BOTÍN LEGENDARIO!', '¡ENTREGA NAVIDEÑA!', '¡ENCIENDE EL ÁRBOL!', '¡BOLA DE NIEVE MÁGICA!'] },
     nwShow: 'DONACIONES AL DÍA', nwFlash: 'URGENTE', nwMsg: 'MENSAJE DEL CHAT', nwExtra: 'EXTRA', nwIndex: 'ÍNDICE DE DONACIONES', cyStamp: 'GRACIAS',
@@ -9641,7 +9641,7 @@ load('../assets/xmas8_celebration.png').then((im) => { XS8T_IMG.cele = im; });
 // ---------- titles in five languages and palettes for theme 8 (50_donation_core.js stays untouched) ----------
 const XS8T_TITLE = {
   'zh-TW': ['驚喜送到!', '滿天星光!', '禮物雨!!'],
-  'zh-CN': ['心意送到!', '雪夜星光!', '宝物雨!!'],
+  'zh-CN': ['心意送到!', '雪夜星光!', '礼物雨!!'],
   ja: ['贈り物到着!', '星降る夜!', '空から贈り物!!'],
   ko: ['선물 도착!', '메리 크리스마스!', '선물 가득!!'],
   es: ['¡ENTREGA ESPECIAL!', '¡TRINEO BAJO LA LUNA!', '¡LLUVIA DE REGALOS!'],
@@ -11008,9 +11008,9 @@ function xt9t_d3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris',
 
 // ---------- registration, titles (six languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
 const XT9T_TITLES = {
-  'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '亮起来!', '星星亮了!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
+  'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '灯串亮了!', '满树星光!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
   es: ['¡DESTELLOS!', '¡LUCES ENCENDIDAS!', '¡BRILLA EL ÁRBOL!'],
-  ko: ['등불 고마워!', '감사의 등불!', '크리스마스 등불!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
+  ko: ['반짝반짝!', '불이 켜졌어요!', '트리 가득 별빛!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
 };
 for (const l of Object.keys(XT9T_TITLES)) ['d1', 'd2', 'd3'].forEach((id, i) => { DON_L10N[l].donTitle[id][9] = XT9T_TITLES[l][i]; });
 DON_PAL.d1[9] = 'gold'; DON_PAL.d2[9] = 'red'; DON_PAL.d3[9] = 'red';
@@ -11036,7 +11036,7 @@ const XG10T_AMT3 = { x: 1350, y: 372, w: 700 }, XG10T_TITLE3 = { x: 1310, y: 168
 // ---------- 標題六語與配色（不改 50_donation_core.js，在這裡補上第 10 個主題） ----------
 const XG10T_TITLES = {
   'zh-TW': ['雪花小禮物!', '搖一搖!', '水晶球發光!!'],
-  'zh-CN': ['雪花小心意!', '晃一晃!', '水晶球发光!!'],
+  'zh-CN': ['雪花寄心意!', '晃一晃!', '水晶球发光!!'],
   ja: ['雪のドーム!', 'シャカシャカ!', '光の雪!!'],
   ko: ['선물이야!', '메리 크리스마스!', '대박 선물!!'],
   es: ['¡BOLA DE NIEVE!', '¡AGÍTALA!', '¡EXPLOSIÓN DE NIEVE!'],
@@ -11474,7 +11474,7 @@ const GEN_L10N = {
   ja: { genRaidBig: (n) => `${n} 人` },
   ko: { genRaidBig: (n) => `${n}명` },
   es: { genRaidBig: (n) => viewersEs(n).toUpperCase() },
-  en: { genRaidBig: (n) => `${n} RAIDERS` },
+  en: { genRaidBig: (n) => Number(n) === 1 ? '1 RAIDER' : `${n} RAIDERS` },
 };
 const genPick = (byLang) => (byLang ? byLang[curLang()] || byLang['zh-TW'] || '' : '');
 for (const l of Object.keys(GEN_L10N)) Object.assign(L10N[l], GEN_L10N[l]);
@@ -11529,9 +11529,9 @@ genRegister(8, {
   name: '聖誕雪橇',
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { 'zh-TW': '禮物雨!!', 'zh-CN': '礼物雨!!', ja: 'プレゼントの雨!!', ko: '선물 비가 내려요!!', en: 'GIFT DROP!!', es: '¡LLUVIA DE REGALOS!' },
+    gift: { 'zh-TW': '禮物雨!!', 'zh-CN': '礼物雨!!', ja: 'プレゼントの雨!!', ko: '선물이 쏟아져요!!', en: 'GIFT DROP!!', es: '¡LLUVIA DE REGALOS!' },
     raid: { 'zh-TW': '聖誕大揪團!!', 'zh-CN': '圣诞大突袭!!', ja: 'クリスマス大レイド!!', ko: '크리스마스 레이드!!', en: 'CHRISTMAS RAID!!', es: '¡RAID NAVIDEÑA!' },
-    sub: { 'zh-TW': '歡迎搭上雪橇!!', 'zh-CN': '欢迎坐上雪橇!!', ja: 'ソリへようこそ!!', ko: '썰매에 탑승!!', en: 'ALL ABOARD!!', es: '¡TODOS A BORDO!' },
+    sub: { 'zh-TW': '歡迎搭上雪橇!!', 'zh-CN': '欢迎乘坐雪橇!!', ja: 'ソリへようこそ!!', ko: '썰매에 탑승!!', en: 'ALL ABOARD!!', es: '¡TODOS A BORDO!' },
   },
 });
 genRegister(9, {
@@ -11539,7 +11539,7 @@ genRegister(9, {
   subLine: XMAS_SUB_LINE,
   titles: {
     gift: { 'zh-TW': '禮物掛滿樹!!', 'zh-CN': '礼物挂满树!!', ja: 'ツリーにギフト!!', ko: '트리에 선물 가득!!', en: 'GIFTS ON THE TREE!!', es: '¡REGALOS EN EL ÁRBOL!' },
-    raid: { 'zh-TW': '大家來點燈!!', 'zh-CN': '大家来点灯!!', ja: 'みんなで点灯!!', ko: '다 함께 점등!!', en: 'LIGHT IT UP TOGETHER!!', es: '¡ENCENDAMOS LAS LUCES!' },
+    raid: { 'zh-TW': '大家來點燈!!', 'zh-CN': '一起点灯!!', ja: 'みんなで点灯!!', ko: '다 함께 점등!!', en: 'LIGHT IT UP TOGETHER!!', es: '¡ENCENDAMOS LAS LUCES!' },
     sub: { 'zh-TW': '點亮新的星星!!', 'zh-CN': '点亮新的星星!!', ja: '新しい星が灯った!!', ko: '새 별이 빛나요!!', en: 'A NEW STAR!!', es: '¡UNA ESTRELLA MÁS!' },
   },
 });
@@ -11548,7 +11548,7 @@ genRegister(10, {
   subLine: XMAS_SUB_LINE,
   titles: {
     gift: { 'zh-TW': '禮物滿滿!!', 'zh-CN': '礼物满满!!', ja: 'ギフトがいっぱい!!', ko: '선물이 가득!!', en: 'GIFTS GALORE!!', es: '¡MONTONES DE REGALOS!' },
-    raid: { 'zh-TW': '水晶球派對!!', 'zh-CN': '水晶球派对!!', ja: 'スノードームに集合!!', ko: '스노볼 파티!!', en: 'SNOW GLOBE PARTY!!', es: '¡FIESTA EN LA NIEVE!' },
+    raid: { 'zh-TW': '水晶球派對!!', 'zh-CN': '水晶球派对!!', ja: 'スノードームに集合!!', ko: '스노우볼 파티!!', en: 'SNOW GLOBE PARTY!!', es: '¡FIESTA EN LA NIEVE!' },
     sub: { 'zh-TW': '歡迎來到雪花小鎮!!', 'zh-CN': '欢迎来到雪花小镇!!', ja: '雪の街へようこそ!!', ko: '눈의 마을에 어서 와요!!', en: 'WELCOME TO SNOWTOWN!!', es: '¡BIENVENIDOS A VILLA NIEVE!' },
   },
 });

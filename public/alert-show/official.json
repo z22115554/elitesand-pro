@@ -10327,7 +10327,7 @@
                 "text": "{name} さんが"
               },
               "ko": {
-                "text": "{name} 님이"
+                "text": "{name}님이"
               },
               "zh-CN": {
                 "text": "{name} 带着"
@@ -10535,13 +10535,13 @@
                 "text": "人でレイド!"
               },
               "ko": {
-                "text": "명과 레이드!"
+                "text": "명과 함께 왔어요!"
               },
               "zh-CN": {
                 "text": "位伙伴来了!"
               },
               "es": {
-                "text": "¡PERSONAS!"
+                "text": "PERSONAS"
               }
             }
           },

@@ -108,11 +108,11 @@ paint(7, "headline", "結尾標題", 1320, 238.34, 5.12, 9.6, 5.12, 3, {"text":"
 localize("MEGA RAID!!", "大レイド襲来!!", "초대형 레이드!!", "超大突袭!!", "¡RAID MASIVA!");
 paint(7, "plate", "姓名底板", 1320, 381.49, 5.4, 9.6, 5.4, 3, {"width":880,"height":104,"color":"#1a0838","accent":"#ffe14a","thickness":6,"span":0.2,"offsetX":60,"angle":-1.7188733853924696});
 paint(7, "label", "姓名", 1320, 381.49, 5.4, 9.6, 5.4, 3, {"text":"{name} 帶著","font":"heavy","size":56,"maxWidth":800,"color":"#ffffff","span":0.2,"offsetX":60,"angle":-1.7188733853924696});
-localize("{name} is raiding", "{name} さんが", "{name} 님이", "{name} 带着", "{name} llega con");
+localize("{name} is raiding", "{name} さんが", "{name}님이", "{name} 带着", "{name} llega con");
 paint(7, "ring", "人數衝擊波", 1320, 614.62, 5.62, 6.02, 4.5, 0, {"start":1.12,"grow":1200,"life":0.4});
 paint(7, "counter", "黃金人數", 1320, 614.62, 5.24, 9.6, 5.24, 3, {"target":"{viewers}","minimum":1,"span":0.38,"curve":"powerOut","power":3,"scale":2.241095890410959,"maxWidth":900,"padding":60,"settle":0.28,"decay":9,"pulse":0.03,"countingScale":0.9,"font":"dela","finish":"gold","angle":-2.291831180523293,"depth":14,"stroke":"#3a1400"});
 paint(7, "label", "結尾底標", 1320, 851.84, 5.62, 9.6, 5.62, 3, {"text":"位夥伴來了!","kind":"ink","size":76,"color":"#ffe14a","stroke":"#1a0838","offsetY":30,"span":0.2});
-localize("RAIDERS!", "人でレイド!", "명과 레이드!", "位伙伴来了!", "¡PERSONAS!");
+localize("RAIDERS!", "人でレイド!", "명과 함께 왔어요!", "位伙伴来了!", "PERSONAS");
 paint(7, "seal", "徽章底圈", 300, 836, 5.95, 9.6, 5.95, 3, {"span":0.18,"big":3,"pulse":0.08,"angle":6.875493541569878,"tilt":2.291831180523293,"frequency":4,"part":"rim"});
 paint(7, "seal", "徽章字樣", 300, 836, 5.95, 9.6, 5.95, 3, {"span":0.18,"big":3,"pulse":0.08,"angle":6.875493541569878,"tilt":2.291831180523293,"frequency":4,"part":"letters","text":"RAID","finish":"rainbow","size":70});
 paint(0, "confetti", "結尾紙花", 960, 540, 4.5, 9.6, 4.5, 0, {"start":0.05,"seed":5,"count":220,"colors":"#ffe27a,#fff6c0,#ffffff,#ff5aa5,#ff5a8c"});

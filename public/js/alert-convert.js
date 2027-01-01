@@ -97,7 +97,7 @@
   const terms={
     raid:/raid(?:ers?|ing)?|揪團|揪团|突[襲袭]|空降|レイド|레이드|[夥伙]伴|帶著|带着/i,
     follow:/follow(?:ers?|ing|ed)?|seguidor(?:es|as|a)?|seguir|sigue|追[隨随]|[關关]注|フォロー|팔로우/i,
-    gift:/gift(?:ed|s|ing)?|regal(?:os?|ad[oa]s?|ar|ó)|[贈赠][訂订]|[送份].*[訂订][閱阅]|サブギフト|구독선물/i,
+    gift:/gift(?:ed|s|ing)?|regal(?:os?|ad[oa]s?|ar|ó)|[贈赠][訂订]|[送份].*[訂订][閱阅]|サブ(?:スク)?ギフ(?:ト)?|구독선물/i,
     donation:/donat(?:ion|ed?)|donaci(?:ón|ones)|donativ[oa]s?|donar|aportaci(?:ón|ones)|tips?|斗[內内]|[贊赞]助|打[賞赏]|投げ銭|후원/i,
     sub:/subs?(?:cri(?:bed?|ption|ber))?|suscrip(?:ci(?:ón|ones)|tor(?:es|as|a)?)|suscrib(?:ió|ir)|[訂订][閱阅]|サブスク|구독/i,
     resub:/resub(?:scribe)?|renov(?:aci(?:ón|ones)|ó|ar)|resuscripci(?:ón|ones)|[續续][訂订]|継続|재구독/i,
@@ -213,14 +213,14 @@
       if(Object.keys(maps).length)text(fieldsArea,'p',T('mapping'));
       for(const [id,map] of Object.entries(maps)){
         const line=text(fieldsArea,'div','','ad-row');
-        const title=t(fieldKey(id));
+        const title=t(fieldKey(id,visual));
         text(line,'span',title);
         const pick=text(line,'select','','input');
         pick.setAttribute('aria-label',title);
         pick.id='ad-convert-'+id;
         const numeric=!E.text.includes(id);
         const sources=numeric ? D.eventFields[event].filter(k=>E.numeric.includes(k)||k==='amount') : ['name',...D.eventFields[event]];
-        options(pick,[...sources.map(f=>[f,t(fieldKey(f))]),['fixed',T('fixed')]],map.field||'fixed');
+        options(pick,[...sources.map(f=>[f,t(fieldKey(f,event))]),['fixed',T('fixed')]],map.field||'fixed');
         const box=input(line,numeric?'number':'text',map.value??(id==='message'?'':'1'),T('fixed')+' · '+title);
         box.classList.add('ad-constant');
         box.id=pick.id+'-value';

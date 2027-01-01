@@ -16,6 +16,22 @@ const kits = require('../public/js/alert-motif-data');
 const store = require('../server/services/alert-designs');
 const { createOverlayShow } = require('../server/services/overlay-show');
 
+test('variable labels distinguish custom events, subscriptions and mapped fields in all locales', () => {
+  const { LOCALES, catalogs } = require('../public/js/i18n');
+  const key = D.Events.variableKey;
+  const mapped = { event:'follow', visualEvent:'gift', eventMap:{ count:{value:'1'} } };
+  assert.equal(key('count', mapped), key('count', 'gift'));
+  assert.equal(key('amount', 'custom'), key('amount', 'superchat'));
+  for (const locale of LOCALES) {
+    const label = (id, event) => catalogs[locale]['alertDesign.' + key(id, event).replace(/^alertDesign\./, '')];
+    for (const [id, event] of [['count','custom'], ['amount','custom'], ['months','membership']]) {
+      assert.ok(label(id, event), locale + ' ' + id);
+    }
+    assert.notEqual(label('count', 'custom'), label('count', 'gift'));
+    assert.notEqual(label('months', 'membership'), label('months', 'resub'));
+  }
+});
+
 function native(event, template = D.choices(event, catalog)[0]) {
   // Version-1 designs predate visualEvent, eventMap and splitParts.
   return { version: 1, event, tier: template.tier, variant: template.index, duration: template.dur, layers: [] };

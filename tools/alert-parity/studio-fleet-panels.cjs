@@ -89,11 +89,11 @@ module.exports = async function fleetPanels({ draw, click, set, translate }) {
   await translate(['MEGA RAID!!','大レイド襲来!!','초대형 레이드!!','超大突袭!!','¡RAID MASIVA!']);
   await draw('plate','名字底板',7,1320,381.49,5.4,0,5.4,3,{width:880,height:104,color:'#1a0838',accent:'#ffe14a',thickness:6,span:.2,offsetX:60,angle:-1.718873385});
   await draw('label','帶隊者',7,1320,381.49,5.4,0,5.4,3,{text:'{name} 帶著',font:'heavy',size:56,maxWidth:800,color:'#ffffff',span:.2,offsetX:60,angle:-1.718873385});
-  await translate(['{name} is raiding','{name} さんが','{name} 님이','{name} 带着','{name} llega con']);
+  await translate(['{name} is raiding','{name} さんが','{name}님이','{name} 带着','{name} llega con']);
   await draw('ring','數字爆開',7,1320,614.62,5.62,6.02,4.5,0,{start:1.12,grow:1200,life:.4});
   await draw('counter','人數總計',7,1320,614.62,5.24,0,5.24,3,{target:'{viewers}',minimum:1,span:.38,curve:'powerOut',power:3,scale:2.24109589,maxWidth:900,padding:60,settle:.28,decay:9,pulse:.03,countingScale:.9,font:'dela',finish:'gold',angle:-2.29183118,depth:14,stroke:'#3a1400'});
   await draw('label','夥伴',7,1320,851.84,5.62,0,5.62,3,{text:'位夥伴來了!',kind:'ink',size:76,color:'#ffe14a',stroke:'#1a0838',offsetY:30,span:.2});
-  await translate(['RAIDERS!','人でレイド!','명과 레이드!','位伙伴来了!','¡PERSONAS!']);
+  await translate(['RAIDERS!','人でレイド!','명과 함께 왔어요!','位伙伴来了!','PERSONAS']);
   // Enter the full degrees. Even rounding after eight decimal places
   // changes rasterization of a thin edge on some frames.
   const degrees=radians=>radians*180/Math.PI;

@@ -149,13 +149,18 @@
     return (tierId[0] === 'g' ? settings.alerts.giftMin : settings.alerts.raidMin)[tierId] || 1;
   }
 
+  function countUnit(gift, count) {
+    if (Number(count) === 1) return t(gift ? 'alertShow.unitGiftOne' : 'alertShow.unitRaidOne');
+    return t(gift ? 'alertShow.unitGift' : 'alertShow.unitRaid');
+  }
+
   /** 這一級實際涵蓋的範圍文字，例如「5–9 份」「100 份以上」。 */
   function rangeText(tierId) {
     const steps = tierId[0] === 'g' ? ['g1', ...GIFT_STEPS] : ['r1', ...RAID_STEPS];
     const index = steps.indexOf(tierId);
     const from = tierMin(tierId);
     const next = index >= 0 && index < steps.length - 1 ? tierMin(steps[index + 1]) : null;
-    const unit = t(tierId[0] === 'g' ? 'alertShow.unitGift' : 'alertShow.unitRaid');
+    const unit = countUnit(tierId[0] === 'g', next === from + 1 ? from : null);
     // 後面那一級的門檻跟這級一樣（或更低）：同時達到時用大的那級，這級永遠演不到
     if (next != null && next <= from) return t('alertShow.rangeNone');
     if (next == null) return t('alertShow.rangeUp', { from, unit });
@@ -246,7 +251,9 @@
           send({ alerts: { [key]: nextMin } });
         });
         label.appendChild(input);
-        label.appendChild(node('span', '', t(tier.group === 'gift' ? 'alertShow.unitGift' : 'alertShow.unitRaid')));
+        const unit = node('span', '', countUnit(tier.group === 'gift', input.value));
+        input.addEventListener('input', () => { unit.textContent = countUnit(tier.group === 'gift', input.value); });
+        label.appendChild(unit);
         head.appendChild(label);
       } else if (tier.id === 'r1') {
         head.appendChild(node('span', 'alert-tier-fixed', t('alertShow.raidMinFixed')));
@@ -369,7 +376,7 @@
     const count = tierMin(tierId);
     ui.now.textContent = tierId === 'sub'
       ? `${eventType === 'follow' ? t('alertShow.simFollow') : t('alertShow.tier.sub')} · ${variantName(tierId, index)}`
-      : `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)} · ${count} ${t(tierId[0] === 'g' ? 'alertShow.unitGift' : 'alertShow.unitRaid')}`;
+      : `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)} · ${count} ${countUnit(tierId[0] === 'g', count)}`;
     ui.tiers.querySelectorAll('.alert-variant.is-selected').forEach((item) => item.classList.remove('is-selected'));
     if (eventType !== 'follow') ui.tiers.querySelector(`[data-focus-key="p-${tierId}-${index}"]`)?.closest('.alert-variant')?.classList.add('is-selected');
     const command = {
@@ -747,7 +754,10 @@
     const counted = type === 'gift' || type === 'gift-anon' || type === 'raid';
     ui.simCount.closest('[data-sim-count]').hidden = !counted;
     ui.timing.querySelectorAll('[data-sim-resub]').forEach(field => { field.hidden = type !== 'resub'; });
-    ui.simUnit.textContent = t(type === 'raid' ? 'alertShow.unitRaid' : 'alertShow.unitGift');
+    ui.simUnit.textContent = countUnit(type !== 'raid', ui.simCount.value);
+    const months = ui.simMonths.closest('label').querySelector('span');
+    months.dataset.i18n = Number(ui.simMonths.value) === 1 ? 'alertShow.simMonthOne' : 'alertShow.simMonths';
+    months.textContent = t(months.dataset.i18n);
   }
 
   ui.singing.addEventListener('click', (event) => {
@@ -766,6 +776,8 @@
     });
     input.addEventListener('change', () => send({ alerts: { timing: { [key]: Number(input.value) } } }));
   });
+  ui.simCount.addEventListener('input', renderSimUnit);
+  ui.simMonths.addEventListener('input', renderSimUnit);
   ui.simType.addEventListener('change', () => {
     ui.simResult.textContent = '';
     renderSimUnit();
