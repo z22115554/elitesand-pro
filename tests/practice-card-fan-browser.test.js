@@ -77,7 +77,8 @@ test('a claimed drop link reopens only its current local card on explicit click'
     const start=src.lastIndexOf('\n(async () => {')+1;
     assert.ok(start>0);
     const boot=src.slice(start).replace('(async () => {','const boot=(async () => {');
-    const run=src.slice(src.indexOf('async function run(action'),src.indexOf('// Only decode'));
+    const runStart=src.includes('let runOwner = null;')?'let runOwner = null;':'async function run(action';
+    const run=src.slice(src.indexOf(runStart),src.indexOf('// Only decode'));
     const api=Function('$','cards','show','request','drop','history','restoreCard','refresh',
       'let active=null, navigation=0, db, busy=false, retryTimer, guarded=false, token, widget;'+
       'const notice=s=>{$("notice").textContent=s}, openDB=async()=>({}),claim=()=>{};'+
@@ -117,7 +118,7 @@ function entry(i) {
 test('claiming a pack already saved by another tab uses its committed opening state',async()=>{
   const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
   const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
-  const handlers=section('async function claim()', 'let retryTimer;') + section('async function run(action', '// Only decode') +
+  const handlers=section('async function claim()', 'let retryTimer;') + section(source.includes('let runOwner = null;')?'let runOwner = null;':'async function run(action', '// Only decode') +
     section("$('claim').onclick = () => run(claim);",'(async () => {');
   async function click({first=null,winner=null,error,failRead=false}={}){
     const drop='synthetic-pack', shown=[], reads=[], notices=[], nodes={claim:{},event:{hidden:true}};
@@ -604,14 +605,14 @@ function fanMetaTab(src, db, active) {
     const nodes = {}, $ = id => nodes[id] ||= {setAttribute(){}};
     const hints = [], notice = text => hints.push(text), markButtons = () => {};
     let failRefresh=false, refresh = async () => { if (failRefresh) throw Error("read failed"); };
-    let engine, reveal, navigation=1, skipped=false, zoom=1;
+    let engine, engineScript=null, reveal, navigation=1, skipped=false, zoom=1;
     const main={}, clearTouches=()=>{}, highlights=()=>{};
     const window={PracticeCardEngine:{unpackCard:async()=>({}),openInTheatre:async()=>{},
       mountTheatre:(refs,cbs)=>{reveal=cbs.onReveal;}}};
     ` + section('function tr(source', "$('export').onclick") + section('function cards(method','function endMessage(') +
     section("for (const key of ['pinned','favorite'])", "$('eventName').onsubmit") +
-    section('async function displayCard(', 'function hide()') +
-    'return {active,$,hints,failRefresh:()=>{failRefresh=true;},mark:k=>$(k).onclick(),reveal:async()=>{await displayCard(active,true,1);await reveal();}};'
+    section('async function displayCard(', 'function hide(') +
+    'return {active,$,hints,leave:()=>{navigation++;},failRefresh:()=>{failRefresh=true;},mark:k=>$(k).onclick(),reveal:async()=>{await displayCard(active,true,1);await reveal();}};'
   )(db,active);
 }
 
@@ -672,6 +673,12 @@ test('viewer does not confirm an aborted card write or resurrect a missing card'
   const src=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
   const card={drop:'local-dummy',opened:false,payload:{spec:{}}}, store=fanMetaStore(card);
   const tab=fanMetaTab(src,store.db,store.read());
+  const old=fanMetaTab(src,store.db,store.read());
+  store.fail();
+  const pending=old.reveal();
+  old.leave();
+  await pending;
+  assert.deepEqual(old.hints,[]);
   store.fail(); await tab.reveal();
   assert.equal(tab.active.opened,false);
   assert.deepEqual(store.read(),card);
@@ -901,4 +908,228 @@ test('a display label recovers only after a readable reopen; explicit known-empt
   assert.equal(empty.labels.get('es-event-'+empty.poolA),'New custom title');
   assert.equal(empty.writes.length,1);
   assert.equal(empty.dbOps.includes('put'),false);assert.equal(empty.counts().external,0);
+});
+
+// Exercise the actual album row handlers, run guard, show/displayCard/hide,
+// and popstate handler; only the model/DOM/network boundaries are synthetic.
+function pendingViewerNavigation(source,{delay="unpack",guide=false,cold=false}={}) {
+  const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
+  const rows=[1,2,3].map(n=>({...entry(n),drop:hex(n)}));
+  const nodes=new Map(), events=new Map(), awaiting=new Map(), reads=new Map(), io=new Map(), builds=[], mounts=[], notices=[], requests=[], added=[], downloads=[], scripts=[];
+  function node(){return {children:[],hidden:false,disabled:false,textContent:'',value:'',checked:false,remove(){this.removed=true},
+    classList:{add(){},remove(){},toggle(){}},setAttribute(){},close(){},click(){downloads.push(this.download)},
+    getBoundingClientRect:()=>({top:0,bottom:0}),scrollIntoView(){},append(...items){this.children.push(...items)},
+    prepend(...items){this.children.unshift(...items)},replaceChildren(...items){this.children=items;}};}
+  const $=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)};
+  const main={inert:false}, doc={body:{scrollTop:0},head:{append:script=>scripts.push(script)},querySelector:()=>main,createElement:node,createTextNode:s=>s};
+  let theatreGeneration=0;
+  const pending=(id,record)=>new Promise((resolve,reject)=>{
+    const list=awaiting.get(id)||[];list.push(err=>err?reject(Error(err)):resolve(record));awaiting.set(id,list);
+  });
+  const engine={unpackCard({id,spec}){builds.push(id);return delay==='unpack'?pending(id,{id,spec}):Promise.resolve({id,spec})},
+    mountTheatre(){theatreGeneration++},unmountTheatre(){theatreGeneration++},
+    async openInTheatre(record){const g=theatreGeneration;if(delay==='open')await pending(record.id,record);if(g===theatreGeneration)mounts.push(record.id)}};
+  const window={PracticeCardEngine:cold?undefined:engine,addEventListener:(name,fn)=>events.set(name,fn),scrollTo(){}};
+  let stack=[null],cursor=0;
+  const pop=()=>{const state=stack[cursor];setImmediate(()=>events.get('popstate')({state}))};
+  const history={get state(){return stack[cursor]},get depth(){return stack.length},get cursor(){return cursor},
+    pushState(s){stack=stack.slice(0,cursor+1);stack.push(structuredClone(s));cursor++},
+    replaceState(s){stack[cursor]=structuredClone(s)},back(){if(cursor){cursor--;pop()}},
+    forward(){if(cursor<stack.length-1){cursor++;pop()}}};
+  const notice=text=>{notices.push(text);$('notice').textContent=text};
+  const incoming={...entry(99),drop:hex(99)};
+  function cards(action,arg){
+    if(action==='get')return new Promise((resolve,reject)=>reads.set(arg,err=>err?reject(Error(err)):resolve(rows.find(r=>r.drop===arg))));
+    if(action==='getAllKeys')return Promise.resolve(rows.map(r=>r.drop));
+    if(action==='getAll'||action==='add')return new Promise(resolve=>io.set(action,value=>{if(action==='add')added.push(arg);resolve(value)}));
+    throw Error(action);
+  }
+  const request=async (url)=>{requests.push(url);return {json:async()=>url.endsWith('/claim')?incoming:{valid:[true]}}};
+  const api=Function('$','rows','document','window','history','notice','cards','guide','request','drop',`
+    let engine, active=null, busy=false, retryTimer, guarded=false, token='', widget=null;
+    const URL={createObjectURL:()=> 'blob:fixture',revokeObjectURL(){}},setTimeout=()=>0,innerHeight=840,
+      localStorage={setItem(){},removeItem(){}},guestId=()=> 'fixture';
+    const collection=rows, albumSearch='', guideMode=guide, cardTitles=Object.fromEntries(rows.map(r=>[r.payload.spec.seriesId,'Card'])), ranks=['LR','UR','SSR','SR','R','N'];
+    const groups=['Fixture'], matchesGroup=()=>Object.keys(cardTitles);
+    const narrowed=()=>rows.slice(),added=()=>false,poolName=()=>'',serial=()=>'',thumbs={disconnect(){}},scrollY=0;
+    const clearTouches=()=>{},resetAward=()=>{},options={close(){}},reduced={matches:true},highlights=()=>{},
+      setCardMeta=async()=>{},refresh=async()=>{};
+    `+ section('function tr(source', "$('export').onclick")+section("$('export').onclick",'let retryTimer;')+
+      section(source.includes('let runOwner = null;')?'let runOwner = null;':'async function run(action','// Only decode')+section('function catalogue(list)','async function refresh()')+
+      section('let albumScroll','// A single touch')+section("$('back').onclick","$('skip').onclick")+section("$('replay').onclick","(async () => {") + `
+    renderAlbum();
+    return {run,active:()=>active,busy:()=>busy};
+  `)($,rows,doc,window,history,notice,cards,guide,request,incoming.drop);
+  const buttons=guide?$('guide').children[1].children:$('list').children;
+  const drain=async()=>{for(let i=0;i<18;i++)await Promise.resolve()};
+  return {rows,buttons,builds,mounts,notices,$,main,api,drain,requests,added,downloads,incoming,scripts,
+    loadEngine(result){const script=scripts.at(-1);if(result==='loaded')window.PracticeCardEngine=engine;
+      if(result==='error')script.onerror();else script.onload()},
+    finishIO:(action,value)=>io.get(action)(value),hasIO:action=>io.has(action),
+    settleClaimRead:()=>{assert.ok(reads.has(incoming.drop),'claim must start after leaving the old card');reads.get(incoming.drop)()},finishClaim:()=>awaiting.get(incoming.payload.spec.mintId).at(-1)(),
+    click:n=>buttons[n].onclick(),back(){history.replaceState(null);events.get('popstate')({state:null})},
+    forward(n){history.replaceState({viewerCard:rows[n].drop});events.get('popstate')({state:history.state})},
+    async browserBack(){history.back();await new Promise(r=>setImmediate(r));await drain()},
+    async browserForward(){history.forward();await new Promise(r=>setImmediate(r));await drain()},
+    async returnAlbum(){ $('back').onclick({type:'click'});await new Promise(r=>setImmediate(r));await drain()},
+    history,settleRead:(n,error)=>reads.get(rows[n].drop)(error),clearHistory(){history.replaceState(null)},
+    finish:(n,error,instance=-1)=>awaiting.get(rows[n].payload.spec.mintId)?.at(instance)?.(error),id:n=>rows[n].payload.spec.mintId,
+  };
+}
+
+test('returning to the audience album during a card load immediately allows another card without an old completion owning its controls',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  for(const delay of ['unpack','open'])for(const guide of [false,true])for(const error of [undefined,'old image failed']){
+    const f=pendingViewerNavigation(source,{delay,guide});
+    const first=f.click(0);await f.drain();assert.deepEqual(f.builds,[f.id(0)]);
+    f.back();assert.equal(f.api.active(),null);assert.equal(f.main.inert,false);
+    const second=f.click(1);await f.drain();
+    assert.deepEqual(f.builds,[f.id(0),f.id(1)],'the old load must not pin the album after Back');
+    assert.equal(f.buttons[0].disabled,false);
+    f.$('notice').textContent='new details';
+    f.finish(0,error);await first;
+    assert.equal(f.$('notice').textContent,'new details');assert.equal(f.buttons[1].disabled,true);
+    await f.click(2);assert.deepEqual(f.builds,[f.id(0),f.id(1)],'the second load retains its own guard');
+    f.finish(1);await second;assert.deepEqual(f.mounts,[f.id(1)]);
+    assert.equal(f.buttons[1].disabled,false);assert.equal(f.api.active().drop,f.rows[1].drop);
+  }
+});
+
+test('browser Back cannot release an in-flight non-navigation viewer action',async()=>{
+  const f=pendingViewerNavigation(fs.readFileSync(path.join(viewer,'viewer.js'),'utf8'));
+  let done;const mutation=f.api.run(()=>new Promise(r=>{done=r}),f.$('restore'));
+  f.back();await f.click(0);assert.deepEqual(f.builds,[]);assert.equal(f.$('restore').disabled,true);
+  done();await mutation;
+  const next=f.click(0);await f.drain();assert.deepEqual(f.builds,[f.id(0)]);f.finish(0);await next;
+});
+
+
+test('a current card-load failure still reports its error and returns to the audience album',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  for(const hasHistory of [true,false]){
+    const f=pendingViewerNavigation(source,{delay:'open'});
+    const failed=f.click(0);await f.drain();if(!hasHistory)f.clearHistory();
+    f.finish(0,'current model failed');await failed;await new Promise(r=>setImmediate(r));
+    assert.equal(f.$('notice').textContent,'current model failed');
+    assert.equal(f.api.active(),null);assert.equal(f.buttons[0].disabled,false);
+    const next=f.click(1);await f.drain();f.finish(1);await next;assert.deepEqual(f.mounts,[f.id(1)]);
+  }
+});
+
+test('leaving a card replay releases the view guard but not the following card',async()=>{
+  const f=pendingViewerNavigation(fs.readFileSync(path.join(viewer,'viewer.js'),'utf8'),{delay:'open'});
+  const first=f.click(0);await f.drain();f.finish(0);await first;
+  const replay=f.$('replay').onclick();await f.drain();f.back();
+  const next=f.click(1);await f.drain();assert.deepEqual(f.builds,[f.id(0),f.id(0),f.id(1)]);
+  f.finish(0);await replay;assert.equal(f.buttons[1].disabled,true);
+  f.finish(1);await next;assert.deepEqual(f.mounts,[f.id(0),f.id(1)]);
+});
+
+test('a failed history read from a discarded card does not overwrite the current card notice',async()=>{
+  const f=pendingViewerNavigation(fs.readFileSync(path.join(viewer,'viewer.js'),'utf8'));
+  f.forward(0);f.back();const next=f.click(1);await f.drain();
+  f.$('notice').textContent='current details';f.settleRead(0,'old history read failed');await f.drain();
+  assert.equal(f.$('notice').textContent,'current details');assert.equal(f.buttons[1].disabled,true);
+  f.finish(1);await next;assert.deepEqual(f.mounts,[f.id(1)]);
+});
+
+
+test('cancelling a local view never releases actual claim, import or export operations',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  for(const action of ['claim','import','export']){
+    const f=pendingViewerNavigation(source,{delay:'open'});
+    const prior=f.click(0);await f.drain();f.back();
+    let mutation;
+    if(action==='claim'){
+      mutation=f.$('claim').onclick();await f.drain();f.settleClaimRead();await f.drain();
+      assert.equal(f.hasIO('add'),true);
+    }else if(action==='import'){
+      const {payload,signature}=f.incoming;
+      f.$('file').files=[{text:async()=>JSON.stringify({version:1,cards:[{payload,signature}]})}];
+      mutation=f.$('file').onchange();await f.drain();assert.equal(f.hasIO('add'),true);
+    }else{
+      mutation=f.$('export').onclick();await f.drain();assert.equal(f.hasIO('getAll'),true);
+    }
+    f.$('notice').textContent=action+' still running';f.finish(0);await prior;
+    assert.equal(f.$('notice').textContent,action+' still running');assert.equal(f.api.busy(),true);
+    f.back();await f.click(1);assert.deepEqual(f.builds,[f.id(0)]);
+    if(action==='export'){
+      f.finishIO('getAll',f.rows);await mutation;
+      assert.equal(f.downloads.length,1);assert.equal(f.requests.length,0);
+    }else{
+      f.finishIO('add');await f.drain();
+      if(action==='claim'){f.finishClaim();await mutation;assert.equal(f.mounts[0],f.incoming.payload.spec.mintId)}
+      else await mutation;
+      assert.deepEqual(f.added.map(e=>e.drop),[f.incoming.drop]);
+      assert.equal(f.requests.length,1);
+    }
+    assert.equal(f.api.busy(),false);
+    f.back();const next=f.click(1);await f.drain();f.finish(1);await next;
+    assert.equal(f.mounts.at(-1),f.id(1));
+  }
+});
+
+test('browser Forward restores its saved card and Back returns to an immediately usable album',async()=>{
+  const f=pendingViewerNavigation(fs.readFileSync(path.join(viewer,'viewer.js'),'utf8'),{delay:'open'});
+  f.forward(0);f.settleRead(0);await f.drain();f.finish(0);await f.drain();
+  assert.deepEqual(f.mounts,[f.id(0)]);assert.equal(f.api.active().drop,f.rows[0].drop);
+  f.back();const next=f.click(1);await f.drain();f.finish(1);await next;assert.deepEqual(f.mounts,[f.id(0),f.id(1)]);
+});
+
+
+test('a first card-engine download is shared across Back and a new card, with a fresh retry after failure',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  for(const result of ['loaded','error','missing-global']){
+    const f=pendingViewerNavigation(source,{cold:true,delay:'open'});
+    const first=f.click(0);await f.drain();assert.equal(f.scripts.length,1);
+    f.back();const second=f.click(1);await f.drain();
+    assert.equal(f.scripts.length,1,'a new view must join the existing script load');
+    assert.deepEqual(f.builds,[]);f.loadEngine(result);await f.drain();await first;
+    if(result==='loaded'){
+      assert.deepEqual(f.builds,[f.id(1)]);f.finish(1);await second;
+      assert.deepEqual(f.mounts,[f.id(1)]);
+    }else{
+      await second;await new Promise(r=>setImmediate(r));
+      assert.equal(f.$('notice').textContent,'無法載入卡片引擎，請重試。');
+      assert.equal(f.scripts[0].removed,true);assert.equal(f.api.active(),null);
+      const retry=f.click(2);await f.drain();assert.equal(f.scripts.length,2);
+      f.loadEngine('loaded');await f.drain();f.finish(2);await retry;assert.deepEqual(f.mounts,[f.id(2)]);
+    }
+  }
+});
+
+
+test('an explicit album choice replaces a pending Forward card, leaving Back to the album and Forward to the new card',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  for(const initialComplete of [false,true])for(const restorePhase of ['read','unpack']){
+    const f=pendingViewerNavigation(source,{delay:'unpack'});
+    const initial=f.click(0);await f.drain();
+    if(initialComplete){f.finish(0,null,0);await initial;}
+    assert.deepEqual([f.history.depth,f.history.cursor,f.history.state.viewerCard],[2,1,f.rows[0].drop]);
+    await f.browserBack();assert.equal(f.history.state,null);
+    await f.browserForward();assert.equal(f.history.state.viewerCard,f.rows[0].drop);
+    if(restorePhase==='unpack'){f.settleRead(0);await f.drain();assert.equal(f.api.active().drop,f.rows[0].drop)}
+    else assert.equal(f.api.active(),null);
+    const next=f.click(1);await f.drain();assert.equal(f.api.active().drop,f.rows[1].drop);
+    assert.deepEqual([f.history.depth,f.history.cursor,f.history.state.viewerCard],[2,1,f.rows[1].drop],
+      'the current card owns the current history entry, not a new step after abandoned A');
+    if(restorePhase==='read'){f.settleRead(0);await f.drain()}
+    else {f.finish(0,null,1);await f.drain()}
+    if(!initialComplete){f.finish(0,'old card failed',0);await initial}
+    f.finish(1);await next;assert.equal(f.mounts.at(-1),f.id(1));
+    await f.returnAlbum();assert.equal(f.api.active(),null);assert.equal(f.history.state,null);assert.equal(f.history.cursor,0);
+    await f.browserForward();assert.equal(f.history.state.viewerCard,f.rows[1].drop);f.settleRead(1);await f.drain();
+    f.finish(1);await f.drain();assert.equal(f.api.active().drop,f.rows[1].drop);assert.equal(f.mounts.at(-1),f.id(1));
+  }
+});
+
+test('choosing the same card during a pending Forward read and replaying it does not duplicate history',async()=>{
+  const source=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
+  const f=pendingViewerNavigation(source,{delay:'unpack'});
+  const first=f.click(0);await f.drain();f.finish(0);await first;
+  await f.browserBack();await f.browserForward();assert.equal(f.api.active(),null);
+  const same=f.click(0);await f.drain();assert.deepEqual([f.history.depth,f.history.cursor],[2,1]);
+  f.settleRead(0);await f.drain();f.finish(0);await same;
+  const replay=f.$('replay').onclick();await f.drain();assert.deepEqual([f.history.depth,f.history.cursor],[2,1]);
+  f.finish(0);await replay;await f.returnAlbum();assert.equal(f.history.state,null);assert.equal(f.api.active(),null);
 });
