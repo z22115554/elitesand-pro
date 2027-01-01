@@ -179,17 +179,20 @@ test('real panel, multi-document editor and stable drag handles share one staged
   assert(await keys.locator('[role=status].ad-error').isVisible());
   await press('Escape');
   assert(await keys.isVisible());
-  await clone.click();await press('b');
+  await clone.click();await press('b'); // work area start
+  assert(await keys.locator('[role=status].ad-error').isVisible());
+  await press('Escape');
+  await clone.click();await press('u');
   await keys.locator('[data-action=save]').click();
   await editor.locator('#ad-view').focus();
-  await press('b');await size(3);
+  await press('u');await size(3);
   await press('Control+z');await size(2);
   await press('Shift+/');
-  assert.equal(await clone.textContent(),'B');
+  assert.equal(await clone.textContent(),'U');
   await keys.locator('[data-action="alertDesign.studioWindow.resetKeys"]').click();
   await keys.locator('[data-action=save]').click();
   await editor.locator('#ad-view').focus();
-  await press('b');await size(2);
+  await press('u');await size(2);
   await press('Space');await stage.locator('body[data-action="play"]').waitFor({state:'attached'});
   await press('Space');await stage.locator('body[data-action="seek"]').waitFor({state:'attached'});
   await press('Control+a');await press('Control+x');await size(0);

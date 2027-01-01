@@ -53,6 +53,9 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
     await view(page);
     await expect(q('#ad-event option')).toHaveCount(D.events.length);
     await expect(q('#ad-preset')).toHaveValue('studio:' + sample.id);
+    await expect(q('#ad-library')).toBeHidden();
+    await q('#ad-project-controls').click();
+    await expect(q('#ad-library')).toBeVisible();
     await q('#ad-library').selectOption('blank');
     await click('code');
     await click('editSource');
@@ -190,6 +193,62 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
     assert.equal(converted.eventMap.viewers.value,'0');
     assert.equal(converted.eventCopy.byline,'{name}');
     assert.equal(converted.eventCopy.unit,'new friends');
+
+    // Use only visible controls on a new document. The exported project is
+    // opened by the desktop validator, including independent property tracks.
+    await q('#ad-new-tab').click();
+    await expect(q('.ad-blank-start')).toBeVisible();
+    await q('#ad-layout').selectOption('quick');
+    await expect(q('#ad-tracks')).toBeHidden();
+    await q('.ad-blank-start [data-action=addText]').click();
+    await q('#ad-layout').selectOption('professional');
+    await expect(q('#ad-tracks')).toBeVisible();
+    await q('#ad-time-zoomIn').click();
+    await expect(q('#ad-time-fit')).toHaveText('2×');
+    await q('#ad-time-marker').click();
+    await q('#ad-marker-label').fill('Arrival');
+    await q('#ad-marker-label').press('Enter');
+    await expect(q('.ad-marker')).toHaveText('Arrival');
+    await q('.ad-expand').first().click();
+    const scale=q('.ad-subtrack[data-path=groupScale]');
+    await scale.locator('button').first().click();
+    await expect(q('#ad-track-field')).toHaveValue('groupScale');
+    for(const at of [0.5,1]){
+      await q('#ad-key-at').fill(String(at));
+      await q('#ad-key-at').press('Tab');
+      await q('#ad-props [data-action=addFrame]').click();
+    }
+    const keys=scale.locator('.ad-key');
+    await keys.first().click();
+    await keys.last().click({modifiers:['Shift']});
+    await expect(q('.ad-key-picked')).toHaveCount(2);
+    await q('#ad-time-retime').click();
+    await q('#ad-key-scale').fill('150');
+    await q('.ad-time-menu [data-action="common.confirm"]').click();
+    await expect(keys.last()).toHaveAttribute('title',/1\.25 s/);
+    await q('#ad-batch').selectOption('folder');
+    await q('#ad-layer-new-name').fill('Titles');
+    await q('#ad-layer-new-name').press('Enter');
+    await expect(q('.ad-folder')).toContainText('Titles');
+    await expect(q('#alert-designer dialog[open]')).toHaveCount(0);
+    await q('#ad-view').focus();
+    await page.keyboard.press('Control+k');
+    await expect(q('#ad-command-palette input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await q('#ad-creation-open').click();
+    await expect(q('#ac-tab-follow')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await q('#ad-name').fill('Motion tools');
+    await click('save');
+    await q('#ad-project-controls').click();
+    const motionDownload=page.waitForEvent('download');
+    await q('#ad-export').click();
+    const motionBytes=[];
+    for await(const piece of await (await motionDownload).createReadStream())motionBytes.push(piece);
+    const motion=desktop.importPackage(Buffer.concat(motionBytes)).item.design;
+    assert.equal(motion.markers[0].label,'Arrival');
+    assert.equal(motion.layers[0].folder,'Titles');
+    assert.deepEqual(motion.layers[0].tracks.groupScale.map(k=>k.at),[.5,1.25]);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

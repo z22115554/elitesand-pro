@@ -6,10 +6,12 @@
   const key = id => 'alertDesign.studioWindow.' + id;
   const tr = id => I18n.t(key(id));
   const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
-  function preferences() {
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch {}
+  function preferences(initial) {
+    let saved = initial || {};
+    if(!initial)try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch {}
     const prefs = { fps:[24,25,30,50,60].includes(saved.fps) ? saved.fps : 30 };
+    prefs.layout=typeof saved.layout==='string'?saved.layout:'animation';
+    prefs.project=typeof saved.project==='boolean'?saved.project:innerHeight>820;
     for (const k of ['left','right','bottom']) {
       prefs[k] = saved[k] !== false;
       const n = saved[k+'Size'];
@@ -74,9 +76,8 @@
     for (const n of [24,25,30,50,60]) fps.add(new Option(n+' fps',n));
     fps.onchange = () => { prefs.fps = Number(fps.value); update(); };
     button(pane,key('reset'),() => {
-      prefs = { fps:30, left:true, right:true, bottom:true };
-      focus = false;
-      update();
+      prefs = preferences({});
+      applyLayout('animation');
     });
     function shortcuts(){
       popup.open=false;
@@ -85,6 +86,7 @@
     }
     const bindings=window.AlertShortcuts.create(api,hints);
     function hints(){
+      if(el('palette'))el('palette').title=bindings.hint('palette');
       for(const id of ['clean','focus']){
         const keys=bindings.hint(id);
         checks[id].nextElementSibling.textContent=tr(id)+(keys?' ('+keys+')':'');
@@ -248,6 +250,74 @@
     const plus = button(bar,key('add'), () => add());
     plus.id = 'ad-new-tab'; plus.title = tr('add'); plus.setAttribute('aria-label',tr('add'));
     plus.textContent = '+';
+    const presets=['quick','animation','professional'];
+    const storage='es-alert-layout-library-v1';
+    let layouts=[];
+    try{
+      const list=JSON.parse(localStorage.getItem(storage)||'[]');
+      if(Array.isArray(list))layouts=list.filter(s=>s&&typeof s.name==='string'&&s.settings&&typeof s.settings==='object').slice(0,24);
+    }catch{}
+    const project=editor.querySelector('.ad-template-fold');
+    const layout=text(bar,'select','','input');
+    layout.id='ad-layout';layout.setAttribute('aria-label',tr('layout'));
+    const commands=button(bar,'alertDesign.layersUI.palette',()=>api.palette());
+    commands.id='ad-palette';commands.title=bindings.hint('palette');
+    const save=button(pane,key('saveLayout'),saveLayout);
+    save.id='ad-save-layout';
+    const removeLayout=button(pane,key('removeLayout'),()=>{
+      layouts=layouts.filter(v=>'custom:'+v.name!==layout.value);
+      prefs.layout='animation';storeLayouts();update();refreshChoices();
+    });
+    removeLayout.id='ad-remove-layout';
+    function refreshChoices(){
+      layout.replaceChildren();
+      for(const k of presets)layout.add(new Option(tr(k),k));
+      for(const entry of layouts)layout.add(new Option(entry.name,'custom:'+entry.name));
+      layout.value=prefs.layout;
+      if(!layout.value)layout.value='animation';
+      removeLayout.hidden=!layout.value.startsWith('custom:');
+      editor.dataset.layout=layout.value;
+    }
+    function storeLayouts(){
+      try{localStorage.setItem(storage,JSON.stringify(layouts));}
+      catch{status(I18n.t('alertDesign.work.storageError'),true);}
+    }
+    function saveLayout(){
+      popup.open=false;
+      const m=text(dialog,'dialog','','ad-confirm ad-layer-dialog');
+      text(m,'h3',tr('saveLayout'));
+      const name=text(m,'input','','input');name.id='ad-layout-name';name.maxLength=36;name.placeholder=tr('layoutName');name.setAttribute('aria-label',tr('layoutName'));
+      const controls=text(m,'div','','ad-actions');
+      button(controls,'common.cancel',()=>m.close());
+      const submit=()=>{
+        const label=name.value.trim();
+        if(!label||layouts.some(v=>v.name===label)||layouts.length>=24){
+          name.setCustomValidity(tr('uniqueName'));name.reportValidity();return;
+        }
+        prefs.layout='custom:'+label;
+        layouts.push({name:label,settings:{...prefs,project:project.open}});
+        storeLayouts();refreshChoices();update();m.close();
+      };
+      button(controls,'save',submit,true);
+      name.oninput=()=>name.setCustomValidity('');
+      name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit();}};
+      m.onclose=()=>m.remove();m.showModal();name.focus();
+    }
+    function applyLayout(id){
+      const custom=layouts.find(v=>'custom:'+v.name===id);
+      const base={...prefs,layout:id,left:true,right:true,bottom:id!=='quick',project:id==='quick',
+        leftSize:undefined,rightSize:undefined,bottomSize:undefined};
+      if(id==='professional')Object.assign(base,{leftSize:Math.min(300,Math.round(innerWidth*.19)),rightSize:Math.min(396,Math.round(innerWidth*.25)),bottomSize:Math.min(340,Math.round(innerHeight*.28))});
+      if(id==='quick')base.rightSize=Math.min(420,Math.round(innerWidth*.29));
+      prefs=custom?preferences(custom.settings):base;
+      project.open=prefs.project;
+      focus=false;clean=false;
+      refreshChoices();update();
+    }
+    project.open=prefs.project;
+    project.ontoggle=()=>{if(prefs.project!==project.open){prefs.project=project.open;update();}};
+    layout.onchange=()=>applyLayout(layout.value);
+    refreshChoices();
     const pending = () => tabs.some(state => state?.dirty);
     hints();
     function shortcut(cmd) {
@@ -270,7 +340,7 @@
       document.removeEventListener('fullscreenchange',syncFullscreen);
       if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
     }
-    return { render, add, pending, shortcut, lookup:bindings.lookup, destroy, looping:()=>loop,
+    return { render, add, pending, shortcut, lookup:bindings.lookup, fps:()=>prefs.fps, destroy, looping:()=>loop,
       inspector(){focus=false;prefs.right=true;update(false);} };
   }
   function scrub(field, reset, css = 'ad-scrub') {

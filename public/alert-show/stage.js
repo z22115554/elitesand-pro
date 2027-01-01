@@ -337,6 +337,9 @@
         if (mine !== token) return;
         var lead = sound && startSound(tier, variant, volume, plan, decoded) === 'hold' ? 30 : 0;   // Web Audio 排在 30 ms 後開始，畫面跟著晚 30 ms
 
+        var partial = designPlayer && !message.persistent && !Number.isFinite(message.frameAt);
+        if (partial && Number.isFinite(message.previewEnd)) duration = Math.min(duration,Math.max(.01,message.previewEnd));
+        var from = partial && Number.isFinite(message.previewStart) ? Math.min(duration-.01,Math.max(0,message.previewStart)) : 0;
         var t0 = performance.now() + lead;
         var frames = 0;
         var slow = 0;
@@ -351,7 +354,7 @@
         }
         var loop = function (now) {
           if (mine !== token) return;
-          var t = Math.max(0, (now - t0) / 1000);
+          var t = from + Math.max(0, (now - t0) / 1000);
           var gap = now - lastNow;
           lastNow = now;
           if (frames > 0) { if (gap > 34) slow += 1; if (gap > worst) worst = gap; }
@@ -371,7 +374,7 @@
             audio = null;
             stopHoldAudio();
             setTitle('');   // 演完清掉自訂標題，不帶到下一場
-            window.__alertStagePerf = { tier: tier, variant: variant, frames: frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / duration) };
+            window.__alertStagePerf = { tier: tier, variant: variant, frames: frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / (duration-from)) };
             post('ended', { id: done ? done.id : '', reason: 'finished', perf: window.__alertStagePerf });
             return;
           }

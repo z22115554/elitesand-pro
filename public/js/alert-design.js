@@ -69,6 +69,7 @@
       w: num(v.w, 12, 3840, w), h: num(v.h, 12, 2160, h),
       angle: num(v.angle, -180, 180, 0), opacity: num(v.opacity, 0, 100, 100),
       visible: v.visible !== false, lock: v.lock !== false,
+      ...(v.groupScale==null?{}:{groupScale:num(v.groupScale,1,400,100)}),
     };
   }
   const curves = ['linear','smooth','hold','in','out','inOut','back','bounce','bezier'];
@@ -327,10 +328,11 @@
     p.angle += f?.turn || 0;
     return p;
   }
-  function poseAt(l, t, duration, cues = []) {
+  function poseAt(l, t, duration, cues = [], depth = 0) {
     const until = l.end > l.delay ? l.end : duration;
     if (l.visible === false || t < l.delay || t >= until || (l.gate && !Events.allowed(l.gate,cues.context?.values))) return null;
-    const original = l;
+    const original = l, clock=t;
+    if(l.stages&&cues.context)t=Signals.stageTime(l,t,cues.context);
     if (l.tracks) l = M.styleAt(l,t,ease);
     if(l.drivers&&cues.context)l=Signals.driven(l,t,cues.context,ease);
     const f = frameAt(l, t);
@@ -393,7 +395,8 @@
     if(original!==l)pos.style=l;
     M.transform(pos,l,t,ease);
     if(cues.context&&(l.distance||cues.context.design.lens?.blur)&&l.type)Signals.depth(pos,l,t,cues.context,frameAt);
-    return pos;
+    if(original.stages)pos.sampleTime=t;
+    return original.follow?Signals.follow(pos,original,clock,duration,cues,poseAt,depth):pos;
   }
   function tint(v) {
     return { hue: num(v.hue, -180, 180, 0), saturation: num(v.saturation, 0, 250, 100),
@@ -412,9 +415,8 @@
     Look.normalize(out,v);
     Dynamics.normalize(out,v);
     if(v.mask)out.mask=Mask.normalize(v.mask,duration);
-    if(v.groupScale!=null)out.groupScale=num(v.groupScale,1,400,100);
     Surface.normalize(out,v,asset);
-    Signals.normalizeLayer(out,v);
+    Signals.normalizeLayer(out,v,duration);
     return M.extend(out,v,duration,curves,bezier);
   }
   function basicLayer(v,duration) {
@@ -432,6 +434,7 @@
     const out = { type: v.type, ...layout(v, text ? 1120 : 460, text ? 180 : 460), ...motion(v, duration),
       behind: v.behind === true, flipX: v.flipX === true, flipY: v.flipY === true, ...tint(v) };
     out.label = str(v.label, 36);
+    if(str(v.folder,36).trim())out.folder=str(v.folder,36).trim();
     if (v.type === 'image' || v.type === 'video' || (tool && v.effect === 'art')) {
       out.glow = num(v.glow, 0, 28, 0);
       out.glowColor = color(v.glowColor, '#ffcc45');
@@ -592,6 +595,7 @@
     check(groups.length === new Set(groups).size && layers.every(l => !l.inside || groups.includes(l.inside)));
     const uids = layers.map(l => l.uid).filter(Boolean);
     check(new Set(uids).size === uids.length);
+    Signals.validateLinks(layers);
     for (const l of layers) {
       let node = l, depth = 0;
       while (node.inside) {
@@ -607,9 +611,9 @@
     check(input.components==null || (Array.isArray(input.components) && input.components.length<=limits.components));
     const components=(input.components||[]).map(v=>{
       check(obj(v) && Number.isInteger(v.id) && v.id>0 && v.id<=99999);
-      const sub=normalize({version:1,event,visualEvent,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole,dials:v.dials,lens:v.lens}, data);
+      const sub=normalize({version:1,event,visualEvent,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole,dials:v.dials,lens:v.lens,markers:v.markers}, data);
       return {id:v.id,name:str(v.name,60),duration:sub.duration,layers:sub.layers,cues:sub.cues,camera:sub.camera,whole:sub.whole,
-        ...(sub.lens?{lens:sub.lens}:{}),...(sub.dials?{dials:sub.dials}:{})};
+        ...(sub.markers?{markers:sub.markers}:{}),...(sub.lens?{lens:sub.lens}:{}),...(sub.dials?{dials:sub.dials}:{})};
     });
     const table=new Map(components.map(v=>[v.id,v]));
     check(components.length===table.size);
@@ -683,6 +687,10 @@
       if(!input[name]||out[name].type)continue;
       Surface.normalize(out[name],input[name],asset);
       M.extend(out[name],input[name],duration,curves,bezier);
+    }
+    if(Array.isArray(input.markers)&&input.markers.length){
+      out.markers=input.markers.slice(0,128).filter(m=>Number.isFinite(m?.at))
+        .map(m=>({at:num(m.at,0,out.duration,0),label:str(m.label,48)})).sort((a,b)=>a.at-b.at);
     }
     if (input.fullParticles===true) out.fullParticles=true;
     if (input.livePlayback) {

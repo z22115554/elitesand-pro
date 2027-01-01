@@ -92,6 +92,7 @@
     c.translate(-960,-540);
   }
   function create({comp,design,values,world,canvas,surfaces=new Map(),media,mediaReady,jobs,still,onStop,lang,boardScale,flat=new Map()}){
+    const probe=values.__preflight;
     const images=new Map(),members=new Map(),runs=new Map(),roots=[],boxes={};
     const indices=new Map(design.layers.map((l,i)=>[l,i]));
     const brushes=comp.list.filter(l=>l.effect==='paint');
@@ -263,6 +264,7 @@
       let batch;
       function flush(){
         if(!batch)return;
+        const start=probe&&performance.now();
         const {kit,at,items,transform,owners}=batch;
         const separate=transform||list.length!==items.size||c===bctx||members.has(list[0].inside);
         if(!separate)window.AlertMotifs.render(c,kit,at,items,null,owners);
@@ -310,6 +312,7 @@
           c.drawImage(motionSheet,0,0);
           c.restore();
         }
+        probe?.cost(batch.first,performance.now()-start,items.size>1?'batch':'');
         batch=null;
       }
       for(const l of list){
@@ -319,7 +322,7 @@
         if(!pos||pos.alpha<=0)continue;
         const active=pos.style||l,b=active.brush;
         const p=pos.style?B.fields(B.tools.get('motif').params,b.params):b.params;
-        const at=(comp.time(l,time)-b.origin)*active.speed+p.shift;
+        const at=((pos.sampleTime??comp.time(l,time))-b.origin)*active.speed+p.shift;
         const kit=window.AlertMotifs.patterns.get(p.pattern);
         if(!kit||at<0||at>=kit.duration)continue;
         const rank=kit.slots.indexOf(p.slot);
@@ -328,7 +331,7 @@
         const move=measure||!!l.mask||pos.x!==960||pos.y!==540||pos.angle||pos.skew||pos.scale!==1||l.flipX||l.flipY;
         const set=plateSets.get(l);
         if(batch&&(kit!==batch.kit||at!==batch.at||rank<=batch.rank||move||batch.set!==set))flush();
-        if(!batch)batch={kit,at,set,items:new Map(),owners:platesFor(l,kit,time),transform:move?{pos,l,measure}:null};
+        if(!batch)batch={kit,at,set,first:l,items:new Map(),owners:platesFor(l,kit,time),transform:move?{pos,l,measure}:null};
         batch.rank=rank;
         const text=expand(pos.caption||b.translations?.[lang]?.text||p.text);
         const item={params:p,index:0,text,font:text?window.AlertFonts.family(l):'',surface,surfaceImage:surfaces.get(l),
@@ -356,11 +359,13 @@
     function paint(c,l,time,box,isolated=false){
       const pos=comp.sample(l,time);
       if(!pos||pos.alpha<=0)return;
+      const startCost=probe&&performance.now();
+      let nested=0;
       if(!isolated && comp.groups.get(l.inside)?.effect==='paint' && (l.stack?.length || l.grade))
         return filtered(c,l,time,box,pos);
       const active=pos.style||l;
       const {kind,params,origin:start,beat}=active.brush;
-      const schema=B.tools.get(kind),t=comp.time(l,time),signal=clocks(l,time);
+      const schema=B.tools.get(kind),t=pos.sampleTime??comp.time(l,time),signal=clocks(l,time);
       const e={x:pos.x,y:pos.y,t,m:(t-start)*active.speed,elapsed:pos.elapsed,layer:active,box,
         family:l.fontAsset || params.family && (l.systemFont || l.font===params.family)?window.AlertFonts.family(l):'',
         image:images.get(l),values,expand,signal,pos,lang,...signal(beat)};
@@ -438,14 +443,23 @@
           }
           if(surface&&window.AlertSurface.replaces(surface,kind))return;
         }
-        const children=next=>paintList(c,members.get(l.group)||[],time,next);
+        const children=next=>{
+          if (!probe) return paintList(c,members.get(l.group)||[],time,next);
+          const before=performance.now();
+          try { return paintList(c,members.get(l.group)||[],time,next); }
+          finally { nested+=performance.now()-before; }
+        };
         let p=pos.style?B.fields(schema.params,params):params;
         if(active.brush.translations?.[lang])p={...p,...active.brush.translations[lang]};
         if(pos.caption&&'text' in p)p={...p,text:pos.caption};
         if(pos.face&&'finish' in p&&['rainbow','gold'].includes(pos.face))p={...p,finish:pos.face};
         if(schema.category==='core')groups[kind](c,p,e,children);
+        else if(probe?.capture && schema.category==='type')probe.capture(l,c,()=>schema.draw(c,kind,p,e));
         else schema.draw(c,kind,p,e);
-      }finally{c.restore();}
+      }finally{
+        c.restore();
+        probe?.cost(l,performance.now()-startCost-nested);
+      }
     }
     function make(l){
       const run=runs.get(l);

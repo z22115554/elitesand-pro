@@ -241,7 +241,7 @@ const STEPS = [
   ['--test', 'tests/audience-ledger.test.js', 'tests/audience-youtube.test.js', 'tests/twitch-audience.test.js'],
   ['--test', 'tests/alert-conversion-matrix.test.js', 'tests/alert-surface.test.js', 'tests/alert-surface-render.test.js'],
   ['--test', 'tests/alert-workspace.test.js', 'tests/alert-mask.test.js', 'tests/alert-author.test.js', 'tests/alert-rules.test.js', 'tests/alert-dynamics.test.js'],
-  ['--test', 'tests/alert-studio.test.js', 'tests/alert-brush.test.js', 'tests/alert-motifs.test.js', 'tests/alert-official.test.js', 'tests/alert-look.test.js', 'tests/alert-capacity.test.js', 'tests/alert-draw.test.js'],
+  ['--test', 'tests/alert-studio.test.js', 'tests/alert-canvas.test.js', 'tests/alert-creation.test.js', 'tests/alert-preflight.test.js', 'tests/alert-timeline.test.js', 'tests/alert-brush.test.js', 'tests/alert-motifs.test.js', 'tests/alert-official.test.js', 'tests/alert-look.test.js', 'tests/alert-capacity.test.js', 'tests/alert-draw.test.js'],
   ['--test', 'tests/audio-viz.test.js'],
   ['--test', 'tests/player-mode-recommendation-prefetch-owner.test.js'],
   ['--test', 'tests/json-store-remove.test.js'],

@@ -100,12 +100,26 @@
     }
     for(const l of layers) {
       if(l.uid)l.uid=uids.get(l.uid);
+      if(l.follow){
+        const source=uids.get(l.follow.source);
+        if(source)l.follow.source=source;else delete l.follow;
+      }
       if(l.group)l.group=groups.get(l.group);
       if(l.component)l.component=refs.get(l.component);
       if(l.inside)l.inside=groups.get(l.inside)||0;
       if(!l.inside&&offset)translate(l,l,offset,offset);
     }
     const events=[...design.cues];
+    // A reusable clip can carry independent sound tracks in addition to
+    // envelope sources. Don't duplicate a track already brought by a driver.
+    if(payload.includeAudio)for(const [index,item] of Object.entries(payload.clips)){
+      if(slots.has('audio:'+index))continue;
+      const clip=structuredClone(item);
+      if(!clip.asset&&!clip.source&&payload.original!==design.tier+':'+design.variant)clip.source=payload.original;
+      if(audio.some(s=>JSON.stringify(s)===JSON.stringify(clip)))continue;
+      if(audio.length>=D.limits.audio)throw Error('LIMIT_EXCEEDED');
+      audio.push(clip);
+    }
     for(const c of cues) {
       if(c.source)c.source=uids.get(c.source)||0;
       if(!events.some(k=>JSON.stringify(k)===JSON.stringify(c)))events.push(c);

@@ -13,7 +13,7 @@
     const active=()=>picks.size>1&&picks.has(point(read().selected));
     const chosen=i=>active()&&picks.has(point(i));
     const keys=()=>active()?read().design.layers.map((l,i)=>picks.has(l)?i:-1).filter(i=>i>=0):[read().selected].filter(Number.isInteger);
-    const reset=()=>{picks.clear();anchor=null;};
+    const reset=()=>{picks.clear();anchor=null;canvas?.reset();};
     const roots=()=>E.collect(read().design,keys());
     let anchor=null,space=false,panned=false,drag=null,zoom=1,tx=0,ty=0;
     const surface=el('surface'),port=el('viewport');
@@ -48,7 +48,7 @@
       highlights.replaceChildren();
       if(!active())return;
       for(const i of keys()){
-        if(i===read().selected||!inRange(point(i))||!api.isolated(i))continue;
+        if(!inRange(point(i))||!api.isolated(i))continue;
         const b=boxOf(i);
         if(!b.visible)continue;
         const node=text(highlights,'i','');
@@ -70,6 +70,7 @@
     }
     function copy(){
       if(!keys().length)return;
+      api.layerClipboard();
       clipboard=E.copy(read().design,keys(),api.mount);
       sync();status(tr('copied')+' · '+clipboard.layers.length);
     }
@@ -111,6 +112,7 @@
       const gone=new Set([...ids].map(i=>layers[i].uid).filter(Boolean));
       design.layers=layers.filter((_,i)=>!ids.has(i));
       design.cues=design.cues.filter(c=>!gone.has(c.source));
+      for(const l of design.layers)if(l.follow&&gone.has(l.follow.source))delete l.follow;
       reset();api.afterRemove();changed(true);
     }
     function action(name){
@@ -140,7 +142,9 @@
       function delta(axis,v){for(const l of layers)E.translate(l,l,axis==='x'?v:0,axis==='y'?v:0);}
       number('x',tr('offset')+' X',0,-8000,8000,1,v=>delta('x',v));
       number('y',tr('offset')+' Y',0,-8000,8000,1,v=>delta('y',v));
-      number('scale',tr('scale'),100,1,400,1,v=>layers.forEach(l=>E.scale(l,l,v/100)));
+      canvas?.batch(pane,top);
+      number('scale',canvas?api.t('alertDesign.studio.scale'):tr('scale'),100,1,400,1,v=>canvas?canvas.transform('scale',v):layers.forEach(l=>E.scale(l,l,v/100)));
+      if(canvas)number('angle',api.t('angle'),0,-180,180,1,v=>canvas.transform('rotate',v));
       number('alpha',api.t('opacity'),layers[0].opacity,0,100,1,v=>layers.forEach(l=>E.adjust(l,l,'opacity',()=>v)));
       number('time',tr('time'),0,-design.duration,design.duration,.05,v=>E.shift(all.map(point),v,design.duration));
       const color=text(pane,'label','','ad-row');
@@ -160,7 +164,7 @@
         drag={...start,box:true,fromX:x,fromY:y,keep:e.ctrlKey||e.metaKey?keys():[]};
       }else if(chosen(hit)){
         const g=api.scenePose()||{angle:0,scale:1};
-        drag={...start,g,items:roots().roots.map(i=>({i,l:point(i),start:structuredClone(point(i)),matrix:api.matrix(i)}))};
+        drag={...start,g,snap:canvas?.beginSnap(rect),items:roots().roots.map(i=>({i,l:point(i),start:structuredClone(point(i)),matrix:api.matrix(i)}))};
       }else return false;
       surface.focus({preventScroll:true});
       surface.setPointerCapture(e.pointerId);e.preventDefault();return true;
@@ -168,13 +172,18 @@
     function move(e){
       if(!drag)return false;
       const d=drag,r=d.rect;
-      const x=(e.clientX-d.x)*1920/r.width,y=(e.clientY-d.y)*1080/r.height;
+      let x=(e.clientX-d.x)*1920/r.width,y=(e.clientY-d.y)*1080/r.height;
       if(d.box){
         marquee.hidden=false;
         Object.assign(marquee.style,{left:(d.fromX+Math.min(0,x))/19.2+'%',top:(d.fromY+Math.min(0,y))/10.8+'%',
           width:Math.abs(x)/19.2+'%',height:Math.abs(y)/10.8+'%'});
         d.dx=x;d.dy=y;
       }else{
+        if(canvas){
+          ({x,y}=canvas.guide(e,d.snap,{x,y}));
+          canvas.translatePivot({x:x-(d.dx||0),y:y-(d.dy||0)});
+          d.dx=x;d.dy=y;
+        }
         const a=-d.g.angle*Math.PI/180;
         for(const {l,start,matrix} of d.items){
           let u=(x*Math.cos(a)-y*Math.sin(a))/d.g.scale,v=(x*Math.sin(a)+y*Math.cos(a))/d.g.scale;
@@ -192,6 +201,7 @@
       return true;
     }
     function up(){
+      canvas?.clear();
       if(!drag)return false;
       const d=drag;drag=null;cancelAnimationFrame(d.raf);
       marquee.hidden=true;
@@ -215,6 +225,7 @@
       el('zoom').textContent=Math.round(zoom*100)+'%';
       el('zoom').setAttribute('aria-label',tr('zoom')+' '+el('zoom').textContent);
       port.classList.toggle('zoomed',zoom>1);
+      canvas?.paint();
     }
     function shortcut(cmd,e){
       if(drag)return true;
@@ -257,11 +268,12 @@
       const items=roots().all.map(point),bar=e.currentTarget,rect=lane.getBoundingClientRect();
       const {design}=read();
       const list=[...el('tracks').querySelectorAll('[data-custom]')].filter(r=>chosen(+r.dataset.custom));
-      const bars=list.map(row=>row.querySelector('.ad-bar'));let delta=0;
+      const bars=list.map(row=>row.querySelector('.ad-bar')).filter(Boolean);let delta=0;
+      const base=point(i).delay;
       bar.setPointerCapture(e.pointerId);
       bar.onpointermove=next=>{
-        delta=(next.clientX-e.clientX)/rect.width*design.duration;
-        for(const b of bars)b.style.transform='translateX('+(next.clientX-e.clientX)+'px)';
+        delta=api.snapTime(base+(next.clientX-e.clientX)/rect.width*design.duration,next)-base;
+        for(const b of bars)b.style.transform='translateX('+(delta/design.duration*rect.width)+'px)';
       };
       bar.onpointercancel=()=>{delta=0;};
       bar.onlostpointercapture=()=>{
@@ -313,10 +325,11 @@
       },true);
     }
     setup();
-    return {sync,reset,keys,nudge,destroy:()=>window.removeEventListener('blur',clear),choose,extend,active,chosen,bounds,down,move,up,shortcut,batchPane,action,timeline,
-      viewport:()=>({zoom,tx,ty}),
-      restore(view){zoom=view.zoom;tx=view.tx;ty=view.ty;setZoom(zoom);},
-      home(){reset();setZoom(1);}};
+    const canvas=window.AlertCanvas?.create(api,{keys,roots,active,chosen,action,hasClipboard:()=>!!clipboard});
+    return {sync,reset,keys,nudge,canvas,destroy(){canvas?.destroy();window.removeEventListener('blur',clear);},choose,extend,active,chosen,bounds,down,move,up,shortcut,batchPane,action,timeline,
+      viewport:()=>({zoom,tx,ty,guides:canvas?.viewport()}),
+      restore(view){zoom=view.zoom;tx=view.tx;ty=view.ty;canvas?.restore(view.guides);setZoom(zoom);},
+      home(){reset();canvas?.restore();setZoom(1);}};
   }
   window.AlertWorkspace={create};
 })();

@@ -158,6 +158,7 @@
   let checkpoint, checkpointKey, saved, lastField, lastEdit;
   const sample = E.sample();
   const host = window.AlertEditorHost;
+  let creation,preflight,layerTools,timeline;
   let desk, revision, selection, opening=false;
   const pendingOpens=[];
   const picking = () => selection && selection.event === design?.event && !editing && !data.linked?.includes(itemId);
@@ -270,7 +271,7 @@
     return D.normalize({ version: 1, event, variant: v.index, tier: v.tier, duration: v.dur, layers: [] }, catalog);
   }
   function load(item, event = 'sub',view=null, savedSample=null) {
-    recovery.flush();workspace.home();selection=null;
+    recovery.flush();workspace.home();selection=null;timeline?.reset(view?.timeline);layerTools?.clear();
     allMotion = false;
     if(!view){window.AlertControls.reset();Studio.reset();}
     solo=null;
@@ -319,7 +320,7 @@
       const index = text < 0 ? design.layers.findIndex(active) : text;
       return index < 0 ? design.layers.length - 1 : index;
     }
-    return isCard() && design.lineBox.visible ? 'lineBox' : 'base';
+    return design.base.visible && isCard() && design.lineBox.visible ? 'lineBox' : 'base';
   }
   function showState() {
     el('undo').disabled = !undo.length;
@@ -476,39 +477,52 @@
     if(slow)details.push(tr('reduce'));
     node.title=details.join('\n');
   }
-  function preview(play = false) {
+  let previewFrom=0,previewTo=0;
+  function preview(play = false,from) {
     cancelPreview();
     if (!design || !dialog.open) return;
     playing = play;
     el('play').textContent = t(play ? 'stop' : 'play');
     el('surface').classList.toggle('is-playing', play);
+    if(play){
+      const [lo,hi]=timeline.range();
+      previewFrom=from??(playhead<lo||playhead>=hi-.01?lo:playhead);
+      previewTo=hi;
+    }
     if (!ready) return;
     warning = false;
     msgId = 'edit-' + performance.now();
-    if (play) { minDensity=minQuality=100;meter();playhead = 0; filterLayers(); updateTime(); }
+    if (play) { minDensity=minQuality=100;meter();playhead = previewFrom; filterLayers(); updateTime(); }
     const lang = I18n.current();
     post({
       type: 'play', id: msgId, lang, tier: design.tier, variant: design.variant, eventType: design.event,
       inspectParts: !play && !catalogBoxes.has(sceneKey()) && design.base.visible,
       titleOverride: design.event === 'follow' && !design.eventCopy ? t('alertShow.followTitle') : '',
       design:previewDesign(), meter:true, ...testValues(), volume: (settings?.alerts?.volume ?? 70) / 100,
-      ...(play ? {} : { frameAt: playhead, muted: true }),
+      ...(play ? {previewStart:previewFrom,previewEnd:previewTo} : { frameAt: playhead, muted: true }),
     });
   }
-  function updateTime() {
-    el('seek').max = design.duration;
-    el('seek').value = playhead;
-    el('clock').textContent = playhead.toFixed(2) + ' / ' + design.duration.toFixed(2) + ' s';
+  let lastClock=0;
+  function updateTime(now) {
+    // Keep the composited cursor moving on every frame. Updating the numerical
+    // readout and native range control at 15 Hz avoids relayout at display Hz.
+    if(!now||now-lastClock>=1000/15){
+      lastClock=now||0;
+      if(!now)el('seek').max=design.duration;
+      el('seek').value=playhead;
+      el('clock').textContent=playhead.toFixed(2)+' / '+design.duration.toFixed(2)+' s';
+    }
     const cursor=el('cursor');
+    if(playing)timeline?.follow(playhead);
     if(cursor)cursor.style.transform='translateX('+(playhead/design.duration*100)+'%)';
   }
   function tick(now) {
     if (!playing) return;
     const before = Math.floor(playhead * 10);
-    playhead = Math.min(design.duration, Math.max(0, (now - start) / 1000));
+    playhead = Math.min(previewTo, Math.max(0, (now - start) / 1000));
     if (Math.floor(playhead * 10) !== before && design.layers.length >= 5 && playhead>=nextFilter)filterLayers();
-    updateTime();
-    if (playhead < design.duration) raf = requestAnimationFrame(tick);
+    updateTime(now);
+    if (playhead < previewTo) raf = requestAnimationFrame(tick);
   }
   window.addEventListener('message', e => {
     if (!dialog.open || e.origin !== location.origin || e.source !== el('frame').contentWindow || e.data?.source !== 'alert-show-stage') return;
@@ -519,7 +533,8 @@
       ready = true;
       stageState('ready');
       if (settings?.alerts?.character) post({ type: 'character', character: settings.alerts.character });
-      preview(playing);
+      if(design&&Studio.audio(design).some(s=>s.enabled))tracks();
+      preview(playing,previewFrom);
       return;
     }
     if (!msgId || m.id !== msgId) return;
@@ -529,11 +544,11 @@
       meter(m);
     }
     if (m.type === 'frame') {inkBoxes=m.inkBoxes||{};discover(m);if(point(selected)?.effect==='paint')bounds();}
-    if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
+    if (m.type === 'started' && playing) { start = performance.now()-previewFrom*1000; raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
       if(m.perf)meter(m.perf);
-      if (desk?.looping()) return preview(true);
-      playhead = restTime();
+      if (desk?.looping()) return preview(true,timeline.range()[0]);
+      playhead = timeline.range()[0];
       filterLayers();
       if (['motion','animate','audio'].includes(tab)||point(selected).tracks||point(selected).mask) inspector();
       updateTime();
@@ -625,7 +640,7 @@
       const end = Math.min(...family.map(v=>v.end>v.delay?v.end:design.duration));
       if (playhead < start || playhead >= end) seek(start + Math.min(0.7, (end - start) / 2));
     }
-    if (tab !== 'motion' && tab !== 'stack' && !(tab==='animate'&&typeof key==='number')) tab = 'style';
+    if (tab !== 'motion' && tab !== 'stack' && !(tab==='animate'&&(typeof key==='number'||native(key)||parts.includes(key)))) tab = 'style';
     renderLayers();
     inspector();
     el('props').scrollTop = 0;
@@ -662,21 +677,22 @@
     now.parentElement.hidden = design.layers.length < 5;
     const query=el('search').value.trim().toLowerCase();
     const tags=tr('tags').split('/');
-    const matches=l=>[l.label,l.text,tags[l.tag],l.effect||l.type,l.brush?.params.text].join(' ').toLowerCase().includes(query);
+    const matches=l=>[l.label,l.folder,l.text,tags[l.tag],l.effect||l.type,l.brush?.params.text].join(' ').toLowerCase().includes(query);
     for(const r of el('layers').querySelectorAll('.ad-layer:not([data-custom])')){
       r.hidden=!!query&&!layerLabel(r.dataset.layer).toLowerCase().includes(query);
     }
     for (const r of dialog.querySelectorAll('[data-custom]')) {
       const key = +r.dataset.custom, active = inRange(point(key));
       const l=point(key),ancestors=chain(l);
-      const hide = query ? !(matches(l)||ancestors.some(matches)||layerLabel(key).toLowerCase().includes(query)) :
-        ancestors.some(p=>p.folded)||(now.checked && design.layers.length >= 5 && !active && selected !== key);
+      const hide = layerTools.hidden(l,key,query)||(query ? !(matches(l)||ancestors.some(matches)||layerLabel(key).toLowerCase().includes(query)) :
+        ancestors.some(p=>p.folded)||(now.checked && design.layers.length >= 5 && !active && selected !== key));
       if(r.hidden!==hide)r.hidden=hide;
       r.classList.toggle('ad-inactive', !active);
     }
+    layerTools.done();
   }
   function renderLayers() {
-    workspace.sync();
+    workspace.sync();layerTools.begin();
     const list = el('layers');
     list.replaceChildren();
     for (const key of listKeys()) {
@@ -709,6 +725,7 @@
       const name = text(r, 'button', layerLabel(key), 'ad-layer-label');
       name.type = 'button';
       name.title = name.textContent;
+      if(Number.isInteger(key))layerTools.attach(r,key,name);
       name.onclick = e => {if(!workspace.extend(key,e))select(key);};
       if(l.component)name.ondblclick=()=>beginComposition(l.component);
       if (typeof key === 'number' && (l.delay || l.end)) {
@@ -731,6 +748,7 @@
       };
       r.classList.toggle('off', !l.visible);
     }
+    layerTools.paginate(list);
     const editable = typeof selected === 'number' && !locked(point(selected));
     for (const id of ['front','back','clone','remove']) el(id).disabled = !editable;
     if (editable) {
@@ -842,7 +860,7 @@
     const component=design.components?.find(c=>c.id===id);
     if(editing || (!fresh&&!component))return;
     editing={design,selected,dirty,itemId,revision,saved,checkpoint,undo:undo.slice(),redo:redo.slice(),name:el('name').value,
-      presetId,playhead,solo,id,fresh,filter:el('search').value,now:el('now').checked};
+      timeline:timeline.capture(),presetId,playhead,solo,id,fresh,filter:el('search').value,now:el('now').checked};
     const draft=defaultDesign(design.visualEvent||design.event);
     // The component editor must preview the same data as its host.
     for(const key of ['event','visualEvent','eventMap','eventCopy','tier','variant'])draft[key]=design[key];
@@ -857,7 +875,7 @@
     let result=parent.design;
     if(accept){
       const {layers,duration,whole,camera,cues}=design;
-      const component={id:parent.id,name:el('name').value.trim(),layers,duration,whole,camera,cues,dials:design.dials,lens:design.lens};
+      const component={id:parent.id,name:el('name').value.trim(),layers,duration,whole,camera,cues,dials:design.dials,lens:design.lens,markers:design.markers};
       const components=parent.design.components?.slice()||[];
       const list=parent.design.layers.slice();
       if(parent.fresh){
@@ -869,6 +887,7 @@
     }
     editing=null;
     if(pendingOpens.length)queueMicrotask(openPending);
+    timeline.reset(parent.timeline);layerTools.clear();
     design=result;
     ({itemId,revision,dirty,saved,checkpoint,playhead,presetId,selected}=parent);
     solo=accept?null:parent.solo;
@@ -1095,6 +1114,7 @@
       width: box.w / 19.2 + '%', height: box.h / 10.8 + '%', left: box.x / 19.2 + '%', top: box.y / 10.8 + '%',
       transform: 'translate(-50%,-50%) rotate(' + box.angle + 'deg)',
     });
+    workspace.canvas?.sync(box);
   }
   function selectedFrame() {
     return tab === 'motion' && !allMotion && point(selected).frames.find(k => k.at === +playhead.toFixed(2));
@@ -1133,6 +1153,8 @@
   }
   function onPointer(event) {
     if (playing || event.button !== 0 || !design) return;
+    if (event.ctrlKey && /Mac/.test(navigator.platform)) return;
+    if (workspace.canvas?.start(event)) { drag={canvas:true}; return; }
     const r = el('surface').getBoundingClientRect();
     const x = (event.clientX - r.left) * 1920 / r.width, y = (event.clientY - r.top) * 1080 / r.height;
     const sizing = event.target === el('resize');
@@ -1148,6 +1170,7 @@
     }
     const item=point(selected);
     drag = { r, x: event.clientX, y: event.clientY, initial: { ...window.AlertMotion.styleAt(item,playhead,D.ease) }, sizing };
+    if(!sizing)drag.snap=workspace.canvas?.beginSnap(r,boxOf(selected));
     const frame = selectedFrame();
     if (frame || (sizing && item.effect==='paint' && item.brush.kind!=='rectangle')) {
       drag.frame = frame;
@@ -1225,10 +1248,13 @@
     };
   }
   function onMove(event) {
+    if(drag?.canvas)return workspace.canvas.move(event);
     if (workspace.move(event)||!drag) return;
     remember(selected);
     const l = point(selected), v = drag.initial, frame=owner(l);
-    const delta=localMove(l,(event.clientX-drag.x)*1920/drag.r.width,(event.clientY-drag.y)*1080/drag.r.height);
+    let move={x:(event.clientX-drag.x)*1920/drag.r.width,y:(event.clientY-drag.y)*1080/drag.r.height};
+    if(workspace.canvas&&!drag.sizing)move=workspace.canvas.guide(event,drag.snap,move);
+    const delta=localMove(l,move.x,move.y);
     if(!delta)return;
     const {dx,dy}=delta;
     if (drag.frame) {
@@ -1254,7 +1280,7 @@
       const x = l.effect==='paint'?bound(v.x+dx,-8000,8000):bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
       const y = l.effect==='paint'?bound(v.y+dy,-8000,8000):bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
       const cx = frame && l.effect!=='paint' ? frame.w / 2 : 960, cy = frame && l.effect!=='paint' ? frame.h / 2 : 540;
-      const sx = Math.abs(x - cx) < 14, sy = Math.abs(y - cy) < 14;
+      const sx = !workspace.canvas && Math.abs(x - cx) < 14, sy = !workspace.canvas && Math.abs(y - cy) < 14;
       Studio.binding(l,l,'x',playhead,status).x=sx?cx:x;
       Studio.binding(l,l,'y',playhead,status).y=sy?cy:y;
       el('surface').classList.toggle('snapX', sx && !frame);
@@ -1272,6 +1298,11 @@
     });
   }
   function endDrag() {
+    if(drag?.canvas){
+      drag=null;if(workspace.canvas.end())preview();
+      if(pendingOpens.length)queueMicrotask(openPending);
+      return;
+    }
     if (workspace.up()||!drag) return;
     const moved = drag.moved;
     drag = null;
@@ -1294,33 +1325,29 @@
     const container=text(list,'div','','ad-track-list');
     const cursor=text(container,'div','','ad-cursor-track');
     text(cursor,'i','').id='ad-cursor';
-    const keys = allMotion===true || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none' ? ['whole','base'] : ['base'];
-    if (!design.base.visible && selected !== 'base') keys.pop();
-    if (design.base.visible) {
-      keys.push(...entries().filter(key => key !== 'base' && (selected === key || point(key).delay || point(key).end ||
-        point(key).frames.length || Object.keys(point(key).tracks||{}).length || point(key).enter !== 'none' || point(key).exit !== 'none')));
-    }
+    timeline.begin(container);
+    const keys=listKeys().filter(key=>Number.isInteger(key)||design.base.visible&&(key==='base'||selected===key||
+      point(key).delay||point(key).end||point(key).frames.length||Object.keys(point(key).tracks||{}).length||point(key).enter!=='none'||point(key).exit!=='none'));
+    if(allMotion===true || design.whole.frames.length || design.whole.enter !== 'none' || design.whole.exit !== 'none')keys.unshift('whole');
     if (design.camera.frames.length || allMotion==='camera') keys.unshift('camera');
     if (design.cues.length || allMotion==='cues') keys.unshift('cues');
     const audio=Studio.audio(design);
-    keys.push(...design.layers.keys());
     if(!editing)keys.push(...audio.map((_,i)=>i?'sound'+i:'sound'));
     meter();
-    const dense=design.layers.reduce((n,l)=>n+l.frames.length,0)>1500;
+    const dense=design.layers.reduce((n,l)=>n+l.frames.length+
+      Object.values(l.tracks||{}).reduce((count,frames)=>count+frames.length,0),0)>1500;
     keys.forEach(key => {
       const special = key==='camera' || key==='cues';
       const isAudio=String(key).startsWith('sound');
       const index=isAudio?(+key.slice(5)||0):0;
       const item=isAudio?audio[index]:key==='cues'?{delay:0,frames:resolved}:point(key);
-      const prop=tab==='animate' && selected===key;
-      const frames=(prop?item.tracks?.[Studio.track()]:isAudio?item.envelope:item.frames)||[];
+      const frames=(isAudio?item.envelope:item.frames)||[];
       const r = text(container, 'div', '', 'ad-track');
       if (typeof key === 'number') r.dataset.custom = key;
       const chooseTrack = e => {
         if(workspace.extend(key,e))return;
         if (key === 'whole'||special) { tab = 'motion'; allMotion = special?key:true; inspector(); tracks(); }
         else if (isAudio) { Studio.setSound(index); tab = 'audio'; inspector();tracks(); }
-        else if(prop){inspector();tracks();}
         else { tab = 'motion'; select(key); }
       };
       const label = text(r, 'button', isAudio ? t('audio')+' '+(index+1) : special ? t(pro(key)) : layerLabel(key));
@@ -1339,18 +1366,15 @@
       lane.onclick = e => {
         const rect = lane.getBoundingClientRect();
         if (e.target === bar) {
-          chooseTrack(e);
+          timeline.clear();chooseTrack(e);
           if (!e.detail) return;
         }
         seek((e.clientX - rect.left) / rect.width * design.duration);
       };
-      if(dense && typeof key==='number' && key!==selected && frames.length){
-        const strip=text(lane,'canvas','','ad-key-strip');
-        strip.width=600;strip.height=10;
-        const ctx=strip.getContext('2d');
-        ctx.fillStyle=getComputedStyle(container).getPropertyValue('--text-dim');
-        for(const k of frames)ctx.fillRect(k.at*600/design.duration,3,2,4);
-      }else for (const k of frames) {
+      if(key!=='cues')timeline.row({r,lane,item,frames,id:key,label,choose:chooseTrack,
+        dense:dense&&Number.isInteger(key)&&key!==selected,audio:isAudio,
+        props:Number.isInteger(key)||native(key)||parts.includes(key)});
+      else for (const k of frames) {
         const dot = text(lane, 'button', '', 'ad-key');
         dot.type = 'button';
         dot.title = label.textContent + ' · ' + k.at.toFixed(2) + ' s';
@@ -1364,7 +1388,7 @@
         };
         dot.onpointerdown = e => {
           if (e.button !== 0 || !e.isPrimary) return;
-          if(key==='cues' && k.trigger!=='time') return;
+          if(k.trigger!=='time') return;
           if(locked(item))return;
           const i = frames.indexOf(k);
           const min = i ? frames[i - 1].at + 0.01 : 0;
@@ -1376,7 +1400,7 @@
           dot.onpointermove = move => {
             const dx = move.clientX - e.clientX;
             if (at === origin && Math.abs(dx) < 3) return;
-            at = +Math.min(max, Math.max(min, origin + dx / width * design.duration)).toFixed(2);
+            at = +Math.min(max, Math.max(min,timeline.magnet(origin+dx/width*design.duration,move))).toFixed(2);
             dot.style.left = pct(at);
             dot.dataset.time = at.toFixed(2);
           };
@@ -1389,7 +1413,7 @@
               window.AlertControls.selectCue(design.cues.indexOf(k.item));
             }
             k.at = playhead = at;
-            tab = isAudio?'audio':prop?'animate':'motion';
+            tab = isAudio?'audio':'motion';
             allMotion = special ? key : key === 'whole';
             if(isAudio)Studio.setSound(index);
             else if(!allMotion) selected = key;
@@ -1411,7 +1435,7 @@
           moved = true;
           remember(key);
           const max = design.duration - (stop > delay ? stop - delay : 0.05);
-          item.delay = +Math.max(0, Math.min(max, delay + (next.clientX - x) / rect.width * design.duration)).toFixed(2);
+          item.delay = Math.min(max,timeline.magnet(delay+(next.clientX-x)/rect.width*design.duration,next));
           bar.style.left = pct(item.delay);
           if (stop > delay) {
             item.end = +(stop - delay + item.delay).toFixed(2);
@@ -1453,7 +1477,9 @@
         };
       };
     });
+    layerTools.paginate(container);
     filterLayers();
+    timeline.finish();
     updateTime();
   }
   function seek(time) {
@@ -1501,6 +1527,14 @@
       b.setAttribute('aria-pressed', String(b.dataset.action === tab));
     });
     if(tab==='style'&&workspace.batchPane(pane))return;
+    if(tab==='style'&&selected==='base'&&!design.base.visible&&!design.layers.length){
+      const start=text(pane,'div','','ad-blank-start');
+      text(start,'h4',t('newBlank'));
+      for(const key of ['addText','addImage'])button(start,key,()=>el('left').querySelector('[data-action='+key+']').click(),key==='addText');
+      button(start,'alertDesign.time.shape',()=>add({type:'effect',effect:'shape',enter:'zoom',exit:'fade'}));
+      button(start,'media',library);
+      return;
+    }
     function heading(key) { text(pane, 'h4', t(key)); }
     function note(key) { text(pane, 'p', t(key), 'ad-note'); }
     function check(obj, key, title = key, full = false) {
@@ -1721,11 +1755,12 @@
     }
     function assetControl(obj, key, title, accept, mediaKinds, container=pane) {
       const r = text(container, 'div', '', 'ad-media');
+      const audio=mediaKinds.includes('audio');
       button(r, title, () => upload(accept, file => {
-        if (obj === design.sound) { obj.source = ''; if (!obj.asset) obj.enabled = true; }
+        if (audio) { obj.source = ''; obj.enabled = true; delete obj.wave; }
         obj[key] = file.asset;
         if (key === 'asset' && obj.effect==='paint') obj.brush.params.icon='custom';
-        else if (key === 'asset' && obj !== design.sound) obj.type = file.kind;
+        else if (key === 'asset' && !audio) obj.type = file.kind;
         changed(true);
       }));
       const stock = data.media.filter(m => mediaKinds.includes(m.kind));
@@ -1735,10 +1770,10 @@
         options(select, [...(obj === l && l.type !== 'text' && l.effect!=='paint' ? [] : [['', t('original')]]),
           ...stock.map((m, i) => [m.asset, (i + 1) + ' · ' + m.asset.slice(-5).replace(/^.\./, '.') + ' · ' + formatSize(m.bytes)])], obj[key]);
         select.onchange = () => {
-          if (obj === design.sound && select.value) { obj.source = ''; if (!obj.asset) obj.enabled = true; }
+          if (audio) { obj.source = ''; obj.enabled = true; delete obj.wave; }
           obj[key] = select.value;
           if (key === 'asset' && obj.effect==='paint')obj.brush.params.icon=select.value?'custom':'actor';
-          else if (key === 'asset' && obj !== design.sound) obj.type = stock.find(f => f.asset === obj[key]).kind;
+          else if (key === 'asset' && !audio) obj.type = stock.find(f => f.asset === obj[key])?.kind || obj.type;
           changed(true);
         };
       }
@@ -1857,6 +1892,7 @@
       }
       if(l.effect!=='component'&&(l.effect!=='paint'||l.brush.kind==='rectangle'))check(l, 'lock');
       button(pane, 'center', () => { l.x = parent && l.effect!=='paint' ? parent.w / 2 : 960; l.y = parent && l.effect!=='paint' ? parent.h / 2 : 540; changed(true); });
+      if(l.groupScale!=null&&l.effect!=='paint'&&l.effect!=='component'&&!D.isFrame(l))num(l,'groupScale',1,400,1,pane,tr('scale'));
       num(l, 'angle', -180, 180);
       num(l, 'opacity', 0, 100);
     }
@@ -1981,7 +2017,8 @@
       heading('local');
       const redrawSample = () => { updateSignals(); tracks(); schedule(); };
       const buttons = text(pane,'div','','ad-actions');
-      button(buttons,'play',() => preview(true),true);
+      button(buttons,'play',() => preview(true,0),true);
+      button(buttons,'alertDesign.preflight.title',()=>preflight.open());
       button(buttons,'alertDesign.live.reset',() => { Object.assign(sample,E.sample(design.event)); inspector(); redrawSample(); });
       window.AlertConditions.test(api,sample,redrawSample);
       for (const key of ['name', ...E.fields[design.event]]) {
@@ -2251,6 +2288,7 @@
     text(header, 'h3', t('media'));
     button(header, 'common.close', () => modal.close());
     const body = text(modal, 'div', '', 'ad-files');
+    const usage=layerTools.library(modal,body);
     for (const file of data.media) {
       const card = text(body, 'div', '', 'ad-file');
       if (file.kind === 'image' || file.kind === 'video') {
@@ -2286,6 +2324,7 @@
       if (native(selected) && ['image', 'video'].includes(file.kind)) {
         button(bar, 'replace', () => { modal.close(); replaceArt(selected, file); }).title = layerLabel(selected);
       }
+      usage(card,file.asset);
       if (!file.used && !D.assets(design).includes(file.asset)) {
         button(bar, 'common.delete', async () => {
           if (!await ask('removeAsset')) return;
@@ -2424,7 +2463,7 @@
         const variant = D.choices(design.event, catalog).find(v => v.tier + ':' + v.index === which);
         const previous = design;
         design = defaultDesign(previous.event, variant);
-        Object.assign(design, { layers: previous.layers,components:previous.components,cues:previous.cues,camera:previous.camera,whole:previous.whole,audio:previous.audio,code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
+        Object.assign(design, { layers: previous.layers,markers:previous.markers,components:previous.components,cues:previous.cues,camera:previous.camera,whole:previous.whole,audio:previous.audio,code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
         if (previous.sound.asset) design.sound = previous.sound;
         if (!itemId) el('name').value = t(eventLabels[design.event]) + ' · ' + templateName(variant);
         selected = initialSelection();
@@ -2509,6 +2548,7 @@
     for (const key of ['style','motion','animate','stack','audio','sample','code']) {
       const b=button(el('tabs'), key==='stack'?pro(key):key==='animate'?sk(key):key, () => { tab = key; inspector(); tracks(); el('props').scrollTop = 0; });
       b.dataset.action=key;
+      if(['motion','animate'].includes(key))b.title=t('alertDesign.studioWindow.'+key+'Tip');
     }
     const toolbar = el('previewbar');
     text(toolbar, 'strong', t('local'));
@@ -2551,7 +2591,10 @@
     const surface = el('surface');
     workspace=window.AlertWorkspace.create({
       dialog,el,text,button,input,point,boxOf,inRange,locked,chain,changed,status,t,select,isolated,mount,owner,
-      read:()=>({design,catalog,selected,media:data.media,editing,playing,playhead}),
+      listKeys,remember,textSettings,selectedFrame,layerPose,layerLabel,native,parts,syncNameOptions,hit,
+      group:()=>layerTools.group(),creation:()=>creation.open(),
+      layerClipboard:()=>timeline.dropClipboard(),snapTime:(at,event)=>timeline.magnet(at,event),
+      read:()=>({design,catalog,selected,media:data.media,editing,playing,playhead,busy,tab,inkBoxes}),
       togglePlay:()=>{if(!busy&&!drag&&design&&!dialog.querySelector('dialog[open]'))el('play').click();},unSolo:()=>{solo=null;},reveal:revealSelection,
       afterRemove:()=>{selected=design.layers.length?design.layers.length-1:'base';tab='style';},
       scenePose,parentPose,matrix:i=>inkBoxes[i]?.inverse,bounds,
@@ -2561,8 +2604,42 @@
       dialog, el, text, button, ask, seek, status,
       read:()=>({ name:el('name').value, dirty, editing, playhead, duration:design?.duration, itemId, event:design?.event }),
       allowed:()=>!!design && !busy && !drag && !editing && !dialog.querySelector('dialog[open]'),
-      load:openDocument, capture, resume,
+      load:openDocument, capture, resume,palette:()=>layerTools.palette(),
     });
+    const api={dialog,el,text,button,input,options,t,ask,point,boxOf,inRange,locked,chain,changed,status,select,isolated,mount,owner,scenePose,parentPose,layerPose,bounds,remember,refresh,inspector,schedule,layerLabel,seek,canContain,nextGroup,textSettings,hit,listKeys,workspace,desk,testValues,host,upload,tracks,renderLayers,filterLayers,library,add,
+      read:()=>({design,catalog,selected,media:data.media,editing,playing,playhead,tab,dirty,busy,drag,sample,resolved,solo,inkBoxes,character:settings?.alerts?.character,volume:settings?.alerts?.volume??70}),
+      show:(index,panel='style',at,audioIndex)=>{
+        solo=null;el('search').value='';el('now').checked=false;layerTools?.clear();
+        const l=point(index);
+        if(!l)return;
+        for(const p of chain(l))p.folded=false;
+        desk.inspector();
+        if(Number.isInteger(audioIndex))Studio.setSound(audioIndex);
+        select(index,at==null);
+        tab=panel;
+        if(Number.isFinite(at))seek(at);
+        inspector();tracks();revealSelection();
+      },
+      component:beginComposition,
+      property:index=>{desk.inspector();tab='animate';select(index,false);},
+      pause:()=>{if(playing)seek(playhead);},
+      commit:(draft,indices=[])=>{
+        const next=D.normalize(draft,catalog);
+        design=next;solo=null;
+        workspace.reset();
+        if(indices.length)workspace.choose(indices);
+        else if(!point(selected))selected=initialSelection();
+        changed(true);
+      },
+      relink:(payload,missing=D.assets(payload).filter(id=>!data.media.some(f=>f.asset===id)))=>layerTools.relink(payload,missing),
+      creation:()=>creation.open(),preflight:()=>preflight.open(),
+    };
+    layerTools=window.AlertLayerTools?.create(api);
+    timeline=window.AlertTimeline?.create(api);
+    creation=window.AlertCreation?.create(api);
+    preflight=window.AlertPreflight?.create(api);
+    button(el('foot-actions'),'alertDesign.preflight.title',()=>preflight.open()).id='ad-check-show';
+    button(header,'alertDesign.creation.title',()=>creation.open()).id='ad-creation-open';
     surface.onpointerdown = onPointer;
     surface.onpointermove = onMove;
     surface.onlostpointercapture = endDrag;
@@ -2578,7 +2655,7 @@
   function capture() {
     recovery.flush();
     return { itemId, revision, selection, event:design.event, dirty, saved, checkpoint, presetId, name:el('name').value,
-      view:{ selected, tab, playhead, scroll:el('props').scrollTop, now:el('now').checked },
+      view:{ selected, tab, playhead, timeline:timeline.capture(), scroll:el('props').scrollTop, now:el('now').checked },
       undo:undo.slice(), redo:redo.slice(), sample:structuredClone(sample), search:el('search').value,
       viewport:workspace.viewport(), filter:el('layers').scrollTop, left:el('left').scrollTop };
   }
@@ -2675,6 +2752,7 @@
     ready = false;
     drag = null;
     design = null;
+    creation?.destroy?.();preflight?.destroy?.();layerTools?.destroy?.();timeline?.destroy?.();
     workspace?.destroy();
     desk?.destroy();
     desk = null;
@@ -2728,7 +2806,7 @@
     if(cmd!=='escape')e.preventDefault();
     const nudge=/^move(Left|Right|Up|Down)(Ten)?$/.exec(cmd);
     if(e.repeat && !nudge && !['previous','next','previousTen','nextTen','undo','redo'].includes(cmd))return;
-    if(desk.shortcut(cmd)||workspace.shortcut(cmd,e)){e.preventDefault();return;}
+    if(timeline.shortcut(cmd)||layerTools?.shortcut(cmd)||desk.shortcut(cmd)||workspace.shortcut(cmd,e)){e.preventDefault();return;}
     if(cmd==='save'||cmd==='saveAs')return save(false,cmd==='saveAs');
     if(cmd==='redo')return stepHistory(redo,undo);
     if(cmd==='undo')return stepHistory(undo,redo);

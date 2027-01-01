@@ -5,6 +5,7 @@
   const key=id=>'alertDesign.signal.'+id;
   const tr=id=>I18n.t(key(id));
   const label=(l,k,t)=>{
+    if(k==='x'||k==='y')return k.toUpperCase();
     if(k==='groupScale'||k==='distance')return tr(k);
     if(k.startsWith('brush.params.'))return window.AlertBrushControls.label(l.brush.kind,k.slice(13));
     const direct=t(k);return direct.startsWith('alertDesign.')?t('alertDesign.tool.'+k):direct;
@@ -160,5 +161,5 @@
       });
     }
   }
-  window.AlertBindings={controls,lens,wave};
+  window.AlertBindings={controls,lens,wave,targets,label};
 })();

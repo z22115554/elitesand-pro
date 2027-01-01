@@ -103,7 +103,7 @@
   }
   function animate(api){
     const {l,pane,options,row,text,t,changed,selectTrack,num,button,heading,check,design,playhead,note}=api;
-    const names=[...M.fields.keys()].filter(k=>M.get(l,k)!=null || k==='anchorX' || k==='anchorY'||(k==='distance'&&typeof api.selected==='number'))
+    const names=[...M.fields.keys()].filter(k=>M.get(l,k)!=null || k==='anchorX' || k==='anchorY' || k==='groupScale'||(k==='distance'&&typeof api.selected==='number'))
       .filter(k=>k!=='surface.diameter'||l.surface?.shape==='circle'||l.tracks?.[k])
       .filter(k=>!l.effect || !['color','color2','size','ink','edge','fillOpacity','slant','slantRight','border','grow','count','rate','intensity','glow','glowColor'].includes(k)
         || l.tracks?.[k] || captions.get(l)?.has(k));
@@ -115,9 +115,10 @@
     picker.onchange=()=>{path=picker.value;selectTrack();};
     const name=path;
     const list=l.tracks?.[name]||[];
-    editor(api,list,M.fields.get(name),M.get(l,name)??(name==='distance'?0:50),next=>{
+    editor(api,list,M.fields.get(name),M.get(l,name)??(name==='distance'?0:name==='groupScale'?100:50),next=>{
       if(next.length){
         if(name==='distance')l.distance??=0;
+        if(name==='groupScale')l.groupScale??=100;
         l.tracks ||= {};
         if(!list.length && Object.keys(l.tracks).length>=M.limits.tracks)return api.status(tr('limit'),true);
         l.tracks[name]=next;
@@ -247,5 +248,5 @@
     tag.onchange=()=>{l.tag=+tag.value;changed(true);};
   }
   window.AlertStudio={key,tr,animate,binding,shortcut,audioPicker,envelope,appearance,audio,
-    track:()=>path,sound:()=>soundIndex,setSound:i=>{soundIndex=i;},reset:()=>{path='opacity';soundIndex=0;}};
+    labelOf,setTrack:name=>{path=name;},track:()=>path,sound:()=>soundIndex,setSound:i=>{soundIndex=i;},reset:()=>{path='opacity';soundIndex=0;}};
 })();

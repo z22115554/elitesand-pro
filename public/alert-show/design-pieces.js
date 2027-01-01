@@ -63,7 +63,7 @@
         const sequence = key && D.Events.counter(values[key]);
         if (sequence) return [{ key, text: sequence.text, sequence, name:false }];
         const s = name ? values.name || '' : D.expand(part, values);
-        const chunks = l.letters ? graphemes(s) : l.wrap ? Array.from(s) : s.split(/(\n)/);
+        const chunks = l.letters || (l.fitRule && l.wrap) ? graphemes(s) : l.wrap ? Array.from(s) : s.split(/(\n)/);
         return chunks.map(text => ({ name, text }));
       });
     }
@@ -119,14 +119,17 @@
           line.height = Math.max(line.height, height);
         }
         const h = rows.reduce((sum, line) => sum + line.height * l.leading, 0);
-        return { rows, h, digits, fits: h + depth <= l.h - inset * 2 && rows.every(line => line.limit <= width) };
+        return { rows, h, digits, fits: (!l.fitRule || rows.length<=l.fitRule.lines) &&
+          h + depth <= l.h - inset * 2 && rows.every(line => line.limit <= width) };
       }
       let lo = l.autoFit ? 1 : Math.round(l.size), hi = Math.round(l.size);
+      if(l.fitRule&&l.autoFit)lo=Math.min(hi,Math.round(l.fitRule.minSize));
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         if (measure(mid).fits) lo = mid; else hi = mid - 1;
       }
       layout = measure(lo);
+      if(l.fitRule&&!layout.fits)trimLines(lo);
       counters = [];
       for (const line of layout.rows) for (const run of line.runs) {
         run.bold = F.embolden(layer, run.height);
@@ -134,6 +137,48 @@
       }
       layout.em = lo * Math.max(1, l.nameSize / 100);
       surface(true);
+    }
+
+    // Keep shaped graphemes and counters intact. Only the rendered lines are
+    // shortened, so the next live value always starts from the full template.
+    function trimLines(size) {
+      const rows=layout.rows;
+      let dropped=false;
+      while(rows.length>1&&(rows.length>l.fitRule.lines||layout.h+depth>l.h-inset*2)){
+        layout.h-=rows.pop().height*l.leading;
+        dropped=true;
+      }
+      for(const line of rows){
+        if(line.limit<=width&&(!dropped||line!==rows.at(-1)))continue;
+        layout.truncated=true;
+        const font=F.weight(layer)+' '+size+'px '+family;
+        c.font=font;
+        const mark=l.fitRule.ellipsis?'…':'',advance=mark?c.measureText(mark).width:0;
+        while(line.runs.length&&line.width+advance>width){
+          const run=line.runs.pop();
+          line.width-=run.advance;
+          if(run.key||!run.text||line.width+advance>=width)continue;
+          const chars=graphemes(run.text);
+          c.font=run.font;
+          let low=0,high=Math.max(0,chars.length-1);
+          while(low<high){
+            const mid=Math.ceil((low+high)/2);
+            if(c.measureText(chars.slice(0,mid).join('')).width+line.width+advance<=width)low=mid;
+            else high=mid-1;
+          }
+          if(low){
+            run.text=chars.slice(0,low).join('');
+            run.advance=c.measureText(run.text).width;
+            line.runs.push(run);
+            line.width+=run.advance;
+          }
+        }
+        if(mark&&advance<=width){
+          line.runs.push({text:mark,font,name:false,height:size,advance});
+          line.width+=advance;
+        }
+        line.limit=line.width;
+      }
     }
 
     // Reserve motion bounds once. Changing a progress key or a wave's phase
@@ -207,7 +252,8 @@
         vars = { ...values };
         for (const { run } of counters) vars[run.key] = run.n;
       }
-      out.textContent = D.expand(source, vars || values);
+      out.textContent = layout.truncated ? layout.rows.map(line=>line.runs.map(run=>run.text).join('')).join('\n')
+        : D.expand(source, vars || values);
       extent.w = l.w + Math.max(0, ...layout.rows.map(row => row.width - width));
       let y = (l.h - depth - layout.h) / 2;
       glyphCount = 0;
@@ -351,6 +397,7 @@
     }
     typeset(text);
     updateText({}, true);
+    values.__preflight?.text(layer, () => ({ l, layout, depth, dx, inset, width, extent }));
     paint.extent = extent;
     paint.snapshot = () => {
       draw();

@@ -13,6 +13,9 @@
     ],
     timeline:[
       ['play','studioWindow.togglePlay','Space','Numpad0'],
+      ['workIn','time.workIn','B'],['workOut','time.workOut','N'],['marker','time.marker','M'],
+      ['zoomIn','time.zoomIn','Equal'],['zoomOut','time.zoomOut','Minus'],
+      ['palette','layersUI.palette','Mod+K'],['group','layersUI.group','Mod+G'],
       ['home','studioWindow.start','Home'],['end','studioWindow.finish','End'],
       ['previous','studioWindow.previous','PageUp','Mod+ArrowLeft','Comma'],
       ['next','studioWindow.next','PageDown','Mod+ArrowRight','Period'],
@@ -63,8 +66,11 @@
     try{
       const saved=JSON.parse(localStorage.getItem(storageKey));
       const bindings={},seen=new Set();
+      // Existing shortcuts win when an upgrade adds new default commands.
+      const added=['workIn','workOut','marker','zoomIn','zoomOut','palette','group'];
+      const taken=new Set(Object.entries(saved||{}).filter(([id,row])=>Object.hasOwn(defaults,id)&&Array.isArray(row)).flatMap(([,row])=>row));
       for(const [id,keys] of Object.entries(defaults)){
-        const row=saved?.[id]??keys;
+        const row=saved?.[id]??(added.includes(id)?keys.filter(k=>!taken.has(k)):keys);
         if(!Array.isArray(row)||row.length>3)return defaults;
         for(const k of row){
           if(!allowed(k)||seen.has(k))return defaults;

@@ -13,7 +13,102 @@
   function fields(l){
     return [...M.fields.keys()].filter(k=>Array.isArray(M.fields.get(k))&&(k==='groupScale'||k==='distance'||typeof M.get(l,k)==='number'));
   }
-  function normalizeLayer(out,raw){
+  const stageSources=['amount',...Events.numeric];
+  const followModes=['offset','pin','x','y','aim'];
+  function relationships(out,raw,duration){
+    const f=raw.follow;
+    if(f){
+      check(Number.isInteger(f.source)&&f.source>0&&f.source<=99999&&followModes.includes(f.mode));
+      out.follow={source:f.source,mode:f.mode,lag:limit(f.lag,0,M.limits.duration),weight:limit(f.weight,0,100,100),
+        dx:limit(f.dx,-8000,8000,0),dy:limit(f.dy,-8000,8000,0),
+        rotate:f.rotate===true,scale:f.scale===true,opacity:f.opacity===true,hide:f.hide===true};
+    }
+    const s=raw.stages;
+    if(s){
+      check(stageSources.includes(s.field)&&Array.isArray(s.steps)&&s.steps.length>0&&s.steps.length<=16);
+      const steps=s.steps.map(row=>{
+        check(Number.isFinite(row?.min)&&Number.isFinite(row.from)&&Number.isFinite(row.to));
+        const to=limit(row.to,.01,duration);
+        return {min:limit(row.min,-1e12,1e12),from:limit(row.from,0,to-.01),to,
+          mode:['loop','hold','pingpong'].includes(row.mode)?row.mode:'hold'};
+      }).sort((a,b)=>a.min-b.min);
+      check(!steps.some((r,i)=>i>0&&steps[i-1].min===r.min));
+      out.stages={field:s.field,steps};
+    }
+    const fit=raw.fitRule;
+    if(fit){
+      if(out.type==='text'){
+        out.fitRule={minSize:limit(fit.minSize,1,320,12),lines:Math.round(limit(fit.lines,1,32,2)),
+          ellipsis:fit.ellipsis!==false};
+      }else if(out.type==='image'||out.type==='video'||out.effect==='art'){
+        out.fitRule={mode:['contain','cover','fill'].includes(fit.mode)?fit.mode:'contain',
+          x:limit(fit.x,0,100,50),y:limit(fit.y,0,100,50)};
+      }
+    }
+  }
+  function followable(l,source){
+    return !!source && l!==source && (source.inside||0)===(l.inside||0) && (source.effect==='paint')===(l.effect==='paint');
+  }
+  function validateLinks(layers){
+    if(!layers.some(l=>l.follow))return;
+    const byId=new Map(layers.filter(l=>l.uid).map(l=>[l.uid,l]));
+    // Deleting a target or moving one sibling to a different group detaches
+    // only that link. A loop must fail atomically before the document is saved.
+    for(const l of layers)if(l.follow){
+      const source=byId.get(l.follow.source);
+      check(l!==source);
+      if(!followable(l,source))delete l.follow;
+    }
+    for(const l of layers){
+      let current=l,depth=0;
+      while(current.follow){
+        check(++depth<=16);
+        current=byId.get(current.follow.source);
+      }
+    }
+  }
+  function numeric(values,key){
+    return key==='amount'?parseFloat(String(values.amount).replace(/,/g,'').replace(/^[^0-9.]*/,'')):+values[key];
+  }
+  function stageTime(l,time,ctx){
+    const value=numeric(ctx.values,l.stages.field);
+    if(!Number.isFinite(value))return time;
+    const row=l.stages.steps.findLast(r=>value>=r.min);
+    if(!row)return time;
+    const span=row.to-row.from,elapsed=Math.max(0,time-l.delay);
+    let local=elapsed;
+    if(row.mode==='loop')local=elapsed%span;
+    if(row.mode==='pingpong')local=span-Math.abs(elapsed%(span*2)-span);
+    return Math.min((l.end>l.delay?l.end:ctx.design.duration)-.001,l.delay+Math.min(row.to-.001,row.from+local));
+  }
+  // Sample the source by time, never by retaining previous frames. This also
+  // keeps an arbitrary seek, a loop and a delayed follow chain deterministic.
+  function follow(pos,l,t,duration,cues,poseAt,depth){
+    const ctx=cues.context,f=l.follow;
+    if(!ctx||depth>=16)return pos;
+    ctx.byId??=new Map(ctx.design.layers.filter(x=>x.uid).map(x=>[x.uid,x]));
+    const source=ctx.byId.get(f.source);
+    if(!source)return pos;
+    const end=source.end>source.delay?source.end:duration;
+    const at=f.hide?t-f.lag:limit(t-f.lag,source.delay,end-.001);
+    const parent=poseAt(source,at,duration,cues,depth+1);
+    if(!parent)return f.hide?null:pos;
+    const k=f.weight/100, x=parent.x+f.dx,y=parent.y+f.dy;
+    if(f.mode==='aim'){
+      const angle=Math.atan2(y-pos.y,x-pos.x)*180/Math.PI;
+      pos.angle+=k*angle;
+    }else{
+      const pin=f.mode==='pin';
+      if(f.mode!=='y')pos.x+=k*(x-(pin?l.x:source.x));
+      if(f.mode!=='x')pos.y+=k*(y-(pin?l.y:source.y));
+      if(f.rotate)pos.angle+=k*parent.angle;
+    }
+    if(f.scale)pos.scale*=1+k*(parent.scale-1);
+    if(f.opacity)pos.alpha*=1+k*(parent.alpha-1);
+    return pos;
+  }
+  function normalizeLayer(out,raw,duration=M.limits.duration){
+    relationships(out,raw,duration);
     if(raw.distance!=null||raw.tracks?.distance)out.distance=limit(raw.distance,-100,100,0);
     if(!raw.drivers)return;
     check(Array.isArray(raw.drivers)&&raw.drivers.length<=16);
@@ -125,5 +220,6 @@
     p.scale*=relative;
     return p;
   }
-  return {sources,fields,normalizeLayer,normalize,driven,depth,inputId,envelope,signal,fps};
+  return {sources,fields,normalizeLayer,normalize,driven,depth,inputId,envelope,signal,fps,
+    stageSources,followModes,validateLinks,followable,stageTime,follow};
 });

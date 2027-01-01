@@ -58,6 +58,11 @@
       i++;
     }
   }
+  function mediaStyle(l) {
+    const fit=l.fitRule;
+    return {width:'100%',height:'100%',objectFit:fit?.mode||(l.lock?'contain':'fill'),
+      ...(fit?{objectPosition:fit.x+'% '+fit.y+'%'}:{})};
+  }
   function pose(el, l, t, duration, cues, pos = positionAt(l,t,duration,cues)) {
     el.style.visibility = pos ? 'visible' : 'hidden';
     if (!pos) return false;
@@ -94,6 +99,10 @@
     Object.defineProperty(values,'generation',{value:0,writable:true});
     const cues = D.resolveCues(design, values);
     const still = typeof message.frameAt === 'number';
+    // Only the same-origin, silent inspection stage passes a local callback.
+    // It is not serializable over the normal preview or broadcast channel.
+    const probe = still && message.muted && typeof message.preflight?.attach === 'function' ? message.preflight : null;
+    if (probe) Object.defineProperty(values, '__preflight', { value:probe });
     const surfaces=new Map();
     const pieces = window.AlertPieces.create(design, values, (l,t,duration)=>positionAt(l,t,duration,cues), still, surfaces);
     const world = node('div', mount || document.body, {
@@ -250,6 +259,7 @@
       soundtrack=window.AlertComposition.soundtrack({design,message,defaultSound,media,fail,onStop,still});
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       const batches=window.AlertComposition.batches(design,flat);
+      probe?.attach({ design, values, comp, cues, flat, batches, info, draw:t=>frame(t,nativeDuration) });
       // Multiple live projects can contain many separate paint batches.
       // Rasterise at the actual output scale, with a small margin for zoom.
       const boardScale=mount?()=>Math.min(1,Math.max(.25,Math.ceil(
@@ -309,7 +319,7 @@
             if(comp.scopes.get(l)?.wrapper===l) layer.light=node('div',box,{position:'absolute',inset:'0',opacity:0,pointerEvents:'none'});
           }
           if (l.icon && !(l.icon === 'ship' && ['fleet','wave'].includes(l.effect))) {
-            const img = node('img', l.effect === 'art' ? box : null, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
+            const img = node('img', l.effect === 'art' ? box : null, mediaStyle(l));
             if (layer.sheet && l.effect === 'art') img.style.position = 'relative';
             const src = l.icon === 'custom' ? media(l.asset) : 'assets/' + l.icon + '.webp';
             jobs.push(mediaReady(img, src).then(result => { layer.image = result; }));
@@ -317,7 +327,7 @@
         } else if (l.type === 'text') {
           loadText(l);
         } else {
-          const visual = node(l.type === 'video' ? 'video' : 'img', box, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
+          const visual = node(l.type === 'video' ? 'video' : 'img', box, mediaStyle(l));
           if (l.type === 'video') {
             layer.video = visual;
             visual.muted = true;
@@ -395,6 +405,47 @@
       for (const job of [drawing?.update(values),textCode?.update(values)]) job?.catch(fail);
     }
 
+    // Forward segments use the native decoder clock. A hold, reverse section,
+    // component loop or editor seek follows the sampled animation instead.
+    function syncVideo(layer,pos,t,original){
+      const {video,l}=layer;
+      if(!pos){
+        layer.started=false;
+        if(!video.paused)video.pause();
+        return;
+      }
+      const duration=video.duration;
+      if(!(duration>0&&Number.isFinite(duration)))return;
+      const speed=(pos.style||l).speed, seconds=Math.max(0,pos.elapsed*speed);
+      const target=l.loop?seconds%duration:Math.min(seconds,Math.max(0,duration-.001));
+      const start=!layer.started||layer.restartAt!==pos.restartAt;
+      const step=t-layer.videoAt, delta=seconds-layer.videoSeconds;
+      const moving=!still&&(l.loop||seconds<duration)&&(start||step<0||delta>0);
+      layer.started=true;
+      layer.restartAt=pos.restartAt;
+      layer.videoAt=t;
+      layer.videoSeconds=seconds;
+      if(!moving&&!video.paused)video.pause();
+      // Don't supersede every pending decode during reverse playback. Still
+      // previews must always request the editor's last exact frame.
+      const jump=step<0||Math.abs(delta-step*video.playbackRate)>.04;
+      const tolerance=still||start||!delta||jump ? .001 : moving ? .12 : 1/30;
+      if(Math.abs(video.currentTime-target)>tolerance&&(still||start||!video.seeking)){
+        video.currentTime=target;
+        if(still&&layer.piece)video.onseeked=()=>{
+          video.onseeked=null;
+          if(!closed&&layer.videoAt===t)frame(t,original);
+        };
+      }
+      if(!moving)return;
+      const rate=!start&&step>0?delta/step:speed;
+      const usable=rate>=.0625&&rate<=16?rate:speed;
+      if(Math.abs(video.playbackRate-usable)>.001)video.playbackRate=usable;
+      if(video.paused&&!layer.blocked)video.play().catch(e=>{
+        if(!closed&&e.name!=='AbortError'){layer.blocked=true;fail(e);}
+      });
+    }
+
     function frame(t, original) {
       if (closed) return;
       const begin=still?0:performance.now();
@@ -429,6 +480,7 @@
         }
       }
       for(const animation of animations)animation.tick(t);
+      const baseStart=probe && performance.now();
       if (pose(canvas, b, t, duration, cues)) {
 
         if ((design.tier === 'sub' || design.tier === 'g1') && design.variant === 0) {
@@ -441,16 +493,26 @@
         }
         const end = b.end > b.delay ? b.end : duration;
         const phase = clamp((t - b.delay) / Math.max(0.01, end - b.delay));
-        pieces.render(draw, t, phase, original, message.inspectParts);
+        if (probe?.capture) probe.capture(b,canvas.getContext('2d'),()=>pieces.render(draw,t,phase,original,message.inspectParts));
+        else pieces.render(draw, t, phase, original, message.inspectParts);
+        probe?.cost(b, performance.now()-baseStart);
       }
       for (const layer of layers) {
+        const start=probe && performance.now();
         if(layer.ink){
           if(layer.parents.every(p=>comp.sample(p,t)))layer.ink(t);
           else layer.el.style.visibility='hidden';
-          if(layer.stack)layer.stack.update(comp.sample(layer.l,t),comp.time(layer.l,t),layer.sample);
+          if(layer.stack){
+            const pos=comp.sample(layer.l,t);
+            layer.stack.update(pos,pos?.sampleTime??comp.time(layer.l,t),layer.sample);
+          }
           continue;
         }
-        if(layer.batch){layer.batch(t,resolution,step,overdraw);continue;}
+        if(layer.batch){
+          layer.batch(t,resolution,step,overdraw);
+          if (!flat.has(layer.l)) probe?.cost(layer.l, performance.now()-start, 'batch');
+          continue;
+        }
         const { el, l, video } = layer;
         const active = layer.parents.every(p => comp.sample(p,t));
         const visible = active && (layer.piece ? positionAt(l, t, duration, cues) : pose(el,l,t,duration,cues,comp.sample(l,t)));
@@ -462,20 +524,10 @@
         if (layer.plate)plate(layer,visible);
         if (layer.sheet) paint(layer, visible);
         layer.warp?.draw(visible||null,resolution);
-        if (layer.stack) layer.stack.update(visible || null,comp.time(l,t),layer.sample);
-        if(visible&&l.mask)window.AlertMask.apply(el,l.mask,comp.time(l,t));
-        if (video && visible && (!layer.started || layer.restartAt !== visible.restartAt)) {
-          layer.started = true;
-          layer.restartAt = visible.restartAt;
-          if ((still || visible.restartAt != null) && Number.isFinite(video.duration) && video.duration > 0) {
-            video.currentTime = (visible.elapsed * l.speed) % video.duration;
-            if (layer.piece) video.onseeked = () => { video.onseeked = null; if (!closed) frame(t, original); };
-          }
-          if (!still) video.play().catch(fail);
-        } else if (video && !visible && layer.started) {
-          layer.started = false;
-          if (!video.paused) video.pause();
-        }
+        if(layer.stack)layer.stack.update(visible||null,visible?.sampleTime??comp.time(l,t),layer.sample);
+        if(visible&&l.mask)window.AlertMask.apply(el,l.mask,visible.sampleTime??comp.time(l,t));
+        if(video)syncVideo(layer,visible,t,original);
+        if (visible) probe?.cost(l, performance.now()-start);
       }
       world.style.visibility = 'visible';
       soundtrack(t,original);
@@ -527,7 +579,7 @@
     // script result alive until pointer-up, when the editor sends the final draft.
     function repositionMany(items,t){
       if(closed||!still||!nativeDuration||!Number.isFinite(t)||items.length>D.maxLayers)return;
-      for(const item of items)if(Number.isInteger(item?.key))reposition(item.key,item.box,t,null,true);
+      for(const item of items)if(Number.isInteger(item?.key)||typeof item?.key==='string')reposition(item.key,item.box,t,item.ref,true);
       frame(t,nativeDuration);
     }
     function reposition(key, box, t, ref, batch=false) {
@@ -547,7 +599,8 @@
         const { dx, dy, zoom } = box.frame;
         Object.assign(frameKey, { dx, dy, zoom });
       }
-      if(item.effect==='paint' && Number.isFinite(box.groupScale))item.groupScale=box.groupScale;
+      for(const k of ['angle','anchorX','anchorY','groupScale'])if(Number.isFinite(box[k]))item[k]=box[k];
+      if(frameKey && Number.isFinite(box.frame.turn))frameKey.turn=box.frame.turn;
       if (resized && item.effect!=='paint') {
         const el = key === 'base' ? canvas : layers.find(layer => !layer.batch && layer.l === item)?.el;
         if (el) {

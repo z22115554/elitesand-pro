@@ -90,7 +90,13 @@
         if(!track.started){
           track.started=true;
           if(!s.asset&&!s.source)el.playbackRate=Math.max(.25,Math.min(4,original/design.duration));
-          if(s.offset)el.currentTime=s.offset;
+          const start=(s.offset||0)+Math.max(0,(message.previewStart||0)-s.delay)*el.playbackRate;
+          if(start){
+            if(Number.isFinite(el.duration)&&el.duration>0){
+              if(!el.loop&&start>=el.duration){track.done=true;continue;}
+              el.currentTime=start%el.duration;
+            }else el.currentTime=start;
+          }
           el.play().catch(fail);
         }
         const left=!el.loop && Number.isFinite(el.duration)?(el.duration-el.currentTime)/el.playbackRate:Infinity;
@@ -247,6 +253,7 @@
   }
 
   function composite(items,world,comp,values,ink,still,extents,total) {
+    const probe=values.__preflight;
     const sheet=document.createElement('canvas'), ctx=sheet.getContext('2d');
     sheet.width=1920;sheet.height=1080;
     Object.assign(sheet.style,{position:'absolute',inset:'0',width:'100%',height:'100%',visibility:'visible'});
@@ -331,6 +338,7 @@
           ink.paintOne(ctx,l,t);
           continue;
         }
+        const start=probe&&performance.now();
         const angle=p.angle*Math.PI/180, a=Math.cos(angle)*p.scale*scale, b=Math.sin(angle)*p.scale*scale;
         const sx=l.flipX?-1:1,sy=l.flipY?-1:1;
         ctx.setTransform(a*sx,b*sx,-b*sy,a*sy,p.x*scale,p.y*scale);
@@ -365,6 +373,7 @@
           window.AlertEffects.paint(ctx,l,values,p.elapsed,p,null,step);
           ctx.restore();
         }
+        probe?.cost(l,performance.now()-start);
       }
     }
     return {l:items[0],el:sheet,batch:render,prepare,
