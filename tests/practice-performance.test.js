@@ -136,6 +136,32 @@ test('mono shares read-only PCM, stereo preserves separate channels and failed H
   assert.equal(await f.engine.load('/missing'), false); assert.equal(f.decodes, 0); assert.equal(f.engine.isReady(), false);
 });
 
+test('batched pitch frames preserve a sustained note across a delayed sync but still detect real seeks', (ctx) => {
+  let t = 90, wall = 0;
+  ctx.mock.method(performance, 'now', () => wall);
+  const seeks = [];
+  const engine = loadEngine().createPracticeEngine({ role: 'panel', root: fakeRoot(),
+    clock: () => ({ t, tempo: 1 }), onSync: m => { if (m.type === 'seek') seeks.push(m.offset); } });
+  ctx.after(() => engine.destroy());
+  const guide = Scoring.prepareGuide({ duration: 120, lines: [], notes: [
+    { start: 90, end: 110, midi: 60, line: -1 },
+  ] });
+  engine.setGuide(guide); engine.setPlaying(true, t);
+  seeks.length = 0;
+  for (let i = 0; i < 120; i++) {
+    t = 90 + i / 100;
+    if (i === 100) wall += 60;
+    engine.pitch({ f0: 261.625565, clarity: .99, rms: .05 },
+      { valid: true, playing: true, t, audioTime: t, generation: 1, key: 0, tempo: 1 });
+  }
+  assert.deepEqual(seeks, []);
+  assert.ok(guide.notes[0].seen > 1 && guide.notes[0].hit > 1);
+  t = 96;
+  engine.syncFrame();
+  assert.deepEqual(seeks, [96]);
+  assert.equal(guide.notes[0].skip, true);
+});
+
 test('late-song interval search retains overlapping long notes and exact boundary behavior', () => {
   const Engine = loadEngine(); let t = 90;
   const engine = Engine.createPracticeEngine({ role: 'panel', root: fakeRoot(),

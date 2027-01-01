@@ -16,6 +16,7 @@
   const { RULE, credit, centsOff, foldToTarget, resetNote, noteScore, tierOf, activeNote } = Scoring;
   const RENDER_DELAY = 0.08;   // OBS 晚 80ms 畫：等面板的資料先到，畫面才不會一頓一頓
   const SYNC_INTERVAL_MS = 50;
+  const MAX_PITCH_STEP = 0.06;
   const MAX_FRAME_NOTES = 64;
   const DIAG_MAX_ROWS = 12000; // 25 格／秒，約 8 分鐘
   const CLOCK_SNAP_SEC = 0.3;
@@ -317,7 +318,7 @@
       }
       const delta = previous && !boundary ? time - previous.t : 0;
       const elapsed = previous && audioTime != null && previous.audioTime != null ? audioTime - previous.audioTime : delta / tempo;
-      const gap = elapsed > 0.03 || delta > 0.06;
+      const gap = elapsed > 0.03 || delta > MAX_PITCH_STEP;
       if (boundary) state.discontinuous = true;
       const sample = state.pitchSample;
       if (boundary || gap) resetInput();
@@ -354,6 +355,12 @@
       }
       pushTrail(time, midi, d.rms);
       recordDiagnostic(time, d, midi);
+      // 背景分頁可能一次補送一批音高。只有音高和播放器都連續前進時才
+      // 推進同步基準，避免誤清長音。斷訊、重設或拖曳仍由 follow 判斷。
+      if (options.onSync && dt > 0 && Number.isFinite(clock?.t)
+          && clock.t >= state.lastPanelT && clock.t - state.lastPanelT <= MAX_PITCH_STEP) {
+        state.lastPanelT = clock.t;
+      }
       // 同步跟著音訊執行緒的節奏送：面板在背景分頁時計時器會被限流，這條路不會
       if (performance.now() - sync.sentAt >= SYNC_INTERVAL_MS) syncFrame();
     }

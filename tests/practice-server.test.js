@@ -93,6 +93,8 @@ test('complete server applies microphone policy to panel only and protects both 
     const response = await request(route);
     assert.equal(response.status, 200, route);
     assert.match(response.headers.get('permissions-policy'), /microphone=\(\)/, route);
+    // Drain the HTML before a Connection: close socket reaches EOF under load.
+    await response.arrayBuffer();
   }
   const status = await (await request('/api/access/status')).json();
   assert.ok(status.sourceToken);
@@ -128,7 +130,9 @@ test('complete server mounts controller guide routes with real guide validation 
   const noPin = await request('/api/practice/guides/' + trackId);
   assert.equal(noPin.status, 401); assert.equal((await noPin.json()).code, 'PIN_REQUIRED');
   assert.equal((await request('/api/practice/guides/' + trackId, { headers: { 'x-pin': '2468' } })).status, 200);
-  assert.equal((await request('/practice-overlay' + sourceQuery, { lan: true })).status, 200,
+  const overlay = await request('/practice-overlay' + sourceQuery, { lan: true });
+  assert.equal(overlay.status, 200,
     'the OBS overlay must not become controller/PIN protected');
+  assert.match(await overlay.text(), /data-ps="canvas"/);
 });
 
