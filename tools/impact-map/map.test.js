@@ -105,6 +105,19 @@ test('Socket transport events are not application commands, both conditional nam
   assert.deepEqual(data.warnings, []);
 });
 
+test('audience routes do not collide with YouTube imports or other API subrouters', () => {
+  const audience = 'server/routes/api/audience.js';
+  const designs = 'server/routes/api/alert-designs.js';
+  const base = { [audience]:"router.post('/youtube', fn);", [designs]:"router.get('/:id/export', fn);" };
+  const result = change(base, { ...base, [web]:
+    "fetch('/api/audience/youtube',{method:'POST'}); fetch(`/api/alert-designs/${encodeURIComponent(id)}/export`);" });
+  assert.deepEqual(result.groups.map(g=>g.key).sort(), ['GET /api/alert-designs/:id/export', 'POST /api/audience/youtube']);
+  assert.ok(result.groups.every(g=>g.refs.length===2));
+  const { tracked } = require('./repository');
+  const guide = require('./flows').find(f=>f.id==='audience');
+  for(const file of guide.nodes.flatMap(n=>n.files)) assert.ok(tracked(file),file);
+});
+
 test('encoded path parameters match the route shape, arbitrary path segments stay dynamic', () => {
   const base = { 'server/routes/api.js': "router.post('/items/:item/run', fn);" };
   const data = change(base, { ...base, [web]:

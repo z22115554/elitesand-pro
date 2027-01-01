@@ -15,6 +15,8 @@ const helpers = new Set(['broadcastState', 'emitSetlist', 'persistState', 'markT
 const localEvents = new Set(['connection-change', 'auth:ok', 'auth:required', 'auth:access-required', 'operation:error']);
 const lifecycle = new Set(['connect', 'disconnect', 'disconnecting', 'connect_error', 'open', 'close', 'error', 'message']);
 const mounts = new Map([
+  ['server/routes/api/alert-designs.js', '/api/alert-designs'],
+  ['server/routes/api/audience.js', '/api/audience'],
   ['server/routes/api/custom-templates.js', '/api/custom-templates'],
   ['server/routes/practice.js', '/api/practice'],
   ['server/routes/device-access.js', '/api/access'],
