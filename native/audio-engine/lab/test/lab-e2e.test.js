@@ -6,7 +6,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { spawn, execFileSync } = require('child_process');
+const { once } = require('node:events');
+const { Lab, createServer, parseArgs } = require('../server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,7 +18,6 @@ try { playwright = require('playwright'); } catch (_) { /* 跳過 */ }
 const ENGINE = process.env.ES_VOCAL_ENGINE || '';
 const OUT = process.env.LAB_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'lab-e2e-'));
 const PORT = 3900 + Math.floor(Math.random() * 80);
-const SERVER = path.join(__dirname, '..', 'server.js');
 
 function waitFor(fn, timeoutMs = 15000, stepMs = 100) {
   const t0 = Date.now();
@@ -34,21 +34,25 @@ function waitFor(fn, timeoutMs = 15000, stepMs = 100) {
   });
 }
 
-test('Lab UI end-to-end with the simulated backend', { skip: !playwright || !ENGINE ? 'playwright or ES_VOCAL_ENGINE missing' : false, timeout: 240000 }, async () => {
+test('Lab UI end-to-end with the simulated backend', { skip: !playwright || !ENGINE ? 'playwright or ES_VOCAL_ENGINE missing' : false, timeout: 240000 }, async t => {
   fs.mkdirSync(OUT, { recursive: true });
-  const settings = path.join(OUT, `lab-e2e-settings-${PORT}.json`);
-  try { fs.unlinkSync(settings); } catch (_) { /* none */ }
   const profDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-e2e-profiles-'));
-  const server = spawn(process.execPath, [SERVER, '--engine', ENGINE, '--sim', '--settings', settings, '--profiles', profDir, '--port', String(PORT)], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let serverOut = '';
-  server.stdout.on('data', (d) => { serverOut += d; });
-  server.stderr.on('data', (d) => { serverOut += d; });
+  const settings = path.join(profDir, 'settings.json');
+  const lab = new Lab(parseArgs(['--engine', ENGINE, '--sim', '--settings', settings, '--profiles', profDir, '--port', String(PORT)]));
+  const server = createServer(lab, PORT);
+  t.after(async () => {
+    if (lab.client) await lab.client.close();
+    for (const connection of lab.clients) connection.end();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  });
+  server.listen(PORT, '127.0.0.1');
+  await once(server, 'listening');
+  await lab.startEngine();
   const browser = await playwright.chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, recordVideo: { dir: OUT, size: { width: 1400, height: 1000 } }, acceptDownloads: true });
   const page = await context.newPage();
   const shot = (name) => page.screenshot({ path: path.join(OUT, name), fullPage: true });
   try {
-    await waitFor(() => serverOut.includes('介面 / UI'));
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await page.waitForSelector('#enginePill[data-state="ready"]', { timeout: 15000 });
     await waitFor(async () => (await page.textContent('#gateTitle')).includes('已停止'));
@@ -111,10 +115,8 @@ test('Lab UI end-to-end with the simulated backend', { skip: !playwright || !ENG
     await page.waitForSelector('#gate[data-gate="live"]');
 
     // 引擎當掉 → 介面明顯提示 → 自動重啟後維持靜音
-    const pids = execFileSync('pgrep', ['-f', `lab-e2e-settings-${PORT}`]).toString().trim().split(/\s+/).map(Number)
-      .filter((p) => p !== server.pid);
-    assert.ok(pids.length >= 1, 'engine pid');
-    for (const p of pids) process.kill(p, 'SIGKILL');
+    // Only terminate the simulated engine owned by this test, including on Windows.
+    assert.ok(lab.client.child.kill('SIGKILL'));
     await page.waitForSelector('#engineDown:not([hidden])', { timeout: 10000 });
     await shot('05-engine-crashed.png');
     await page.waitForSelector('#enginePill[data-state="ready"]', { timeout: 20000 });
@@ -155,8 +157,5 @@ test('Lab UI end-to-end with the simulated backend', { skip: !playwright || !ENG
       const vp = await video.path();
       try { fs.renameSync(vp, path.join(OUT, 'lab-e2e-walkthrough.webm')); } catch (_) { /* keep */ }
     }
-    server.kill('SIGTERM');
-    await new Promise((r) => server.once('exit', r));
-    try { fs.unlinkSync(settings); } catch (_) { /* none */ }
   }
 });

@@ -2,6 +2,7 @@
 // 預設組：內建三組可載入且沒有警告、序列化往返、壞檔與超出範圍的處理、隨機變造不當掉、處理鏈結構比對。
 #include "test_util.h"
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -11,7 +12,7 @@ using namespace es::dsp::test;
 
 namespace {
 std::string readFile(const std::string& p) {
-    std::ifstream f(p, std::ios::binary);
+    std::ifstream f(std::filesystem::u8path(p), std::ios::binary);
     std::stringstream ss;
     ss << f.rdbuf();
     return ss.str();
@@ -159,6 +160,8 @@ TEST_CASE("預設組｜超出範圍的數值被夾限並回報警告") {
 
 TEST_CASE("預設組｜隨機變造 20000 次不當掉（壞檔要嘛拒絕、要嘛數值落在範圍內）") {
     const std::string base = readFile(presetPath("singing.json"));
+    CHECK(!base.empty(), "找不到 singing.json");
+    if (base.empty()) return;
     Rng r(2024);
     int accepted = 0, rejected = 0;
     const char tokens[] = "{}[]\":,-.0123456789eE truefalsnul\\u";
@@ -198,6 +201,8 @@ TEST_CASE("處理鏈｜延遲加總、同結構可無鎖更新、不同結構要
     PresetLoadResult a = loadPresetFromFile(presetPath("singing.json"));
     PresetLoadResult b = loadPresetFromFile(presetPath("singing_heavy_reverb.json"));
     PresetLoadResult sp = loadPresetFromFile(presetPath("speech.json"));
+    CHECK(a.ok && b.ok && sp.ok && !a.preset.chain.empty(), "無法載入處理鏈測試的預設組");
+    if (!a.ok || !b.ok || !sp.ok || a.preset.chain.empty()) return;
     VocalChain c;
     CHECK(c.build(a.preset), "build");
     c.prepare(ProcessSpec{48000.0, 256, 2});

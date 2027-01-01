@@ -329,6 +329,15 @@ void unbindLocked(VocalBridge &b, bool restore)
 	b.raw.reset();
 }
 
+// File playback can queue audio far ahead of the capture clock. Packets
+// arrive, but no samples may be readable when the microphone fails over.
+bool liveAudioInput(obs_source_t *src)
+{
+	const auto flags = obs_source_get_output_flags(src);
+	return obs_source_get_type(src) == OBS_SOURCE_TYPE_INPUT && (flags & OBS_SOURCE_AUDIO) &&
+	       !(flags & OBS_SOURCE_CONTROLLABLE_MEDIA) && std::strcmp(obs_source_get_id(src), kSourceId) != 0;
+}
+
 // UI 執行緒：讓綁定與設定一致
 void rebind(VocalBridge &b)
 {
@@ -357,10 +366,17 @@ void rebind(VocalBridge &b)
 		b.bindError = obs_module_text("Status.BackupMissing");
 		return;
 	}
-	if (src == b.self || !(obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO)) {
-		obs_source_release(src);
+	if (src == b.self || !liveAudioInput(src)) {
 		b.bindError = obs_module_text("Status.BackupInvalid");
-		return;
+		// A legacy scene can have an old media source already on standby.
+		// Keep ownership of its saved tracks until the user changes the
+		// selection. Never silence a new source or unmute one on load.
+		const bool savedMedia = src != b.self && (obs_source_get_output_flags(src) & OBS_SOURCE_CONTROLLABLE_MEDIA) &&
+					b.savedFor == want && b.savedMixers != 0 && obs_source_get_audio_mixers(src) == 0;
+		if (!savedMedia) {
+			obs_source_release(src);
+			return;
+		}
 	}
 	{
 		std::lock_guard<std::mutex> lk2(g_ownedMutex);
@@ -667,13 +683,7 @@ void vbDefaults(obs_data_t *settings)
 bool addAudioSource(void *param, obs_source_t *src)
 {
 	auto *ctx = static_cast<std::pair<obs_property_t *, obs_source_t *> *>(param);
-	if (src == ctx->second)
-		return true;
-	if (obs_source_get_type(src) != OBS_SOURCE_TYPE_INPUT)
-		return true;
-	if (!(obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO))
-		return true;
-	if (std::strcmp(obs_source_get_id(src), kSourceId) == 0)
+	if (src == ctx->second || !liveAudioInput(src))
 		return true;
 	obs_property_list_add_string(ctx->first, obs_source_get_name(src), obs_source_get_uuid(src));
 	return true;
@@ -709,6 +719,8 @@ std::string statusText(VocalBridge &b)
 	s += "\n";
 	s += obs_module_text("Status.Backup");
 	s += boundName.empty() ? (bindErr.empty() ? obs_module_text("Status.BackupNone") : bindErr) : boundName;
+	if (!boundName.empty() && !bindErr.empty())
+		s += "\n" + bindErr;
 	s += "\n";
 	s += obs_module_text("Status.Path");
 	switch (st.readerState) {

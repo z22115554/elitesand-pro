@@ -67,8 +67,8 @@ function Get-AllSources($doc) {
 
 function Find-Standby([string]$dir) {
     $found = @()
-    if (-not $dir -or -not (Test-Path $dir)) { return $found }
-    foreach ($f in Get-ChildItem -Path $dir -Filter '*.json' -File) {
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return $found }
+    foreach ($f in Get-ChildItem -LiteralPath $dir -Filter '*.json' -File) {
         if ($f.Extension -ne '.json') { continue }
         try { $text = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8); $doc = Read-Json $text }
         catch { Write-Host "  （略過無法讀取的檔案：$($f.Name)）"; continue }
@@ -222,18 +222,19 @@ if (-not $Yes) {
     if ($ans -ne 'y') { Write-Host '已取消，沒有移除任何檔案。'; exit 0 }
 }
 $manifest = Join-Path $dataDst 'install-manifest.txt'
-if (-not (Test-Path $manifest)) { Fail "找不到安裝清單：$manifest（可能沒有用 install-plugin 安裝，或已經移除）。" }
+if (-not (Test-Path -LiteralPath $manifest)) { Fail "找不到安裝清單：$manifest（可能沒有用 install-plugin 安裝，或已經移除）。" }
 $removed = 0
-foreach ($line in Get-Content $manifest) {
+foreach ($line in Get-Content -LiteralPath $manifest -Encoding UTF8) {
     if ($line.StartsWith('#')) { continue }
     $path = ($line -split '  ', 2)[1]
-    if ($path -and (Test-Path $path)) { Remove-Item $path -Force; $removed++ }
+    if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { Remove-Item -LiteralPath $path -Force; $removed++ }
 }
-foreach ($d in @($dataDst, $root)) {
-    if (Test-Path $d) {
-        Get-ChildItem $d -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
-            Where-Object { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item -Force
-        if (-not (Get-ChildItem $d -Recurse -Force)) { Remove-Item $d -Force -Recurse }
+# 僅清理安裝程式建立、如今已空的目錄。可攜版 OBS 的執行檔目錄由其他外掛共用。
+$dirs = @((Join-Path $dataDst 'locale'), $dataDst)
+if (-not $PortableObs) { $dirs += @((Join-Path $root 'bin\64bit'), (Join-Path $root 'bin'), $root) }
+foreach ($d in $dirs) {
+    if ((Test-Path -LiteralPath $d -PathType Container) -and -not (Get-ChildItem -LiteralPath $d -Force)) {
+        Remove-Item -LiteralPath $d -Force
     }
 }
 Write-Host "已移除 $removed 個檔案。"

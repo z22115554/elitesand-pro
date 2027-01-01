@@ -3,6 +3,9 @@
 
 #include <charconv>
 #include <cstdio>
+#ifdef _WIN32
+#include <filesystem>
+#endif
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -456,7 +459,16 @@ PresetLoadResult loadPresetFromString(const std::string& text) {
 
 PresetLoadResult loadPresetFromFile(const std::string& path) {
     PresetLoadResult out;
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f;
+#ifdef _WIN32
+    // CMake and the API use UTF-8. Older Windows CLI callers may pass local code-page bytes.
+    try {
+        f.open(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+    } catch (const std::system_error&) {
+        // Fall back to the native narrow path below if conversion failed.
+    }
+#endif
+    if (!f.is_open()) f.open(path, std::ios::binary);
     if (!f) { out.error = "無法開啟預設組檔案：" + path; return out; }
     std::string text;
     char buf[65536];

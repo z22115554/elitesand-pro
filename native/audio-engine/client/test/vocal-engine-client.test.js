@@ -134,18 +134,25 @@ test('engine crash: fault reported, restarted, devices restored, still muted', {
   await c.close();
 });
 
-test('hung engine detected by heartbeat, killed and restarted muted', { skip: !haveEngine || process.platform === 'win32' }, async () => {
+test('missing heartbeat responses trigger a muted engine restart', { skip: !haveEngine }, async t => {
   const c = makeClient();
+  t.after(() => c.close());
   await c.start();
   await startAudio(c);
   await c.confirmUnmute();
+  const until = Date.now() + 2000;
+  while ((await c.status()).gate.outputSilent && Date.now() < until) await sleep(30);
+  assert.equal((await c.status()).gate.outputSilent, false);
   const faultP = waitFor(c, 'fault', (f) => f.reason === 'engine_unresponsive', 8000);
   const restartedP = waitFor(c, 'restarted', () => true, 10000);
-  c.child.kill('SIGSTOP');
-  await faultP;
-  const re = await restartedP;
+  const child = c.child;
+  // Windows has no SIGSTOP. Stall responses on this client's own pipe.
+  if (process.platform === 'win32') child.stdout.pause();
+  else child.kill('SIGSTOP');
+  const [, re] = await Promise.all([faultP, restartedP]);
+  assert.notEqual(c.child, child);
   assert.equal(re.awaitingConfirm, true);
-  await c.close();
+  assert.equal((await c.status()).gate.outputSilent, true);
 });
 
 test('device fault from engine is reported; restart requires confirm', { skip: !haveEngine }, async () => {
