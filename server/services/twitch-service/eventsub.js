@@ -159,7 +159,7 @@ module.exports = {
     try { if (typeof ws.close === 'function') ws.close(); } catch (_) { /* best effort */ }
   },
 
-  disconnectEventSub() {
+  disconnectEventSub(reason = '') {
     this.cancelEventSubHandoff();
     this.clearConnectionWatchdog();
     this.clearKeepaliveWatchdog();
@@ -169,17 +169,18 @@ module.exports = {
     this.ws = null;
     this.wsSessionId = null;
     this.rewardSubscriptionReady = false;
+    this.followSubscriptionReady = false;
     this.reconnectAttempt = 0;
     this.nextRetryAt = 0;
     this.subscriptionState = 'idle';
-    this.lastConnectionError = '';
+    this.lastConnectionError = reason;
     this.connectionState = this.configured() ? 'authorization_required' : 'disabled';
     this.notifyStatusChange();
     if (ws && typeof ws.close === 'function') ws.close();
   },
 
   connectEventSub(url = EVENTSUB_WS) {
-    if (this.closed || !this.auth || this.ws || this.eventSubHandoff) return;
+    if (this.closed || !this.auth || this.authNeedsReauth || this.ws || this.eventSubHandoff) return;
     this.connectionState = this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting';
     this.nextRetryAt = 0;
     this.notifyStatusChange();
@@ -233,7 +234,7 @@ module.exports = {
   },
 
   scheduleReconnect(reason = '等待重新連線') {
-    if (this.reconnectTimer || this.closed || this.authNeedsReauth || this.connectionState === 'authorization_required') return;
+    if (this.reconnectTimer || this.closed || this.ws || this.authNeedsReauth || this.connectionState === 'authorization_required') return;
     this.reconnectAttempt += 1;
     const delay = reconnectDelay(this.reconnectAttempt);
     this.connectionState = 'reconnecting';

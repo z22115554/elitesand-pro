@@ -27,6 +27,7 @@ module.exports = {
   async beginAuthorization() {
     if (!this.configured()) throw new Error('尚未設定 Twitch Client ID');
     if (this.deviceAuthorization) return this.publicDeviceAuthorization();
+    const attempt = this.deviceAuthorizationAttempt = {};
     // 取得裝置碼與輪詢必須使用同一組授權，即使期間面板上的開關改變。
     const scopes = [...REQUIRED_SCOPES, ...(this.isFollowEnabled() ? [FOLLOW_SCOPE] : []), ...this.audienceScopes()].join(' ');
     const body = new URLSearchParams({
@@ -37,6 +38,7 @@ module.exports = {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
     });
     const data = await response.json();
+    if (this.closed || this.deviceAuthorizationAttempt !== attempt) throw new Error('Twitch 授權驗證失敗');
     if (!response.ok || !data.device_code || !data.user_code || !data.verification_uri) {
       throw new Error(`無法開始 Twitch 授權：${data.message || response.status}`);
     }
@@ -63,6 +65,7 @@ module.exports = {
   async pollDeviceAuthorization() {
     const pending = this.deviceAuthorization;
     if (!pending || this.closed) return;
+    const current = () => !this.closed && this.deviceAuthorization === pending;
     if (Date.now() >= pending.expiresAt) {
       this.deviceAuthorization = null;
       log.warn('Twitch Device Code 已過期，請從面板重新開始授權');
@@ -79,9 +82,15 @@ module.exports = {
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
       });
       const data = await response.json();
+      if (!current()) return;
       if (response.ok && data.access_token) {
+        try { await this.saveValidatedToken(data, current); }
+        catch (error) {
+          if (current()) this.deviceAuthorization = null;
+          throw error;
+        }
+        if (!current()) return;
         this.deviceAuthorization = null;
-        await this.saveValidatedToken(data);
         this.disconnectEventSub();
         this.connectEventSub();
         return;
@@ -95,23 +104,16 @@ module.exports = {
     } catch (err) {
       log.warn(`Twitch Device Code 輪詢失敗：${err.message}`);
     }
-    setTimeout(() => this.pollDeviceAuthorization(), pending.intervalMs);
+    if (current()) setTimeout(() => { if (current()) this.pollDeviceAuthorization(); }, pending.intervalMs);
   },
 
   markAuthorizationRequired(reason = 'Twitch 授權已失效，請重新連接 Twitch') {
     this.authNeedsReauth = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    this.nextRetryAt = 0;
-    this.reconnectAttempt = 0;
-    this.connectionState = 'authorization_required';
-    this.lastConnectionError = String(reason || '').slice(0, 240);
-    this.notifyStatusChange();
+    this.disconnectEventSub(String(reason || '').slice(0, 240));
   },
 
   async refreshToken() {
+    if (this.closed || this.authNeedsReauth) throw makeAuthError('Twitch 授權已失效，請重新連接 Twitch', 'TWITCH_AUTH_INVALID');
     if (this.tokenRefreshInFlight) return this.tokenRefreshInFlight;
     this.tokenRefreshInFlight = this._refreshToken();
     try { return await this.tokenRefreshInFlight; }
@@ -124,15 +126,20 @@ module.exports = {
       this.markAuthorizationRequired(msg);
       throw makeAuthError(msg, 'TWITCH_AUTH_INVALID');
     }
+    // Disconnecting or replacing the account invalidates both slow OAuth replies,
+    // including an old invalid_grant received after a successful sign-in.
+    const auth = this.auth;
+    const current = () => !this.closed && this.auth === auth;
     const body = new URLSearchParams({
       client_id: this.config.twitchClientId,
       grant_type: 'refresh_token',
-      refresh_token: this.auth.refreshToken,
+      refresh_token: auth.refreshToken,
     });
     const response = await fetchOAuth(OAUTH_TOKEN, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
     });
     const data = await response.json().catch(() => ({}));
+    if (!current()) throw new Error('Twitch 授權驗證失敗');
     if (!response.ok || !data.access_token) {
       const msg = `Twitch 授權更新失敗：${data.message || response.status}`;
       if (isPermanentRefreshFailure(response.status, data)) {
@@ -141,13 +148,13 @@ module.exports = {
       }
       throw new Error(msg);
     }
-    await this.saveValidatedToken(data);
+    await this.saveValidatedToken(data, current);
   },
 
-  async saveValidatedToken(token) {
+  async saveValidatedToken(token, current = () => !this.closed) {
     const response = await fetchOAuth(OAUTH_VALIDATE, { headers: { Authorization: `OAuth ${token.access_token}` } });
     const user = await response.json();
-    if (!response.ok || !user.user_id) throw new Error('Twitch 授權驗證失敗');
+    if (!current() || !response.ok || !user.user_id) throw new Error('Twitch 授權驗證失敗');
     this.authNeedsReauth = false;
     this.lastConnectionError = '';
     this.auth = {
@@ -199,12 +206,12 @@ module.exports = {
     if (!this.authStore.clear()) {
       throw new Error('無法清除本機 Twitch 授權資料；請確認資料夾權限後再試一次。');
     }
+    this.deviceAuthorizationAttempt = null;
     this.deviceAuthorization = null;
-    this.disconnectEventSub();
     this.auth = null;
     this.audienceAccount = null;
     this.authNeedsReauth = false;
-    this.notifyStatusChange();
+    this.disconnectEventSub();
 
     let remote = { attempted: false, revoked: false, alreadyInvalid: false };
     let remoteError = '';

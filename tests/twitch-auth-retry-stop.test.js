@@ -249,3 +249,107 @@ test('retired-event-cleanup stops on disconnected or permanent auth error and ba
   assert.deepEqual(scheduledDelays, [20000, 40000, 80000, 160000, 300000, 300000]);
   c3.stop();
 });
+
+function activeService(t, fetch, options = {}) {
+  currentFetch = fetch;
+  const svc = new TwitchService({
+    config: { twitchClientId: 'fixture' },
+    ...makeMemoryStores({
+      accessToken: 'expired', refreshToken: 'refresh', expiresAt: 1, userId: 'old',
+      scopes: ['moderator:read:followers', 'channel:manage:redemptions'],
+    }),
+    ...options,
+  });
+  t.after(() => { svc.stop(); currentFetch = null; });
+  svc.ws = { close() {} };
+  svc.wsSessionId = 'session';
+  svc.connectionState = 'connected';
+  svc.subscriptionState = 'ready';
+  svc.followSubscriptionReady = svc.rewardSubscriptionReady = true;
+  return svc;
+}
+
+const response = (body, status = 200) => ({ ok: status === 200, status, json: async () => body });
+const granted = { access_token: 'granted', refresh_token: 'next', expires_in: 3600 };
+const unlink = svc => svc.deauthorize({ revoke: async () => ({ revoked: true }) });
+
+test('permanent failure on an active connection tears down both the socket and its ready indicators', async t => {
+  let calls = 0, closed = 0, plays = 0;
+  const svc = activeService(t, async () => {
+    calls++;
+    return response({ message: 'invalid_grant' }, 401);
+  }, { onSupport: () => plays++ });
+  const socket = svc.ws;
+  socket.close = () => closed++;
+  assert.equal(await svc.ensureToken(), false);
+  await assert.rejects(svc.refreshToken(), { code: 'TWITCH_AUTH_INVALID' });
+  const status = svc.status();
+  assert.equal(status.connectionState, 'authorization_required');
+  for (const key of ['authorized', 'connected', 'followAuthorized', 'followSubscriptionReady',
+    'rewardAuthorized', 'rewardSubscriptionReady']) assert.equal(status[key], false, key);
+  assert.equal(calls, 1);
+  assert.equal(closed, 1);
+  assert.equal(svc.reconnectTimer, null);
+  await svc.handleWebSocketMessage(JSON.stringify({
+    metadata: { message_type: 'notification', message_id: 'late' },
+    payload: { subscription: { type: 'channel.chat.notification' }, event: { notice_type: 'sub' } },
+  }), socket);
+  assert.equal(plays, 0);
+});
+
+test('disconnect cancels a pending device-code request before it can start polling', async t => {
+  let release, polls = 0;
+  const svc = activeService(t, async () => {
+    await new Promise(resolve => { release = resolve; });
+    return response({ device_code: 'late', user_code: 'LATE', verification_uri: 'https://example.invalid' });
+  });
+  svc.pollDeviceAuthorization = () => polls++;
+  const flight = svc.beginAuthorization();
+  await unlink(svc);
+  release();
+  await assert.rejects(flight);
+  assert.equal(svc.publicDeviceAuthorization(), null);
+  assert.equal(polls, 0);
+});
+
+for (const stage of ['refresh', 'validation', 'device exchange', 'device validation']) {
+  test('disconnect while waiting for ' + stage + ' cannot restore a cleared login', async t => {
+    let release, waiting, reconnects = 0;
+    const started = new Promise(resolve => { waiting = resolve; });
+    const svc = activeService(t, async url => {
+      const validating = url.endsWith('/validate');
+      if (stage.endsWith('validation') === validating) {
+        await new Promise(resolve => { release = resolve; waiting(); });
+      }
+      return response(validating ? { user_id: 'old' } : granted);
+    });
+    svc.connectEventSub = () => reconnects++;
+    svc.deviceAuthorization = { deviceCode: 'fixture', expiresAt: Date.now() + 60000 };
+    const flight = stage.startsWith('device') ? svc.pollDeviceAuthorization() : svc.ensureToken();
+    await started;
+    await unlink(svc);
+    release();
+    await flight;
+    assert.equal(svc.authStore.load(), null);
+    assert.equal(svc.status().authorized, false);
+    assert.equal(svc.deviceAuthorization, null);
+    assert.equal(reconnects, 0);
+  });
+}
+
+test('an old invalid grant arriving after reauthorization cannot revoke the new login', async t => {
+  let release;
+  const svc = activeService(t, async url => {
+    if (url.endsWith('/validate')) return response({ user_id: 'new' });
+    await new Promise(resolve => { release = resolve; });
+    return response({ message: 'invalid_grant' }, 400);
+  });
+  const flight = svc.ensureToken();
+  await new Promise(resolve => setImmediate(resolve));
+  await svc.saveValidatedToken(granted);
+  release();
+  assert.equal(await flight, false);
+  assert.equal(svc.status().authorized, true);
+  assert.equal(svc.authStore.load().userId, 'new');
+  assert.equal(await svc.ensureToken(), true);
+});

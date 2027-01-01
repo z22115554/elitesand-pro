@@ -168,10 +168,10 @@ class TwitchService {
       broadcasterLogin: this.auth && this.auth.userLogin ? this.auth.userLogin : null,
       command: TwitchRequestSettings.getCommand(this.requestSettings, 'request')?.command || this.config.twitchRequestCommand || '!點歌',
       missingScopes: REQUIRED_SCOPES.filter((scope) => !this.hasScope(scope)),
-      followAuthorized: this.hasScope(FOLLOW_SCOPE),
+      followAuthorized: !this.authNeedsReauth && this.hasScope(FOLLOW_SCOPE),
       followSubscriptionReady: !!this.wsSessionId && this.followSubscriptionReady,
       audience: this.audienceStatus(),
-      rewardAuthorized: this.hasScope(REDEMPTION_SCOPE),
+      rewardAuthorized: !this.authNeedsReauth && this.hasScope(REDEMPTION_SCOPE),
       rewardSubscriptionReady: this.rewardSubscriptionReady,
       reward: { ...this.rewardSettings },
       rewardSync: {
