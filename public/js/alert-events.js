@@ -136,15 +136,21 @@
       choices:rows(v.choices,'choices',25), clockOrigin:number(v.clockOrigin,1e14),
     };
   }
-  function sample() {
+  const isVote = event => event === 'poll' || event === 'prediction';
+  const totalOf = choices => number(choices.reduce((sum, row) => sum + number(row.value), 0));
+  function sample(event) {
+    const choices = [{title:'Luna',value:53},{title:'Mika',value:34},{title:'Aki',value:13}];
+    const voting = isVote(event);
+    const votes = totalOf(choices);
     return {
       name:'Mika', months:6, count:5, viewers:23, amount:'NT$ 500', message:'', title:'Studio', unit:'',
-      current:650, target:1000, progress:65, total:12, remaining:90, level:3, delta:50, milestone:500,
+      current:voting ? votes : 650, target:voting ? 0 : 1000, progress:65, total:voting ? votes : 12,
+      remaining:90, level:3, delta:50, milestone:500,
       page:1, pages:3, people:32,
       phase:'progress', key:'', bits:250, points:500, winner:'Luna', source:'sample',
       entries:Array.from({length:12},(_,i)=>({name:['Mika','Luna','Rin','Aki','Nova','Sora','Eve','Iris','Noah','Suki','Yuri','Kiko'][i],value:[25,50,100,150,75][i%5],type:'custom'})),
       leaders:[{name:'Luna',value:300},{name:'Mika',value:200},{name:'Aki',value:150}],
-      choices:[{title:'Luna',value:53},{title:'Mika',value:34},{title:'Aki',value:13}]
+      choices
     };
   }
   function message(event, values) {
@@ -159,5 +165,5 @@
     };
   }
   return { events, native, inputs, activities, fields, variants, labels, metrics, numeric, variables, text, variableKey,
-    live, rows, clean, number, sample, message, counterFields, counter, counters, counterParts, gate, gateFields, operators, allowed };
+    live, rows, clean, number, sample, isVote, totalOf, message, counterFields, counter, counters, counterParts, gate, gateFields, operators, allowed };
 });

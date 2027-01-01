@@ -359,6 +359,10 @@
 /* Zoom applies to the editable surface only, never the stage resolution. */
 #ad-viewport { position:relative; width:100%; aspect-ratio:16/9; max-width:calc((min(95vh,960px) - 314px) * 16 / 9); align-self:center; flex:none; overflow:hidden; outline:1px solid var(--border-strong); }
 #ad-viewport #ad-surface { width:100%; height:100%; max-width:none; outline:0; }
+#ad-stage-note:not([hidden]) { position:absolute; z-index:3; top:50%; left:50%; transform:translate(-50%,-50%);
+  display:flex; align-items:center; gap:8px; padding:6px 10px; border:1px solid var(--border-strong); background:var(--bg-surface);
+  color:var(--text); border-radius:var(--r-sm); white-space:nowrap; font-size:12px; pointer-events:none; }
+#ad-stage-note button { pointer-events:auto; }
 #ad-viewport.panning #ad-surface { cursor:grab; }
 #ad-viewport.panning:active #ad-surface { cursor:grabbing; }
 #ad-surface #ad-selection { outline-width:var(--ad-pixel,1px); }

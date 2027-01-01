@@ -11,6 +11,27 @@ function load(file, context) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/alert-show', file), 'utf8'), context);
 }
 
+test('motion presets produce editable, bounded frames for arbitrary layers and cut lengths', () => {
+  for (const id of D.motionPresets) {
+    for (const [a,b] of [[0,300],[1.23,5.81],[2,2.01],[4,4]]) {
+      const list = D.presetFrames(id,a,b,300);
+      assert.ok(list.length >= 1 && list.length <= D.maxFrames);
+      assert.ok(list.every((k,i)=>k.at>=a && k.at<=b && (!i || list[i-1].at<k.at)));
+      const layer = D.layer({type:'text',text:'A',delay:a,end:b,frames:list});
+      assert.deepEqual(layer.frames,list);
+      const copy = JSON.parse(JSON.stringify(layer));
+      copy.frames[0].turn = 23;
+      assert.equal(D.frameAt(D.layer(copy),a).turn,23);
+    }
+  }
+  for (const [id,key] of [['sway','turn'],['floatUpDown','dy'],['breathe','zoom'],['twinkle','alpha']]) {
+    const frames=D.presetFrames(id,.4,5,5);
+    assert.equal(frames[0][key],frames.at(-1)[key]);
+    assert.notEqual(frames[0][key],frames[1][key]);
+  }
+  assert.throws(()=>D.presetFrames('unlisted',0,3,3));
+});
+
 test('appearance options are opt-in, bounded and do not admit paint URLs', () => {
   const text = D.layer({type:'text',text:'A'});
   for (const k of ['letters','gradient','grade','field']) assert.equal(Object.hasOwn(text,k),false);

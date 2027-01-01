@@ -269,7 +269,7 @@
     const v = template || D.choices(event, catalog)[0];
     return D.normalize({ version: 1, event, variant: v.index, tier: v.tier, duration: v.dur, layers: [] }, catalog);
   }
-  function load(item, event = 'sub',view=null) {
+  function load(item, event = 'sub',view=null, savedSample=null) {
     recovery.flush();workspace.home();selection=null;
     allMotion = false;
     if(!view){window.AlertControls.reset();Studio.reset();}
@@ -278,7 +278,9 @@
     presetId=item?.preset||'';
     itemId = item?.id || '';
     revision = item?.revision || '';
+    const previousEvent = design?.event;
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
+    if (savedSample || previousEvent !== design.event) Object.assign(sample,savedSample || E.sample(design.event));
     boxKey = '';
     syncScene();
     playhead = view?.playhead ?? restTime();
@@ -419,6 +421,29 @@
       status(t(result?.ok ? 'alertShow.obsTestSent' : result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed'), !result?.ok);
     });
   }
+  let stageTimer;
+  function stageState(state) {
+    clearTimeout(stageTimer);
+    const note=el('stage-note');
+    const loading=state==='loading';
+    note.hidden=state==='ready';
+    el('frame').setAttribute('aria-busy',String(loading));
+    if (note.hidden) return;
+    note.querySelector('span').textContent=t(loading?'preparingPreview':'loadError');
+    note.querySelector('button').hidden=loading;
+    if (loading) stageTimer=setTimeout(stageFailed,15000);
+  }
+  function loadStage() {
+    ready=false;
+    stageState('loading');
+    el('frame').src = '/alert-show/stage.html?mute=1';
+  }
+  function stageFailed() {
+    if (!dialog.open || ready) return;
+    // A delayed retry must not start audio after the user has moved on.
+    preview(false);
+    stageState('failed');
+  }
   function cancelPreview() {
     clearTimeout(timer);
     timer = null;
@@ -464,10 +489,13 @@
   window.addEventListener('message', e => {
     if (!dialog.open || e.origin !== location.origin || e.source !== el('frame').contentWindow || e.data?.source !== 'alert-show-stage') return;
     const m = e.data;
+    if (!ready && m.type === 'error') return stageFailed();
     if (m.type === 'ready') {
+      if (ready) return;
       ready = true;
+      stageState('ready');
       if (settings?.alerts?.character) post({ type: 'character', character: settings.alerts.character });
-      preview();
+      preview(playing);
       return;
     }
     if (!msgId || m.id !== msgId) return;
@@ -1529,7 +1557,7 @@
       const presets = text(row(pane, 'keyPreset'), 'select', '', 'input');
       if(camera) presets.parentElement.hidden=true;
       presets.id = 'ad-fx-preset';
-      options(presets, ['choosePreset','fleetColors','popIn','slideThrough', ...(list.length ? ['clearKeys'] : [])].map(k => [k,t(k)]), 'choosePreset');
+      options(presets, ['choosePreset',...D.motionPresets, ...(list.length ? ['clearKeys'] : [])].map(k => [k,t(k)]), 'choosePreset');
       presets.onchange = () => {
         if (presets.value === 'choosePreset') return;
         const nativeRange = design.tier === 'r4' && design.variant < 2 && target === l && {
@@ -1542,18 +1570,10 @@
         const scale = design.duration / (design.variant ? 9.4 : 9.6);
         const start = Math.max(target.delay, nativeRange ? nativeRange[0] * scale : 0);
         const end = Math.min(target.end > target.delay ? target.end : design.duration, nativeRange ? nativeRange[1] * scale : design.duration);
-        const frame = (fraction, v) => D.keyframe({ at: start + (end - start) * fraction, curve: 'smooth', ...v }, design.duration);
-        if (presets.value === 'clearKeys') target.frames = [];
-        else if (presets.value === 'fleetColors') {
-          if (target === l && style && !l.type) style.type = 'text';
-          target.frames = ['#70dfff','#52ef90','#ff5260','#ffe458','#fff098'].map((tone, i) =>
-            frame([0,0.24,0.44,0.62,0.78][i], { colorFx: i === 4 ? 'rainbow' : 'tint', tone, curve: 'hold' }));
-        } else if (presets.value === 'popIn') {
-          target.frames = [frame(0, { zoom: 40, alpha: 0 }), frame(0.16, { zoom: 125 }), frame(0.28, {})];
-        } else {
-          target.frames = [frame(0, { dx: -420, alpha: 0 }), frame(0.22, {}), frame(0.8, {}), frame(1, { dx: 420, alpha: 0 })];
-        }
-        if (target.frames.length) playhead = target.frames[1].at;
+        if (presets.value === 'fleetColors' && target === l && style && !l.type) style.type = 'text';
+        target.frames = presets.value === 'clearKeys' ? [] :
+          D.presetFrames(presets.value,start,end,design.duration);
+        if (target.frames.length) playhead = (target.frames[1] || target.frames[0]).at;
         changed(true);
       };
       const top = text(pane, 'div', '', 'ad-row ad-key-head');
@@ -1927,7 +1947,7 @@
       const redrawSample = () => { updateSignals(); tracks(); schedule(); };
       const buttons = text(pane,'div','','ad-actions');
       button(buttons,'play',() => preview(true),true);
-      button(buttons,'alertDesign.live.reset',() => { Object.assign(sample,E.sample()); inspector(); redrawSample(); });
+      button(buttons,'alertDesign.live.reset',() => { Object.assign(sample,E.sample(design.event)); inspector(); redrawSample(); });
       window.AlertConditions.test(api,sample,redrawSample);
       for (const key of ['name', ...E.fields[design.event]]) {
         const label = E.variableKey(key);
@@ -1953,6 +1973,15 @@
               return {name,title:name,value:at===-1?1:Number(line.slice(at+1))||0,type:'custom'};
             });
             sample[kind]=E.rows(rows,kind,kind==='entries'?100:kind==='leaders'?10:25);
+            if (kind === 'choices' && E.isVote(design.event)) {
+              // Mirror live vote counts on list edits. Direct overrides stay editable.
+              const votes = E.totalOf(sample.choices);
+              for (const key of ['current','total']) {
+                sample[key] = votes;
+                const field = el('prop-'+key);
+                if (field) field.value = votes;
+              }
+            }
             redrawSample();
           };
         }
@@ -2502,7 +2531,12 @@
     surface.onpointermove = onMove;
     surface.onlostpointercapture = endDrag;
     el('frame').title = t('title');
-    el('frame').src = '/alert-show/stage.html?mute=1';
+    const note=text(el('viewport'),'div');
+    note.id='ad-stage-note';
+    note.setAttribute('role','status');
+    text(note,'span');
+    button(note,'retryPreview',loadStage);
+    loadStage();
   }
 
   function capture() {
@@ -2514,8 +2548,7 @@
   }
   function resume(doc) {
     const item = JSON.parse(doc.checkpoint);
-    Object.assign(sample,doc.sample);
-    load({...item, id:doc.itemId, revision:doc.revision, preset:doc.presetId},item.design.event,doc.view);
+    load({...item, id:doc.itemId, revision:doc.revision, preset:doc.presetId},item.design.event,doc.view,doc.sample);
     selection = doc.selection;
     saved = doc.saved;
     dirty = doc.dirty;
@@ -2533,6 +2566,7 @@
     const event = D.events.includes(params.event) ? params.event : 'sub';
     const item = params.item && data.items.find(record => record.id === params.item);
     const original = params.template && official.find(record => record.id === params.template);
+    Object.assign(sample,E.sample(params.event ? event : item?.design.event || original?.design.event || event));
     if (item) {
       if (params.event && event !== item.design.event) {
         load({name:item.name,design:window.AlertRouting.convert(item.design,event,t(eventLabels[event]),catalog)});
@@ -2601,6 +2635,7 @@
     recovery.flush();
     cancelPreview();
     post({ type: 'stop' });
+    clearTimeout(stageTimer);
     ready = false;
     drag = null;
     design = null;

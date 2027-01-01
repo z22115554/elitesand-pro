@@ -10,9 +10,8 @@
   const warning = 10000, grace = 10000, thanks = 8000;
   const maxRows = 32, maxRetired = 256;
   const stamp = (n, fallback = 0) => Number.isFinite(n) && n >= 0 ? Math.floor(E.number(n, 1e14)) : fallback;
-  const isVote = type => type === 'poll' || type === 'prediction';
+  const {isVote, totalOf} = E;
   const clone = rows => rows.map(r => ({...r}));
-  const totalOf = choices => E.number(choices.reduce((n, choice) => n + choice.value, 0));
   const active = row => row.phase === 'begin' || row.phase === 'progress';
 
   function project(row, clock) {

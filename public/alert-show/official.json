@@ -27167,5 +27167,3229 @@
         "js": ""
       }
     }
+  },
+  {
+    "id": "kitten",
+    "name": "夜貓出沒 · 手繪新朋友",
+    "design": {
+      "version": 1,
+      "splitParts": true,
+      "event": "follow",
+      "tier": "sub",
+      "variant": 0,
+      "duration": 5,
+      "base": {
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "angle": 0,
+        "opacity": 100,
+        "visible": false,
+        "lock": true,
+        "frames": [],
+        "colorFx": "none",
+        "tone": "#ffc762",
+        "period": 2,
+        "shake": 0,
+        "delay": 0,
+        "end": 0,
+        "enter": "none",
+        "exit": "none",
+        "speed": 1,
+        "repeat": 1,
+        "loop": false
+      },
+      "pieces": {},
+      "whole": {
+        "frames": [],
+        "colorFx": "none",
+        "tone": "#ffc762",
+        "period": 2,
+        "shake": 0,
+        "delay": 0,
+        "end": 0,
+        "enter": "rise",
+        "exit": "fade",
+        "speed": 1,
+        "repeat": 1,
+        "loop": false
+      },
+      "camera": {
+        "frames": [],
+        "colorFx": "none",
+        "tone": "#ffc762",
+        "period": 2,
+        "shake": 0,
+        "delay": 0,
+        "end": 0,
+        "enter": "none",
+        "exit": "none",
+        "speed": 1,
+        "repeat": 1,
+        "loop": false
+      },
+      "cues": [],
+      "card": {
+        "custom": false,
+        "top": "#22184a",
+        "bottom": "#0c0820",
+        "edge": "#ffffff",
+        "highlight": "#77dfff",
+        "thickness": 6,
+        "glow": 30,
+        "slant": 34,
+        "radius": 0,
+        "crop": "circle",
+        "border": 10
+      },
+      "faceBox": {
+        "x": 200,
+        "y": 820,
+        "w": 236,
+        "h": 236,
+        "angle": 0,
+        "opacity": 100,
+        "visible": true,
+        "lock": true,
+        "frames": [],
+        "colorFx": "none",
+        "tone": "#ffc762",
+        "period": 2,
+        "shake": 0,
+        "delay": 0,
+        "end": 0,
+        "enter": "none",
+        "exit": "none",
+        "speed": 1,
+        "repeat": 1,
+        "loop": false
+      },
+      "titleBox": {
+        "x": 620,
+        "y": 842,
+        "w": 540,
+        "h": 96,
+        "angle": 0,
+        "opacity": 100,
+        "visible": true,
+        "lock": true,
+        "frames": [],
+        "colorFx": "none",
+        "tone": "#ffc762",
+        "period": 2,
+        "shake": 0,
+        "delay": 0,
+        "end": 0,
+        "enter": "none",
+        "exit": "none",
+        "speed": 1,
+        "repeat": 1,
+        "loop": false
+      },
+      "lineBox": {
+        "x": 625,
+        "y": 912,
+        "w": 545,
+        "h": 48,
+        "angle": 0,
+        "opacity": 100,
+        "visible": true,
+        "lock": true,
+        "frames": [],
+        "colorFx": "none",
+        "tone": "#ffc762",
+        "period": 2,
+        "shake": 0,
+        "delay": 0,
+        "end": 0,
+        "enter": "none",
+        "exit": "none",
+        "speed": 1,
+        "repeat": 1,
+        "loop": false
+      },
+      "title": "",
+      "caption": "",
+      "portrait": "",
+      "mascot": "",
+      "layers": [
+        {
+          "type": "effect",
+          "x": 575,
+          "y": 618,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [
+            {
+              "at": 0,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": -8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 0.83,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": 8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.67,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": -8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 2.5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": 8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.33,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": -8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 4.17,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": 8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 100,
+              "turn": -8,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            }
+          ],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "捲起的尾巴",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 220,
+              "areaHeight": 216,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 87,
+                  "v": 61,
+                  "lift": false
+                },
+                {
+                  "u": 60,
+                  "v": 63,
+                  "lift": false
+                },
+                {
+                  "u": 41,
+                  "v": 58,
+                  "lift": false
+                },
+                {
+                  "u": 26,
+                  "v": 46,
+                  "lift": false
+                },
+                {
+                  "u": 23,
+                  "v": 34,
+                  "lift": false
+                },
+                {
+                  "u": 31,
+                  "v": 25,
+                  "lift": false
+                },
+                {
+                  "u": 34,
+                  "v": 15,
+                  "lift": false
+                },
+                {
+                  "u": 29,
+                  "v": 7,
+                  "lift": false
+                },
+                {
+                  "u": 18,
+                  "v": 7,
+                  "lift": false
+                },
+                {
+                  "u": 8,
+                  "v": 18,
+                  "lift": false
+                },
+                {
+                  "u": 4,
+                  "v": 35,
+                  "lift": false
+                },
+                {
+                  "u": 8,
+                  "v": 53,
+                  "lift": false
+                },
+                {
+                  "u": 19,
+                  "v": 69,
+                  "lift": false
+                },
+                {
+                  "u": 37,
+                  "v": 82,
+                  "lift": false
+                },
+                {
+                  "u": 59,
+                  "v": 90,
+                  "lift": false
+                },
+                {
+                  "u": 88,
+                  "v": 91,
+                  "lift": false
+                },
+                {
+                  "u": 95,
+                  "v": 84,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 7,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#31293d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 701,
+          "y": 599,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "小貓身體",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 272,
+              "areaHeight": 250,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 11,
+                  "v": 24,
+                  "lift": false
+                },
+                {
+                  "u": 30,
+                  "v": 10,
+                  "lift": false
+                },
+                {
+                  "u": 68,
+                  "v": 12,
+                  "lift": false
+                },
+                {
+                  "u": 86,
+                  "v": 33,
+                  "lift": false
+                },
+                {
+                  "u": 95,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 91,
+                  "v": 87,
+                  "lift": false
+                },
+                {
+                  "u": 70,
+                  "v": 93,
+                  "lift": false
+                },
+                {
+                  "u": 45,
+                  "v": 92,
+                  "lift": false
+                },
+                {
+                  "u": 15,
+                  "v": 91,
+                  "lift": false
+                },
+                {
+                  "u": 5,
+                  "v": 74,
+                  "lift": false
+                },
+                {
+                  "u": 7,
+                  "v": 53,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 8,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#31293d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 714,
+          "y": 431,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "夜貓輪廓",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 356,
+              "areaHeight": 280,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 7,
+                  "v": 36,
+                  "lift": false
+                },
+                {
+                  "u": 8,
+                  "v": 18,
+                  "lift": false
+                },
+                {
+                  "u": 13,
+                  "v": 4,
+                  "lift": false
+                },
+                {
+                  "u": 20,
+                  "v": 6,
+                  "lift": false
+                },
+                {
+                  "u": 36,
+                  "v": 21,
+                  "lift": false
+                },
+                {
+                  "u": 48,
+                  "v": 18,
+                  "lift": false
+                },
+                {
+                  "u": 54,
+                  "v": 18,
+                  "lift": false
+                },
+                {
+                  "u": 64,
+                  "v": 21,
+                  "lift": false
+                },
+                {
+                  "u": 71,
+                  "v": 15,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 5,
+                  "lift": false
+                },
+                {
+                  "u": 88,
+                  "v": 5,
+                  "lift": false
+                },
+                {
+                  "u": 93,
+                  "v": 19,
+                  "lift": false
+                },
+                {
+                  "u": 93,
+                  "v": 33,
+                  "lift": false
+                },
+                {
+                  "u": 92,
+                  "v": 40,
+                  "lift": false
+                },
+                {
+                  "u": 97,
+                  "v": 57,
+                  "lift": false
+                },
+                {
+                  "u": 96,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 91,
+                  "v": 81,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 88,
+                  "lift": false
+                },
+                {
+                  "u": 60,
+                  "v": 95,
+                  "lift": false
+                },
+                {
+                  "u": 41,
+                  "v": 95,
+                  "lift": false
+                },
+                {
+                  "u": 23,
+                  "v": 91,
+                  "lift": false
+                },
+                {
+                  "u": 11,
+                  "v": 85,
+                  "lift": false
+                },
+                {
+                  "u": 5,
+                  "v": 75,
+                  "lift": false
+                },
+                {
+                  "u": 3,
+                  "v": 61,
+                  "lift": false
+                },
+                {
+                  "u": 4,
+                  "v": 48,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 9,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#31293d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 714,
+          "y": 431,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "耳尖",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 356,
+              "areaHeight": 280,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 13,
+                  "v": 32,
+                  "lift": false
+                },
+                {
+                  "u": 14,
+                  "v": 20,
+                  "lift": false
+                },
+                {
+                  "u": 17,
+                  "v": 13,
+                  "lift": false
+                },
+                {
+                  "u": 20,
+                  "v": 14,
+                  "lift": false
+                },
+                {
+                  "u": 28,
+                  "v": 24,
+                  "lift": false
+                },
+                {
+                  "u": 21,
+                  "v": 28,
+                  "lift": false
+                },
+                {
+                  "u": 74,
+                  "v": 23,
+                  "lift": true
+                },
+                {
+                  "u": 83,
+                  "v": 14,
+                  "lift": false
+                },
+                {
+                  "u": 86,
+                  "v": 15,
+                  "lift": false
+                },
+                {
+                  "u": 88,
+                  "v": 31,
+                  "lift": false
+                },
+                {
+                  "u": 81,
+                  "v": 27,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fc887d",
+              "lineWidth": 3,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#fc887d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 606,
+          "y": 475,
+          "w": 840,
+          "h": 480,
+          "angle": -7,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "左臉紅",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 42,
+              "areaHeight": 18,
+              "relative": false,
+              "shape": "ellipse",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 8,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 34,
+                  "v": 28,
+                  "lift": false
+                },
+                {
+                  "u": 66,
+                  "v": 72,
+                  "lift": false
+                },
+                {
+                  "u": 92,
+                  "v": 30,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 1.5,
+              "stroke": "#ffcc65",
+              "lineWidth": 0,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#fc887d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.8,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 822,
+          "y": 475,
+          "w": 840,
+          "h": 480,
+          "angle": 6,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "右臉紅",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 42,
+              "areaHeight": 18,
+              "relative": false,
+              "shape": "ellipse",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 8,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 34,
+                  "v": 28,
+                  "lift": false
+                },
+                {
+                  "u": 66,
+                  "v": 72,
+                  "lift": false
+                },
+                {
+                  "u": 92,
+                  "v": 30,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 1.5,
+              "stroke": "#ffcc65",
+              "lineWidth": 0,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#fc887d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.8,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 714,
+          "y": 431,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "彎彎的眼睛",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 356,
+              "areaHeight": 280,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 24,
+                  "v": 57,
+                  "lift": false
+                },
+                {
+                  "u": 25,
+                  "v": 52,
+                  "lift": false
+                },
+                {
+                  "u": 29,
+                  "v": 49,
+                  "lift": false
+                },
+                {
+                  "u": 33,
+                  "v": 50,
+                  "lift": false
+                },
+                {
+                  "u": 36,
+                  "v": 54,
+                  "lift": false
+                },
+                {
+                  "u": 36,
+                  "v": 56,
+                  "lift": false
+                },
+                {
+                  "u": 64,
+                  "v": 56,
+                  "lift": true
+                },
+                {
+                  "u": 66,
+                  "v": 52,
+                  "lift": false
+                },
+                {
+                  "u": 70,
+                  "v": 49,
+                  "lift": false
+                },
+                {
+                  "u": 74,
+                  "v": 50,
+                  "lift": false
+                },
+                {
+                  "u": 76,
+                  "v": 53,
+                  "lift": false
+                },
+                {
+                  "u": 77,
+                  "v": 57,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#ffc54b",
+              "lineWidth": 13,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "none",
+              "color": "#ffd76e",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 714,
+          "y": 464,
+          "w": 840,
+          "h": 480,
+          "angle": 180,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "鼻尖",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 23,
+              "areaHeight": 14,
+              "relative": false,
+              "shape": "triangle",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 8,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 34,
+                  "v": 28,
+                  "lift": false
+                },
+                {
+                  "u": 66,
+                  "v": 72,
+                  "lift": false
+                },
+                {
+                  "u": 92,
+                  "v": 30,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 1.5,
+              "stroke": "#ffcc65",
+              "lineWidth": 0,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#fc887d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.5,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 714,
+          "y": 431,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "嘴角和鬍鬚",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 402,
+              "areaHeight": 280,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 43,
+                  "v": 66,
+                  "lift": false
+                },
+                {
+                  "u": 44,
+                  "v": 69,
+                  "lift": false
+                },
+                {
+                  "u": 47,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 49,
+                  "v": 67,
+                  "lift": false
+                },
+                {
+                  "u": 50,
+                  "v": 64,
+                  "lift": false
+                },
+                {
+                  "u": 51,
+                  "v": 67,
+                  "lift": false
+                },
+                {
+                  "u": 53,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 56,
+                  "v": 69,
+                  "lift": false
+                },
+                {
+                  "u": 57,
+                  "v": 66,
+                  "lift": false
+                },
+                {
+                  "u": 17,
+                  "v": 62,
+                  "lift": true
+                },
+                {
+                  "u": 9,
+                  "v": 59,
+                  "lift": false
+                },
+                {
+                  "u": 2,
+                  "v": 58,
+                  "lift": false
+                },
+                {
+                  "u": 17,
+                  "v": 67,
+                  "lift": true
+                },
+                {
+                  "u": 7,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 1,
+                  "v": 73,
+                  "lift": false
+                },
+                {
+                  "u": 83,
+                  "v": 62,
+                  "lift": true
+                },
+                {
+                  "u": 90,
+                  "v": 59,
+                  "lift": false
+                },
+                {
+                  "u": 98,
+                  "v": 58,
+                  "lift": false
+                },
+                {
+                  "u": 83,
+                  "v": 67,
+                  "lift": true
+                },
+                {
+                  "u": 93,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 99,
+                  "v": 73,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 6,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "none",
+              "color": "#ffd76e",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 714,
+          "y": 431,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "額頭毛束",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 356,
+              "areaHeight": 280,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 45,
+                  "v": 26,
+                  "lift": false
+                },
+                {
+                  "u": 44,
+                  "v": 30,
+                  "lift": false
+                },
+                {
+                  "u": 45,
+                  "v": 33,
+                  "lift": false
+                },
+                {
+                  "u": 50,
+                  "v": 25,
+                  "lift": true
+                },
+                {
+                  "u": 50,
+                  "v": 31,
+                  "lift": false
+                },
+                {
+                  "u": 51,
+                  "v": 34,
+                  "lift": false
+                },
+                {
+                  "u": 55,
+                  "v": 26,
+                  "lift": true
+                },
+                {
+                  "u": 56,
+                  "v": 30,
+                  "lift": false
+                },
+                {
+                  "u": 56,
+                  "v": 32,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#77617b",
+              "lineWidth": 9,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "none",
+              "color": "#ffd76e",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 1036,
+          "y": 649,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "手寫牌陰影",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 876,
+              "areaHeight": 240,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 5,
+                  "v": 14,
+                  "lift": false
+                },
+                {
+                  "u": 29,
+                  "v": 10,
+                  "lift": false
+                },
+                {
+                  "u": 57,
+                  "v": 11,
+                  "lift": false
+                },
+                {
+                  "u": 94,
+                  "v": 5,
+                  "lift": false
+                },
+                {
+                  "u": 98,
+                  "v": 16,
+                  "lift": false
+                },
+                {
+                  "u": 98,
+                  "v": 74,
+                  "lift": false
+                },
+                {
+                  "u": 95,
+                  "v": 90,
+                  "lift": false
+                },
+                {
+                  "u": 71,
+                  "v": 93,
+                  "lift": false
+                },
+                {
+                  "u": 31,
+                  "v": 93,
+                  "lift": false
+                },
+                {
+                  "u": 6,
+                  "v": 96,
+                  "lift": false
+                },
+                {
+                  "u": 2,
+                  "v": 88,
+                  "lift": false
+                },
+                {
+                  "u": 2,
+                  "v": 35,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 9,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#2d3553",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 1024,
+          "y": 629,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "手寫牌",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 876,
+              "areaHeight": 240,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 5,
+                  "v": 14,
+                  "lift": false
+                },
+                {
+                  "u": 29,
+                  "v": 10,
+                  "lift": false
+                },
+                {
+                  "u": 57,
+                  "v": 11,
+                  "lift": false
+                },
+                {
+                  "u": 94,
+                  "v": 5,
+                  "lift": false
+                },
+                {
+                  "u": 98,
+                  "v": 16,
+                  "lift": false
+                },
+                {
+                  "u": 98,
+                  "v": 74,
+                  "lift": false
+                },
+                {
+                  "u": 95,
+                  "v": 90,
+                  "lift": false
+                },
+                {
+                  "u": 71,
+                  "v": 93,
+                  "lift": false
+                },
+                {
+                  "u": 31,
+                  "v": 93,
+                  "lift": false
+                },
+                {
+                  "u": 6,
+                  "v": 96,
+                  "lift": false
+                },
+                {
+                  "u": 2,
+                  "v": 88,
+                  "lift": false
+                },
+                {
+                  "u": 2,
+                  "v": 35,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#31293d",
+              "lineWidth": 9,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#fff6de",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 664,
+          "y": 554,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "左爪",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 102,
+              "areaHeight": 113,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 9,
+                  "v": 36,
+                  "lift": false
+                },
+                {
+                  "u": 18,
+                  "v": 17,
+                  "lift": false
+                },
+                {
+                  "u": 40,
+                  "v": 9,
+                  "lift": false
+                },
+                {
+                  "u": 63,
+                  "v": 11,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 23,
+                  "lift": false
+                },
+                {
+                  "u": 90,
+                  "v": 50,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 74,
+                  "lift": false
+                },
+                {
+                  "u": 70,
+                  "v": 89,
+                  "lift": false
+                },
+                {
+                  "u": 38,
+                  "v": 91,
+                  "lift": false
+                },
+                {
+                  "u": 19,
+                  "v": 76,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 8,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#31293d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 803,
+          "y": 549,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "右爪",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 102,
+              "areaHeight": 113,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 9,
+                  "v": 36,
+                  "lift": false
+                },
+                {
+                  "u": 18,
+                  "v": 17,
+                  "lift": false
+                },
+                {
+                  "u": 40,
+                  "v": 9,
+                  "lift": false
+                },
+                {
+                  "u": 63,
+                  "v": 11,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 23,
+                  "lift": false
+                },
+                {
+                  "u": 90,
+                  "v": 50,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 74,
+                  "lift": false
+                },
+                {
+                  "u": 70,
+                  "v": 89,
+                  "lift": false
+                },
+                {
+                  "u": 38,
+                  "v": 91,
+                  "lift": false
+                },
+                {
+                  "u": 19,
+                  "v": 76,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 8,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#31293d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 734,
+          "y": 558,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "爪子細節",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 240,
+              "areaHeight": 83,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 16,
+                  "v": 81,
+                  "lift": false
+                },
+                {
+                  "u": 16,
+                  "v": 67,
+                  "lift": false
+                },
+                {
+                  "u": 17,
+                  "v": 60,
+                  "lift": false
+                },
+                {
+                  "u": 25,
+                  "v": 81,
+                  "lift": true
+                },
+                {
+                  "u": 26,
+                  "v": 68,
+                  "lift": false
+                },
+                {
+                  "u": 26,
+                  "v": 59,
+                  "lift": false
+                },
+                {
+                  "u": 73,
+                  "v": 77,
+                  "lift": true
+                },
+                {
+                  "u": 73,
+                  "v": 64,
+                  "lift": false
+                },
+                {
+                  "u": 74,
+                  "v": 57,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 77,
+                  "lift": true
+                },
+                {
+                  "u": 83,
+                  "v": 64,
+                  "lift": false
+                },
+                {
+                  "u": 83,
+                  "v": 53,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#fff6de",
+              "lineWidth": 5,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "none",
+              "color": "#ffd76e",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 1090,
+          "y": 510,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "緞帶",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 350,
+              "areaHeight": 116,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 6,
+                  "v": 19,
+                  "lift": false
+                },
+                {
+                  "u": 32,
+                  "v": 13,
+                  "lift": false
+                },
+                {
+                  "u": 91,
+                  "v": 9,
+                  "lift": false
+                },
+                {
+                  "u": 97,
+                  "v": 14,
+                  "lift": false
+                },
+                {
+                  "u": 94,
+                  "v": 46,
+                  "lift": false
+                },
+                {
+                  "u": 97,
+                  "v": 80,
+                  "lift": false
+                },
+                {
+                  "u": 82,
+                  "v": 84,
+                  "lift": false
+                },
+                {
+                  "u": 45,
+                  "v": 87,
+                  "lift": false
+                },
+                {
+                  "u": 5,
+                  "v": 93,
+                  "lift": false
+                },
+                {
+                  "u": 2,
+                  "v": 86,
+                  "lift": false
+                },
+                {
+                  "u": 5,
+                  "v": 53,
+                  "lift": false
+                },
+                {
+                  "u": 3,
+                  "v": 26,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#31293d",
+              "lineWidth": 7,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#91e5c0",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "text",
+          "x": 1090,
+          "y": 511,
+          "w": 289,
+          "h": 75,
+          "angle": -2,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "bounce",
+          "exit": "fade",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "手寫招呼",
+          "inside": 0,
+          "text": "HELLO !",
+          "font": "Noto Sans TC",
+          "fontAsset": "",
+          "finish": "plain",
+          "depth": 0,
+          "rim": 0,
+          "countUp": 0,
+          "countCurve": "linear",
+          "autoFit": true,
+          "originalText": false,
+          "systemFont": "",
+          "systemFontId": "",
+          "size": 44,
+          "weight": 900,
+          "color": "#31293d",
+          "accent": "#ffcc65",
+          "nameSize": 100,
+          "outline": 0,
+          "stroke": "#211929",
+          "shadow": 0,
+          "align": "center",
+          "wrap": false,
+          "spacing": 0,
+          "leading": 1.2
+        },
+        {
+          "type": "effect",
+          "x": 732,
+          "y": 658,
+          "w": 840,
+          "h": 480,
+          "angle": -10,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [
+            {
+              "at": 0.4,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 97,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.55,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 104,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 2.7,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 97,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.85,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 104,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 97,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            }
+          ],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0.4,
+          "end": 0,
+          "enter": "bounce",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "愛心",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 75,
+              "areaHeight": 67,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 50,
+                  "v": 91,
+                  "lift": false
+                },
+                {
+                  "u": 20,
+                  "v": 62,
+                  "lift": false
+                },
+                {
+                  "u": 5,
+                  "v": 39,
+                  "lift": false
+                },
+                {
+                  "u": 5,
+                  "v": 23,
+                  "lift": false
+                },
+                {
+                  "u": 14,
+                  "v": 10,
+                  "lift": false
+                },
+                {
+                  "u": 31,
+                  "v": 9,
+                  "lift": false
+                },
+                {
+                  "u": 49,
+                  "v": 25,
+                  "lift": false
+                },
+                {
+                  "u": 63,
+                  "v": 10,
+                  "lift": false
+                },
+                {
+                  "u": 78,
+                  "v": 7,
+                  "lift": false
+                },
+                {
+                  "u": 91,
+                  "v": 14,
+                  "lift": false
+                },
+                {
+                  "u": 96,
+                  "v": 30,
+                  "lift": false
+                },
+                {
+                  "u": 88,
+                  "v": 53,
+                  "lift": false
+                }
+              ],
+              "closed": true,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#31293d",
+              "lineWidth": 5,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#fc887d",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "text",
+          "x": 1098,
+          "y": 635,
+          "w": 588,
+          "h": 129,
+          "angle": -1,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "bounce",
+          "exit": "fade",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "新朋友的名字",
+          "inside": 0,
+          "text": "{name}",
+          "font": "Noto Sans TC",
+          "fontAsset": "",
+          "finish": "plain",
+          "depth": 0,
+          "rim": 0,
+          "countUp": 0,
+          "countCurve": "linear",
+          "autoFit": true,
+          "originalText": false,
+          "systemFont": "",
+          "systemFontId": "",
+          "size": 76,
+          "weight": 900,
+          "color": "#31293d",
+          "accent": "#31293d",
+          "nameSize": 100,
+          "outline": 0,
+          "stroke": "#211929",
+          "shadow": 0,
+          "align": "center",
+          "wrap": false,
+          "spacing": 0,
+          "leading": 1.2
+        },
+        {
+          "type": "effect",
+          "x": 939,
+          "y": 376,
+          "w": 840,
+          "h": 480,
+          "angle": 14,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [
+            {
+              "at": 0,
+              "dx": 0,
+              "dy": 16,
+              "zoom": 100,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.25,
+              "dx": 0,
+              "dy": -16,
+              "zoom": 100,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 2.5,
+              "dx": 0,
+              "dy": 16,
+              "zoom": 100,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.75,
+              "dx": 0,
+              "dy": -16,
+              "zoom": 100,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 5,
+              "dx": 0,
+              "dy": 16,
+              "zoom": 100,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            }
+          ],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "小光點",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 77,
+              "areaHeight": 87,
+              "relative": false,
+              "shape": "star",
+              "sides": 4,
+              "inner": 33,
+              "nodes": [
+                {
+                  "u": 8,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 34,
+                  "v": 28,
+                  "lift": false
+                },
+                {
+                  "u": 66,
+                  "v": 72,
+                  "lift": false
+                },
+                {
+                  "u": 92,
+                  "v": 30,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 1.5,
+              "stroke": "#31293d",
+              "lineWidth": 5,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#ffc54b",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 996,
+          "y": 425,
+          "w": 840,
+          "h": 480,
+          "angle": -9,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [
+            {
+              "at": 0,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 0.63,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.25,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.88,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 2.5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.13,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.75,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 4.38,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            }
+          ],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "小光點的夥伴",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 39,
+              "areaHeight": 42,
+              "relative": false,
+              "shape": "star",
+              "sides": 4,
+              "inner": 36,
+              "nodes": [
+                {
+                  "u": 8,
+                  "v": 70,
+                  "lift": false
+                },
+                {
+                  "u": 34,
+                  "v": 28,
+                  "lift": false
+                },
+                {
+                  "u": 66,
+                  "v": 72,
+                  "lift": false
+                },
+                {
+                  "u": 92,
+                  "v": 30,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 1.5,
+              "stroke": "#31293d",
+              "lineWidth": 4,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "solid",
+              "color": "#91e5c0",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        },
+        {
+          "type": "effect",
+          "x": 498,
+          "y": 385,
+          "w": 840,
+          "h": 480,
+          "angle": 0,
+          "opacity": 100,
+          "visible": true,
+          "lock": false,
+          "frames": [
+            {
+              "at": 0,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 0.63,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.25,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 1.88,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 2.5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.13,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 3.75,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 4.38,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 110,
+              "turn": 0,
+              "alpha": 100,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            },
+            {
+              "at": 5,
+              "dx": 0,
+              "dy": 0,
+              "zoom": 78,
+              "turn": 0,
+              "alpha": 38,
+              "shift": 0,
+              "colorFx": "none",
+              "tone": "#ffc762",
+              "curve": "smooth",
+              "caption": "",
+              "face": ""
+            }
+          ],
+          "colorFx": "none",
+          "tone": "#ffc762",
+          "period": 2,
+          "shake": 0,
+          "delay": 0,
+          "end": 0,
+          "enter": "none",
+          "exit": "none",
+          "speed": 1,
+          "repeat": 1,
+          "loop": false,
+          "behind": false,
+          "flipX": false,
+          "flipY": false,
+          "hue": 0,
+          "saturation": 100,
+          "brightness": 100,
+          "label": "驚喜",
+          "inside": 0,
+          "effect": "paint",
+          "brush": {
+            "kind": "illustration",
+            "beat": 0,
+            "origin": 0,
+            "params": {
+              "areaWidth": 115,
+              "areaHeight": 134,
+              "relative": false,
+              "shape": "path",
+              "sides": 5,
+              "inner": 50,
+              "nodes": [
+                {
+                  "u": 68,
+                  "v": 8,
+                  "lift": false
+                },
+                {
+                  "u": 73,
+                  "v": 30,
+                  "lift": false
+                },
+                {
+                  "u": 78,
+                  "v": 44,
+                  "lift": false
+                },
+                {
+                  "u": 19,
+                  "v": 30,
+                  "lift": true
+                },
+                {
+                  "u": 39,
+                  "v": 51,
+                  "lift": false
+                },
+                {
+                  "u": 53,
+                  "v": 61,
+                  "lift": false
+                },
+                {
+                  "u": 10,
+                  "v": 77,
+                  "lift": true
+                },
+                {
+                  "u": 31,
+                  "v": 81,
+                  "lift": false
+                },
+                {
+                  "u": 45,
+                  "v": 83,
+                  "lift": false
+                }
+              ],
+              "closed": false,
+              "smooth": true,
+              "simplify": 0.1,
+              "stroke": "#ffc54b",
+              "lineWidth": 14,
+              "cap": "round",
+              "dash": 0,
+              "gap": 8,
+              "dashOffset": 0,
+              "progress": 100,
+              "fill": "none",
+              "color": "#ffd76e",
+              "endColor": "#fc6e74",
+              "fillOpacity": 100,
+              "gradientAngle": 90,
+              "jitter": 0.7,
+              "flicker": 0,
+              "grain": 0,
+              "seed": 1
+            }
+          },
+          "groupScale": 100,
+          "shape": "none",
+          "group": 0
+        }
+      ],
+      "sound": {
+        "enabled": false,
+        "asset": "",
+        "volume": 100,
+        "source": "",
+        "delay": 0,
+        "fadeIn": 0,
+        "fadeOut": 0
+      },
+      "code": {
+        "enabled": false,
+        "html": "",
+        "css": "",
+        "js": ""
+      }
+    }
   }
 ]

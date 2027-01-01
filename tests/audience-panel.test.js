@@ -52,7 +52,11 @@ test('real panel, multi-document editor and stable drag handles share one staged
   let delayLibrary;
   app.get('/',(_,res)=>res.type('html').send(panel()));
   app.get('/alert-editor',(_,res)=>res.sendFile(path.join(root,'alert-editor.html')));
-  app.get('/alert-show/stage.html',(_,res)=>res.type('html').send('<!doctype html><body></body>'));
+  let stageLoads=0;
+  app.get('/alert-show/stage.html',(req,res)=>{
+    if(!req.query.boards)stageLoads++;
+    res.set('Cache-Control','no-store').type('html').send('<!doctype html><body data-load="'+stageLoads+'"></body>');
+  });
   app.use(express.json({limit:'5mb'}));
   app.use('/api/audience',router);
   app.use('/api/alert-designs',async (req,res,next)=>{
@@ -117,12 +121,56 @@ test('real panel, multi-document editor and stable drag handles share one staged
   await editor.waitForFunction(()=>document.querySelectorAll('.ad-project-tab').length===3);
   assert.equal(context.pages().length,2);
   assert.equal(await editor.locator('#ad-event').inputValue(),'poll');
+  // Hold the stage handshake to reproduce pressing Play on a cold launch.
+  // Fail once, then recover the preview without losing any document.
+  const stage=editor.frameLocator('#ad-frame');
+  const note=editor.locator('#ad-stage-note');
+  await stage.locator('body[data-load="1"]').evaluate(()=>parent.postMessage({source:'alert-show-stage',type:'error'},location.origin));
+  await note.locator('button').click();
+  const frame=stage.locator('body[data-load="2"]');
+  await frame.evaluate(()=>addEventListener('message',e=>{
+    if(e.data?.type==='play') document.body.dataset.action=e.data.frameAt==null?'play':'seek';
+  }));
+  assert.equal(await note.isVisible(),true);
+  await editor.locator('#ad-play').click();
+  await frame.evaluate(()=>parent.postMessage({source:'alert-show-stage',type:'ready'},location.origin));
+  await stage.locator('body[data-action="play"]').waitFor({state:'attached'});
+  assert.equal(await note.isVisible(),false);
+  assert.equal(await editor.locator('.ad-project-tab').count(),3);
+  await editor.locator('#ad-play').click();
+  await stage.locator('body[data-action="seek"]').waitFor({state:'attached'});
   await editor.locator('#ad-view').focus();
   await editor.keyboard.press('h');
   assert(await editor.locator('#ad-view-clean').isChecked());
   assert.equal(await editor.locator('#ad-surface .ad-guides').isVisible(),false);
   await editor.keyboard.press('h');
   assert.equal(await editor.locator('#ad-view-clean').isChecked(),false);
+  const total=editor.locator('#ad-prop-total');
+  const current=editor.locator('#ad-prop-current');
+  for(const type of ['poll','prediction']){
+    if(type==='prediction'){
+      await p.evaluate(()=>AlertEditorHost.launch({event:'prediction',blank:true}));
+      await editor.waitForFunction(()=>document.querySelector('#ad-event').value==='prediction');
+    }
+    await editor.locator('#ad-tabs [data-action="sample"]').click();
+    const list=editor.locator('#ad-sample-choices');
+    assert.equal(await total.inputValue(),'100');
+    await list.locator('xpath=ancestor::details').locator('summary').click();
+    await list.fill('A, 5\nB，12\nC, 4');
+    assert.equal(await current.inputValue(),'21');
+    assert.equal(await total.inputValue(),'21');
+    await list.fill('');
+    assert.equal(await total.inputValue(),'0');
+    await list.fill('D, 0\nE, 13');
+    await total.fill(type==='prediction'?'91':'29');
+    assert.equal(await current.inputValue(),'13');
+  }
+  await editor.locator('.ad-project-tab').nth(2).locator('button').first().click();
+  assert.equal(await editor.locator('#ad-event').inputValue(),'poll');
+  assert.equal(await total.inputValue(),'29');
+  assert.equal(await current.inputValue(),'13');
+  await editor.locator('[data-action="alertDesign.live.reset"]').click();
+  assert.equal(await total.inputValue(),'100');
   await editor.locator('.ad-project-tab').first().locator('button').first().click();
   assert.equal(await editor.locator('#ad-event').inputValue(),'goal');
   await editor.locator('#ad-name').fill('Summer art');

@@ -170,6 +170,37 @@
       caption: str(v.caption, 160), face: pick(v.face, finishes, ''),
     };
   }
+  // Presets expand into ordinary editable keyframes. No special playback
+  // path, event ID, or implicit loop survives saving or exporting a project.
+  const oscillations = {
+    sway: [1.8,{turn:-8},{turn:8}],
+    floatUpDown: [2.4,{dy:16},{dy:-16}],
+    breathe: [2.6,{zoom:97},{zoom:104}],
+    twinkle: [1.4,{alpha:38,zoom:78},{alpha:100,zoom:110}],
+  };
+  const motionPresets = ['fleetColors','popIn','slideThrough',...Object.keys(oscillations)];
+  function presetFrames(id, start, end, duration) {
+    check(motionPresets.includes(id));
+    const from = num(start,0,duration,0), to = num(end,from,duration,duration);
+    const frames = new Map();
+    function put(fraction, values) {
+      const key = keyframe({at:from+(to-from)*fraction,curve:'smooth',...values},duration);
+      frames.set(key.at,key);
+    }
+    if (id === 'fleetColors') {
+      ['#70dfff','#52ef90','#ff5260','#ffe458','#fff098'].forEach((tone,i)=>
+        put([0,.24,.44,.62,.78][i],{colorFx:i===4?'rainbow':'tint',tone,curve:'hold'}));
+    } else if (id === 'popIn') {
+      put(0,{zoom:40,alpha:0}); put(.16,{zoom:125}); put(.28,{});
+    } else if (id === 'slideThrough') {
+      put(0,{dx:-420,alpha:0}); put(.22,{}); put(.8,{}); put(1,{dx:420,alpha:0});
+    } else {
+      const [period,low,high] = oscillations[id];
+      const cycles = Math.max(1,Math.min(Math.floor((maxFrames-1)/2),Math.round((to-from)/period)));
+      for (let i=0;i<=cycles*2;i++) put(i/(2*cycles),i%2?high:low);
+    }
+    return [...frames.values()];
+  }
   // Every clock uses seconds from the start of the notification, including editor seeks.
   function frameAt(l, t) {
     const keys = l.frames;
@@ -680,5 +711,5 @@
   }
   return { Events, normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, weights, fonts, vars,
     curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
-    limits, keyframe, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
+    limits, keyframe, presetFrames, motionPresets, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

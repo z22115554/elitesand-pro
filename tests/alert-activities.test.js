@@ -6,6 +6,23 @@ const fs = require('node:fs');
 const A = require('../public/js/alert-activities');
 const E = require('../public/js/alert-events');
 
+test('editor vote samples agree with their rows and stay separate from goal samples', () => {
+  for (const type of ['poll','prediction']) {
+    const a = E.sample(type);
+    assert.equal(a.total, 100);
+    assert.equal(a.total, a.current);
+    assert.equal(a.target, 0);
+    assert.equal(a.total, E.totalOf(a.choices));
+    a.choices[0].value = 0;
+    assert.equal(E.totalOf(a.choices), 47);
+    assert.equal(E.totalOf(E.sample(type).choices), 100);
+    assert.equal(E.totalOf(E.rows([{value:-8},{value:1e12},{value:20}], 'choices',25)), 1e12);
+    assert.equal(E.totalOf([]),0);
+  }
+  assert.equal(E.sample('goal').current, 650);
+  assert.equal(E.sample('goal').total, 12);
+});
+
 function fixture() {
   let at = 1000000;
   const now = () => at;
