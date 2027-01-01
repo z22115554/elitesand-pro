@@ -137,12 +137,12 @@
         {
           title: ["使用條款 2.7.0 與匿名統計", "Terms 2.7.0 and anonymous statistics", "利用規約 2.7.0 と匿名利用統計", "이용약관 2.7.0 및 익명 사용 통계", "使用条款 2.7.0 与匿名统计", "Condiciones 2.7.0 y estadísticas anónimas"],
           desc: [
-            "依 EULA 2.7.0，匿名活躍統計新增四項，分別記錄當天是否使用演出編輯器、YouTube 通知、和聲和自訂舞台。這四項只記「有／無」，不含內容或素材。可在「設定」關閉「允許匿名活躍統計」。",
-            "Under EULA 2.7.0, anonymous statistics add four daily yes/no flags for use of the alert editor, YouTube alerts, harmonies and custom stages. These flags contain no content or assets. Turn off “Allow anonymous usage statistics” in Settings to opt out.",
-            "EULA 2.7.0 に伴い、演出エディター、YouTube 通知、ハモリ、カスタムステージをその日に使ったかどうかを匿名利用統計に追加します。この4項目は利用の有無のみで、内容や素材は含みません。「設定」で「匿名利用統計を許可」をオフにできます。",
-            "EULA 2.7.0에 따라 연출 편집기, YouTube 알림, 화음, 사용자 지정 무대를 그날 사용했는지 익명 통계에 추가합니다. 이 네 항목에는 사용 여부만 기록하며 콘텐츠나 자료는 포함하지 않습니다. 설정에서 ‘익명 사용 통계 허용’을 끌 수 있습니다.",
-            "根据 EULA 2.7.0，匿名活跃统计新增四项，分别记录当天是否使用演出编辑器、YouTube 通知、和声和自定义舞台。这四项只记录“是／否”，不含内容或素材。可在“设置”中关闭“允许匿名活跃统计”。",
-            "Según el EULA 2.7.0, las estadísticas anónimas añaden cuatro indicadores diarios. Solo registran si usaste el editor de alertas, las alertas de YouTube, las armonías y los escenarios personalizados. No incluyen contenido ni recursos. Puedes desactivar «Permitir estadísticas anónimas de uso» en Ajustes.",
+            "依 EULA 2.7.0，匿名統計新增四項，分別記錄當天是否儲存過演出作品、收到非測試的 YouTube 直播通知、演唱時使用和聲，或播歌時使用自訂舞台。這四項只記有無，不含內容或素材。可在「設定」關閉「允許匿名活躍統計」。",
+            "Under EULA 2.7.0, four new daily statistics record whether you saved an alert design, received a non-test YouTube live alert, used harmonies while singing or played a song on a custom stage. Each is a yes/no flag without content or assets. You can turn off “Allow anonymous usage statistics” in Settings.",
+            "EULA 2.7.0 に伴い、演出の保存、テスト以外の YouTube ライブ通知の受信、歌唱時のハモリの使用、曲の再生中のカスタムステージの使用を匿名利用統計に追加します。各項目はその日の有無だけを記録し、内容や素材は含みません。「設定」で「匿名利用統計を許可」をオフにできます。",
+            "EULA 2.7.0에 따라 그날 연출을 저장했는지, 테스트가 아닌 YouTube 라이브 알림을 받았는지, 노래할 때 화음을 사용했는지, 곡 재생 중에 사용자 지정 무대를 사용했는지를 익명 통계에 추가합니다. 각 항목은 여부만 기록하며 콘텐츠나 자료는 포함하지 않습니다. 설정에서 ‘익명 사용 통계 허용’을 끌 수 있습니다.",
+            "根据 EULA 2.7.0，匿名统计新增四项，分别记录当天是否保存过演出作品、收到非测试的 YouTube 直播通知、演唱时使用和声，或播放歌曲时使用自定义舞台。这四项只记录是否发生，不含内容或素材。可在“设置”中关闭“允许匿名活跃统计”。",
+            "Según el EULA 2.7.0, las estadísticas anónimas registran si ese día guardaste un diseño de alerta, recibiste una alerta real de YouTube en directo, usaste armonías al cantar o reprodujiste una canción en un escenario personalizado. Estos cuatro datos son de sí o no y no incluyen contenido ni recursos. Puedes desactivar «Permitir estadísticas anónimas de uso» en Ajustes.",
           ],
         },
       ],

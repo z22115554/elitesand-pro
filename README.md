@@ -221,7 +221,7 @@ Elitesand Pro 會在**啟動時檢查更新**，也可在「連線與系統 → 
 
 Elitesand Pro 以本機優先。兩項預設開啟、可在設定關閉的匿名回饋：**社群歌詞偏移分享**（幫助其他人少對一次時）與**每日用量彙總**。兩者皆不含歌單、媒體或個人識別資料，並於 [EULA](EULA.txt) 明列。其餘任何上傳都需要你明確開啟。
 
-依 EULA 2.7.0，匿名活躍統計新增四項，分別記錄當天是否使用演出編輯器、YouTube 通知、和聲和自訂舞台。這四項只記「有／無」，不含內容或素材。可在「設定」關閉「允許匿名活躍統計」。
+依 EULA 2.7.0，匿名統計新增四項，分別記錄當天是否儲存過演出作品、收到非測試的 YouTube 直播通知、演唱時使用和聲，或播歌時使用自訂舞台。這四項只記有無，不含內容或素材。可在「設定」關閉「允許匿名活躍統計」。
 
 問題回報最多可附三張圖片。請先遮蔽個資，再預覽並勾選同意送出。圖片另存於私有空間，30 天後到期。這個期限只適用於附圖。
 
@@ -448,7 +448,7 @@ The first time you open the panel after an update, it lists what is new in that 
 
 Elitesand Pro is local-first. Two anonymous, on-by-default contributions can be turned off in settings: **community lyric-offset sharing** (so others sync less often) and **daily usage aggregation**. Neither includes setlists, media, or personal identifiers, and both are disclosed in the [EULA](EULA.txt). Any other upload requires you to opt in explicitly.
 
-Under EULA 2.7.0, anonymous statistics add four daily yes/no flags for use of the alert editor, YouTube alerts, harmonies and custom stages. These flags contain no content or assets. Turn off “Allow anonymous usage statistics” in Settings to opt out.
+Under EULA 2.7.0, four new daily statistics record whether you saved an alert design, received a non-test YouTube live alert, used harmonies while singing or played a song on a custom stage. Each is a yes/no flag without content or assets. You can turn off “Allow anonymous usage statistics” in Settings.
 
 You can attach up to three images to a bug report. Hide personal details before you preview the images and approve sending them. Images expire after 30 days in private storage. This limit applies only to the attachments.
 
@@ -674,7 +674,7 @@ Elitesand Pro は**起動時にアップデートを確認**し、「接続と�
 
 Elitesand Pro はローカル優先です。既定でオン・設定でオフにできる匿名の貢献が 2 つあります：**コミュニティ歌詞オフセット共有**（他の人の対時作業を減らす）と**日次使用量集計**。いずれもセットリスト・メディア・個人識別情報を含まず、[EULA](EULA.txt) に明記されています。その他のアップロードは明示的なオプトインが必要です。
 
-EULA 2.7.0 に伴い、演出エディター、YouTube 通知、ハモリ、カスタムステージをその日に使ったかどうかを匿名利用統計に追加します。この4項目は利用の有無のみで、内容や素材は含みません。「設定」で「匿名利用統計を許可」をオフにできます。
+EULA 2.7.0 に伴い、演出の保存、テスト以外の YouTube ライブ通知の受信、歌唱時のハモリの使用、曲の再生中のカスタムステージの使用を匿名利用統計に追加します。各項目はその日の有無だけを記録し、内容や素材は含みません。「設定」で「匿名利用統計を許可」をオフにできます。
 
 不具合報告には画像を 3 枚まで添付できます。個人情報を隠し、プレビューを確認してから画像の送信に同意してください。非公開の保存先で 30 日後に期限が切れるのは添付画像のみです。
 
@@ -900,7 +900,7 @@ Elitesand Pro는 **시작할 때 업데이트를 확인**하며 "연결 및 시�
 
 Elitesand Pro는 로컬 우선입니다. 기본으로 켜져 있고 설정에서 끌 수 있는 익명 기여가 두 가지 있습니다: **커뮤니티 가사 오프셋 공유**(다른 사람의 싱크 작업을 줄임)와 **일일 사용량 집계**. 둘 다 세트리스트, 미디어, 개인 식별 정보를 포함하지 않으며 [EULA](EULA.txt)에 명시되어 있습니다. 그 밖의 업로드는 명시적 옵트인이 필요합니다.
 
-EULA 2.7.0에 따라 연출 편집기, YouTube 알림, 화음, 사용자 지정 무대를 그날 사용했는지 익명 통계에 추가합니다. 이 네 항목에는 사용 여부만 기록하며 콘텐츠나 자료는 포함하지 않습니다. 설정에서 ‘익명 사용 통계 허용’을 끌 수 있습니다.
+EULA 2.7.0에 따라 그날 연출을 저장했는지, 테스트가 아닌 YouTube 라이브 알림을 받았는지, 노래할 때 화음을 사용했는지, 곡 재생 중에 사용자 지정 무대를 사용했는지를 익명 통계에 추가합니다. 각 항목은 여부만 기록하며 콘텐츠나 자료는 포함하지 않습니다. 설정에서 ‘익명 사용 통계 허용’을 끌 수 있습니다.
 
 문제를 신고할 때 이미지를 최대 3장까지 첨부할 수 있습니다. 개인정보를 가린 뒤 미리보기에서 확인하고 이미지 전송에 동의해 주세요. 비공개 저장소에 보관된 첨부 이미지만 30일 후 만료됩니다.
 
@@ -1126,7 +1126,7 @@ Elitesand Pro 会在**启动时检查更新**，也可在「连接与系统 → 
 
 Elitesand Pro 以本地优先。两项默认开启、可在设置关闭的匿名反馈：**社区歌词偏移分享**（帮助其他人少对一次时）与**每日用量汇总**。两者皆不含歌单、媒体或个人识别数据，并在 [EULA](EULA.txt) 明列。其余任何上传都需要你明确开启。
 
-根据 EULA 2.7.0，匿名活跃统计新增四项，分别记录当天是否使用演出编辑器、YouTube 通知、和声和自定义舞台。这四项只记录“是／否”，不含内容或素材。可在“设置”中关闭“允许匿名活跃统计”。
+根据 EULA 2.7.0，匿名统计新增四项，分别记录当天是否保存过演出作品、收到非测试的 YouTube 直播通知、演唱时使用和声，或播放歌曲时使用自定义舞台。这四项只记录是否发生，不含内容或素材。可在“设置”中关闭“允许匿名活跃统计”。
 
 反馈问题时最多可附三张图片。请先遮挡个人信息，再预览并勾选同意发送。图片单独存放在私有存储空间，30 天后过期。这个期限仅适用于附图。
 
@@ -1355,7 +1355,7 @@ Al abrir el panel por primera vez tras una actualización, verás las novedades 
 
 Elitesand Pro da prioridad al procesamiento local. Hay dos aportaciones anónimas activadas de forma predeterminada que puedes desactivar en Ajustes. Una permite **compartir los desfases de las letras con la comunidad** para que otras personas tengan que sincronizarlas menos veces. La otra envía **estadísticas diarias de uso agregadas**. Ninguna incluye repertorios, archivos multimedia ni identificadores personales. Ambas se describen en el [acuerdo de licencia de usuario final](EULA.txt). Cualquier otro envío de datos requiere tu consentimiento expreso.
 
-Según el EULA 2.7.0, las estadísticas anónimas añaden cuatro indicadores diarios. Solo registran si usaste el editor de alertas, las alertas de YouTube, las armonías y los escenarios personalizados. No incluyen contenido ni recursos. Puedes desactivar «Permitir estadísticas anónimas de uso» en Ajustes.
+Según el EULA 2.7.0, las estadísticas anónimas registran si ese día guardaste un diseño de alerta, recibiste una alerta real de YouTube en directo, usaste armonías al cantar o reprodujiste una canción en un escenario personalizado. Estos cuatro datos son de sí o no y no incluyen contenido ni recursos. Puedes desactivar «Permitir estadísticas anónimas de uso» en Ajustes.
 
 Puedes adjuntar hasta tres imágenes al informar de un problema. Oculta los datos personales, revisa la vista previa y marca la casilla para autorizar el envío. Las imágenes se guardan en un espacio privado. Solo los adjuntos caducan a los 30 días.
 
