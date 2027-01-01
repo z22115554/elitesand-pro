@@ -6,7 +6,7 @@
  * 最重要的兩件事：
  * 1. 送出的 payload 只能含登錄表裡的 key——這是 EULA §7.7 對使用者的承諾，
  *    自動送出的通道沒有「送出前預覽」把關，白名單是唯一防線。
- * 2. 用戶端與接收端的白名單必須逐字一致，否則會出現「本機送得出去、
+ * 2. 用戶端白名單加上接收端專用欄位後必須與接收端逐字一致，否則會出現「本機送得出去、
  *    接收端整包拒絕」的靜默資料遺失。
  */
 
@@ -91,29 +91,6 @@ function testRegistry() {
   // 算不出來就不記，不能硬塞進「最快」那一桶
   for (const bad of [NaN, -1, 0, undefined, 'abc', Infinity]) assert.strictEqual(fields.speedBucket(bad), null);
   assert.strictEqual(fields.durationBucket(400), '6-10m');
-}
-
-function testWorkerWhitelistMatches() {
-  // 2026-09 反灌水重構把純驗證邏輯（ALLOWED_COUNTER_KEYS／MAX_COUNTER_VALUE
-  // 等）從 index.ts 拆到 validation.ts，理由是 wrangler entry module
-  // （wrangler.jsonc 的 "main"）只能有 default handler 具名匯出，其餘具名
-  // 匯出會讓 tsc 對著 worker-configuration.d.ts 的 ExportedHandler 型別報錯；
-  // validation.ts 不是 entry module，可以自由 export 供這裡與單元測試讀取。
-  // 這裡唯一改的是「去哪個檔案找常數」，白名單漂移的守衛邏輯本身不變。
-  const workerPath = path.join(__dirname, '..', 'cloudflare', 'usage-worker', 'src', 'validation.ts');
-  const source = fs.readFileSync(workerPath, 'utf8');
-  const match = source.match(/ALLOWED_COUNTER_KEYS[^=]*=\s*new Set\(\s*(\[[\s\S]*?\])\s*\)/);
-  assert.ok(match, '在 worker 找不到 ALLOWED_COUNTER_KEYS');
-  const workerKeys = JSON.parse(match[1]);
-  assert.deepStrictEqual(
-    workerKeys.slice().sort(),
-    fields.ALLOWED_KEYS.slice().sort(),
-    '用戶端與接收端的欄位白名單已漂移：改了 telemetry-fields.js 就要重新產生 worker 的清單',
-  );
-
-  const maxMatch = source.match(/MAX_COUNTER_VALUE\s*=\s*(\d+)/);
-  assert.ok(maxMatch, 'worker 缺少 MAX_COUNTER_VALUE');
-  assert.strictEqual(Number(maxMatch[1]), fields.MAX_COUNTER_VALUE, '計數上限兩邊必須一致');
 }
 
 /**
@@ -666,7 +643,7 @@ async function testPracticeScoreGate() {
 async function run() {
   testRegistry();
   await testUndisclosedEulaCollectsNothing();
-  testWorkerWhitelistMatches();
+  require('./helpers/usage-counter-contract')(fields);
   testLyricSourcesMatchEngine();
   await testAggregation();
   await testMixerFailureClasses();

@@ -4,7 +4,7 @@
  * 匿名日彙總 2.4.0 新增欄位（EULA §7.9(b)(e)(i)～(l)）的測試。
  *
  * 守的是三件事：
- * 1. 每個新的記錄點只會產生白名單裡的 key，而且白名單與接收端逐字一致；
+ * 1. 每個新的記錄點只會產生白名單裡的 key，並檢查與接收端共用的欄位契約；
  * 2. 錯誤分類只看結構化代碼，任何訊息原文、路徑、網址都只會變成 other；
  * 3. 統計關閉、或使用者同意的 EULA 還不到 2.4.0 時，新欄位一個都不收。
  */
@@ -72,12 +72,8 @@ function assertAllWhitelisted(counters) {
 
 // ── 白名單本身 ────────────────────────────────────────────────────────────
 
-test('新欄位都在白名單裡，且與接收端 validation.ts 逐字一致', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'cloudflare', 'usage-worker', 'src', 'validation.ts'), 'utf8');
-  const match = source.match(/ALLOWED_COUNTER_KEYS[^=]*=\s*new Set\(\s*(\[[\s\S]*?\])\s*\)/);
-  assert.ok(match, '在 worker 找不到 ALLOWED_COUNTER_KEYS');
-  const workerKeys = JSON.parse(match[1]);
-  assert.deepStrictEqual(workerKeys.slice().sort(), fields.ALLOWED_KEYS.slice().sort());
+test('新欄位皆可接收，且只有明列的接收端專用欄位可與桌面端不同', () => {
+  const workerKeys = require('./helpers/usage-counter-contract')(fields);
 
   const expected = [
     ...fields.UPDATE_FAILURE_CODES.map((code) => `update.fail.${code}`),
