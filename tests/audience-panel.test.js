@@ -94,8 +94,9 @@ test('real panel, multi-document editor and stable drag handles share one staged
   const tab=name=>p.locator('[data-audience="'+name+'"]').click();
   const waitForViews=n=>p.waitForFunction(count=>document.querySelectorAll('.aud-marker').length===count,n);
   await p.goto(origin);
-  await p.waitForSelector('#audience-configure');
-  assert.deepEqual(await p.locator('#audience-alert-type option').evaluateAll(list=>list.map(o=>o.value)),E.inputs);
+  await p.waitForSelector('.aud-overview');
+  await tab('alerts');
+  assert.deepEqual(await p.locator('[data-preview]').evaluateAll(list=>list.map(o=>o.dataset.preview).sort()),[...E.inputs].sort());
   await tab('goals');
   await item('#audience-carry').locator('xpath=ancestor::details').locator('summary').click();
   await item('#audience-carry').click();
@@ -264,8 +265,7 @@ test('real panel, multi-document editor and stable drag handles share one staged
   assert.deepEqual(designs.summary().linked,[art]);
 
   await tab('alerts');
-  await p.locator('#audience-alert-type').selectOption('superchat');
-  await p.locator('#audience-configure').click();
+  await p.locator('[data-edit="superchat"]').click();
   const sample=item('.aud-preview-controls select[data-field=key]');
   assert.deepEqual(await sample.locator('option').evaluateAll(rows=>rows.map(o=>o.value)),E.variants.superchat);
   const add=item('#audience-add-route');

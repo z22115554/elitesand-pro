@@ -238,6 +238,7 @@ const STEPS = [
   ['--test', 'tests/alert-show-asset-cache.test.js'],
   ['--test', 'tests/alert-designs.test.js'],
   ['--test', 'tests/alert-brush-data.test.js', 'tests/alert-brush-ink.test.js', 'tests/alert-activities.test.js', 'tests/alert-draw-live.test.js', 'tests/audience-host.test.js', 'tests/audience-canvas.test.js', 'tests/audience-panel.test.js'],
+  ['--test', 'tests/audience-navigation.test.js', 'tests/audience-overview.test.js', 'tests/audience-hub.test.js'],
   ['--test', 'tests/youtube-onecomme.test.js', 'tests/youtube-streamerbot.test.js', 'tests/youtube-sources-ui.test.js', 'tests/youtube-sources.test.js'],
   ['--test', 'tests/audience-ledger.test.js', 'tests/audience-youtube.test.js', 'tests/twitch-audience.test.js'],
   ['--test', 'tests/alert-conversion-matrix.test.js', 'tests/alert-surface.test.js', 'tests/alert-surface-render.test.js'],

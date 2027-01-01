@@ -869,7 +869,13 @@
     (focusBefore && focusBefore.isConnected ? focusBefore : el('alert-show-open'))?.focus();
   }
 
-  el('alert-show-open')?.addEventListener('click', open);
+  function openGroup(group) {
+    if (!['sub','gift','raid','donation','character','timing'].includes(group)) return;
+    activeGroup = group;
+    open();
+  }
+  window.AlertShowPanel = { openGroup };
+  el('alert-show-open')?.addEventListener('click', e => openGroup(e.currentTarget.dataset.group || 'gift'));
   // 卡片上的「揪團設定」：直接打開到揪團分頁
   el('overlay-show-raid-settings')?.addEventListener('click', () => { activeGroup = 'raid'; open(); });
   el('alert-show-close')?.addEventListener('click', close);

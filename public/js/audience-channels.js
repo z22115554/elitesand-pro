@@ -2,11 +2,25 @@
   'use strict';
   const E=window.AlertEvents, F=window.AudienceFields, R=window.AlertRouting;
   const {t,tr,el,hint,group,grid,button,input,toggle,menu,picker,fold,artwork,provider,typeName,phase,edit}=F;
-  const goBack=(api,strip)=>button(strip,t('back'),()=>api.select('alerts',''));
+  function goBack(api,strip){
+    if(api.view.tab!=='sources')return button(strip,t('back'),()=>api.select('alerts',''));
+    const b=button(strip,t('source.back'),()=>api.select('sources',''));
+    b.dataset.sourceBack='';
+    return b;
+  }
   function channel(api,type){
     const activity=E.activities.includes(type),classic=E.native.includes(type);
     const {state,pane,changed,mark}=api;
     const config=api.working(state().settings.channels[type]);
+    const adding=type==='custom'&&api.view.intent==='add'&&config.routes.length<32;
+    const configuring=type==='chat'&&api.view.intent==='configure';
+    if(adding){
+      const used=new Set([config.key,...config.routes.map(r=>r.key)].map(key=>key.trim().toLowerCase()));
+      let n=1;
+      while(used.has('cue-'+n))n++;
+      config.routes.push({key:'cue-'+n,designId:''});
+    }
+    if(configuring)config.enabled=true;
     const strip=group(pane,'aud-selector');
     if(activity){
       const tabs=el(strip,'div','segmented wrap');
@@ -15,6 +29,10 @@
         b.className=k===type?'active':'';
         b.dataset.activity=k;
         b.setAttribute('aria-pressed',String(k===type));
+      }
+      for(const id of ['christmas','moon','halloween']){
+        const nav=document.querySelector('.nav-item[data-nav="'+id+'"]');
+        if(nav&&!nav.hidden)button(strip,nav.querySelector('.nav-label').textContent,()=>nav.click()).dataset.seasonal=id;
       }
     }else{
       goBack(api,strip);
@@ -29,7 +47,10 @@
     if(type==='firstChat')hint(left,t('firstChatHint'));
     if(type==='reward')hint(left,t('rewardHint'));
     if(type==='chat')hint(left,t('chatHint'));
-    if(type==='custom')button(left,t('shortcuts'),()=>api.select('alerts','shortcuts'));
+    if(type==='custom'){
+      hint(left,t('hub.addHint'));
+      button(left,t('shortcuts'),()=>api.select('alerts','shortcuts'));
+    }
     const art=artwork(left,api,config,'designId',type,t('template'),t(classic?'tierDefault':'automatic'));
     if(classic){
       const note=hint(left,'');
@@ -42,6 +63,7 @@
           library.staged.includes(config.designId)?'stagedPreview':'rulePriority');
       };
       art.addEventListener('change',describe);
+      api.advanced?.(left,type);
       const sample=sampleForm(api,controls,type,config);
       api.setScope({config,sync:()=>{status();describe();},input:()=>({type,config,sample})});
       return;
@@ -127,12 +149,23 @@
       }
       const sample=sampleForm(api,controls,type,config);
       api.setScope({config,sync:status,input:()=>({type,config,sample})});
+      if(adding||configuring){
+        mark();
+        const key=adding?[...left.querySelectorAll('.aud-route [data-field="key"]')].at(-1):left.querySelector('[data-field="key"]');
+        key.focus();
+        key.select();
+        if(adding){
+          const sampleKey=controls.querySelector('[data-field="key"]');
+          sample.key=sampleKey.value=key.value;
+          key.addEventListener('input',()=>{sample.key=sampleKey.value=key.value;});
+        }
+      }
     }
   }
 
   function sampleForm(api,controls,type,config){
     const sample={...E.sample(),title:typeName(type),message:type==='chat'?config.key||'Hello!':'Hello!',
-      key:config.key||E.variants[type]?.[0]||'',currency:'TWD',amount:500};
+      key:config.key||config.routes?.[0]?.key||E.variants[type]?.[0]||'',currency:'TWD',amount:500};
     const form=grid(controls);
     for(const field of ['name',...E.fields[type]]){
       if(field==='key'){F.eventKey(form,type,sample,api.schedule,'sample');continue;}
@@ -232,8 +265,7 @@
       api.setScope({sync:()=>F.youtubeStatus(status,current())});
       return;
     }
-    const sources=[['onecomme','OneComme'],['streamerbot','Streamer.bot'],
-      ['streamelements','StreamElements'],['manual',t('yt.manual')]];
+    const sources=F.youtubeSources();
     const picker=menu(panel,t('yt.source'),sources,current().source||'onecomme',()=>{
       if(!api.state().fault)api.report();
       editSource();sync();
@@ -308,18 +340,10 @@
       const selected=picker.value===info.source||!info.source;
       F.youtubeStatus(status,selected?info:null);
       picker.disabled=busy||locked;
-      let code=info.code;
-      if(info.source==='onecomme'){
-        if(code==='auth')code='pairing';
-        if(code==='limited'&&info.state==='live')code='partial';
-      }
-      if(code==='network'&&['onecomme','streamerbot'].includes(info.source))code='localNetwork';
-      const note=selected&&code?t('yt.'+code):'';
+      const note=selected?F.youtubeNote(info):'';
       if(error.textContent!==note)error.textContent=note;
       error.hidden=!note;
-      const time=info.lastAt?new Date(info.lastAt).toLocaleString(window.I18n.current(),{
-        month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
-      const last=selected && (time?t(info.lastTest?'yt.testAt':'yt.lastAt',{time}):active?t('yt.noEvents'):'');
+      const last=selected && (F.eventTime(info.lastAt,info.lastTest?'yt.testAt':'yt.lastAt')||(active?t('yt.noEvents'):''));
       receipt.textContent=[selected&&info.videoId,last].filter(Boolean).join(' · ');
       receipt.hidden=!receipt.textContent;
       if(locked)clearSecrets();
@@ -517,8 +541,178 @@
     }
     render(false);
   }
+  // Successful donation checks update lastPollAt without a status push.
+  // Read the local snapshot only while this timestamp is actually on screen.
+  function watchNeko(panel){
+    const source=window.DonationShowPanel?.source;
+    if(!source)return;
+    let reading=false;
+    async function refresh(){
+      if(reading||document.hidden||!panel.isConnected||!window.SocketClient?.connected())return;
+      const s=source.status();
+      if(!s.connected||s.busy||s.needsReauth||s.readFailed)return;
+      reading=true;
+      try{await source.refresh();}
+      finally{reading=false;}
+    }
+    refresh();
+    const timer=setInterval(refresh,15000);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  }
+
+  function sources(api){
+    const panel=el(api.pane,'section','aud-sources');
+    const list=el(panel,'div','aud-sources-list');
+    list.setAttribute('role','list');
+    const rows=F.sourceRows(api.state()).map(({id,name})=>{
+      const row=el(list,'div','aud-sources-row');
+      row.dataset.source=id;
+      row.setAttribute('role','listitem');
+      el(row,'strong','aud-sources-name',name);
+      const status=el(row,'span','aud-sources-state');
+      const detail=el(row,'div','aud-sources-detail');
+      const label=el(detail,'span');
+      const time=el(detail,'small');
+      const open=button(row,t('source.manage'),()=>api.select('sources',id),'');
+      open.dataset.sourceOpen=id;
+      open.setAttribute('aria-label',name+' · '+t('source.manage'));
+      return item=>{
+        status.dataset.state=item.state;
+        status.textContent=item.text;
+        label.textContent=item.detail;
+        time.textContent=item.timeLabel;
+        time.hidden=!item.timeLabel;
+      };
+    });
+    api.setScope({sync:()=>F.sourceRows(api.state()).forEach((item,i)=>rows[i](item)),dispose:watchNeko(panel)});
+  }
+
+  function sourceDetail(api,id){
+    const panel=el(api.pane,'section','aud-manager aud-sources-detail-view');
+    panel.dataset.sourceDetail=id;
+    const header=group(panel,'aud-sources-head');
+    goBack(api,header);
+    const data=()=>F.sourceRows(api.state()).find(item=>item.id===id);
+    el(header,'h3','',data().name);
+    const status=el(header,'span','aud-sources-state');
+    status.setAttribute('role','status');
+    const account=el(panel,'div','aud-sources-account');
+    const detail=hint(panel,'');
+    const notice=hint(panel,'');
+    notice.setAttribute('role','status');
+    const actions=group(panel,'aud-sources-actions');
+    const action=(key,label,fn,css)=>{
+      const b=button(actions,label,fn,css);
+      b.dataset.sourceAction=key;
+      return b;
+    };
+    const setup=el(panel,'div','aud-sources-setup');
+    function donation(){
+      window.AlertShowPanel?.openGroup('donation');
+    }
+    if(id==='manual'){
+      action('shortcuts',t('source.manageShortcuts'),()=>api.select('alerts','shortcuts'),'btn-primary');
+      action('custom',t('customSetup'),()=>api.select('alerts','custom'),'');
+      action('donation',tr('donation.manualTitle'),donation);
+      hint(setup,tr('donation.manualHint'));
+      api.setScope({sync(){
+        const row=data();
+        status.dataset.state=row.state;
+        status.textContent=row.text;
+        account.textContent=row.detail;
+        detail.textContent=api.state().settings.channels.custom.enabled?'':t('shortcutHint');
+        detail.hidden=!detail.textContent;
+      }});
+      return;
+    }
+    const twitch=id==='twitch';
+    const owner=twitch?window.TwitchAudienceSource:window.DonationShowPanel?.source;
+    const connect=action('connect','',()=>owner.connect(),'btn-primary');
+    const disconnect=action('disconnect','',()=>owner.disconnect());
+    const verify=twitch?action('verify',t('source.verify'),()=>owner.verify(),'btn-primary'):null;
+    let checking=false;
+    const refresh=action('refresh',t('source.refresh'),async()=>{
+      if(checking)return;
+      checking=true;sync();
+      try{await Promise.all([owner.refresh(),api.load()]);}
+      finally{checking=false;if(panel.isConnected)sync();}
+    });
+    const update=twitch?twitchChannels(setup,api):null;
+    if(!twitch){
+      const links=group(setup);
+      button(links,typeName('donation')+' · '+t('configure'),()=>api.select('alerts','donation'),'').dataset.sourceAction='alert';
+      button(links,tr('donation.manualTitle'),donation).dataset.sourceAction='donation';
+    }
+    function sync(){
+      const row=data(),s=owner?.status();
+      const busy=checking||!!s?.busy;
+      status.dataset.state=row.state;
+      status.textContent=row.text;
+      account.textContent=s?.name||'';
+      account.hidden=!s?.name;
+      detail.textContent=row.timeLabel;
+      detail.hidden=!row.timeLabel;
+      const code=twitch&&s?.userCode;
+      const linked=twitch?s?.authorized:s?.connected;
+      const canAct=s?.loaded&&!s.readFailed;
+      connect.hidden=!canAct||(twitch?!s.configured||!!code:linked&&!s.needsReauth);
+      connect.textContent=twitch?t(linked?'source.reconnect':'authorize'):tr('donation.nekoConnect');
+      if(verify)verify.hidden=!canAct||!code;
+      disconnect.hidden=!canAct||(!linked&&!code);
+      disconnect.textContent=twitch?tr(linked?'twitch.runtime.deauthorize':'twitch.runtime.cancelConnect'):tr('donation.nekoDisconnect');
+      for(const control of actions.children)control.disabled=busy||control.hidden;
+      refresh.disabled=busy||!owner;
+      if(!s||s.readFailed)notice.textContent=t('source.statusError');
+      else if(!s.loaded)notice.textContent='';
+      else if(!twitch)notice.textContent=s.note||(s.needsReauth?tr('donation.nekoNeedsReauth'):
+        linked?t(s.polling?'source.polling':'source.paused'):t('source.nekoHint'));
+      else if(!s.configured)notice.textContent=tr('twitch.runtime.clientIdMissing');
+      else if(code)notice.textContent=tr('twitch.runtime.enterCode',{code});
+      else if(linked&&s.connected&&s.subscriptionState==='error')
+        notice.textContent=tr('twitch.runtime.subscriptionFailed',{reason:tr('twitch.error.connectionCheckSoon')});
+      else if(!linked&&s.savedLogin==='unreadable')notice.textContent=tr('twitch.runtime.savedLoginUnreadable');
+      else notice.textContent=linked?'':t('source.twitchHint');
+      notice.hidden=!notice.textContent;
+      update?.();
+    }
+    api.setScope({sync,dispose:twitch?undefined:watchNeko(panel)});
+  }
+
+  function twitchChannels(panel,api){
+    const alerts=E.inputs.filter(type=>!['donation','membership','superchat','custom'].includes(type));
+    const groups=[{group:t('alerts'),options:F.eventList(alerts)},
+      {group:t('activities'),options:F.eventList(E.activities)}];
+    const strip=group(panel,'aud-sources-select');
+    const select=menu(strip,t('source.event'),groups,'follow',sync);
+    select.id='audience-source-event';
+    const setup=button(strip,t('configure'),()=>api.select(E.activities.includes(select.value)?'activities':'alerts',select.value),'');
+    setup.dataset.sourceAction='alert';
+    const value=hint(panel,'');
+    const note=hint(panel,'');
+    function sync(){
+      const model=api.state();
+      const type=select.value;
+      const enabled=model.settings.channels[type]?.enabled;
+      const source=type==='follow'?model.follow:model.twitch?.[type];
+      const state=type==='follow'&&source&&enabled?(source.ready?'ready':source.authorized?'disconnected':'authorization_required'):source?.state;
+      value.textContent=[t(enabled?'on':'state.off'),state&&state!=='off'&&t('state.'+state)].filter(Boolean).join(' · ');
+      const missing=[...alerts,...E.activities].filter(key=>key!==type&&(key==='follow'?
+        model.settings.channels.follow.enabled&&model.follow?.authorized===false:
+        ['revoked','authorization_required'].includes(model.twitch?.[key]?.state)));
+      note.textContent=missing.length?t('source.permissions',{events:missing.map(typeName).join(' · ')}):'';
+      note.hidden=!missing.length;
+    }
+    return sync;
+  }
+
   function render(api){
     const {tab,id}=api.view;
+    if(tab==='sources'&&id!=='youtube')
+      return ['twitch','nekolive','manual'].includes(id)?sourceDetail(api,id):sources(api);
     if(tab==='library')return library(api);
     if(id==='shortcuts')return shortcuts(api);
     if(id==='youtube')return youtube(api);

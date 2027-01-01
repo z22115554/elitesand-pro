@@ -81,6 +81,8 @@ const MAX_QUEUE = 6;
 const MAX_WAITING = 30; // 唱歌時累積的演出上限（一首歌五分鐘內很難超過）
 const MAX_ARMED_POSTCARDS = 100;
 const MAX_SEEN_EVENTS = 200;
+const MAX_RECENT_SHOWS = 30;
+const OVERVIEW_SOURCES = new Set(['twitch', 'youtube', 'manual', 'nekolive', 'goal']);
 const FOLLOW_USER_COOLDOWN_MS = 5 * 60 * 1000;
 const FOLLOW_BURST_MS = 15000;
 const MAX_FOLLOWS = 3; // 給揪團、訂閱、斗內保留佇列空間
@@ -320,8 +322,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   let active = null;
   let activeTimer = null;
   let mergeTimer = null;
+  let statusTimer = null;
   const ruleState = new WeakMap(), simulationState = new WeakMap();
   const queue = [];
+  const recent = []; // Control panel only. Never retain payloads, upstream IDs or designs here.
   const armed = new Map();       // entryId -> postcard（尚未演出）
   const shownEntries = new Set(); // 已演過的 entryId，避免暫停再播又演一次
   const seenEvents = [];
@@ -403,8 +407,54 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return { waiting: waiting.length, releaseAt: releaseAt || null, songPlaying, hidden, serverNow: now() };
   }
 
+  function overview() {
+    const row = show => ({ ...show.summary });
+    return {
+      active: active ? row(active) : null,
+      queued: queue.map(row), waiting: waiting.map(row), recent: recent.map(item => ({ ...item })),
+      hidden, songPlaying, serverNow: now(),
+    };
+  }
+
+  function updateSummary(row, payload) {
+    const { type } = row;
+    if (['gift', 'raid', 'custom'].includes(type)) row.count = clampInt(payload.n ?? payload.viewers, 1, 0, LIMITS.alertCountMax);
+    if (['resub', 'membership'].includes(type) && payload.months > 0) row.months = payload.months;
+    if (type === 'bits') row.bits = Events.number(payload.live?.bits);
+    if (type === 'reward') row.points = Events.number(payload.live?.points);
+    // Preview amountText is arbitrary user input. Rebuild only from structured values.
+    if (['donation', 'superchat'].includes(type) && payload.amount > 0 && /^[A-Z]{3}$/i.test(payload.currency)) {
+      row.amountText = donationTiers.formatAmount(payload.amount, payload.currency);
+    }
+  }
+
+  // Record accepted FIFO entries, including holds and rehearsals. A merged
+  // burst remains one show. Rejections and board-only updates never enter it.
+  function accepted(show, meta) {
+    const id = nextId();
+    const event = show.payload.eventType;
+    const type = show.kind === KIND_POSTCARD ? KIND_POSTCARD : Events.events.includes(event) ? event : 'custom';
+    const provider = show.payload.source || meta.source;
+    const fallback = !show.bypassWait && Events.native.includes(type) && type !== 'donation' ? 'twitch' : 'local';
+    const source = OVERVIEW_SOURCES.has(provider) ? provider : fallback;
+    const summary = { id, type, source, at: now(), test: !!show.bypassWait || simulated(meta) };
+    updateSummary(summary, show.payload);
+    recent.unshift(summary);
+    if (recent.length > MAX_RECENT_SHOWS) recent.pop();
+    return { id, ...show, summary };
+  }
+
   function emitStatus() {
+    if (statusTimer !== null) { timers.clearTimeout(statusTimer); statusTimer = null; }
     send('overlay-show:status', status());
+  }
+
+  // Play/clear already reach the panel. Coalesce queue changes with neither
+  // event, using the same control-only signal without any viewer data.
+  function queueStatus() {
+    if (statusTimer !== null) return;
+    statusTimer = timers.setTimeout(() => { statusTimer = null; emitStatus(); }, 150);
+    statusTimer?.unref?.();
   }
 
   function clearReleaseTimer() {
@@ -586,6 +636,8 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     if (incoming.message && p.message !== incoming.message) {
       p.message = cleanText([p.message, incoming.message].filter(Boolean).join(' / '), TEXT_LIMITS.message);
     }
+    updateSummary(target.summary, p);
+    queueStatus();
     return target.id;
   }
 
@@ -603,8 +655,10 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         const sample = { ...p.live, event: type, name: p.name, anonymous, count: p.n, viewers: p.viewers ?? p.n,
           amountTwd: donationTiers.toTwd(p.amount, p.currency), months: p.months };
         // Never expose a viewer ID or a rule condition on the public socket.
+        // Native gifts share the same design across providers. Keep their
+        // merge windows separate without adding provider data to OBS.
         const key = JSON.stringify([anonymous, anonymous ? '' : String(meta.userId || '').slice(0, 128), anonymous ? '' : p.name.toLowerCase(),
-          p.source, p.currency, p.live?.key, p.live?.phase, simulated(meta)]);
+          p.source || meta.source || 'twitch', p.currency, p.live?.key, p.live?.phase, simulated(meta)]);
         const selected = rules.select(list, sample, {
           at, random, previous: rule => history.get(rule),
           pending: rule => {
@@ -629,17 +683,18 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     // A preview or a request postcard still bypasses this wait.
     if ((hidden || ((songPlaying || releaseTimer !== null) && settings.alerts.timing.singing === 'wait')) && holdsForSong(show)) {
       if (waiting.length >= MAX_WAITING) return null;
-      const held = { id: nextId(), ...show };
+      const held = accepted(show, meta);
       waiting.push(held);
       remember?.();
       emitStatus();
       return held.id;
     }
     if (queue.length >= MAX_QUEUE) return null;
-    const full = { id: nextId(), ...show };
+    const full = accepted(show, meta);
     queue.push(full);
     remember?.();
     playNext();
+    if (active?.id !== full.id) queueStatus();
     return full.id;
   }
 
@@ -669,7 +724,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return pick;
   }
 
-  function enqueueAlert(tierId, { variant = null, count = 0, name = '', bypassWait = false, eventType, months, message, eventId, userId } = {}) {
+  function enqueueAlert(tierId, { variant = null, count = 0, name = '', bypassWait = false, eventType, months, message, eventId, userId, source } = {}) {
     const tier = TIER_BY_ID.get(tierId);
     if (!tier) return null;
     const type = tier.id === 'sub' && ['follow', 'resub'].includes(eventType) ? eventType : tier.group;
@@ -692,7 +747,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
         volume: settings.alerts.volume,
         ...(titleOverride ? { titleOverride } : {}),
       },
-    }, { eventId, userId });
+    }, { eventId, userId, source });
   }
 
   /** 主題的自訂標題（只有 donation-tiers 的 TITLE_THEMES 有）；沒填或不是可自訂的主題就是空字串。 */
@@ -737,7 +792,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
     return id ? { ok: true, id, tier: 'sub', eventType: 'follow', waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
   }
 
-  function queueSupport({ eventId = '', type = '', name = '', count = 1, userId, months, message, anonymous } = {}) {
+  function queueSupport({ eventId = '', type = '', name = '', count = 1, userId, months, message, anonymous, source } = {}) {
     if (!['sub', 'resub', 'gift', 'follow'].includes(type)) return { ok: false, reason: 'unknown-type' };
     if (rememberEvent(String(eventId || ''))) return { ok: false, reason: 'duplicate' };
     if (anonymous) { name = ''; message = ''; }
@@ -747,7 +802,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
       const total = Math.max(1, Math.floor(Number(count) || 1));
       const tierId = enabledTier(tierForCount(total, 'g1', GIFT_STEPS, settings.alerts.giftMin), 'g1', GIFT_STEPS, settings.alerts.tierOff);
       if (!tierId) return { ok: false, reason: 'tier-off' };
-      const id = enqueueAlert(tierId, { count: total, name, eventId, userId });
+      const id = enqueueAlert(tierId, { count: total, name, eventId, userId, source: source === 'youtube' ? 'youtube' : 'twitch' });
       return id ? { ok: true, id, tier: tierId, waiting: isWaiting(id) } : { ok: false, reason: 'queue-full' };
     }
     if (!settings.alerts.subEnabled) return { ok: false, reason: 'disabled' };
@@ -946,10 +1001,12 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   }
 
   function removePostcards() {
+    const before = queue.length;
     for (let i = queue.length - 1; i >= 0; i -= 1) {
       if (queue[i].kind === KIND_POSTCARD) queue.splice(i, 1);
     }
     if (active && active.kind === KIND_POSTCARD) finishActive();
+    else if (queue.length !== before) queueStatus();
   }
 
   /** 換歌／停止／清空：立刻收掉明信片，不留上一首的卡。 */
@@ -982,8 +1039,11 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   // ─── 主播操作 ───
 
   function skip() {
-    if (!active && mergeTimer !== null) { queue.shift(); playNext(); }
-    else finishActive();
+    if (!active && mergeTimer !== null) {
+      queue.shift();
+      playNext();
+      if (!active) queueStatus();
+    } else finishActive();
     return true;
   }
 
@@ -1073,7 +1133,7 @@ function createOverlayShow({ emit, store = null, timers = globalThis, now = Date
   return {
     getSettings, updateSettings,
     attachAudience, audienceSnapshot, handleAudience, cancelAudience, handleRaid, handleSupport, handleDonation, armPostcard, dropPostcard, onTrackChanged, onTrackPlaying,
-    skip, clearAll, test, snapshot,
+    skip, clearAll, test, snapshot, overview,
     setSongState, setHidden, releaseWaiting, clearWaiting, status,
   };
 }

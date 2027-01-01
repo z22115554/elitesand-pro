@@ -11,9 +11,9 @@
   const active=()=>!!card.closest('.view.is-active');
   const state=()=>model;
   const baseRevisions=new WeakMap();
-  const drafts=new Map(),view={tab:'alerts',id:'',scene:-1};
+  const drafts=new Map(),view={tab:'overview',id:'',scene:-1};
   const reference={context:false};
-  const last={alerts:'',goals:'',activities:'hype',library:''};
+  const last={overview:'',sources:'',alerts:'',goals:'',activities:'hype',library:''};
   let model,catalog,preview,previewHost,previewMessage,previewData,previewKey,previewTimer,previewSeq=0;
   let job=0,refreshTimer,liveUpdate,rendered=false,busy=false,saveButton;
   let shortcuts=[],revision='',scope='';
@@ -200,7 +200,7 @@
       return result;
     });
   }
-  const ask=(title,summary)=>window.PanelConfirm?.request({title,summary,confirmLabel:title,tone:'danger'})??Promise.resolve(false);
+  const ask=(title,summary,focusCancel=false)=>window.PanelConfirm?.request({title,summary,confirmLabel:title,tone:'danger',focusCancel})??Promise.resolve(false);
   async function trigger(row){
     return run(async()=>{
       const result=await request('/trigger',row);
@@ -271,25 +271,21 @@
     return {left,right,top,controls,head};
   }
   function remember(id){view.id=last[view.tab]=id;}
-  function select(tab,id=last[tab]||''){
+  function select(tab,id=last[tab]||'',intent=''){
     if(busy)return;
-    view.tab=tab;view.id=last[tab]=id;view.scene=-1;view.trial=null;
-    render();
+    view.tab=tab;view.id=last[tab]=id;view.scene=-1;view.trial=null;view.intent=intent;
+    if(model&&active())render();
   }
-  function quickRow(api){
-    const row=group(quick,'aud-quick-row');
-    setScope({sync:F.youtubeLink(row,api)});
-    const enabled=E.inputs.filter(id=>model.settings.channels[id].enabled);
-    const defaults=E.inputs.map(id=>[id,typeName(id)+(enabled.includes(id)?' · '+t('on'):'')]);
-    const pick=menu(row,t('moreAlerts'),defaults,enabled[0]||'bits',()=>{});
-    pick.id='audience-alert-type';
-    button(row,t('configure'),()=>select('alerts',pick.value),'').id='audience-configure';
-    button(row,t('shortcuts'),()=>select('alerts','shortcuts'));
-    if(enabled.length)el(row,'span','field-hint',t('enabledCount',{count:enabled.length}));
+  const hub=window.AudienceHub.create(card);
+  function releaseScope(){
+    scope?.clearSecrets?.();
+    scope?.dispose?.();
+    scope=liveUpdate=null;
+    hub.release();
   }
   function render(){
     if(!model||!active())return;
-    scope?.clearSecrets?.();
+    releaseScope();
     clearTimeout(previewTimer);
     previewSeq++;
     previewData=null;
@@ -299,19 +295,27 @@
     shell.classList.remove('aud-gallery');
     shell.hidden=true;
     scope=saveButton=liveUpdate=null;
-    const classic=view.tab==='alerts'&&!view.id;
-    card.querySelector('.overlay-show-source-row').hidden=get('audience-output').hidden=!classic;
-    get('audience-classic').hidden=quick.hidden=!classic;
-    pane.hidden=classic;
+    const home=view.tab==='overview';
+    const list=view.tab==='alerts'&&!view.id;
+    const postcard=view.tab==='alerts'&&view.id==='postcard';
+    card.dataset.audienceView=view.tab;
+    get('audience-obs').hidden=!home;
+    bar.hidden=!(home||view.tab==='sources'&&view.id==='manual')||!shortcuts.length;
+    quick.hidden=!(home||list||postcard);
+    pane.hidden=!quick.hidden;
     for(const b of document.querySelectorAll('[data-audience]')){
       b.classList.toggle('active',b.dataset.audience===view.tab);
       b.setAttribute('aria-pressed',String(b.dataset.audience===view.tab));
     }
     const api={pane:toolbar,gallery,view,state,working,request,changed,mark,move,run,persist,rehearse,report,
       layout,saveActions,select,render,load,ask,trigger,fallback,setScope,drafts,draftId,remember,schedule,clearPreview};
-    if(classic)quickRow(api);
+    api.advanced=hub.advanced;
+    if(home)hub.overview(api,quick);
+    else if(list)hub.notifications(api,quick);
+    else if(postcard)hub.postcard(api,quick);
     else if(view.tab==='goals')window.AudienceGoals.render(api);
     else window.AudienceChannels.render(api);
+    view.intent='';
     if(previewHost)previewHost.classList.toggle('draggable',!!scope?.position);
     liveUpdate?.();
     if(drafts.has(draftId())&&!model.fault)pending();
@@ -325,12 +329,13 @@
       const value=field.value;
       options(field,artList(model,field.dataset.art,field.dataset.empty),value);
     }
-    if(view.tab==='library')render();
+    if(view.tab==='library'||(view.tab==='alerts'&&!view.id))render();
     else if(scope?.input)rehearse(true);
   }
   function showShortcuts(){
     bar.replaceChildren();
-    bar.hidden=!shortcuts.length;
+    bar.hidden=!(view.tab==='overview'||view.tab==='sources'&&view.id==='manual')||!shortcuts.length;
+    if(shortcuts.length)el(bar,'strong','',t('hub.triggerLive'));
     for(const row of shortcuts){
       const label=(row.slot?'Alt + '+row.slot+' · ':'')+row.title;
       button(bar,label,()=>trigger(row),'').title=row.key;
@@ -378,13 +383,14 @@
       const changedKeys=JSON.stringify(shortcuts)!==JSON.stringify(result.settings.shortcuts);
       const sceneChanged=model?.revisions?.scene!==result.revisions.scene;
       const changedSource=model?.settings.separate!==result.settings.separate;
-      const accessChanged=view.id==='youtube' && model?.local!==result.local;
+      const accessChanged=view.tab==='sources' && model?.local!==result.local;
       const updated=revisionFor(model)!==revisionFor(result) ||
         view.tab==='goals' && Object.keys(model?.revisions.goals||{}).join()!==Object.keys(result.revisions.goals).join() ||
         view.tab==='alerts' && !view.id && JSON.stringify(model?.revisions.channels)!==JSON.stringify(result.revisions.channels);
       model={...result,catalog};
       localizeExamples();
       if(different)window.AlertEditorHost.bindings(model.library);
+      get('audience-obs-mode').textContent=tr(model.output==='standalone'?'overlayShow.outputStandalone':'overlayShow.outputLyrics');
       shortcuts=result.settings.shortcuts;
       if(!active())return;
       if(changedKeys||force||!rendered)showShortcuts();
@@ -413,12 +419,24 @@
   }
   function enter(){
     if(active())load(true);
-    else{scope?.clearSecrets?.();clearPreview();rendered=false;job++;}
+    else{releaseScope();clearPreview();rendered=false;job++;}
   }
   for(const b of document.querySelectorAll('[data-audience]')){
-    b.onclick=()=>select(b.dataset.audience,b.dataset.audience==='alerts'?'':undefined);
+    b.onclick=()=>select(b.dataset.audience,['alerts','sources','overview'].includes(b.dataset.audience)?'':undefined);
   }
   document.addEventListener('view:change',enter);
+  document.addEventListener('audience:navigate',({detail})=>{
+    const {tab,id=''}=detail||{};
+    if(!Object.hasOwn(last,tab))return;
+    if(id&&!(tab==='alerts'&&[...E.inputs,'postcard','shortcuts'].includes(id)||
+      tab==='sources'&&['youtube','nekolive','twitch','manual'].includes(id)))return;
+    select(tab,id);
+  });
+  window.addEventListener('audience-source-change',()=>{if(active())liveUpdate?.();});
+  for(const event of ['overlay-show:status','overlay-show:play','overlay-show:clear']){
+    SocketClient.on(event,()=>scope?.refreshOverview?.());
+  }
+  SocketClient.on('overlay-show:settings',refresh);
   document.addEventListener('keydown',e=>{
     if(!e.altKey||e.repeat||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||document.querySelector('dialog[open],.modal:not([hidden]):not(.hidden)')||
       e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
@@ -435,7 +453,7 @@
     refresh();
   });
   SocketClient.on('connection-change',connected=>{
-    if(!connected){scope?.clearSecrets?.();shortcuts=[];clearPreview();return;}
+    if(!connected){scope?.clearSecrets?.();shortcuts=[];showShortcuts();scope?.offline?.();clearPreview();return;}
     request('/shortcuts').then(result=>{shortcuts=result.items;}).catch(()=>{});
     if(active())load(true);
   });

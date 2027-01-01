@@ -37,6 +37,7 @@
   let nekoBusy = false;
   let nekoNotice = '';
   let nekoStatusRevision = 0;
+  let nekoReadFailed = false;
 
   function tierName(tierId) {
     const n = Number(String(tierId || '').replace('d', '')) || 1;
@@ -72,10 +73,11 @@
     ui.nekoConnect.disabled = nekoBusy;
     ui.nekoDisconnect.disabled = nekoBusy;
     if (nekoNotice) ui.nekoNote.textContent = t(nekoNotice);
-    else if (s.connected && !s.needsReauth && donations && !donations.enabled) ui.nekoNote.textContent = t('donation.nekoPausedOff');
+    else if (s.connected && !s.needsReauth && !s.polling && donations && !donations.enabled) ui.nekoNote.textContent = t('donation.nekoPausedOff');
     else if (s.lastError) ui.nekoNote.textContent = t('donation.nekoError', { error: s.lastError });
     else if (!s.connected && s.savedLogin === 'unreadable') ui.nekoNote.textContent = t('donation.nekoSavedLoginUnreadable');
     else if (!nekoBusy) ui.nekoNote.textContent = '';
+    globalThis.dispatchEvent?.(new Event('audience-source-change'));
   }
 
   function applySettings(settings) {
@@ -327,6 +329,7 @@
   function adoptNekoStatus(status) {
     if (typeof status?.connected !== 'boolean') return false;
     neko = status;
+    nekoReadFailed = false;
     nekoStatusRevision++;
     if ((nekoNotice === 'donation.nekoWaiting' || nekoNotice === 'donation.nekoConnectUnconfirmed')
       && status.connected && !status.needsReauth) nekoNotice = '';
@@ -339,7 +342,7 @@
     try {
       const status = await api('/api/nekolive/status');
       if (!nekoBusy && revision === nekoStatusRevision) adoptNekoStatus(status);
-    } catch (_) { /* PIN 還沒驗或伺服器沒起來：維持原樣 */ }
+    } catch (_) { if (!nekoBusy && revision === nekoStatusRevision) nekoReadFailed = true; }
     renderNeko();
   }
 
@@ -405,7 +408,21 @@
     SocketClient.sendWithCallback('overlay-show:settings:get', {}, (result) => { if (result?.ok) applySettings(result.settings); });
   }
 
-  window.DonationShowPanel = { render: () => { render(); loadNeko(); } };
+  window.DonationShowPanel = {
+    render: () => { render(); loadNeko(); },
+    source: {
+      status: () => ({
+        loaded: !!neko, readFailed: nekoReadFailed, busy: nekoBusy,
+        connected: !!neko?.connected, name: neko?.account?.name || '',
+        needsReauth: !!neko?.needsReauth, polling: !!neko?.polling,
+        lastPollAt: neko?.lastPollAt, hasError: !!neko?.lastError,
+        waiting: nekoNotice === 'donation.nekoWaiting', note: ui.nekoNote?.textContent || '',
+      }),
+      connect: () => ui.nekoConnect?.click(),
+      disconnect: () => ui.nekoDisconnect?.click(),
+      refresh: loadNeko,
+    },
+  };
   if (SocketClient.connected()) loadSettings();
   loadNeko();
 })();

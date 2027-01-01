@@ -30,6 +30,12 @@ function createRouter({audience, show, twitch, campaigns=[]}) {
     if (!isLocal) state.youtube = {state:state.youtube.state,source:state.youtube.source};
     return {...state, previous, local:isLocal, output:show.getSettings().output};
   }));
+  router.get('/overview',requirePin,handle(() => show.overview()));
+  router.post('/stop-all',requirePin,handle(req => {
+    if (!req.is('application/json')) throw Object.assign(new Error(), {code:'INVALID_ROUTING', status:400});
+    show.clearAll();
+    return {ok:true};
+  }));
   router.get('/editor',requirePin,handle(() => ({settings:show.getSettings()})));
   router.post('/trial',requirePin,handle(({body}) => {
     if (show.status().hidden) return {ok:false, code:'OVERLAY_TEST_HIDDEN'};

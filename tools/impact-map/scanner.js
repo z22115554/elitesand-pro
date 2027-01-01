@@ -141,6 +141,8 @@ function scan(file, source) {
     if (receiver === 'AiSeparation' && method === 'subscribe') endpoint(ctx, 'helper', 'AiSeparation.subscribe', 'call', line);
     if (server) {
       if (receiver === 'socket' && ['on', 'once'].includes(method)) listen('command');
+      // This service aliases the injected overlay emitter to a local send().
+      if (file === 'server/services/overlay-show.js' && !object && method === 'send') send('broadcast');
       if (method === 'emit' && ['io', 'socket'].includes(socketBase(object))) send('broadcast');
       if (['emitToAccessRooms', 'emitToControlClients', 'emitOverlayEvent'].includes(method)) {
         endpoint(ctx, 'broadcast', literal(node.arguments[1]), 'send', line);
@@ -161,6 +163,18 @@ function scan(file, source) {
       if (bridge && receiver === 'socket' && method === 'emit') send('command');
       if (bridge && receiver === 'socket' && method === 'onAny') endpoint(ctx, 'bridge', 'socket.onAny', 'receive', line);
       if (bridge && !object && method === 'emit') send('local');
+      // Audience tools share app-audience's PIN-aware request(path, data, method).
+      // persist(path, body, after) always posts. Leave computed paths unresolved.
+      if ((file === 'public/js/app-audience.js' && !object ||
+           /^public\/js\/audience-(hub|channels|goals)\.js$/.test(file) && receiver === 'api') &&
+          ['request','persist'].includes(method)) {
+        const [,data,override] = node.arguments;
+        const verb = method === 'persist' ? 'POST' : override ? literal(override)
+          : !data || (data.type === 'Identifier' && data.name === 'undefined') ? 'GET' : 'POST';
+        const path = !arg ? '' : key;
+        const known = typeof path === 'string' && (!path || path.startsWith('/')) && verb;
+        endpoint(ctx, 'http', known ? verb.toUpperCase() + ' /api/audience' + path.split(/[?#]/)[0] : null, 'send', line);
+      }
       if (['fetch', 'fetchWithPin'].includes(method)) {
         const opts = node.arguments[1];
         const verb = opts?.properties?.find(p => (p.key?.name || literal(p.key)) === 'method');

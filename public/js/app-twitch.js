@@ -52,6 +52,28 @@
   let lastRuntimeStatusError = '';
   let runtimeStatusRead = 0;
   let runtimeStatusApplied = 0;
+  let authorizing = false;
+  const sourceChanged = () => globalThis.dispatchEvent?.(new Event('audience-source-change'));
+
+  // The source panel shares the existing authorization flow and status poll.
+  // Only expose the fields it displays, never the full Twitch response.
+  window.TwitchAudienceSource = {
+    status() {
+      const s = lastRuntimeStatus || {};
+      return {
+        loaded: !!lastRuntimeStatus, readFailed: !!lastRuntimeStatusError,
+        configured: s.configured, authorized: !!s.authorized, connected: !!s.connected,
+        name: s.broadcasterLogin || '', savedLogin: s.savedLogin,
+        connectionState: s.connectionState, subscriptionState: s.subscriptionState,
+        lastConnectedAt: s.lastConnectedAt, lastDisconnectedAt: s.lastDisconnectedAt,
+        busy: authorizing, userCode: s.deviceAuthorization?.userCode || '',
+      };
+    },
+    connect: () => el('twitch-connect')?.click(),
+    verify: () => el('twitch-device-link')?.click(),
+    disconnect: () => el('twitch-deauthorize')?.click(),
+    refresh: () => refreshStatus(),
+  };
 
   function setLastRuntimeStatus(status) {
     lastRuntimeStatus = status;
@@ -219,11 +241,13 @@
       runtimeStatusApplied = read;
       setLastRuntimeStatus(data);
       renderRuntimeStatus(data);
+      sourceChanged();
     } catch (err) {
       if (read < runtimeStatusApplied) return;
       runtimeStatusApplied = read;
       lastRuntimeStatusError = err.message;
       renderRuntimeStatusError(lastRuntimeStatusError);
+      sourceChanged();
     }
   }
 
@@ -1595,14 +1619,20 @@
   function initAuthActions() {
     const connect = el('twitch-connect');
     connect?.addEventListener('click', async () => {
+      if (authorizing) return;
       const authWindow = window.open('', 'elitesand-twitch-login');
       try {
+        authorizing = true;
         connect.disabled = true;
+        sourceChanged();
         const response = await PinAuth.fetchWithPin('/api/twitch/authorize');
         const data = await response.json();
         if (!response.ok || !data.verificationUri || !data.userCode) throw new Error(data.error || '無法開始 Twitch 授權');
-        if (el('twitch-device-link')) { el('twitch-device-link').href = data.verificationUri; el('twitch-device-link').hidden = false; }
-        applyFollowRuntimeStatus({ ...lastRuntimeStatus, configured: true, deviceAuthorization: data });
+        // A status read started before authorization may still be in flight.
+        runtimeStatusApplied = ++runtimeStatusRead;
+        const deviceAuthorization = { userCode:data.userCode, verificationUri:data.verificationUri };
+        setLastRuntimeStatus({ ...lastRuntimeStatus, configured:true, deviceAuthorization });
+        renderRuntimeStatus(lastRuntimeStatus);
         if (authWindow) { authWindow.location.replace(data.verificationUri); showStatus(t('twitch.auth.opened'), 'info'); }
         else {
           // Electron 殼會拒絕空白彈窗（authWindow 為 null）；直接開驗證頁，殼會用系統瀏覽器外開。
@@ -1613,22 +1643,34 @@
         if (authWindow && !authWindow.closed) authWindow.close();
         connect.disabled = false;
         showStatus(t('twitch.auth.startFailed', { message: err.message }), 'error');
+      } finally {
+        authorizing = false;
+        sourceChanged();
       }
     });
     el('twitch-deauthorize')?.addEventListener('click', async () => {
+      if (authorizing) return;
       const button = el('twitch-deauthorize');
+      const original = lastRuntimeStatus;
       const isAuthorized = !!lastRuntimeStatus?.authorized;
       const confirmed = await window.DangerConfirm?.request({ title: isAuthorized ? '確認解除 Twitch 授權' : '確認取消 Twitch 連接流程', summary: isAuthorized ? '這會停止 Twitch EventSub 與聊天室點歌，並移除本機保存的 Twitch 權杖。' : '這會取消目前等待中的 Twitch Device Code 授權流程。', impact: '已收到、尚待確認的 Twitch 點歌會保留；歌曲、歌單與其他設定不會刪除。', phrase: isAuthorized ? '解除 Twitch 授權' : '取消 Twitch 連接', confirmLabel: isAuthorized ? '解除授權' : '取消流程' });
-      if (!confirmed) return;
+      if (!confirmed || authorizing) return;
+      // A device login can finish in the browser while this confirmation
+      // is open. Cancelling a pending code must not revoke a new account.
+      if (lastRuntimeStatusError || original?.authorized !== lastRuntimeStatus?.authorized ||
+          original?.broadcasterLogin !== lastRuntimeStatus?.broadcasterLogin ||
+          original?.deviceAuthorization?.userCode !== lastRuntimeStatus?.deviceAuthorization?.userCode) return;
       try {
+        authorizing = true;
         button.disabled = true;
+        sourceChanged();
         const response = await PinAuth.fetchWithPin('/api/twitch/deauthorize', { method: 'POST' });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || '解除 Twitch 授權失敗');
         showStatus(data.remoteError ? t('twitch.auth.remoteDeauthorizeFailed', { message: data.remoteError }) : t('twitch.auth.deauthorized'), data.remoteError ? 'warning' : 'success');
         await refreshStatus({ supersedePending: true });
       } catch (err) { showStatus(t('twitch.auth.deauthorizeFailed', { message: err.message }), 'error'); }
-      finally { button.disabled = false; }
+      finally { authorizing = false; button.disabled = false; sourceChanged(); }
     });
     el('twitch-reward-reauthorize')?.addEventListener('click', () => el('twitch-connect')?.click());
     el('alert-show-follow-authorize')?.addEventListener('click', () => {

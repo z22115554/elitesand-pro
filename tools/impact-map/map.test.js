@@ -118,6 +118,19 @@ test('audience routes do not collide with YouTube imports or other API subrouter
   for(const file of guide.nodes.flatMap(n=>n.files)) assert.ok(tracked(file),file);
 });
 
+test('audience control helpers trace PIN-protected reads and writes separately from live signals', () => {
+  const result = change({}, {
+    'public/js/app-audience.js': "request(); PanelConfirm.request({}); SocketClient.on('overlay-show:status',fn);",
+    'public/js/audience-hub.js': "api.request('/overview'); api.request('/stop-all',{});",
+    'public/js/audience-channels.js': "api.persist('/channel',body,after);",
+    'server/routes/api/audience.js': "router.get('/',fn); router.get('/overview',fn); router.post('/stop-all',fn); router.post('/channel',fn);",
+    'server/services/overlay-show.js': "send('overlay-show:status', status());",
+  });
+  assert.deepEqual(result.groups.map(g=>g.key).sort(), ['GET /api/audience','GET /api/audience/overview',
+    'POST /api/audience/channel','POST /api/audience/stop-all','overlay-show:status']);
+  assert.ok(result.groups.every(g=>g.refs.length===2));
+});
+
 test('encoded path parameters match the route shape, arbitrary path segments stay dynamic', () => {
   const base = { 'server/routes/api.js': "router.post('/items/:item/run', fn);" };
   const data = change(base, { ...base, [web]:

@@ -118,3 +118,26 @@
   .aud-yt-alert { grid-template-columns:minmax(0,1fr) auto; gap:0 8px; }
   .aud-yt-alert>.btn { grid-column:1/-1; justify-self:start; }
 }
+
+/* Source summaries use the same status label in the overview and detail views. */
+.aud-sources-row { display:grid; grid-template-columns:minmax(120px,.8fr) minmax(122px,.85fr) minmax(0,1.8fr) auto; align-items:center; gap:12px; padding-block:13px; border-bottom:1px solid var(--border); }
+.aud-sources-name,.aud-sources-detail,.aud-sources-account,.aud-sources-state { min-width:0; overflow-wrap:anywhere; }
+.aud-sources-state { display:inline-flex; align-items:center; gap:7px; font:500 12px/1.45 var(--font-mono,monospace); color:var(--text-dim); }
+.aud-sources-state::before { content:""; width:6px; height:6px; flex:none; border-radius:50%; background:currentColor; }
+.aud-sources-state:is([data-state="ready"],[data-state="live"]) { color:var(--accent-ink); }
+.aud-sources-state:is([data-state="waiting"],[data-state="retrying"],[data-state="connecting"])::before { box-shadow:0 0 0 1px var(--accent-ink); background:transparent; }
+.aud-sources-state:is([data-state="error"],[data-state="authorization_required"],[data-state="revoked"]) { color:var(--accent-ink); }
+.aud-sources-state:is([data-state="error"],[data-state="authorization_required"],[data-state="revoked"])::before { border-radius:1px; transform:rotate(45deg); }
+.aud-sources-detail { display:grid; gap:3px; color:var(--text-dim); line-height:1.45; }
+.aud-sources-detail small { font-size:12px; font-variant-numeric:tabular-nums; }
+.aud-sources-head .aud-sources-state { margin-left:auto; }
+.aud-sources-account { margin-top:10px; font-weight:600; }
+.aud-sources-setup { border-top:1px solid var(--border); padding-top:12px; margin-top:14px; }
+.aud-sources-select { align-items:end; }
+.aud-sources-select .aud-field { flex:1 1 200px; }
+@container audience (max-width:620px) {
+  .aud-sources-row { grid-template-columns:minmax(0,1fr) auto; gap:5px 10px; padding-block:12px; }
+  .aud-sources-row>.aud-sources-state { grid-row:2; grid-column:1; }
+  .aud-sources-row>.btn { grid-row:1/3; grid-column:2; justify-self:end; max-width:135px; }
+  .aud-sources-detail { grid-column:1/-1; font-size:12px; }
+}

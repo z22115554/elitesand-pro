@@ -1,0 +1,117 @@
+/* Audience hub · matched to the panel's typography, dividers and native switches. */
+#overlay-show-card [hidden] {display:none!important}
+#overlay-show-card > .playlist-head {align-items:center;row-gap:12px;margin-bottom:0}
+#overlay-show-card > .playlist-head > div:first-child {display:contents}
+#overlay-show-card .overlay-show-title {margin-right:auto}
+#overlay-show-card .aud-nav {order:5;flex:1 0 100%;padding:0 0 14px;border-bottom:1px solid var(--border)}
+#overlay-show-card .aud-nav .segmented {flex-shrink:0;max-width:100%}
+#overlay-show-card .aud-nav .field-hint {margin-left:auto;max-width:100%;overflow-wrap:anywhere}
+#overlay-show-card .aud-nav .segmented button {padding-inline:15px}
+#overlay-show-card .aud-nav .segmented button,#audience-quick .segmented button {font-size:13px}
+#audience-pane:not([hidden]) {padding-top:12px}
+#audience-quick {min-width:0;overflow-wrap:anywhere}
+#audience-quick .btn {min-height:30px;height:auto}
+.aud-hub-head {justify-content:space-between;margin:0 0 10px;min-height:30px}
+.aud-hub-head h3,.aud-live .aud-hub-head h3 {font-size:14px;font-weight:600;color:var(--text);margin:0;letter-spacing:.01em}
+.aud-hub-hint,.aud-empty,.aud-event-source,.aud-notice-origin,.aud-event-status,.aud-notice-art {color:var(--text-dim);font-size:12px}
+.aud-overview {display:grid;grid-template-columns:minmax(0,1.32fr) minmax(340px,1fr);padding:18px 0 16px}
+.aud-overview>section {min-width:0}
+.aud-live {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-content:start;padding-right:24px}
+.aud-live>.aud-hub-head:first-child {grid-area:1/1;margin-right:10px}
+.aud-live>.aud-hub-controls {grid-area:1/2;align-self:start;margin:0 0 10px;justify-content:flex-end;max-width:100%}
+#audience-quick .aud-live>.aud-hub-controls .btn {white-space:normal}
+.aud-live>* {grid-column:1/-1}
+.aud-live .aud-halt:not(:disabled) {color:var(--danger)}
+.aud-live .aud-now {display:flex;align-items:center;justify-content:center;min-height:95px;background:var(--bg-inset);border:1px solid var(--border);border-radius:6px;margin-bottom:12px;gap:8px}
+.aud-now[data-playing=true] {border-left:3px solid var(--accent);padding-inline:14px}
+.aud-now .aud-event {width:100%}
+.aud-now .aud-event strong {color:var(--accent-ink);font-size:16px}
+.aud-live .alert-show-waiting {margin-bottom:12px}
+.aud-empty {margin:0;padding:17px 10px;text-align:center;line-height:1.6}
+.aud-hub-feed {max-height:188px;overflow:auto;scrollbar-gutter:stable}
+.aud-hub-feed .aud-empty {border-top:1px solid var(--border)}
+.aud-event {display:grid;grid-template-columns:auto minmax(110px,1fr) minmax(50px,auto) minmax(65px,.5fr);align-items:center;gap:8px 16px;padding:11px 0}
+.aud-event strong {font-weight:550}
+.aud-event time,.aud-event-value,#audience-obs-mode {font:500 12px/1.5 var(--font-mono,monospace);font-variant-numeric:tabular-nums}
+.aud-event time,.aud-event-value {color:var(--text-dim)}
+.aud-live .aud-hub-feed .aud-event {grid-template-columns:auto 1fr auto auto auto}
+.aud-event-status {text-align:right}
+.aud-event+.aud-event,.aud-hub-provider+.aud-hub-provider,.aud-notice+.aud-notice {border-top:1px solid var(--border)}
+.aud-hub-connections {padding-left:24px;border-left:1px solid var(--border)}
+.aud-hub-providers {margin-bottom:12px}
+#audience-quick .aud-hub-provider {display:grid;width:100%;grid-template-columns:1fr auto 12px;text-align:left;gap:12px;border-radius:0;padding:9px 0;background:none;border:0;font-weight:500;color:var(--text);font-size:13px}
+#audience-quick .aud-hub-provider+.aud-hub-provider {border-top:1px solid var(--border)}
+#audience-quick .aud-hub-provider:hover {color:var(--accent-ink);background:var(--bg-hover)}
+.aud-hub-arrow {text-align:center;color:var(--text-faint);font-size:18px;line-height:1}
+.aud-hub-sound {border-top:1px solid var(--border);padding-top:10px}
+.aud-hub-sound .alert-show-volume {margin:0 0 8px}
+.aud-hub-sound .aud-actions {margin:0}
+.aud-history {padding:12px 0;border-top:1px solid var(--border)}
+.aud-history .aud-hub-head {margin-bottom:0}
+#overlay-show-card #audience-obs {margin:0;border:0;border-top:1px solid var(--border);border-radius:0;padding:0}
+#audience-obs>summary {padding:14px 0 2px;color:var(--text);font-size:13px}
+#audience-obs-mode {margin-left:12px;color:var(--text-dim)}
+#audience-output {margin-block:10px}
+#audience-shortcuts {margin-top:12px;border-top:1px solid var(--border)}
+#audience-shortcuts strong {color:var(--accent-ink);font-size:12px}
+.aud-filter-row {padding:14px 0;margin:0;gap:12px}
+.aud-filter-row>.aud-actions {margin:0 0 0 auto}
+.aud-filter-row .segmented button {height:auto;min-height:28px;white-space:normal}
+.aud-notice-grid {display:grid;grid-template-columns:minmax(150px,1.05fr) minmax(145px,1fr) minmax(150px,1.2fr) 76px minmax(144px,.96fr);gap:12px;align-items:center;padding:8px 12px}
+.aud-notice-header {background:var(--bg-raised);font-size:12px;color:var(--text-dim);border-block:1px solid var(--border)}
+.aud-notice-header>:last-child {text-align:right}
+.aud-notice {min-height:44px;padding-block:6px}
+.aud-notice-name .switch-row,.aud-notice-name .alert-show-label {display:inline;margin:0;padding:0;border:0}
+.aud-notice-name .alert-show-label>[data-i18n] {display:none}
+.aud-notice:hover {background:var(--bg-hover)}
+.aud-notice strong {font-weight:550}
+.aud-notice-switch .aud-toggle {margin:0;display:inline-flex;gap:0}
+.aud-notice-switch .switch {display:inline-block;vertical-align:middle;cursor:pointer}
+.aud-notice-switch .switch:has(:disabled){cursor:default;opacity:.6}
+.aud-notice-actions {margin:0;justify-content:flex-end;gap:6px}
+.aud-notice-actions .btn {line-height:1.3}
+.aud-linked {display:block;font-size:11px;font-weight:400;margin-top:3px;color:var(--text-faint)}
+.aud-tag {font-size:11px;line-height:1.5;padding:2px 5px;display:inline-block;font-weight:500;color:var(--accent-ink);background:var(--accent-soft);border-radius:3px;margin-left:7px}
+.aud-hub-advanced {margin:14px 0}
+.aud-local-preview {color:var(--text);background:var(--bg-surface);width:min(830px,93vw,130vh);max-width:96vw;border:1px solid var(--border-strong);padding:16px;border-radius:10px}
+.aud-local-preview::backdrop {background:rgba(0,0,0,.65)}
+.aud-local-preview h3 {margin-right:auto}
+.aud-local-preview .field-hint {margin:12px 0 0}
+@container audience (max-width:920px){
+  .aud-notice-grid {grid-template-columns:minmax(130px,1.15fr) 1fr 1.1fr 56px minmax(126px,1.2fr);gap:8px;padding-inline:4px}
+  .aud-notice-actions .btn {padding-inline:7px}
+  .aud-live .aud-hub-feed .aud-event {grid-template-columns:auto 1fr auto}
+  .aud-hub-connections {padding-left:16px}
+  .aud-live {padding-right:16px}
+  #overlay-show-card .aud-nav .segmented button {padding-inline:10px}
+}
+@container audience (min-width:980px){
+  .aud-notice-name .aud-linked {display:inline-block;margin:0 0 0 8px}
+}
+@container audience (max-width:740px){
+  .aud-overview {grid-template-columns:minmax(0,1fr)}
+  .aud-hub-connections {padding:12px 0 0;border-left:0;border-top:1px solid var(--border)}
+  .aud-live {padding-right:0}
+  .aud-notice-header {display:none}
+  .aud-notice {grid-template-columns:1fr auto;gap:4px 10px;padding:12px 2px}
+  .aud-notice-name,.aud-notice-origin,.aud-notice-art {grid-column:1}
+  .aud-notice-switch {grid-area:1/2;text-align:right}
+  .aud-notice-actions {grid-area:2/2/4/3}
+  .aud-filter-row>.aud-actions {margin-left:0}
+  .aud-notice-art {font-size:12px;color:var(--text-faint)}
+  .aud-nav .segmented {width:100%}
+  .aud-nav .segmented button {flex:1 0 30%}
+}
+@container audience (max-width:480px){
+  #overlay-show-card .aud-nav .segmented button {flex-basis:45%;padding-inline:4px}
+  .aud-live>.aud-hub-controls {justify-content:flex-start}
+  .aud-live .aud-event,.aud-event {grid-template-columns:auto 1fr auto;gap:5px}
+  .aud-event-source {grid-column:2}
+  .aud-notice-actions {grid-area:auto/1/auto/3;justify-content:flex-start}
+  .aud-live>.aud-hub-head:first-child {grid-column:1/-1}
+  .aud-live>.aud-hub-controls {grid-area:auto/1/auto/3;margin-bottom:8px}
+  .aud-live .aud-now {grid-row:2}
+  .aud-filter-row .segmented {width:100%}
+  .aud-filter-row .segmented button {flex:1 0 30%}
+  .aud-hub-provider {white-space:normal}
+}

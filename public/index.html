@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/css/custom-templates.css">
   <link rel="stylesheet" href="/css/alert-designer.css">
   <link rel="stylesheet" href="/css/audience-panel.css">
+  <link rel="stylesheet" href="/css/audience-hub.css">
   <link rel="stylesheet" href="/css/player-mode.css">
 </head>
 <body data-i18n-auto>
@@ -392,6 +393,9 @@
           <span class="nav-label" data-i18n="nav.output">畫面</span>
           <span id="halloween-parent-new" class="nav-new-badge" hidden>NEW</span>
         </button>
+        <button class="nav-item" data-nav="overlay-show" type="button" data-new-feature="alert-show-nav" aria-controls="overlay-show-card">
+          <span class="nav-label" data-i18n="nav.sub.overlayShow">觀眾演出</span>
+        </button>
         <button class="nav-item" data-nav="twitch" type="button" data-sub-i18n="nav.sub.twitch">
           <span class="nav-label" data-i18n="nav.requests">觀眾點歌</span>
           <span id="twitch-nav-badge" class="pi-badge" hidden>0</span>
@@ -409,8 +413,9 @@
         <button class="nav-item nav-item--sub" data-nav="setlist" data-parent="settings" type="button">
           <span class="nav-label" data-i18n="nav.sub.setlist">歌單畫面</span>
         </button>
-        <button class="nav-item nav-item--sub" data-nav="overlay-show" data-parent="settings" type="button" data-new-feature="alert-show-nav">
+        <button id="output-open-overlay-show" class="nav-item nav-item--sub" data-parent="settings" type="button" aria-controls="overlay-show-card" data-i18n-title="publicRequest.openOverlayShow" data-i18n-aria-label="publicRequest.openOverlayShow">
           <span class="nav-label" data-i18n="nav.sub.overlayShow">觀眾演出</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13L13 3M4 3h9v9"/></svg>
         </button>
         <button class="nav-item nav-item--sub" data-nav="christmas" data-parent="settings" type="button" data-i18n-title="nav.christmas" hidden>
           <span class="nav-label" data-i18n="nav.christmas"></span>
@@ -2576,7 +2581,7 @@
             <div class="playlist-head">
               <div>
                 <p id="public-request-overlay-link-title" class="eyebrow m-0" data-i18n="overlayShow.title">觀眾演出</p>
-                <p class="sub" data-i18n="publicRequest.overlayMovedHint">點歌明信片、揪團、訂閱與斗內演出已集中到「畫面 → 觀眾演出」。</p>
+                <p class="sub" data-i18n="publicRequest.overlayMovedHint">點歌明信片、揪團、訂閱與斗內演出都在上方的「觀眾演出」分頁。</p>
               </div>
               <button id="public-request-open-overlay-show" class="btn btn-sm" type="button" data-i18n="publicRequest.openOverlayShow">前往觀眾演出</button>
             </div>
@@ -2591,9 +2596,11 @@
                 <p id="overlay-show-title" class="eyebrow m-0 overlay-show-title"><span data-i18n="overlayShow.title">觀眾演出</span><span data-new-badge-slot></span></p>
                 <div class="aud-nav">
                   <div class="segmented wrap" id="audience-tabs" role="group" aria-labelledby="overlay-show-title">
-                    <button type="button" data-audience="alerts" class="active" aria-pressed="true" data-i18n="audience.alerts">通知</button>
+                    <button type="button" data-audience="overview" class="active" aria-pressed="true" data-i18n="audience.hub.overview">總覽</button>
+                    <button type="button" data-audience="sources" aria-pressed="false" data-i18n="audience.hub.sources">事件來源</button>
+                    <button type="button" data-audience="alerts" aria-pressed="false" data-i18n="audience.hub.alerts">直播通知</button>
                     <button type="button" data-audience="goals" aria-pressed="false" data-i18n="audience.goals">目標與裝飾</button>
-                    <button type="button" data-audience="activities" aria-pressed="false" data-i18n="audience.activities">活動</button>
+                    <button type="button" data-audience="activities" aria-pressed="false" data-i18n="audience.hub.activities">互動活動</button>
                     <button type="button" data-audience="library" aria-pressed="false" data-i18n="audience.library">素材與模板</button>
                   </div>
                   <span id="audience-status" class="field-hint" role="status"></span>
@@ -2601,9 +2608,12 @@
               </div>
               <button id="audience-studio-open" class="btn btn-sm btn-primary" type="button" data-i18n="alertDesign.studioWindow.open">獨立編輯器</button>
               <button id="alert-design-open" class="btn btn-sm" type="button" data-new-feature="alert-designer" data-i18n="audience.inline">快速編輯</button>
-              <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
             </div>
 
+            <div id="audience-quick"></div>
+            <div id="audience-pane" hidden></div>
+            <details id="audience-obs" class="aud-fold">
+              <summary><span data-i18n="audience.hub.output">OBS 輸出</span><span id="audience-obs-mode"></span></summary>
             <div class="overlay-show-source-row">
               <div class="field">
                 <label for="overlay-show-output" data-i18n="overlayShow.output">演出顯示來源</label>
@@ -2626,47 +2636,38 @@
               <summary data-i18n="audience.split">分開輸出</summary>
               <div id="audience-output-controls"></div>
             </details>
+            </details>
             <div id="audience-shortcuts" class="aud-actions" hidden></div>
-            <div id="audience-quick"></div>
-            <div id="audience-pane" hidden></div>
-            <div id="audience-classic" class="overlay-show-columns">
-              <div class="overlay-show-col">
-                <div class="overlay-show-group" id="alert-show-group">
-                  <div class="overlay-show-group-head">
-                    <div>
-                      <div class="label alert-show-label"><span data-i18n="alertShow.title">追隨、訂閱與贈訂</span><span data-new-badge-slot></span></div>
-                      <div class="sub" data-i18n="alertShow.hint">連接 Twitch 後在 OBS 播出演出。贈訂越多，演出越華麗。</div>
-                    </div>
-                    <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
-                  </div>
-                  <div class="switch-row" data-new-feature="follow-show">
-                    <label for="alert-show-follow-enabled" class="label alert-show-label"><span data-i18n="alertShow.followEnabled">新追隨時演出</span><span data-new-badge-slot></span></label>
-                    <label class="switch"><input id="alert-show-follow-enabled" type="checkbox" aria-describedby="alert-show-follow-status"><span class="track"></span></label>
-                  </div>
-                  <div id="alert-show-follow-setup" hidden>
-                    <div id="alert-show-follow-auth" class="alert-follow-auth" hidden>
-                      <span id="alert-show-follow-status" class="sub" role="status"></span>
-                      <button type="button" class="btn btn-sm" id="alert-show-follow-authorize" data-i18n="alertShow.followAuthorize">授權追隨通知</button>
-                    </div>
-                  </div>
-                  <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div class="switch-row"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
-                    <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
-                    <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
-                    <button id="alert-show-clear-waiting" class="btn btn-sm btn-ghost" type="button" data-i18n="alertShow.clearWaiting">清掉</button>
-                  </div>
-                  <div class="alert-show-volume">
-                    <label for="alert-show-volume" data-i18n="alertShow.volume">演出音效音量</label>
-                    <input id="alert-show-volume" type="range" min="0" max="100" step="5" value="70">
-                    <output id="alert-show-volume-value" for="alert-show-volume">70</output>
-                  </div>
+            <div id="audience-classic" hidden>
+              <!-- The hub mounts these live controls in the matching tab. -->
+              <button id="overlay-show-skip" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.skip">收掉目前演出</button>
+              <div id="alert-show-group" class="aud-actions aud-hub-advanced">
+                <button id="alert-show-open" class="btn btn-sm" type="button" data-i18n="alertShow.manage">演出與門檻</button>
+              </div>
+              <div class="switch-row" data-new-feature="follow-show">
+                <label for="alert-show-follow-enabled" class="label alert-show-label"><span data-i18n="alertShow.followEnabled">新追隨時演出</span><span data-new-badge-slot></span></label>
+                <label class="switch"><input id="alert-show-follow-enabled" type="checkbox" aria-describedby="alert-show-follow-status"><span class="track"></span></label>
+              </div>
+              <div id="alert-show-follow-setup" hidden>
+                <div id="alert-show-follow-auth" class="alert-follow-auth" hidden>
+                  <span id="alert-show-follow-status" class="sub" role="status"></span>
+                  <button type="button" class="btn btn-sm" id="alert-show-follow-authorize" data-i18n="alertShow.followAuthorize">授權追隨通知</button>
                 </div>
               </div>
-
-              <div class="overlay-show-col">
-                <div id="overlay-show-postcard-group" class="overlay-show-group">
+              <div class="switch-row"><div class="label" data-i18n="alertShow.subEnabled">新訂閱、續訂時演出</div><label class="switch"><input id="alert-show-sub-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div class="switch-row"><div class="label" data-i18n="alertShow.giftEnabled">贈送訂閱時演出</div><label class="switch"><input id="alert-show-gift-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div class="switch-row"><div class="label"><span data-i18n="donation.enabled">斗內時演出</span><span data-new-badge-slot></span></div><label class="switch"><input id="donation-show-enabled" type="checkbox"><span class="track"></span></label></div>
+              <div id="alert-show-waiting" class="alert-show-waiting" role="status" aria-live="polite" hidden>
+                <span id="alert-show-waiting-text" class="alert-show-waiting-text"></span>
+                <button id="alert-show-release" class="btn btn-sm" type="button" data-i18n="alertShow.releaseNow">現在演</button>
+                <button id="alert-show-clear-waiting" class="btn btn-sm btn-ghost" type="button" data-i18n="alertShow.clearWaiting">清掉</button>
+              </div>
+              <div class="alert-show-volume">
+                <label for="alert-show-volume" data-i18n="alertShow.volume">演出音效音量</label>
+                <input id="alert-show-volume" type="range" min="0" max="100" step="5" value="70">
+                <output id="alert-show-volume-value" for="alert-show-volume">70</output>
+              </div>
+              <div id="overlay-show-postcard-group" class="overlay-show-group">
                   <div class="overlay-show-group-head">
                     <div>
                       <div class="label" data-i18n="overlayShow.postcardTitle">點歌明信片</div>
@@ -2680,22 +2681,12 @@
                     <div class="field"><label for="overlay-show-postcard-seconds" data-i18n="overlayShow.seconds">顯示秒數</label><input id="overlay-show-postcard-seconds" class="input" type="number" min="6" max="20" step="1" value="10" inputmode="numeric"></div>
                   </div>
                 </div>
-
-                <div id="overlay-show-raid-group" class="overlay-show-group">
-                  <div class="overlay-show-group-head">
-                    <div>
-                      <div class="label" data-i18n="overlayShow.raidTitle">揪團感謝</div>
-                      <div class="sub" data-i18n="overlayShow.raidNeedsTwitch">需要先連接 Twitch 才收得到揪團。</div>
-                    </div>
-                    <div class="overlay-show-head-actions">
-                      <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
-                      <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">在 OBS 試播</button>
-                    </div>
-                  </div>
-                  <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
-                  <p id="overlay-show-raid-summary" class="overlay-show-raid-summary"></p>
-                </div>
+              <div id="overlay-show-raid-group" class="aud-actions aud-hub-advanced">
+                <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
+                <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">在 OBS 試播</button>
+                <p id="overlay-show-raid-summary" class="overlay-show-raid-summary"></p>
               </div>
+              <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
             </div>
           </section>
 
@@ -6033,6 +6024,7 @@
   <script src="/js/audience-fields.js"></script>
   <script src="/js/audience-goals.js"></script>
   <script src="/js/audience-channels.js"></script>
+  <script src="/js/audience-hub.js"></script>
   <script src="/js/app-audience.js"></script>
   <script src="/js/app-playlist.js"></script>
   <script src="/js/playback-sequence.js"></script>

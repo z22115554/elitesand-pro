@@ -31,7 +31,7 @@
     library: 'nav.songLibrary',
     settings: 'nav.output',
     setlist: 'nav.output',
-    'overlay-show': 'nav.output',
+    'overlay-show': 'nav.sub.overlayShow',
     moon: 'nav.output',
     halloween: 'nav.output',
     twitch: 'nav.requests',
@@ -41,11 +41,9 @@
   };
 
   const views = document.querySelectorAll('.view[data-view]');
-  document.getElementById('public-request-open-overlay-show')?.addEventListener('click', () => {
-    document.querySelector('.nav-item[data-nav="overlay-show"]')?.click();
-  });
   const content = document.querySelector('.content');
   const subnav = document.getElementById('subnav');
+  const primary = document.querySelector('.nav-group--primary');
 
   const navFor = (nav) => document.querySelector(`.nav-item[data-nav="${nav}"]`);
   const groupOf = (nav) => navFor(nav)?.dataset.parent || nav;
@@ -96,12 +94,62 @@
       b.classList.toggle('is-in-group', inGroup);
       const current = b.dataset.proxyFor ? b.dataset.proxyFor === nav : b.dataset.nav === nav;
       b.classList.toggle('active', current);
-      b.setAttribute('aria-selected', current ? 'true' : 'false');
-      b.setAttribute('role', 'tab');
+      // Shortcuts to another primary page are buttons, not extra tabs of this group.
+      if (b.dataset.nav || b.dataset.proxyFor) {
+        b.setAttribute('aria-selected', current ? 'true' : 'false');
+        b.setAttribute('role', 'tab');
+      }
       if (inGroup && !b.hidden) visible += 1;
     });
     const hide = visible < 2;
     if (subnav.hidden !== hide) subnav.hidden = hide;
+  }
+
+  // Keep the active control in the visible part of the strip on a small window,
+  // including programmatic visits, without scrolling the panel underneath it.
+  function revealButton(button) {
+    const strip = button?.parentElement;
+    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+    const area = strip.getBoundingClientRect();
+    const target = button.getBoundingClientRect();
+    const inset = Math.max(0, Math.min(36, (area.width - target.width) / 2));
+    if (target.left < area.left + inset) strip.scrollLeft += target.left - area.left - inset;
+    else if (target.right > area.right - inset) strip.scrollLeft += target.right - area.right + inset;
+  }
+  // Space on a focused navigation button belongs to its native click, never
+  // to the document's live play/pause shortcut.
+  function keepButtonKeys(event) {
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (event.key === ' ' || event.key === 'Enter') && event.target === document.activeElement) {
+      event.stopPropagation();
+    }
+  }
+  for (const strip of [primary, subnav]) {
+    if (!strip) continue;
+    strip.addEventListener('focusin', event => revealButton(event.target.closest('.nav-item')));
+    strip.addEventListener('keydown', keepButtonKeys);
+    strip.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+      const buttons = Array.from(strip.querySelectorAll('.nav-item')).filter(b => !b.hidden && !b.disabled && b.getClientRects().length);
+      const current = buttons.indexOf(event.target);
+      if (current < 0) return;
+      event.preventDefault();
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : (current + step + buttons.length) % buttons.length;
+      buttons[index].focus({preventScroll:true});
+    });
+    strip.addEventListener('wheel', event => {
+      if (event.ctrlKey || event.shiftKey || event.metaKey || event.deltaX || !event.deltaY || strip.scrollWidth <= strip.clientWidth) return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
+      const previous = strip.scrollLeft;
+      strip.scrollLeft += event.deltaY * unit;
+      if (strip.scrollLeft !== previous) event.preventDefault();
+    }, {passive:false});
+  }
+  if (primary && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => revealButton(primary.querySelector('.nav-item.active'))).observe(primary);
   }
 
   function setActive(nav) {
@@ -109,9 +157,16 @@
     navItems.forEach((b) => {
       if (b.closest('#subnav')) return;
       b.classList.toggle('active', b.dataset.nav === group);
+      if (b.dataset.nav === group) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
     });
     renderSubnav(nav);
-    if (pageTitle && TITLE_KEYS[nav]) pageTitle.textContent = window.I18n.t(TITLE_KEYS[nav]);
+    if (pageTitle && TITLE_KEYS[nav]) {
+      pageTitle.dataset.i18n = TITLE_KEYS[nav];
+      pageTitle.textContent = window.I18n.t(TITLE_KEYS[nav]);
+    }
+    revealButton(navFor(group));
+    revealButton(subnav?.querySelector('.nav-item.active'));
   }
 
   window.addEventListener('i18n:change', () => {
@@ -213,6 +268,34 @@
       if (item) item.hidden = false;
     },
   };
+
+  const audience = navFor('overlay-show');
+  document.getElementById('public-request-open-overlay-show')?.addEventListener('keydown', keepButtonKeys);
+  for (const id of ['output-open-overlay-show', 'public-request-open-overlay-show']) {
+    document.getElementById(id)?.addEventListener('click', () => {
+      audience?.click();
+      audience?.focus({preventScroll:true});
+    });
+  }
+
+  // Keep known audience anchors working even when their details are hidden.
+  // Never use a URL value as a selector or to invoke an arbitrary control.
+  const audienceAnchors = new Map([
+    ['#overlay-show', ''], ['#overlay-show-card', ''], ['#overlay-show-title', ''],
+    ['#overlay-show-postcard-group', 'postcard'], ['#overlay-show-raid-group', 'raid'],
+    ['#alert-show-group', 'gift'], ['#alert-show-open', 'gift'],
+  ]);
+  function visitAudienceAnchor() {
+    if (!audience || !window.location) return;
+    const {hash, search} = window.location;
+    const id = !hash && new URLSearchParams(search).get('view') === 'overlay-show'
+      ? '' : audienceAnchors.get(hash);
+    if (id === undefined) return;
+    audience.click();
+    document.dispatchEvent(new CustomEvent('audience:navigate', {detail:{tab:id ? 'alerts' : 'overview',id}}));
+  }
+  window.addEventListener('hashchange', visitAudienceAnchor);
+  visitAudienceAnchor();
 
   // ─── Onboarding 提示（首次使用顯示一次）───
   const HINT_KEY = 'elite-onboard-dismissed';

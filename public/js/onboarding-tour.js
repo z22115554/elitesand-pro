@@ -352,14 +352,15 @@
     ['toggle', '#public-request-enable-switch'],
     ['link', '#public-request-share-row', '#public-request-status-card'],
     ['slug', '#public-request-slug-field', '#public-request-status-card'],
-    ['overlay', '#overlay-show-card'],
-    ['postcard', '#overlay-show-postcard-group'],
-    ['raid', '#overlay-show-raid-group'],
-    ['alerts', '#alert-show-group'],
-    ['manage', '#alert-show-open'],
-  ].map(([id, target, fallbackTarget]) => ({
+    ['overlay', '#overlay-show-card', null, ''],
+    ['postcard', '#overlay-show-postcard-group', null, 'postcard'],
+    ['raid', '#overlay-show-raid-group', null, 'raid'],
+    ['alerts', '#alert-show-group', null, 'gift'],
+    ['manage', '#alert-show-open', null, 'gift'],
+  ].map(([id, target, fallbackTarget, alertId]) => ({
     id: `public-request-${id}`,
-    view: ['overlay', 'postcard', 'raid', 'alerts', 'manage'].includes(id) ? 'overlay-show' : 'public-request',
+    view: alertId === undefined ? 'public-request' : 'overlay-show',
+    ...(alertId !== undefined ? {audience:{tab:alertId ? 'alerts' : 'overview',id:alertId}} : {}),
     target,
     ...(fallbackTarget ? { fallbackTarget } : {}),
     // 觀眾演出卡片很高，外面常放不下導覽卡：允許放進卡片裡
@@ -734,7 +735,10 @@
     state.currentStep = steps.indexOf(step);
     saveState();
 
-    if (!options.skipNavigation) switchView(step.view);
+    if (!options.skipNavigation) {
+      switchView(step.view);
+      if (step.audience) document.dispatchEvent(new CustomEvent('audience:navigate', { detail: step.audience }));
+    }
     // 首頁重構後，部分導覽目標被移進「準備工作」分頁（add / sync / audio / session / ai）。
     // 目標元素在收合的分頁裡是 hidden、拿不到位置——聚光前先把那一頁切出來。
     if (step.prepTab && root.HomePrepTabs && typeof root.HomePrepTabs.show === 'function') {

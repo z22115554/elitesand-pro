@@ -95,7 +95,7 @@
   function eventKey(parent,type,obj,change,mode='filter'){
     const variants=E.variants[type];
     if(!variants){
-      const label=mode==='sample'?variable('key'):t(type==='chat'?'keyword':type==='reward'?'rewardKey':'optionalKey');
+      const label=mode==='sample'?variable('key'):t(type==='chat'?'keyword':mode==='route'?'key':type==='reward'?'rewardKey':'optionalKey');
       return input(parent,label,obj,'key',change);
     }
     const list=variants.map(key=>[key,t('variant.'+key)]);
@@ -173,14 +173,62 @@
     hint(box,t('drag'));
     return box;
   }
+  const youtubeSources=()=>[['onecomme','OneComme'],['streamerbot','Streamer.bot'],
+    ['streamelements','StreamElements'],['manual',t('yt.manual')]];
+  const youtubeLabel=code=>t(code==='live'?'yt.connected':'state.'+code);
+  function eventTime(at,key){
+    if(!Number.isFinite(at)||at<=0)return '';
+    const time=new Date(at).toLocaleString(window.I18n.current(),{
+      month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    return t(key,{time});
+  }
+  function youtubeNote(info){
+    let code=info.code;
+    if(info.source==='onecomme'){
+      if(code==='auth')code='pairing';
+      if(code==='limited'&&info.state==='live')code='partial';
+    }
+    if(code==='network'&&['onecomme','streamerbot'].includes(info.source))code='localNetwork';
+    return code?t('yt.'+code):'';
+  }
+  function sourceRows(model){
+    // Read through the same owners as the account settings. Summary rows are
+    // display-only projections: no login codes, credentials or raw responses.
+    const tw=window.TwitchAudienceSource?.status(),neko=window.DonationShowPanel?.source?.status();
+    const yt=model?.youtube||{},shortcuts=model?.settings?.shortcuts||[];
+    const initial=s=>!s||s.readFailed?'error':!s.loaded?'connecting':'';
+    const ts=initial(tw)||(!tw.configured?'off':tw.userCode?'waiting':!tw.authorized?'idle':
+      tw.connectionState==='reconnecting'?'retrying':tw.subscriptionState==='error'?'error':
+      tw.subscriptionState==='subscribing'?'connecting':
+      tw.connected?'ready':'connecting');
+    const ns=initial(neko)||(neko.waiting?'waiting':neko.needsReauth?'authorization_required':
+      !neko.connected?'idle':neko.hasError?'error':neko.polling?'ready':'paused');
+    const ys=yt.state||'idle';
+    const tAt=tw?.connected?tw.lastConnectedAt:tw?.lastDisconnectedAt;
+    const row=(id,name,state,detail,at,key,text=t('state.'+state))=>({
+      id,name,state,text,detail,at:at||0,timeLabel:at?eventTime(at,key):'',
+    });
+    const label=(s,state)=>!s||s.readFailed?t('source.unavailable'):
+      state==='waiting'?t('source.pending'):state==='paused'?t('source.pausedState'):
+      state==='error'?t(s===tw?'source.eventsUnavailable':'source.readError'):t('state.'+state);
+    return [
+      row('twitch','Twitch',ts,tw?.name||t('source.twitchEvents'),tAt,
+        tw?.connected?'source.connectedAt':'source.disconnectedAt',label(tw,ts)),
+      row('youtube',t('youtube'),ys,youtubeNote(yt)||youtubeSources().find(([key])=>key===yt.source)?.[1]||t('yt.source'),
+        yt.lastAt,yt.lastTest?'yt.testAt':'yt.lastAt',youtubeLabel(ys)),
+      row('nekolive','NekoLive',ns,neko?.name||typeName('donation'),neko?.lastPollAt,'source.polledAt',label(neko,ns)),
+      row('manual',t('source.manual'),'ready',shortcuts.length?t('source.count',{count:shortcuts.length}):
+        t('source.manualEvents'),0,'',t('source.available')),
+    ];
+  }
   function youtubeStatus(label,info){
     const code=info?.state||'idle';
     if(label.dataset.state===code)return;
     label.dataset.state=code;
-    label.textContent=t(code==='live'?'yt.connected':'state.'+code);
+    label.textContent=youtubeLabel(code);
   }
   function youtubeLink(parent,api){
-    const link=button(parent,'',()=>api.select('alerts','youtube'),'aud-yt-link');
+    const link=button(parent,'',()=>api.select('sources','youtube'),'aud-yt-link');
     link.id='audience-youtube';
     el(link,'span','',t('youtube'));
     const label=el(link,'span','aud-yt-state');
@@ -198,11 +246,12 @@
       el(status,'span','field-hint',typeName(type)+' · '+t('state.'+code));
       status.dataset.state=code;
       if(['revoked','authorization_required','disconnected','error'].includes(code))
-        button(status,t('authorize'),()=>document.getElementById('alert-show-follow-authorize')?.click());
+        button(status,t('hub.manage'),()=>api.select('sources','twitch'));
     };
     render();
     return render;
   }
   window.AudienceFields={el,group,grid,button,hint,fold,host,input,toggle,options,menu,picker,eventList,eventKey,
-    variable,phase,typeName,t,tr,presets,artList,edit,artwork,placement,provider,youtubeLink,youtubeStatus};
+    variable,phase,typeName,t,tr,presets,artList,edit,artwork,placement,provider,
+    sourceRows,eventTime,youtubeSources,youtubeNote,youtubeLink,youtubeStatus};
 })();
