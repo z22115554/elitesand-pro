@@ -477,17 +477,17 @@
       }, 0);
     }
   }
-  document.querySelectorAll('[data-official-feedback]').forEach((trigger) => {
-    trigger.addEventListener('click', () => {
+  // An entry can move between Help and the panel without stacking dialogs.
+  const triggers = new Set([dom.openBtn, dom.launchBtn, ...document.querySelectorAll('[data-official-feedback]')]);
+  for (const trigger of triggers) {
+    trigger?.addEventListener('click', () => {
       if (dom.helpModal?.contains(trigger)) {
         helpTrigger = trigger;
         dom.helpModal.hidden = true;
       }
       openModal();
     });
-  });
-  if (dom.openBtn) dom.openBtn.addEventListener('click', openModal);
-  if (dom.launchBtn) dom.launchBtn.addEventListener('click', openModal);
+  }
   if (dom.modalClose) dom.modalClose.addEventListener('click', closeModal);
   if (dom.modal) {
     dom.modal.addEventListener('click', (event) => { if (event.target === dom.modal) closeModal(); });

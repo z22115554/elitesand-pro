@@ -89,7 +89,7 @@ test('panel previews only the encoded image, requires explicit consent and clear
   await page.route('**/*', async route => {
     const request = route.request(), target = new URL(request.url()).pathname;
     if (target === '/') return route.fulfill({ contentType: 'text/html',
-      body: '<!doctype html><meta charset="utf-8"><div id="feedback-card"></div><button id="feedback-launch-btn">open</button>' + modal });
+      body: '<!doctype html><meta charset="utf-8"><div id="feedback-card"></div><div id="help-modal"><button id="feedback-launch-btn">open</button></div>' + modal });
     if (target === '/api/feedback/status') return route.fulfill({ json: { enabled: true } });
     if (target === '/api/feedback/preview') {
       const input = request.postDataJSON();
@@ -108,6 +108,11 @@ test('panel previews only the encoded image, requires explicit consent and clear
     await page.addScriptTag({ path: path.join(root, 'js', name + '.js') });
   }
   const ui = key => page.locator('#feedback-' + key);
+  await ui('launch-btn').click();
+  assert.equal(await page.locator('#help-modal').isVisible(), false);
+  await ui('modal-close').click();
+  await page.locator('#help-modal').waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'feedback-launch-btn');
   await ui('launch-btn').click();
   await ui('title').fill('Synthetic image report');
   await ui('image-files').setInputFiles({ name: 'do-not-send.webp', mimeType: 'image/webp', buffer: Buffer.from(webp, 'base64') });
