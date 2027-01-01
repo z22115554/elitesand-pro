@@ -77,6 +77,20 @@ function createHarness() {
   };
 }
 
+test('A broadcast prompt can focus Cancel without changing the next prompt', async () => {
+  const h = createHarness();
+  const trial = h.PanelConfirm.request({ title: 'Test in OBS', focusCancel: true });
+  h.flushFrames();
+  assert.equal(h.document.activeElement, h.node('cancel'));
+  h.node('cancel').click();
+  assert.equal(await trial, false);
+  const ordinary = h.PanelConfirm.request({ title: 'Normal' });
+  h.flushFrames();
+  assert.equal(h.document.activeElement, h.node('submit'));
+  h.node('submit').click();
+  assert.equal(await ordinary, true);
+});
+
 test('two DangerConfirm.request() calls serialize FIFO with independent DOM and results', async () => {
   const h = createHarness();
   const modal = h.node('modal');

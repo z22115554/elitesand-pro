@@ -85,10 +85,13 @@
   }
 
   function send(partial, onSaved) {
-    SocketClient.sendWithCallback('overlay-show:settings:update', { donations: partial }, (result) => {
+    SocketClient.sendWithCallback('overlay-show:settings:update', { donations: partial }, (result, transportError) => {
       if (result?.ok && result.settings) {
         applySettings(result.settings);
         onSaved?.();
+      } else {
+        render();
+        if (!transportError) window.AppShared?.showToast?.(t('overlayShow.saveFailed'), 'error');
       }
     });
   }
@@ -107,7 +110,7 @@
       case 'below-min': return t('donation.resultBelowMin');
       case 'no-amount': return t('donation.resultNoAmount');
       case 'queue-full': return t('alertShow.simQueueFull');
-      default: return result?.error || t('donation.resultFailed');
+      default: return t('donation.resultFailed');
     }
   }
 
@@ -264,6 +267,7 @@
     if (!boxes.some((item) => item.checked)) {
       box.checked = true;
       ui.result.textContent = t('donation.keepOneTheme');
+      window.AppShared?.showToast?.(ui.result.textContent, 'warning');
       return;
     }
     send({ themesOff: boxes.filter((item) => !item.checked).map((item) => Number(item.dataset.donationTheme)) });
@@ -272,10 +276,13 @@
   loadThemes();
 
   // ─── 試播：不看開關，馬上演；金額用該級門檻 ───
-  pane.addEventListener('click', (event) => {
+  pane.addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-donation-test]');
     if (!button) return;
     const variant = button.dataset.donationVariant;
+    const title = variant == null ? tierName(button.dataset.donationTest)
+      : button.closest('.alert-variant').querySelector('.alert-variant-name').textContent;
+    if (!await window.AppShared.confirmBroadcast(t('donation.tab') + ' · ' + title)) return;
     SocketClient.sendWithCallback('overlay-show:test', {
       kind: 'donation',
       tier: button.dataset.donationTest,
@@ -283,7 +290,10 @@
       name: t('alertShow.sampleName'),
       message: t('donation.sampleMessage'),
     }, (result) => {
-      ui.result.textContent = result?.ok ? t('donation.resultPlayed', { tier: tierName(button.dataset.donationTest) }) : (result?.code === 'OVERLAY_TEST_HIDDEN' ? t('overlayShow.testHidden') : (result?.error || t('donation.resultFailed')));
+      ui.result.textContent = result?.ok
+        ? t(result.queued === true ? 'alertShow.obsTestQueued' : 'alertShow.obsTestSent')
+        : t(result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed');
+      window.AppShared?.showToast?.(ui.result.textContent, result?.ok ? 'info' : 'error');
     });
   });
 
@@ -386,7 +396,10 @@
   });
   SocketClient.on('overlay-show:settings', applySettings);
   SocketClient.on('connection-change', (connected) => { if (connected) { loadSettings(); loadNeko(); } });
-  window.addEventListener('i18n:change', render);
+  window.addEventListener('i18n:change', () => {
+    ui.result.textContent = '';
+    render();
+  });
 
   function loadSettings() {
     SocketClient.sendWithCallback('overlay-show:settings:get', {}, (result) => { if (result?.ok) applySettings(result.settings); });

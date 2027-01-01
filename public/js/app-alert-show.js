@@ -368,15 +368,19 @@
     return value || t('alertShow.sampleName');
   }
 
+  function previewLabel({tier:tierId,variant:index,eventType}) {
+    const count = tierMin(tierId);
+    return tierId === 'sub'
+      ? `${eventType === 'follow' ? t('alertShow.simFollow') : t('alertShow.tier.sub')} · ${variantName(tierId, index)}`
+      : `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)} · ${count} ${countUnit(tierId[0] === 'g', count)}`;
+  }
   function previewVariant(tierId, index, eventType = catalog?.tiers.find((tier) => tier.id === tierId)?.group) {
     selected = { tier: tierId, variant: index, eventType };
     ui.empty.hidden = true;
     ui.replay.disabled = false;
     ui.obsTest.disabled = obsTestPending;
     const count = tierMin(tierId);
-    ui.now.textContent = tierId === 'sub'
-      ? `${eventType === 'follow' ? t('alertShow.simFollow') : t('alertShow.tier.sub')} · ${variantName(tierId, index)}`
-      : `${t(`alertShow.tier.${tierId}`)} · ${variantName(tierId, index)} · ${count} ${countUnit(tierId[0] === 'g', count)}`;
+    ui.now.textContent = previewLabel(selected);
     ui.tiers.querySelectorAll('.alert-variant.is-selected').forEach((item) => item.classList.remove('is-selected'));
     if (eventType !== 'follow') ui.tiers.querySelector(`[data-focus-key="p-${tierId}-${index}"]`)?.closest('.alert-variant')?.classList.add('is-selected');
     const command = {
@@ -398,10 +402,16 @@
   }
 
   let obsTestPending = false;
-  function testOnObs() {
+  async function testOnObs() {
     if (!selected || obsTestPending) return;
+    const target = selected;
     obsTestPending = true;
     ui.obsTest.disabled = true;
+    if (!await window.AppShared.confirmBroadcast(previewLabel(target)) || selected !== target) {
+      obsTestPending = false;
+      ui.obsTest.disabled = !selected;
+      return;
+    }
     SocketClient.sendWithCallback('overlay-show:test', {
       kind: 'alert', tier: selected.tier, variant: selected.variant, count: tierMin(selected.tier), name: previewName(),
       eventType: selected.eventType,
@@ -793,14 +803,15 @@
     return t(key || 'overlayShow.testFailed');
   }
 
-  ui.simSend.addEventListener('click', () => {
+  ui.simSend.addEventListener('click', async () => {
     const name = (ui.name.value || '').trim() || t('alertShow.sampleName');
-    ui.simSend.disabled = true;
     const event = { type: ui.simType.value, count: Number(ui.simCount.value) || 1, name };
     if (event.type === 'resub') {
       event.months = Number(ui.simMonths.value) || 6;
       event.message = ui.simMessage.value;
     }
+    if (!await window.AppShared.confirmBroadcast(ui.simType.selectedOptions[0].textContent, 'alertShow.simSend')) return;
+    ui.simSend.disabled = true;
     SocketClient.sendWithCallback('overlay-show:simulate', event, (result) => {
       ui.simSend.disabled = false;
       ui.simResult.textContent = simMessage(result || {});
@@ -880,8 +891,7 @@
   SocketClient.on('connection-change', (connected) => { if (connected) { load(); loadStatus(); } });
   window.addEventListener('i18n:change', () => {
     if (!nameTouched) ui.name.value = t('alertShow.sampleName');
-    // 這兩行是上一次操作留下的說明，換語言後不重畫就會留著舊語言：直接清掉
-    ui.now.textContent = '';
+    ui.now.textContent = selected ? previewLabel(selected) : '';
     ui.simResult.textContent = '';
     if (!modal.hidden) renderTiers();
     renderWaiting();

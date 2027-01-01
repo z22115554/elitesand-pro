@@ -4,8 +4,13 @@
   const kits=window.AlertMotifData;
   const key=k=>'alertDesign.brush.core.'+k;
   const tr=k=>I18n.t(key(k));
-  const label=slot=>{
-    const name=slot.split('.').pop();
+  const label=(slot,kit)=>{
+    let name=slot.split('.').pop();
+    if(kit?.slots.includes('globeSnow')){
+      if(name==='lights')name='globeLights';
+      if(name==='confetti')name='burst';
+    }
+    if(kit?.slots.includes('in.middleTitle')&&['heading','amount','byline'].includes(slot))name='final'+name;
     const part=I18n.t('alertDesign.'+(name.endsWith('Box')?'':'piece.')+name);
     return (slot.startsWith('in.')?I18n.t('alertDesign.piece.intro')+' · ':'')+part;
   };
@@ -149,7 +154,7 @@
     function point(tile){
       if(!tile)return;
       focus=tile;time=last=0;
-      legend.textContent=label(tile.slot);
+      legend.textContent=label(tile.slot,kit);
       for(const t of tiles)t.row.classList.toggle('ad-part-current',tile===t);
       target.clearRect(0,0,384,216);wake();
     }
@@ -238,7 +243,7 @@
     function matches(k){
       const query=search.value.trim().toLowerCase();
       return (title(k)+' '+k.name+' '+k.id+' '+k.sound).toLowerCase().includes(query)?
-        k.slots:k.slots.filter(slot=>(slot+' '+label(slot)).toLowerCase().includes(query));
+        k.slots:k.slots.filter(slot=>(slot+' '+label(slot,k)).toLowerCase().includes(query));
     }
     function show(){
       list.replaceChildren();
@@ -253,7 +258,7 @@
         const box=text(row,'input');
         box.type='checkbox';box.value=slot;box.onchange=refresh;
         box.checked=chosen.get(active)?.has(slot)||false;
-        text(row,'span',label(slot));
+        text(row,'span',label(slot,kit));
         tiles.push({row,box,slot,canvas,samples:[],times:[],queued:0});
       }
       empty.hidden=!!kit;preview.hidden=list.hidden=!kit;
@@ -283,7 +288,8 @@
     }
     const pattern=choice('pattern'),slot=choice('slot');
     patterns(pattern,p.pattern);
-    for(const id of kits.find(k=>k.id===p.pattern).slots)slot.add(new Option(label(id),id));
+    const current=kits.find(k=>k.id===p.pattern);
+    for(const id of current.slots)slot.add(new Option(label(id,current),id));
     slot.value=p.slot;
     pattern.onchange=()=>{
       const kit=kits.find(k=>k.id===pattern.value);

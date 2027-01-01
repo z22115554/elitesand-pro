@@ -51,6 +51,7 @@
     'scopeRim','panelRim','rays','glints'];
   const colorFx = ['none', 'tint', 'rainbow', 'pulse', 'cycle'];
   const maxFrames = limits.frames;
+  const maxMarkers = 128;
   const kinds = { image: ['png', 'webp', 'gif', 'jpg'], video: ['webm'], audio: ['wav', 'mp3', 'ogg'], font: ['woff2', 'ttf'] };
   const obj = v => v && typeof v === 'object' && !Array.isArray(v);
   const num = (v, min, max, fallback) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -689,7 +690,7 @@
       M.extend(out[name],input[name],duration,curves,bezier);
     }
     if(Array.isArray(input.markers)&&input.markers.length){
-      out.markers=input.markers.slice(0,128).filter(m=>Number.isFinite(m?.at))
+      out.markers=input.markers.slice(0,maxMarkers).filter(m=>Number.isFinite(m?.at))
         .map(m=>({at:num(m.at,0,out.duration,0),label:str(m.label,48)})).sort((a,b)=>a.at-b.at);
     }
     if (input.fullParticles===true) out.fullParticles=true;
@@ -751,5 +752,5 @@
   }
   return { Events, localizeExample, normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, weights, fonts, vars,
     curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
-    limits, keyframe, presetFrames, motionPresets, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
+    limits, keyframe, presetFrames, motionPresets, frameAt, poseAt, maxFrames, maxMarkers, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

@@ -7,7 +7,7 @@
   function create(api){
     const {el,text,input,button,read,tracks,seek,dialog,changed,status,locked,desk}=api;
     const bar=el('timebar'),list=el('tracks'),doc=()=>read().design,len=()=>doc().duration;
-    let zoom=1,lo=0,hi=null,snap=true,board,axis,selected=new Set(),expanded=new Set(),dots=[],clipboard,points=[],pendingX=0;
+    let zoom=1,lo=0,hi=null,snap=true,board,axis,selected=new Set(),expanded=new Set(),dots=[],clipboard,points=[],pendingX=0,pendingTop=0;
     const cache=new Map();
     const range=()=>[clamp(lo,0,len()-.01),clamp(hi??len(),Math.min(len(),lo+.01),len())];
     const pct=t=>100*t/len()+'%';
@@ -32,18 +32,27 @@
       const row=text(parent,'label','','ad-row');
       text(row,'span',tr(k));
       const n=input(row,'number',value,tr(k));
-      Object.assign(n,{step:.01,min:0,max});
+      Object.assign(n,{step:.01,min:0,max,required:true});
       return n;
+    }
+    function warning(parent){
+      const note=text(parent,'p','','ad-note ad-error');
+      note.hidden=true;
+      note.setAttribute('role','alert');
+      return msg=>{note.textContent=msg;note.hidden=!msg;};
     }
     function work(){
       const m=panel('range'),[a,b]=range();
       const start=number(m,'workIn',a,len()),end=number(m,'workOut',b,len());
       start.id='ad-range-in';end.id='ad-range-out';
+      const warn=warning(m);
+      m.oninput=()=>warn('');
       const actions=text(m,'div','','ad-actions');
       button(actions,key('reset'),()=>{lo=0;hi=null;tracks();m.close();});
       button(actions,'common.cancel',()=>m.close());
       button(actions,'common.confirm',()=>{
-        if(!start.checkValidity()||!end.checkValidity()||!(+end.value>+start.value))return;
+        if(!start.reportValidity()||!end.reportValidity())return;
+        if(+end.value<=+start.value){warn(tr('invalidRange'));end.focus();return;}
         lo=+start.value;hi=+end.value;tracks();seek(lo);m.close();
       },true);
     }
@@ -52,12 +61,13 @@
       const at=number(m,'at',round(mark?.at??read().playhead),len());
       const name=input(m,'text',mark?.label||'',tr('marker'));
       name.id='ad-marker-label';name.placeholder=tr('marker');name.maxLength=48;
+      const warn=warning(m);
       const actions=text(m,'div','','ad-actions');
       const save=remove=>{
-        if(!at.checkValidity()&&!remove)return;
+        if(!remove&&!at.reportValidity())return;
         const next=(doc().markers||[]).filter(x=>x!==mark);
         if(!remove){
-          if(next.length>=128)return status(api.t('limit'),true);
+          if(next.length>=D.maxMarkers)return warn(I18n.t(key('markerLimit'),{max:D.maxMarkers}));
           next.push({at:+at.value,label:name.value.trim()});
         }
         if(next.length)doc().markers=next.sort((a,b)=>a.at-b.at);else delete doc().markers;
@@ -131,12 +141,23 @@
       }
       return round(clamp(t,0,len()));
     }
+    let header;
+    const toggles=new Map();
     function begin(container){
       board=container;dots=[];points=[...(doc().markers||[])];
       const ruler=text(board,'div','','ad-track ad-axis-head');
       const head=text(ruler,'button',tr('tracks'));
+      header=head;toggles.clear();
       head.type='button';head.title=tr('expand');
-      head.onclick=()=>{if(expanded.size)expanded.clear();else for(const [i,l] of doc().layers.entries())if(l.tracks)expanded.add(i);tracks();};
+      head.onclick=()=>{
+        // Include unkeyed properties and the track automatically opened by the inspector.
+        const close=[...toggles.values()].some(Boolean);
+        for(const id of toggles.keys()){
+          if(close){expanded.delete(id);collapsed.add(id);}
+          else{expanded.add(id);collapsed.delete(id);}
+        }
+        tracks();
+      };
       axis=text(ruler,'div','','ad-axis');
       axis.onpointerdown=e=>{
         if(e.button!==0||e.target.closest('button'))return;
@@ -148,10 +169,15 @@
       size();
       if(pendingX!=null){list.scrollLeft=pendingX;pendingX=null;}
     }
-    function finish(){
+    function finish(top){
+      header.disabled=!toggles.size;
+      header.setAttribute('aria-expanded',String([...toggles.values()].some(Boolean)));
       const live=new Set(dots.map(d=>d.k));
       selected=new Set([...selected].filter(k=>live.has(k)));
       paint();
+      // The previous document may be shorter. Restore the offset only after rebuilding its tracks.
+      list.scrollTop=pendingTop??top;
+      pendingTop=null;
     }
     function paint(){
       for(const d of dots)d.dot.classList.toggle('ad-key-picked',selected.has(d.k));
@@ -219,9 +245,13 @@
       scale.min=1;scale.id='ad-key-scale';scale.disabled=list.length===1;
       const note=text(m,'p',tr('hint'),'ad-note');
       const commands=text(m,'div','','ad-actions');
-      for(const k of ['copy','cut','paste','remove'])button(commands,key(k),()=>{m.close();shortcut(k);});
+      for(const k of ['copy','cut','paste','remove']){
+        const action=button(commands,key(k),()=>{m.close();shortcut(k);});
+        action.disabled=k==='paste'&&!clipboard;
+      }
       button(commands,'common.cancel',()=>m.close());
       button(commands,'common.confirm',()=>{
+        if(!time.reportValidity()||!scale.reportValidity())return;
         if(shift(list,+time.value-first,+scale.value/100,first))m.close();
         else note.textContent=tr('collision');
       },true);
@@ -336,6 +366,7 @@
       if(!props)return;
       const side=text(r,'div','','ad-track-name');r.prepend(side);
       const open=expanded.has(id)||read().tab==='animate'&&read().selected===id&&!collapsed.has(id);
+      toggles.set(id,open);
       const toggle=text(side,'button',open?'▾':'▸');
       toggle.type='button';toggle.className='ad-expand';label.title=label.textContent;
       toggle.setAttribute('aria-expanded',String(open));toggle.title=tr('expand');
@@ -406,10 +437,11 @@
     }
     function reset(view={}){
       selected.clear();collapsed.clear();expanded=new Set(view?.expanded||[]);
-      zoom=view?.zoom||1;lo=view?.lo||0;hi=view?.hi??null;pendingX=view?.scroll||0;
+      for(const id of view?.collapsed||[])collapsed.add(id);
+      zoom=view?.zoom||1;lo=view?.lo||0;hi=view?.hi??null;pendingX=view?.scroll||0;pendingTop=view?.top||0;
       clipboard=null;
     }
-    function capture(){return {zoom,lo,hi,expanded:[...expanded],scroll:list.scrollLeft};}
+    function capture(){return {zoom,lo,hi,expanded:[...expanded],collapsed:[...collapsed],scroll:list.scrollLeft,top:list.scrollTop};}
     function follow(time){
       if(zoom===1||!axis)return;
       const x=axis.clientWidth*time/len(),w=list.clientWidth-axis.offsetLeft-8;

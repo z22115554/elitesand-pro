@@ -81,15 +81,15 @@ test('舞台自然謝幕只取消尚無中繼資料的待播音效，不截短�
   assert.equal(skipped.paused, true);
 });
 
-function client() {
+function client(confirm = () => true) {
   const start = panel.indexOf('  let obsTestPending =');
-  const fallbackStart = panel.indexOf('  function testOnObs()');
+  const fallbackStart = panel.indexOf('  async function testOnObs()');
   const end = panel.indexOf('  // ─── 開關視窗', fallbackStart);
   assert.ok(fallbackStart >= 0 && end > fallbackStart);
   const obsTest = {};
   const pending = [], notices = [];
   const trigger = vm.runInNewContext(panel.slice(start < 0 ? fallbackStart : start, end) + '\ntestOnObs;', {
-    ui: { obsTest }, selected: { tier: 'g1', variant: 0 }, tierMin: () => 1, previewName: () => 'Fixture',
+    window: { AppShared: { confirmBroadcast: confirm } }, previewLabel: () => 'Gift · Preview', ui: { obsTest }, selected: { tier: 'g1', variant: 0 }, tierMin: () => 1, previewName: () => 'Fixture',
     SocketClient: { sendWithCallback(type, data, callback) { pending.push({ type, data, callback }); } },
     toast: (...args) => notices.push(args),
     t: (key) => key,
@@ -97,26 +97,36 @@ function client() {
   return { trigger, obsTest, pending, notices };
 }
 
-test('試播按鈕等回覆，排隊時不顯示 OBS 成功；舊格式仍顯示接受且請核對', () => {
+test('取消 OBS 試播時不送出事件，按鈕仍可使用', async () => {
+  const prompts = [];
+  const f = client(message => { prompts.push(message); return false; });
+  await f.trigger();
+  assert.deepEqual(prompts, ['Gift · Preview']);
+  assert.equal(f.pending.length, 0);
+  assert.ok(!f.obsTest.disabled);
+  assert.deepEqual(f.notices, []);
+});
+
+test('試播按鈕等回覆，排隊時不顯示 OBS 成功；舊格式仍顯示接受且請核對', async () => {
   const f = client();
-  f.trigger(); f.trigger();
+  await Promise.all([f.trigger(), f.trigger()]);
   assert.equal(f.pending.length, 1);
   assert.equal(f.obsTest.disabled, true);
   f.pending[0].callback({ ok: true, queued: true });
   assert.equal(f.obsTest.disabled, false);
-  f.trigger();
+  await f.trigger();
   f.pending[1].callback({ ok: true });
   assert.deepEqual(f.notices, [['alertShow.obsTestQueued', 'info'], ['alertShow.obsTestSent', 'info']]);
 });
 
-test('服務沒起來和試播未被接受各有提示；斷線／逾時不重複全域提示或重送', () => {
+test('服務沒起來和試播未被接受各有提示；斷線／逾時不重複全域提示或重送', async () => {
   const f = client();
   for (const code of ['OVERLAY_TEST_UNAVAILABLE', 'OVERLAY_TEST_INVALID', 'OVERLAY_TEST_NOT_ACCEPTED']) {
-    f.trigger();
+    await f.trigger();
     f.pending.at(-1).callback({ ok: false, code, error: 'raw private detail' });
   }
   for (const code of ['DISCONNECTED', 'TIMEOUT']) {
-    f.trigger();
+    await f.trigger();
     f.pending.at(-1).callback(null, { code });
   }
   assert.equal(f.pending.length, 5);

@@ -184,7 +184,7 @@ for (var j = 0; j < rows.length; j++) {
         return status(tr('invalid'), true);
       }
       changed(true);
-      pane.querySelector('#ad-draw-param-' + id)?.focus();
+      pane.querySelector('#ad-draw-param-value-' + id)?.focus();
     }
     button(create, key('add'), add);
     name.onkeydown = e => {
@@ -218,7 +218,7 @@ for (var j = 0; j < rows.length; j++) {
         if (!color) field.maxLength = 500;
         field.oninput = () => set(field.value);
       }
-      field.id = 'ad-draw-param-' + id;
+      field.id = 'ad-draw-param-value-' + id;
       label.htmlFor = field.id;
       const remove = button(r, 'common.delete', () => {
         const next = { ...code.params };

@@ -54,13 +54,23 @@
     b.onclick=e=>{e.preventDefault();path=name;activate();};
   }
   function labelOf(l,p){
-    if(p==='distance'||p==='groupScale')return I18n.t('alertDesign.signal.'+p);
+    if(p==='distance'||p==='groupScale')return captions.get(l)?.get(p)||I18n.t('alertDesign.signal.'+p);
     if(p.startsWith('surface.')){
       const key='alertDesign.surface.'+p.slice(8);
       return captions.get(l)?.get(p)||(I18n.t(key)===key?I18n.t('alertDesign.'+p.slice(8)):I18n.t(key));
     }
     if(p.startsWith('warp.'))return ['warp',p.slice(5)].map(k=>I18n.t('alertDesign.dynamics.'+k)).join(' · ');
-    if(p.startsWith('brush.params.'))return window.AlertBrushControls.label(l.brush.kind,p.slice(13));
+    if(p.startsWith('brush.params.')){
+      const {kind,params}=l.brush;
+      const {label}=window.AlertBrushControls;
+      let field=p.slice(13);
+      if(kind==='gauge'&&['horizontal','vertical'].includes(params.shape)){
+        if(field==='areaWidth')field='barLength';
+        if(field==='areaHeight')field='barThickness';
+      }
+      // The layer and the effect may both expose opacity, period, etc.
+      return label(kind)+' · '+label(kind,field);
+    }
     const parts=p.split('.'), k=parts.pop();
     const prefix=parts.map(id=>isNaN(+id)?id:(+id+1)).map(id=>{
       if(typeof id==='number')return id;

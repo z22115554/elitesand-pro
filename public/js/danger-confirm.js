@@ -88,7 +88,7 @@
         alternate.focus();
         return;
       }
-      (requiresPhrase ? input : submit).focus();
+      (requiresPhrase ? input : entry.focusCancel ? cancel : submit).focus();
     });
   }
 
@@ -165,6 +165,7 @@
         alternateLabel: config.alternateLabel,
         warning: config.warning,
         focusAlternate: Boolean(config.focusAlternate),
+        focusCancel: Boolean(config.focusCancel),
         signal,
         onAbort: null,
         settle(rawValue) {

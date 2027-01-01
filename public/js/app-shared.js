@@ -291,5 +291,13 @@ window.AppShared = (function () {
     }).join(' / ');
   }
 
-  return { dom, state, lyricS2T, getAudioUploadFailure };
+  function confirmBroadcast(summary, action = 'alertShow.obsTest') {
+    const title = window.I18n.t(action);
+    return window.PanelConfirm?.request({
+      title, summary, impact: window.I18n.t('alertShow.confirmBroadcast'),
+      confirmLabel: title, focusCancel: true,
+    }) ?? Promise.resolve(false);
+  }
+
+  return { dom, state, lyricS2T, getAudioUploadFailure, confirmBroadcast };
 })();

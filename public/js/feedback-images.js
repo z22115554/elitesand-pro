@@ -90,6 +90,7 @@
     const preview = byId('image-preview');
     const consent = byId('image-consent');
     let items = [], reviewed = [], error = '', pending = false, generation = 0;
+    const batches = [];
 
     function renderList(target, values, removable) {
       target.replaceChildren();
@@ -144,23 +145,33 @@
     }
 
     async function receive(files) {
-      if (pending || !files.length || modal.hidden) return;
+      if (!files.length || modal.hidden) return;
       changed();
-      if (items.length + files.length > MAX_FILES) { error = 'imageLimit'; render(); return; }
+      // Paste and drop can arrive while the file picker batch is encoding.
+      // Count in-flight images too, and keep each selection atomic.
+      const queued = batches.reduce((count, batch) => count + batch.length, 0);
+      if (items.length + queued + files.length > MAX_FILES) { error = 'imageLimit'; render(); return; }
+      batches.push(files);
+      if (pending) return;
       const current = ++generation;
       pending = true;
       error = '';
       render();
       try {
-        // 整批成功才能加入，不能有一張悄悄消失。
-        const next = [];
-        for (const file of files) {
-          next.push(await encode(file));
-          if (current !== generation) return;
+        while (batches.length) {
+          const next = [];
+          try {
+            for (const file of batches[0]) {
+              next.push(await encode(file));
+              if (current !== generation) return;
+            }
+            items = items.concat(next);
+          } catch (_) {
+            if (current !== generation) return;
+            error = 'imageInvalid';
+          }
+          batches.shift();
         }
-        items = items.concat(next);
-      } catch (_) {
-        if (current === generation) error = 'imageInvalid';
       } finally {
         if (current === generation) { pending = false; render(); }
       }
@@ -221,7 +232,9 @@
       clear() {
         generation++;
         pending = false;
+        batches.length = 0;
         items = [];
+        area.classList.remove('is-dragging');
         error = '';
         resetReview();
         render();

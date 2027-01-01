@@ -53,8 +53,11 @@
     const menu = combo({emitter:''},'emitter',choices,choices.map(k=>t(key(k||'preset'))),key('emitter'));
     menu.onchange = () => {
       if (!menu.value) return;
-      for (const [k,v] of Object.entries(emitters[menu.value])) live(k)[k] = v;
+      const preset = Object.entries(emitters[menu.value]);
+      const name = menu.selectedOptions[0].textContent;
+      for (const [k,v] of preset) live(k)[k] = v;
       changed(true);
+      if (preset.every(([k,v]) => live(k)[k] === v)) status(t(key('applied'), {name}));
     };
     const canvas = text(pane,'canvas','','ad-emitter');
     canvas.id='ad-emitter';

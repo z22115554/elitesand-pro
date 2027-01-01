@@ -62,6 +62,18 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
       assert.equal(saveHint, catalogs[locale]['alertDesign.demoNeedsSave']);
       assert.doesNotMatch(saveHint, /OBS/);
       await expect(q('#ad-name')).toHaveValue(catalogs[locale]['alertDesign.example.name.' + sample.id]);
+      const ambiguous = await page.evaluate(() => {
+        const collisions = [];
+        for (const kit of window.AlertMotifData) {
+          const labels = kit.slots.map(slot => window.AlertMotifControls.label(slot, kit));
+          if (new Set(labels).size !== labels.length || labels.some(label => label.includes('alertDesign.'))) {
+            collisions.push(kit.id);
+          }
+        }
+        return collisions;
+      });
+      assert.deepEqual(ambiguous, [], locale);
+      assert.notEqual(catalogs[locale]['alertDesign.smooth'], catalogs[locale]['alertDesign.edit.inOut']);
       await page.setViewportSize({ width: 1024, height: 720 });
       await page.evaluate(() => document.fonts.ready);
       const clipped = await q('#ad-tabs button').evaluateAll(nodes =>
@@ -281,6 +293,94 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
     assert.equal(motion.markers[0].label,'Arrival');
     assert.equal(motion.layers[0].folder,'Titles');
     assert.deepEqual(motion.layers[0].tracks.groupScale.map(k=>k.at),[.5,1.25]);
+    // A blank draft is different from hiding the built-in alert. Cancelling
+    // a destructive prompt must keep both the open draft and its live default.
+    await page.goto(url + '?lang=en&event=raid&blank=1');
+    await view(page);
+    if (!(await q('#ad-library').isVisible())) await q('#ad-project-controls').click();
+    const layers = q('#ad-layers [data-custom]');
+    const prompt = q('#alert-designer > dialog.ad-confirm[open]').last();
+    const confirm = () => prompt.locator('[data-action="common.confirm"]').click();
+    const cancel = () => prompt.locator('[data-action="common.close"]').click();
+    const activeRaid = () => page.evaluate(async () => (await window.AlertDemoStore.request('')).active.raid);
+    await expect(preset).toHaveValue('blank');
+    await preset.selectOption('r1:0');
+    await click('addText');
+    await preset.selectOption('hideBase');
+    await expect(preset).toHaveValue('custom');
+    await expect(layers).toHaveCount(1);
+    await q('#ad-name').fill('Stream default');
+    await click('apply');
+    await expect(q('#ad-export')).toBeEnabled();
+    const original = await activeRaid();
+    assert.ok(original);
+    await click('addText');
+    await q('#ad-restore').click();
+    await cancel();
+    await expect(layers).toHaveCount(2);
+    await q('#ad-restore').click();
+    await confirm();
+    await expect(layers).toHaveCount(1);
+    await expect(q('#ad-export')).toBeEnabled();
+    await click('addText');
+    await preset.selectOption('blank');
+    await cancel();
+    await expect(preset).toHaveValue('custom');
+    await expect(layers).toHaveCount(2);
+    await preset.selectOption('blank');
+    await confirm();
+    await expect(layers).toHaveCount(0);
+    await expect(q('#ad-library')).toHaveValue('');
+    assert.equal(await activeRaid(), original);
+    await q('#ad-unbind').click();
+    await expect(prompt).toContainText('Stream default');
+    await cancel();
+    assert.equal(await activeRaid(), original);
+    await q('#ad-unbind').click();
+    await confirm();
+    await expect(q('#ad-unbind')).toBeHidden();
+    assert.equal(await activeRaid(), undefined);
+    await q('#ad-library').selectOption(original);
+    await q('#ad-delete').click();
+    await expect(prompt).toContainText('Stream default');
+    await cancel();
+    await expect(q('#ad-library')).toHaveValue(original);
+    await q('#ad-delete').click();
+    await confirm();
+    await expect(q('#ad-library option[value="' + original + '"]')).toHaveCount(0);
+    // Replacing a clip through the shared library must not overwrite track 1.
+    await q('#ad-library').selectOption('blank');
+    await click('audio');
+    await q('#ad-prop-source').selectOption('sub:0');
+    await click('alertDesign.studio.addSound');
+    await expect(q('#ad-clip')).toHaveValue('1');
+    await click('media');
+    const wav = Buffer.alloc(44 + 1600); // 100 ms of silent 8 kHz mono PCM
+    wav.write('RIFF');
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(16000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    await upload('upload', { name: 'silence.wav', mimeType: 'audio/wav', buffer: wav });
+    const useAudio = q('.ad-file [data-action="audio"]');
+    await expect(useAudio).toHaveText(catalogs.en['alertDesign.useOnTrack'].replace('{n}', '2'));
+    await useAudio.click();
+    await expect(q('#ad-prop-source')).toHaveValue('uploaded');
+    await q('#ad-clip').selectOption('0');
+    await expect(q('#ad-prop-source')).toHaveValue('sub:0');
+    await click('code');
+    await click('editSource');
+    const tracks = JSON.parse(await q('#ad-json').inputValue());
+    assert.equal(tracks.sound.asset, '');
+    assert.match(tracks.audio[0].asset, /\.wav$/);
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

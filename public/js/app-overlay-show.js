@@ -130,9 +130,12 @@
   window.addEventListener('access:source-token', refreshSourceUrl);
   refreshSourceUrl();
 
-  function test(kind) {
+  async function test(kind) {
+    const title = t(kind === 'postcard' ? 'overlayShow.postcardTitle' : 'overlayShow.raidTitle');
+    if (!await window.AppShared.confirmBroadcast(title)) return;
     SocketClient.sendWithCallback('overlay-show:test', { kind }, (result) => {
-      if (!result?.ok) toast(t(result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed'), 'error');
+      if (result?.ok) toast(t(result.queued === true ? 'alertShow.obsTestQueued' : 'alertShow.obsTestSent'), 'info');
+      else toast(t(result?.code === 'OVERLAY_TEST_HIDDEN' ? 'overlayShow.testHidden' : 'overlayShow.testFailed'), 'error');
     });
   }
   el('overlay-show-test-postcard')?.addEventListener('click', () => test('postcard'));

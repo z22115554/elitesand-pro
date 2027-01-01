@@ -151,10 +151,10 @@
                   <input id="donation-show-hold" class="input" type="number" min="0" max="20" step="1" inputmode="numeric" aria-describedby="donation-show-hold-hint">
                   <p id="donation-show-hold-hint" class="field-hint" data-i18n="donation.holdExtraHint">只對支援的主題有效（例如聖誕主題），最多 20 秒。後面還有其他通知在排隊時，這一場不延長。</p>
                 </div>
-                <div class="donation-step"><label for="donation-show-min" data-i18n="donation.minAmount">最低金額（NT$）</label><input id="donation-show-min" class="input" type="number" min="1" max="100000" step="1" inputmode="numeric"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d1" data-i18n="donation.testLevel1">預覽第 1 級</button></div>
-                <div class="donation-step"><label for="donation-show-d2" data-i18n="donation.level2">第 2 級（NT$ 起）</label><input id="donation-show-d2" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d2"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d2" data-i18n="donation.test">預覽</button></div>
-                <div class="donation-step"><label for="donation-show-d3" data-i18n="donation.level3">第 3 級（NT$ 起）</label><input id="donation-show-d3" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d3"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d3" data-i18n="donation.test">預覽</button></div>
-                <div class="donation-step"><label for="donation-show-d4" data-i18n="donation.level4">第 4 級（NT$ 起）</label><input id="donation-show-d4" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d4"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d4" data-i18n="donation.test">預覽</button></div>
+                <div class="donation-step"><label for="donation-show-min" data-i18n="donation.minAmount">最低金額（NT$）</label><input id="donation-show-min" class="input" type="number" min="1" max="100000" step="1" inputmode="numeric"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d1" data-i18n="donation.testLevel1">在 OBS 試播第 1 級</button></div>
+                <div class="donation-step"><label for="donation-show-d2" data-i18n="donation.level2">第 2 級（NT$ 起）</label><input id="donation-show-d2" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d2"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d2" data-i18n="donation.test">在 OBS 試播</button></div>
+                <div class="donation-step"><label for="donation-show-d3" data-i18n="donation.level3">第 3 級（NT$ 起）</label><input id="donation-show-d3" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d3"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d3" data-i18n="donation.test">在 OBS 試播</button></div>
+                <div class="donation-step"><label for="donation-show-d4" data-i18n="donation.level4">第 4 級（NT$ 起）</label><input id="donation-show-d4" class="input" type="number" min="1" step="1" inputmode="numeric" data-donation-step="d4"><button class="btn btn-sm btn-ghost" type="button" data-donation-test="d4" data-i18n="donation.test">在 OBS 試播</button></div>
               </div>
             </section>
             <section class="alert-tier">
@@ -233,7 +233,7 @@
                 <label class="alert-sim-count" data-sim-count><input id="alert-show-sim-count" class="input" type="number" min="1" max="100000" step="1" value="10" inputmode="numeric" aria-label="份數或人數" data-i18n-aria-label="alertShow.simCount"><span id="alert-show-sim-unit"></span></label>
                 <label class="alert-sim-count" data-sim-resub hidden><input id="alert-show-sim-months" class="input" type="number" min="1" max="1200" step="1" value="6" inputmode="numeric"><span data-i18n="alertShow.simMonths">個月</span></label>
                 <input id="alert-show-sim-message" class="input" type="text" data-sim-resub hidden maxlength="140" autocomplete="off" aria-label="續訂留言" placeholder="續訂留言" data-i18n-aria-label="alertShow.simMessage" data-i18n-placeholder="alertShow.simMessage">
-                <button id="alert-show-sim-send" class="btn btn-sm" type="button" data-i18n="alertShow.simSend">送出模擬事件</button>
+                <button id="alert-show-sim-send" class="btn btn-sm" type="button" data-i18n="alertShow.simSend">送到 OBS 模擬</button>
               </div>
               <p id="alert-show-sim-result" class="alert-show-now alert-sim-result" role="status" aria-live="polite"></p>
             </section>
@@ -2672,7 +2672,7 @@
                       <div class="label" data-i18n="overlayShow.postcardTitle">點歌明信片</div>
                       <div class="sub" data-i18n="overlayShow.postcardHint">核准點歌時勾「留言上畫面」，那首歌開始播放時顯示留言。</div>
                     </div>
-                    <button id="overlay-show-test-postcard" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
+                    <button id="overlay-show-test-postcard" class="btn btn-sm" type="button" data-i18n="overlayShow.test">在 OBS 試播</button>
                   </div>
                   <div class="overlay-show-grid">
                     <div class="field"><label for="overlay-show-postcard-style" data-i18n="overlayShow.style">外觀</label><select id="overlay-show-postcard-style" class="input"><option value="paper" data-i18n="overlayShow.stylePaper">紙本</option><option value="gold" data-i18n="overlayShow.styleGold">金箔</option><option value="polaroid" data-i18n="overlayShow.stylePolaroid">拍立得</option><option value="neon" data-i18n="overlayShow.styleNeon">霓虹</option><option value="sakura" data-i18n="overlayShow.styleSakura">櫻花</option></select></div>
@@ -2689,7 +2689,7 @@
                     </div>
                     <div class="overlay-show-head-actions">
                       <button id="overlay-show-raid-settings" class="btn btn-sm btn-ghost" type="button" data-i18n="overlayShow.raidSettings">揪團設定</button>
-                      <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">試播</button>
+                      <button id="overlay-show-test-raid" class="btn btn-sm" type="button" data-i18n="overlayShow.test">在 OBS 試播</button>
                     </div>
                   </div>
                   <div class="switch-row"><div class="label" data-i18n="overlayShow.raidEnabled">收到揪團時自動演出</div><label class="switch"><input id="overlay-show-raid-enabled" type="checkbox"><span class="track"></span></label></div>
@@ -3826,7 +3826,7 @@
           </section>
 
           <div class="card" id="feedback-card">
-            <p class="eyebrow" data-i18n="feedback.title">回報問題給開發者</p>
+            <p class="eyebrow"><span data-i18n="feedback.title">回報問題給開發者</span></p>
             <p class="sub diagnostic-description" data-i18n="feedback.intro">遇到問題可以直接回報，不需要 GitHub 帳號。送出前會把「實際要送出的完整內容」顯示給你確認，你可以先取消附加診斷資訊再送。</p>
             <button id="feedback-open-btn" class="btn btn-sm btn-primary" type="button" data-i18n="feedback.openBtn">填寫問題回報</button>
           </div>
@@ -5538,7 +5538,7 @@
               <div class="label" data-i18n="feedback.includeDiagnostics">附加診斷資訊</div>
               <div class="sub" data-i18n="feedback.includeDiagnosticsHint">版本、系統、yt-dlp／FFmpeg 狀態、連線觀測與已遮蔽的最近日誌。關閉時仍會附上你選的圖片。</div>
             </div>
-            <label class="switch"><input id="feedback-include-diagnostics" type="checkbox" checked><span class="track"></span></label>
+            <label class="switch"><input id="feedback-include-diagnostics" data-i18n-aria-label="feedback.includeDiagnostics" aria-label="附加診斷資訊" type="checkbox" checked><span class="track"></span></label>
           </div>
 
           <div class="inline-row mt-10">

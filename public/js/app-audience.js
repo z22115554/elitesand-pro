@@ -109,6 +109,9 @@
     clearTimeout(previewTimer);
     preview?.reset();preview=null;
     previewData=previewKey=null;
+    previewHost.removeAttribute('aria-busy');
+    previewHost.removeAttribute('aria-label');
+    previewMessage.textContent=t('previewOnly');
   }
   function placeMarker(marker,{x,y}){
     if(!marker)return;
@@ -304,7 +307,7 @@
       b.setAttribute('aria-pressed',String(b.dataset.audience===view.tab));
     }
     const api={pane:toolbar,gallery,view,state,working,request,changed,mark,move,run,persist,rehearse,report,
-      layout,saveActions,select,render,load,ask,trigger,fallback,setScope,drafts,draftId,remember,schedule};
+      layout,saveActions,select,render,load,ask,trigger,fallback,setScope,drafts,draftId,remember,schedule,clearPreview};
     if(classic)quickRow();
     else if(view.tab==='goals')window.AudienceGoals.render(api);
     else window.AudienceChannels.render(api);
@@ -396,7 +399,14 @@
   }
   function refresh(){
     if(!active()||refreshTimer)return;
-    refreshTimer=setTimeout(()=>{refreshTimer=null;load();},240);
+    refreshTimer=setTimeout(()=>{
+      refreshTimer=null;
+      // A settings broadcast can arrive before its save response. A passive
+      // refresh must not supersede the save's reload and leave the old revision
+      // attached to a focused form. Recheck external changes once it settles.
+      if(busy)refresh();
+      else load();
+    },240);
   }
   function enter(){
     if(active())load(true);

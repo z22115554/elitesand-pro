@@ -8,6 +8,7 @@
   const keyRequired=type=>['chat','reward','custom','firstChat','bits'].includes(type);
   const source=type=>({type,metric:choices(type)[0],weight:1,min:0,key:''});
   const previousLayout=new WeakMap();
+  const layoutChoice=new WeakMap();
   const positions=goals=>goals.flatMap(g=>[g,...(g.displays||[])]).filter(v=>v.visible!==false).map(v=>v.placement);
   const defaults=list=>({
     title:t('goalTitle'),unit:'',target:1000,base:0,enabled:true,showNames:false,visible:true,
@@ -41,7 +42,7 @@
     if(shows.length<2)return;
     const tools=group(box);
     const choices=['row','column','grid','ring'].map(style=>[style,t('arrange.'+style)]);
-    const layout=menu(tools,t('arrange.label'),choices,'grid',()=>{});
+    const layout=menu(tools,t('arrange.label'),choices,layoutChoice.get(model)||'grid',id=>layoutChoice.set(model,id));
     const apply=to=>{
       shows.forEach((view,i)=>{view.placement=to[i];});
       api.mark();
@@ -74,7 +75,10 @@
         picker(row,t('source'),F.eventList(E.inputs),link,'type',changeType);
         const keys=choices(link.type);
         if(!keys.includes(link.metric))keys.push(link.metric);
-        const metric=picker(row,t('metric'),keys.map(id=>[id,t('metric.'+id)]),link,'metric',changed);
+        const metric=picker(row,t('metric'),keys.map(id=>[id,t('metric.'+id)]),link,'metric',()=>{
+          if(rate)rate.hidden=link.metric!=='amountTwd';
+          changed();
+        });
         metric.disabled=keys.length===1;
         const del=button(row,t('remove'),()=>{model.inputs.splice(i,1);changed();render();});
         del.title=t('remove');
@@ -85,7 +89,8 @@
         input(factor,t('weight'),link,'weight',changed,{min:.001,max:1e6,step:.001});
         input(factor,t('minimum'),link,'min',changed,{min:0,step:.001});
         if(!key)F.eventKey(extra,link.type,link,changed);
-        if(link.metric==='amountTwd')hint(extra,t('rateHint'));
+        const rate=keys.includes('amountTwd')?hint(extra,t('rateHint')):null;
+        if(rate)rate.hidden=link.metric!=='amountTwd';
         if(!E.native.includes(link.type)||link.type==='follow')providers.push(provider(line,link.type,api));
       });
       if(model.inputs.length<32)button(box,t('addSource'),()=>{

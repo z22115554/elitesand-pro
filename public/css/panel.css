@@ -2040,6 +2040,7 @@ dialog.danger-confirm-modal::backdrop,
 .error-history-empty { padding: 18px 8px; color: var(--text-faint); font-size: 11px; text-align: center; }
 /* 問題回報：預覽區是這個功能的重點，必須讓使用者真的讀得完「將要送出的內容」，
    所以給等寬字、可捲動、可選取，而不是塞在一個小方塊裡。 */
+#feedback-modal .btn:disabled { opacity: .5; cursor: not-allowed; }
 .feedback-form textarea.input { resize: vertical; min-height: 56px; }
 .feedback-preview { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .feedback-preview-text { max-height: 320px; overflow: auto; margin: 8px 0 0; padding: 10px 11px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-raised); color: var(--text-dim); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

@@ -51,7 +51,6 @@
   const images = window.FeedbackImages?.create({
     changed() {
       discardPreview();
-      dom.previewPanel.hidden = true;
       showFormError(null);
     },
     refresh: refreshButtons,
@@ -236,7 +235,7 @@
       .map((error) => {
         if (error.code === 'PREVIEW_FAILED' && error.field == null) return t('feedback.previewFailed');
         if (error.code === 'INVALID_IMAGES') return t('feedback.imageInvalid');
-        if (error.code === 'IMAGES_UNAVAILABLE') return t('feedback.imagesUnavailable');
+        if (error.code === 'IMAGE_PREVIEW_MISMATCH') return t('feedback.imagePreviewMismatch');
         const field = t(FIELD_LABEL_KEYS[error.field] || error.field);
         if (error.code === 'TOO_SHORT' && Number.isInteger(error.minLength) && error.minLength > 1) {
           return t('feedback.errorMinLength', { field, count: error.minLength });
@@ -268,7 +267,7 @@
   // 收集中時顯示暫時文案；結束後交還給 I18n.apply()，由 data-i18n 還原成當下語言的標籤。
   function renderCollectingLabel() {
     if (collecting) {
-      dom.previewBtn.textContent = t('feedback.collecting');
+      dom.previewBtn.textContent = t(dom.includeDiagnostics.checked ? 'feedback.collecting' : 'alertDesign.preparingPreview');
     } else if (window.I18n) {
       window.I18n.apply(dom.previewBtn);
     } else {
@@ -298,18 +297,22 @@
   const PREVIEW_FAILED_ERROR = [{ field: null, code: 'PREVIEW_FAILED' }];
 
   function discardPreview() {
+    dom.previewPanel.hidden = true;
+    retirePreview();
+  }
+
+  // A completed or expired submission still needs its status and copy controls.
+  function retirePreview() {
     formRevision++;
     previewId = null;
     dom.submitBtn.hidden = true;
     images?.resetReview();
-    if (images?.hasImages()) dom.previewPanel.hidden = true;
   }
 
   async function requestPreview() {
     if (collecting || images?.busy()) return;
     discardPreview();
     const revision = formRevision;
-    dom.previewPanel.hidden = true;
     showFormError(null);
     dom.previewBtn.disabled = true;
     // 第一次預覽要實際探測 yt-dlp 與 FFmpeg，可能要兩三秒。沒有這行提示的話
@@ -335,7 +338,7 @@
       canSubmit = !!data.canSubmit && !!previewId;
       if (images && !images.review(data.attachments, canSubmit)) {
         discardPreview();
-        showFormError([{ field: 'attachments', code: 'IMAGES_UNAVAILABLE' }]);
+        showFormError([{ field: 'attachments', code: 'IMAGE_PREVIEW_MISMATCH' }]);
         return;
       }
       showPreview(data.preview, data.byteLength);
@@ -351,10 +354,8 @@
   const SUBMIT_ERROR_KEYS = {
     RATE_LIMITED: 'feedback.errorRateLimited',
     NETWORK_ERROR: 'feedback.errorNetwork',
-    DISABLED: 'feedback.relayDisabled',
     PAYLOAD_TOO_LARGE: 'feedback.errorTooLarge',
     ATTACHMENTS_UNAVAILABLE: 'feedback.imagesUnavailable',
-    IMAGE_CONSENT_REQUIRED: 'feedback.imageConsent',
   };
 
   async function submitReport() {
@@ -375,7 +376,7 @@
         if (previewId === submittedPreview) {
           clearDraft();
           images?.clear();
-          discardPreview();
+          retirePreview();
           setStatus('feedback.submitted', { id: data.reportId });
         } else if (statusState === pendingStatus) {
           // The old request is done, but a replacement draft has taken over.
@@ -389,9 +390,14 @@
         return;
       }
       const code = (data && data.code) || 'BACKEND_UNAVAILABLE';
-      if (code === 'PREVIEW_REQUIRED') {
-        if (previewId === submittedPreview) discardPreview();
+      if (code === 'PREVIEW_REQUIRED' || code === 'IMAGE_CONSENT_REQUIRED') {
+        retirePreview();
         setStatus(['feedback.previewRequired', 'feedback.fallbackCopy'], null, true);
+        return;
+      }
+      if (code === 'DISABLED') {
+        retirePreview();
+        setStatus('feedback.relayDisabled', null, true);
         return;
       }
       setStatus([SUBMIT_ERROR_KEYS[code] || 'feedback.errorBackend', 'feedback.fallbackCopy'], null, true);
@@ -410,13 +416,15 @@
       await navigator.clipboard.writeText(text);
       toast(t('feedback.copied'), 'success');
     } catch (_) {
-      // clipboard API 在非安全來源（區網 http）會被擋；選取起來讓使用者自己按 Ctrl+C。
+      // Permission prompts can outlive the preview that was copied.
+      if (dom.previewPanel.hidden || dom.previewText.textContent !== text) return;
       const range = document.createRange();
       range.selectNodeContents(dom.previewText);
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      toast(t('feedback.copyManual'), 'warning');
+      const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘C' : 'Ctrl+C';
+      toast(t('feedback.copyManual', { shortcut }), 'warning');
     }
   }
 
@@ -427,7 +435,6 @@
       else dom[field].value = '';
     });
     dom.includeDiagnostics.checked = true;
-    dom.previewPanel.hidden = true;
     showFormError(null);
     setStatus(null);
     previewBytes = null;
@@ -450,7 +457,6 @@
   dom.copyBtn.addEventListener('click', copyPreview);
   dom.backBtn.addEventListener('click', () => {
     discardPreview();
-    dom.previewPanel.hidden = true;
     dom.title.focus();
   });
 
@@ -530,7 +536,6 @@
   function openPrefilled({ type, title, actual, includeDiagnostics = true } = {}) {
     discardPreview();
     images?.clear();
-    dom.previewPanel.hidden = true;
     if (type) dom.type.value = type;
     syncSuggestionHint();
     if (title && !dom.title.value.trim()) dom.title.value = title;

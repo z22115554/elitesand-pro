@@ -231,33 +231,51 @@
     button(tools,tr('alertDesign.newBlank'),blank,'btn-primary');
     button(tools,t('media'),()=>edit('',selected.event,{media:true}));
     const name=el(source,'strong');
-    button(source,t('replay'),()=>api.rehearse(true));
+    const replay=button(source,t('replay'),()=>api.rehearse(true));
     const controls=group(slot,'aud-gallery-actions');
-    const target=menu(controls,t('useFor'),F.eventList(E.events),selected.event,()=>api.rehearse(true));
+    const target=menu(controls,t('useFor'),F.eventList(E.events),selected.event,()=>{syncBinding();api.rehearse(true);});
     target.id='audience-library-target';
-    button(controls,t('edit'),()=>edit(selected.id,target.value),'btn-primary').id='audience-library-edit';
+    const open=button(controls,t('edit'),()=>edit(selected.id,target.value),'btn-primary');
+    open.id='audience-library-edit';
     const binding=button(controls,t('apply'),()=>api.run(async()=>{
+      if(target.disabled || target.value!==selected.event || !library.items.includes(selected))return;
       const event=selected.event;
       const active=library.active[event]===selected.id;
       await window.AlertEditorHost.request('/activate','POST',{event,id:active?'':selected.id});
       await api.load(true);
       api.report(t('saved'));
     }));
+    function syncBinding(){
+      // Applying a saved project only affects its native event. Conversions
+      // must first go through the editor and be saved for the new event.
+      binding.hidden=target.disabled || target.value!==selected.event || !library.items.includes(selected);
+      binding.textContent=library.active[selected.event]===selected.id?t('unapply'):t('apply');
+    }
     function choose(item){
       selected=item;
       api.remember(item.id);
       name.textContent=item.name;
+      target.disabled=open.disabled=replay.disabled=false;
       target.value=item.event;
-      binding.hidden=!library.items.includes(item);
-      binding.textContent=library.active[item.event]===item.id?t('unapply'):t('apply');
+      syncBinding();
       for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===item.id));
+      api.setScope({input:()=>({type:target.value,library:selected.id})});
       api.schedule();
     }
     function render(selectFirst){
       list.replaceChildren();
       const match=all.filter(r=>(!filters.event||r.event===filters.event)&&
         (r.name+' '+typeName(r.event)).toLowerCase().includes(filters.query.trim().toLowerCase()));
-      if(!match.length)hint(list,t('notFound'));
+      if(!match.length){
+        hint(list,t('notFound'));
+        name.textContent='';
+        target.disabled=open.disabled=replay.disabled=true;
+        target.selectedIndex=-1;
+        syncBinding();
+        api.setScope(null);
+        api.clearPreview();
+        return;
+      }
       let previous;
       for(const row of match){
         const section=row.id.startsWith('preset:')?'classic':row.id.startsWith('studio:')?'examples':'mine';
@@ -272,7 +290,6 @@
       if(selectFirst && match.length && !match.includes(selected))selected=match[0];
       choose(selected);
     }
-    api.setScope({input:()=>({type:target.value,library:selected.id})});
     render(false);
   }
   function render(api){
