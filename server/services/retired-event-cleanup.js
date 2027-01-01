@@ -14,7 +14,7 @@ function isPermanentAuthError(twitch, error) {
   if (error?.code === 'TWITCH_AUTH_INVALID' || error?.code === 'TWITCH_SCOPE_MISSING') return true;
   if (twitch?.authNeedsReauth) return true;
   if (twitch?.connectionState === 'authorization_required' || twitch?.connectionState === 'disabled') return true;
-  return /授權已失效|沒有可更新的 Twitch 授權|授權忠誠點數管理權限|Invalid refresh token/i.test(String(error?.message || ''));
+  return false;
 }
 
 function isTwitchDisconnected(twitch) {
@@ -47,7 +47,8 @@ function retiredRewardIds(directory = dataDir) {
   ].filter(value => typeof value === 'string' && ID.test(value)))];
 }
 
-async function pauseAndRefundReward(twitch, broadcaster, rewardId, isStopped = () => false) {
+async function pauseAndRefundReward(twitch, broadcaster, rewardId, isStopped = () => false,
+    refund = (id, rewardId) => twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED')) {
   if (isStopped()) return;
   const query = `broadcaster_id=${broadcaster}&id=${encodeURIComponent(rewardId)}`;
   const paused = await twitch.helix(`/channel_points/custom_rewards?${query}`, {
@@ -77,84 +78,133 @@ async function pauseAndRefundReward(twitch, broadcaster, rewardId, isStopped = (
   // page underneath a cursor in the filtered UNFULFILLED result set.
   for (const id of pending) {
     if (isStopped()) return;
-    const result = await twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED');
+    const result = await refund(id, rewardId);
     if (!result?.confirmed) throw new Error('已到期兌換結算狀態尚未確認');
   }
 }
 
 function createRetiredEventCleanup({ twitch, directory = dataDir, timers = globalThis }) {
   const ids = new Set(retiredRewardIds(directory));
-  let inFlight = null, timer = null, complete = false, stopped = false, retryAttempt = 0;
+  const refunds = new Map();
+  let inFlight = null, timer = null, stopped = false, retryAttempt = 0;
+  let completedFor, waitingAuth, activeAuth, rerun = false, failures = 0;
+  const user = () => twitch?.auth?.userId;
+  const blocked = () => twitch?.authNeedsReauth || (waitingAuth && waitingAuth === twitch.auth);
 
   function clearTimer() {
-    if (timer) timers.clearTimeout(timer);
+    if (timer != null) timers.clearTimeout(timer);
     timer = null;
   }
 
   function retry() {
-    if (stopped || timer || !ids.size || twitch?.authNeedsReauth || isTwitchDisconnected(twitch)) return;
-    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * (2 ** retryAttempt));
-    retryAttempt += 1;
-    timer = timers.setTimeout(() => { timer = null; run(); }, delay);
+    if (stopped || timer != null || !ids.size || blocked() || isTwitchDisconnected(twitch)) return;
+    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * (2 ** retryAttempt++));
+    timer = timers.setTimeout(() => {
+      timer = null;
+      if (inFlight) rerun = true;
+      else run();
+    }, delay);
     timer?.unref?.();
   }
 
-  async function reconcile() {
-    await twitch.requireRedemptionAuthorization();
-    const broadcaster = encodeURIComponent(twitch.auth.userId);
-    for (const rewardId of ids) {
-      await pauseAndRefundReward(twitch, broadcaster, rewardId, () => stopped);
+  function refund(owner, id, rewardId) {
+    const key = JSON.stringify([owner, rewardId, id]);
+    if (!refunds.has(key)) {
+      const action = twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED', owner);
+      refunds.set(key, Promise.resolve(action).finally(() => refunds.delete(key)));
     }
-    retryAttempt = 0;
-    complete = !stopped;
+    return refunds.get(key);
+  }
+
+  function failed(error, owner, auth) {
+    if (stopped || owner !== user()) return;
+    failures++;
+    completedFor = undefined;
+    if (isPermanentAuthError(twitch, error)) {
+      if (auth !== twitch.auth && !twitch.authNeedsReauth && error.code !== 'TWITCH_SCOPE_MISSING') {
+        retry();
+        return;
+      }
+      waitingAuth = twitch.auth;
+      clearTimer();
+      retryAttempt = 0;
+      log.warn('已到期活動清理暫停，等待重新連接 Twitch');
+    } else {
+      log.warn('已到期活動清理暫時未完成，稍後重試');
+      retry();
+    }
+  }
+
+  async function reconcile(owner) {
+    const version = failures;
+    const stale = () => stopped || owner !== user() || blocked();
+    await twitch.requireRedemptionAuthorization();
+    if (stale()) return;
+    const broadcaster = encodeURIComponent(owner);
+    for (const rewardId of ids) {
+      if (stale()) return;
+      await pauseAndRefundReward(twitch, broadcaster, rewardId, stale,
+        (id, reward) => refund(owner, id, reward));
+    }
+    // A concurrent live redemption can fail after this scan took its snapshot.
+    if (!stale() && failures === version) {
+      retryAttempt = 0;
+      completedFor = owner;
+    }
   }
 
   function run() {
-    if (stopped || complete || !ids.size) return Promise.resolve();
-    if (twitch?.authNeedsReauth || isTwitchDisconnected(twitch)) {
+    const owner = user();
+    if (stopped || !ids.size || !owner || blocked() || isTwitchDisconnected(twitch)) {
       clearTimer();
       retryAttempt = 0;
       return Promise.resolve();
     }
-    if (inFlight) return inFlight;
+    if (inFlight) {
+      if (activeAuth !== twitch.auth) rerun = true;
+      return inFlight;
+    }
+    if (completedFor === owner) return Promise.resolve();
     clearTimer();
-    inFlight = reconcile().catch(error => {
-      if (isPermanentAuthError(twitch, error)) {
-        retryAttempt = 0;
-        log.warn(`已到期活動清理暫停，等待重新連接 Twitch：${error.message}`);
-        return;
+    waitingAuth = null;
+    const auth = activeAuth = twitch.auth;
+    inFlight = reconcile(owner).catch(error => failed(error, owner, auth)).finally(() => {
+      inFlight = activeAuth = null;
+      if (rerun) {
+        rerun = false;
+        return run();
       }
-      log.warn(`已到期活動清理稍後重試：${error.message}`);
-      retry();
-    }).finally(() => { inFlight = null; });
+    });
     return inFlight;
   }
 
   async function handleRedemption(event, fallbackId) {
     const rewardId = String(event?.reward?.id || '');
     if (!ids.has(rewardId)) return false;
+    const owner = user(), auth = twitch.auth;
+    if (stopped || !owner || blocked() || (event.broadcaster_user_id && event.broadcaster_user_id !== owner)) return true;
     if (event.status && !/^unfulfilled$/i.test(event.status)) return true;
     const id = String(event.id || fallbackId || '');
     if (!ID.test(id)) return true;
     try {
-      const result = await twitch.updateRewardRedemptionStatus({ id, rewardId }, 'CANCELED');
+      const result = await refund(owner, id, rewardId);
       if (!result?.confirmed) throw new Error('已到期兌換結算狀態尚未確認');
-    }
-    catch (error) {
-      complete = false;
-      if (isPermanentAuthError(twitch, error)) {
-        retryAttempt = 0;
-        log.warn(`已到期兌換退款暫停，等待重新連接 Twitch：${error.message}`);
-      } else {
-        log.warn(`已到期兌換退款稍後重試：${error.message}`);
-        retry();
-      }
+    } catch (error) {
+      failed(error, owner, auth);
     }
     return true;
   }
 
   return {
     run, handleRedemption, start: retry,
+    onTwitchStatus(status) {
+      if (!status.authorized) {
+        clearTimer();
+        completedFor = undefined;
+        return;
+      }
+      if (status.connected || (waitingAuth && waitingAuth !== twitch.auth)) return run();
+    },
     stop() { stopped = true; clearTimer(); retryAttempt = 0; },
     hasRewards: () => ids.size > 0,
   };

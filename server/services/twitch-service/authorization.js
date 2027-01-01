@@ -4,8 +4,8 @@
 const { fetchWithTimeout, log, OAUTH_TOKEN, OAUTH_DEVICE, OAUTH_VALIDATE, OAUTH_REVOKE, HELIX, REQUIRED_SCOPES, FOLLOW_SCOPE, fetchOAuth, REDEMPTION_SCOPE, HELIX_TIMEOUT_MS } = require('./shared');
 
 function isPermanentRefreshFailure(status, data) {
-  const msg = String(data?.message || data?.error || '').toLowerCase();
-  return status === 400 || status === 401 || /invalid refresh token|invalid_grant/.test(msg);
+  return (status === 400 || status === 401) && [data?.message, data?.error]
+    .some(value => /^(?:invalid refresh token|invalid_grant)$/i.test(String(value || '').trim()));
 }
 
 function makeAuthError(message, code) {
@@ -267,7 +267,7 @@ module.exports = {
       if (this.authNeedsReauth || !this.auth || !this.configured()) {
         throw makeAuthError(msg, 'TWITCH_AUTH_INVALID');
       }
-      throw new Error(msg);
+      throw Object.assign(new Error('Twitch 授權暫時無法驗證，請稍後再試'), { code: 'TWITCH_AUTH_TEMPORARY' });
     }
     if (!this.hasScope(REDEMPTION_SCOPE)) {
       throw makeAuthError('需要重新連接 Twitch，授權忠誠點數管理權限', 'TWITCH_SCOPE_MISSING');

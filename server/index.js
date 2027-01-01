@@ -791,7 +791,7 @@ const twitch = new TwitchService({
     socketApi.recordTwitchStatus(status);
     audience.twitchChanged(status);
     cardTwitch?.sync();
-    if (status.authorized && status.connected) retiredEventCleanup?.run();
+    retiredEventCleanup?.onTwitchStatus(status);
     if (status.authorized) christmasReward?.sync();
   },
   getPlaybackSnapshot: () => socketApi.getState(),

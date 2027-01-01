@@ -59,9 +59,10 @@ module.exports = {
     }
   },
 
-  async updateRewardRedemptionStatus(redemption, status) {
+  async updateRewardRedemptionStatus(redemption, status, expectedBroadcaster) {
     if (!redemption?.id || !redemption?.rewardId) throw new Error('忠誠點數兌換資料不完整');
     await this.requireRedemptionAuthorization();
+    if (expectedBroadcaster && this.auth?.userId !== expectedBroadcaster) throw new Error('Twitch 頻道已切換');
     const query = new URLSearchParams({
       broadcaster_id: this.auth.userId,
       reward_id: redemption.rewardId,
@@ -77,6 +78,7 @@ module.exports = {
     }
     // Twitch 只允許修改 UNFULFILLED。若已由網頁、其它程式或上次執行結算，
     // PATCH 會回 404；不能每分鐘永久重試，更不能假裝已退款。
+    if (expectedBroadcaster && this.auth?.userId !== expectedBroadcaster) throw new Error('Twitch 頻道已切換');
     const lookup = await this.helix(endpoint, { method: 'GET' });
     if (lookup.ok) {
       const body = await lookup.json().catch(() => ({}));
