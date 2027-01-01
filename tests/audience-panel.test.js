@@ -28,7 +28,7 @@ function panel() {
     '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/base.css">',
     '<link rel="stylesheet" href="/css/audience-panel.css"><body><div class="view is-active">',
     index.slice(from,until), '<div id="audience-classic"></div></section></div>',
-    '<script>window.SocketClient={connected:()=>true,on(){},sendWithCallback(){}};</script>',
+    '<script>window.SocketClient={connected:()=>true,on(event,fn){this[event]=fn},sendWithCallback(){}};</script>',
     editor.slice(editor.indexOf('<script'),editor.indexOf('</body>')),
     index.slice(first,last+9), '</body>',
   ].join('\n');
@@ -43,9 +43,11 @@ test('real panel, multi-document editor and stable drag handles share one staged
   const show=require('../server/services/overlay-show').createOverlayShow({
     designs,store:{load:()=>({}),save:()=>true},
   });
-  const audience=require('../server/services/audience').createAudience({show,designs});
+  let panelChanged=()=>{};
+  const indicators={audience:{hype:{state:'connecting'}}};
+  const audience=require('../server/services/audience').createAudience({show,designs,changed:()=>panelChanged()});
   const router=require('../server/routes/api/audience').createRouter({
-    show,audience,twitch:{status:()=>({})},
+    show,audience,twitch:{status:()=>indicators},
     campaigns:[['christmas',{archivedGoal:()=>({title:'Winter',base:225,target:2000,endsAt:1})}]],
   });
   const app=express();
@@ -231,5 +233,20 @@ test('real panel, multi-document editor and stable drag handles share one staged
   assert.equal(row.payload.live.key,'superStickerEvent');
   assert.equal(row.design.visualEvent,'bits');
   assert.equal(audience.control().settings.channels.superchat.routes.length,0);
+
+  await tab('activities');
+  const provider=item('[data-provider=hype]');
+  assert.equal(await provider.getAttribute('data-state'),'connecting');
+  const prior=await field('enabled').isChecked();
+  await field('enabled').locator('xpath=ancestor::label').click();
+  panelChanged=()=>p.evaluate(()=>SocketClient['audience:changed']({})).catch(err=>errors.push(err.message));
+  for(const state of ['ready','revoked']){
+    indicators.audience.hype.state=state;
+    audience.twitchChanged(indicators);
+    await item('[data-provider=hype][data-state='+state+']').waitFor();
+    assert.equal(await field('enabled').isChecked(),!prior);
+    assert.equal(audience.control().settings.channels.hype.enabled,prior);
+  }
+  panelChanged=()=>{};
   assert.deepEqual(errors,[]);
 });

@@ -25,6 +25,15 @@ function compare(expected, value) {
   if (expected !== undefined && expected !== revision(value)) invalid('STALE_CONFIG',409);
 }
 
+// Only the provider indicators shown on the panel can invalidate its data.
+// The socket carries an invalidation only. The authenticated panel reads the
+// current indicators using the same projection on its next request.
+function twitchIndicators(status) {
+  return { twitch:status.audience, follow:{
+    ready:status.followSubscriptionReady, authorized:status.followAuthorized,
+  }};
+}
+
 // Only the host configures data sources. Published art, persistent accounting
 // and replaceable, in-memory activity snapshots have independent lifetimes.
 function createAudience({ directory = dataDir, show, designs, emit = () => {}, changed = () => {},
@@ -113,7 +122,15 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
     changed({shortcuts:settings.shortcuts});
     return settings.shortcuts;
   }
-  function control() {
+  let previousIndicators;
+  function twitchChanged(status) {
+    if (stopped) return;
+    const next = JSON.stringify(twitchIndicators(status));
+    if (previousIndicators === next) return;
+    previousIndicators = next;
+    notify();
+  }
+  function control(twitchStatus) {
     const library = art.library();
     const channels = {...classic.all(library), ...settings.channels};
     return {
@@ -125,6 +142,7 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
         scene:revision(published.map(row=>[row.id,row.token,row.placement])),
       },
       library, fault:faultCode, youtube:youtube.status(), serverNow:now(),
+      ...(twitchStatus ? twitchIndicators(twitchStatus) : {}),
     };
   }
   function trigger(input) {
@@ -502,7 +520,7 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
     published = art.publish([]);
   }
   try { reloadGoals(); } catch (err) { fault(err); }
-  const api = { control, getShortcuts:()=>settings.shortcuts, needs, goal, credits, saveChannel, saveLayout, shortcuts, trigger, preview, youtube,
+  const api = { control, twitchChanged, getShortcuts:()=>settings.shortcuts, needs, goal, credits, saveChannel, saveLayout, shortcuts, trigger, preview, youtube,
     observe, recoverDonation, ingest, snapshot, scene:art.scene, fault, refresh, visibilityChanged:refresh, close, tick };
   show.attachAudience(api);
   designs.bindAudience({linked, changed:refresh});

@@ -25,10 +25,7 @@ function createRouter({audience, show, twitch, campaigns=[]}) {
   });
   router.use((req,res,next) => {res.set('Cache-Control','no-store'); next();});
   router.get('/',requirePin,handle(req => {
-    const status = twitch.status();
-    return {...audience.control(), previous, local:local(req), twitch:status.audience,
-      follow:{ready:status.followSubscriptionReady,authorized:status.followAuthorized},
-      output:show.getSettings().output};
+    return {...audience.control(twitch.status()), previous, local:local(req), output:show.getSettings().output};
   }));
   router.get('/editor',requirePin,handle(() => ({settings:show.getSettings()})));
   router.post('/trial',requirePin,handle(({body}) => {

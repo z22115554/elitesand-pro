@@ -48,7 +48,7 @@ function design(event, text = event) {
 }
 const folder = () => fs.mkdtempSync(path.join(isolated.env.ELITESAND_DATA_DIR, 'host-'));
 function host(t, directory = folder()) {
-  const time = clock(), plays = [], boards = [];
+  const time = clock(), plays = [], boards = [], changes = [];
   const designs = createStore(path.join(directory, 'art'));
   let audience;
   const show = createOverlayShow({
@@ -59,7 +59,7 @@ function host(t, directory = folder()) {
     },
   });
   audience = createAudience({
-    ...time, directory, designs, show, getLocale:() => 'en',
+    ...time, directory, designs, show, getLocale:() => 'en', changed:event => changes.push(event),
     examples:['goal','milestone','custom','bits','poll','hype','credits'].map(id => ({id, name:id, design:design(id)})),
     emit:(output, view) => boards.push({output, ...view}),
   });
@@ -74,8 +74,36 @@ function host(t, directory = folder()) {
   const save = (event, name = event) => designs.save({name, design:design(event, name)}).item;
   const latest = () => show.audienceSnapshot(show.getSettings().output).rows;
   const project = row => audience.scene(row.token);
-  return { ...time, directory, audience, designs, show, plays, boards, latest, save, project, close };
+  return { ...time, directory, audience, designs, show, plays, boards, changes, latest, save, project, close };
 }
+
+test('Twitch indicators invalidate the panel once per change without publishing provider status to OBS', t => {
+  const f=host(t), status={ audience:{hype:{state:'connecting'}}, followAuthorized:true,
+    followSubscriptionReady:false, account:'sensitive', pendingCount:0 };
+  f.audience.twitchChanged(status);
+  status.audience.hype.state='ready';
+  f.audience.twitchChanged(status);
+  f.advance(250);
+  assert.deepEqual(f.changes,[undefined]);
+  assert.equal(f.audience.control(status).twitch.hype.state,'ready');
+  assert.equal(JSON.stringify(f.audience.control(status)).includes('sensitive'),false);
+  f.audience.twitchChanged({...status, pendingCount:2});
+  f.advance(250);
+  assert.equal(f.changes.length,1);
+  status.followSubscriptionReady=true;
+  f.audience.twitchChanged(status);
+  f.advance(250);
+  assert.equal(f.changes.length,2);
+  status.audience.hype.state='revoked';
+  f.audience.twitchChanged(status);
+  f.advance(250);
+  assert.deepEqual(f.changes,[undefined,undefined,undefined]);
+  assert.equal(f.boards.length + f.plays.length,0);
+  f.close();
+  f.audience.twitchChanged({...status,followAuthorized:false});
+  f.advance(250);
+  assert.equal(f.changes.length,3);
+});
 
 function goal(extra = {}) {
   return {title:'Goal', target:100, inputs:[{type:'bits',metric:'bits'}], designId:'studio:goal', ...extra};

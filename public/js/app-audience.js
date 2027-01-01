@@ -413,7 +413,6 @@
     if(Array.isArray(event?.shortcuts)){shortcuts=event.shortcuts;if(active())showShortcuts();}
     refresh();
   });
-  SocketClient.on('twitch:status',refresh);
   SocketClient.on('connection-change',connected=>{
     if(!connected){shortcuts=[];clearPreview();return;}
     request('/shortcuts').then(result=>{shortcuts=result.items;}).catch(()=>{});

@@ -789,6 +789,7 @@ const twitch = new TwitchService({
   onHistoryChanged: (entries) => socketApi.broadcastTwitchHistory(entries),
   onStatusChange: (status) => {
     socketApi.recordTwitchStatus(status);
+    audience.twitchChanged(status);
     cardTwitch?.sync();
     if (status.authorized && status.connected) retiredEventCleanup?.run();
     if (status.authorized) christmasReward?.sync();
