@@ -149,6 +149,22 @@
 .ad-media select { flex:1; }
 .ad-help { display:block; overflow-wrap:anywhere; margin-bottom:12px; }
 .ad-confirm { padding:20px; width:min(410px,92vw); margin:auto; border:1px solid var(--border-strong); color:var(--text); background:var(--bg-raised); border-radius:4px; }
+.ad-confirm.ad-keys { width:min(680px,94vw); max-height:88vh; overflow:auto; }
+#alert-designer .ad-keys[open] { display:flex; flex-direction:column; }
+#alert-designer .ad-keys .ad-keys-tabs { justify-content:flex-start; gap:5px; border-bottom:1px solid var(--border); }
+#alert-designer .ad-keys-tabs [aria-pressed=true] { color:var(--accent-ink); background:var(--accent-soft); }
+.ad-keys-list { overflow:auto; min-height:100px; scrollbar-gutter:stable; }
+.ad-keys-row { font-weight:400; display:flex; align-items:center; gap:12px;
+  padding:5px 0; border-bottom:1px solid var(--border); font-size:12px; }
+.ad-keys-row > span { margin-right:auto; min-width:24%; }
+.ad-key-choices { display:flex; align-items:center; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
+.ad-keycap { font:12px 'IBM Plex Mono',monospace; color:var(--text); background:var(--bg-base);
+  border:1px solid var(--border-strong); border-radius:3px; padding:4px 8px; min-width:28px; min-height:26px; }
+.ad-keycap:hover,.ad-keycap.listening { color:var(--accent-ink); border-color:var(--accent); background:var(--accent-soft); }
+.ad-keys-hint { display:flex; align-items:center; gap:12px; margin-top:14px; }
+#alert-designer .ad-keys .ad-note { margin:0; flex:1; color:var(--text-dim); min-height:2.9em; }
+#alert-designer .ad-keys .ad-error { color:var(--accent-ink); }
+.ad-keys > .ad-row:last-child button:first-child { margin-right:auto; }
 .ad-confirm h3 { font-size:15px; }
 .ad-confirm > .ad-row { margin-top:16px; }
 .ad-collection { width:min(740px,93vw); max-height:80vh; }
@@ -225,7 +241,8 @@
 #ad-props #ad-key-at { width:72px; }
 #ad-props .ad-path { width:100%; display:block; background:var(--bg-raised); touch-action:none; cursor:crosshair; margin:8px 0; }
 #ad-tracks .ad-key-strip { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-#ad-meter { font:11px 'IBM Plex Mono',monospace; }
+#ad-timebar #ad-meter.ad-pressure { color:var(--accent-ink); }
+#ad-meter { cursor:help; font:11px 'IBM Plex Mono',monospace; }
 
 #alert-designer .ad-generator { margin-top:10px; }
 #alert-designer .ad-generator summary { color:var(--accent-ink); font-size:13px; cursor:pointer; margin-bottom:8px; }

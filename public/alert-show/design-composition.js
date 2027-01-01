@@ -102,7 +102,7 @@
   // Static shapes in a contiguous run can share one texture and one paint surface.
   // Their independent timing and hit targets stay in the document. Never batch across
   // a stacking boundary or when a script needs a real element for a layer.
-  function batches(design){
+  function batches(design,flat){
     const map=new Map();
     if(design.lens?.blur||design.layers.length<24 || (design.code.enabled && design.code.draw))return map;
     const ok=l=>l.visible && !l.surface && !l.distance && !l.drivers && !l.mask && l.effect==='shape' && !l.inside && l.w<=256 && l.h<=256 &&
@@ -120,7 +120,7 @@
       run=[];
     }
     for(const l of design.layers){
-      if(!ok(l)){end();continue;}
+      if(flat?.has(l)||!ok(l)){end();continue;}
       if(run.length && run[0].behind!==l.behind)end();
       run.push(l);
     }
@@ -170,5 +170,205 @@
       }
     };
   }
-  window.AlertComposition={expand,soundtrack,batches,sprites};
+  // Adjacent layers that can be drawn without changing blend or stacking order.
+  // Keep masks, nested groups, custom drawing and animated filters on their own
+  // surfaces. A batch owns only the pixels, never the editable layer objects.
+  function flatRuns(design) {
+    const map = new Map();
+    if (design.layers.length < 16 || design.lens?.blur || (design.code.enabled && design.code.draw) ||
+        design.layers.some(l=>l.visible && l.brush?.kind === 'transition')) return map;
+    const eligible = l => {
+      if (!l.visible || l.inside || l.brush?.translations || l.group || l.distance || l.surface || l.drivers || l.mask || l.warp || l.grade ||
+          l.link?.track || (l.blend && l.blend !== 'normal') || l.hue || l.saturation !== 100 ||
+          l.brightness !== 100 || l.glow || l.colorFx !== 'none' ||
+          [l.enter,l.exit].some(k=>k==='glitch'||k==='smear') ||
+          l.frames.some(k=>k.shift || k.colorFx !== 'none') ||
+          (l.tracks && Object.keys(l.tracks).some(k=>!['x','y','angle','opacity','groupScale'].includes(k)))) return false;
+      if (l.stack?.length) {
+        const [fx]=l.stack, p=l.brush?.params;
+        // Only an invariant, small, zero-offset glow can travel with its art.
+        return l.brush?.kind==='illustration' && l.stack.length===1 && fx.kind==='glow' &&
+          fx.enabled && !fx.cycle && !fx.dx && !fx.dy && !fx.delay && !fx.end && fx.opacity>0 &&
+          fx.amount>0 && fx.amount<=36 && p.areaWidth<=256 && p.areaHeight<=256 &&
+          p.lineWidth<=24 && !p.jitter && !p.flicker && !p.relative &&
+          !l.tracks && (l.groupScale??100)===100 && !l.frames.some(k=>k.zoom!==100) &&
+          l.opacity===100 && l.frames.every(f=>f.alpha===100) && l.enter==='none' && l.exit==='none';
+      }
+      return l.type==='text' || l.brush?.kind==='illustration' ||
+        (l.effect==='shape' && l.w<=256 && l.h<=256) ||
+        (l.effect==='particles' && l.particles.kind!=='image' && l.particles.blend==='normal' &&
+          l.opacity===100 && !l.tracks && l.frames.every(f=>f.alpha===100) &&
+          l.enter==='none' && l.exit==='none');
+    };
+    let run=[],count=0;
+    function end(){
+      // Existing vector-only and shape-only groups have their own fast paths.
+      if(run.length>=16 && count<4 && (run.some(l=>l.type==='text'||l.stack?.length||l.effect==='particles') ||
+          run.some(l=>l.effect!==run[0].effect))){
+        map.set(run[0],run);
+        for(let i=1;i<run.length;i++)map.set(run[i],null);
+        count++;
+      }
+      run=[];
+    }
+    for(const l of design.layers){
+      if(!eligible(l)){end();continue;}
+      if(run.length && run[0].behind!==l.behind)end();
+      run.push(l);
+    }
+    end();
+    return map;
+  }
+
+  // Cache a sprite in its own coordinates. In particular, a 40px icon should
+  // not allocate a full-stage filter texture every frame.
+  function stamp(l,limit) {
+    const sheet=document.createElement('canvas'), ctx=sheet.getContext('2d');
+    if(l.effect==='shape'){
+      sheet.width=Math.ceil(l.w);sheet.height=Math.ceil(l.h);
+      window.AlertGraphics.paint(ctx,l);
+    } else {
+      const p=l.brush.params, fx=l.stack[0];
+      const gutter=Math.ceil(2*fx.amount+p.lineWidth+3);
+      const w=Math.ceil(p.areaWidth*1.5)+2*gutter,h=Math.ceil(p.areaHeight*1.5)+2*gutter;
+      const scale=Math.min(1,Math.sqrt(limit/(w*h)));
+      sheet.width=Math.ceil(w*scale);sheet.height=Math.ceil(h*scale);
+      const raw=document.createElement('canvas');
+      raw.width=sheet.width;raw.height=sheet.height;
+      const brush=raw.getContext('2d');
+      brush.scale(raw.width/w,raw.height/h);
+      window.AlertBrushInk.draw(brush,'illustration',p,{x:w/2,y:h/2,layer:l});
+      const alpha=Math.round(fx.opacity*2.55).toString(16).padStart(2,'0');
+      ctx.filter='drop-shadow(0px 0px '+(fx.amount*scale/2)+'px '+fx.color+alpha+')';
+      ctx.drawImage(raw,0,0);
+      return {sheet,w,h};
+    }
+    return {sheet,w:l.w,h:l.h};
+  }
+
+  function composite(items,world,comp,values,ink,still,extents,total) {
+    const sheet=document.createElement('canvas'), ctx=sheet.getContext('2d');
+    sheet.width=1920;sheet.height=1080;
+    Object.assign(sheet.style,{position:'absolute',inset:'0',width:'100%',height:'100%',visibility:'visible'});
+    if(items[0].behind)sheet.style.zIndex='-1';
+    world.appendChild(sheet);
+    const cells=items.map(l=>({l}));
+    const cached=new Map();
+    function tile(l) {
+      const id=l.effect==='shape' ? l : JSON.stringify([l.brush.params,l.stack]);
+      if(!cached.has(id))cached.set(id,stamp(l,pixelLimit));
+      return cached.get(id);
+    }
+    const pixelLimit=Math.floor(24000000/total);
+    // Repeated emitters with identical settings and clocks can share the exact
+    // same frame. Their transforms and drawing order remain independent.
+    const streams=new Map();
+    for(const cell of cells){
+      const l=cell.l;
+      if(l.effect!=='particles'||l.w*l.h>512*512||l.w%1||l.h%1)continue;
+      const key=JSON.stringify([l.w,l.h,l.delay,l.count,l.multi,l.color,l.color2,
+        l.intensity,l.rate,l.particles,l.field]);
+      if(!streams.has(key))streams.set(key,[]);
+      streams.get(key).push(cell);
+    }
+    for(const group of streams.values()){
+      const {l}=group[0];
+      if(group.length<3||l.w*l.h>pixelLimit*group.length)continue;
+      const source=document.createElement('canvas');
+      source.width=l.w;source.height=l.h;
+      const stream={source,ctx:source.getContext('2d'),w:l.w,h:l.h};
+      for(const cell of group)cell.stream=stream;
+    }
+    // Pack immutable labels into a few surfaces. Keep changing captions,
+    // counters and per-letter animation live. Rebuild when event values change.
+    let generation;
+    function prepare(){
+      generation=values.generation;
+      let atlas,x=0,y=0,row=0;
+      for(const cell of cells){
+        const l=cell.l;
+        if(l.type==='text'){
+          const art=window.AlertPieces.sprite(l,values,l.text,pixelLimit);
+          if(still)extents.set(l,art.extent);
+          cell.label=null;
+          cell.art=art;
+          if(still || l.countUp || l.letters || l.frames.some(f=>f.caption||f.face))continue;
+          const label=art.snapshot();
+          const {width:w,height:h}=label.source;
+          if(w>2044||h>1020)continue;
+          if(x+w+4>2048){x=0;y+=row;row=0;}
+          if(!atlas||y+h+4>1024){
+            atlas=document.createElement('canvas');
+            atlas.width=2048;atlas.height=1024;
+            x=y=row=0;
+          }
+          atlas.getContext('2d').drawImage(label.source,x+2,y+2);
+          cell.label={...label,source:atlas,x:x+2,y:y+2,sw:w,sh:h};
+          cell.art=null;
+          x+=w+4;row=Math.max(row,h+4);
+        }else if(l.effect==='shape'||l.stack?.length)cell.tile=tile(l);
+      }
+    }
+    // With software rasterization, copying many transparent rectangles can
+    // cost more than drawing just the particles. Switch once on sustained lag.
+    let fallback=false;
+    function render(t,resolution,step,overdraw) {
+      if(overdraw)fallback=true;
+      if(generation!==values.generation)prepare();
+      const scale=still?1:resolution;
+      const width=Math.ceil(1920*scale),height=Math.ceil(1080*scale);
+      if(sheet.width!==width||sheet.height!==height){
+        sheet.width=width;sheet.height=height;
+      }
+      ctx.resetTransform();
+      ctx.globalAlpha=1;
+      ctx.clearRect(0,0,width,height);
+      for(const cell of cells){
+        const {l,art,label}=cell, p=comp.sample(l,t);
+        if(!p||p.alpha<=0||p.scale<=0)continue;
+        if(l.effect==='paint'&&!cell.tile){
+          ctx.setTransform(scale,0,0,scale,0,0);ctx.globalAlpha=1;
+          ink.paintOne(ctx,l,t);
+          continue;
+        }
+        const angle=p.angle*Math.PI/180, a=Math.cos(angle)*p.scale*scale, b=Math.sin(angle)*p.scale*scale;
+        const sx=l.flipX?-1:1,sy=l.flipY?-1:1;
+        ctx.setTransform(a*sx,b*sx,-b*sy,a*sy,p.x*scale,p.y*scale);
+        ctx.globalAlpha=Math.min(1,p.alpha);
+        if(art)art(ctx,0,0,l.w,l.h,p);
+        else if(label){
+          ctx.drawImage(label.source,label.x,label.y,label.sw,label.sh,label.left,label.top,label.w,label.h);
+        }
+        else if(cell.stream && cell.stream.w===l.w && cell.stream.h===l.h && !fallback){
+          const s=cell.stream;
+          if(s.time!==p.elapsed||s.scale!==scale){
+            if(s.scale!==scale){
+              s.scale=scale;
+              s.source.width=Math.ceil(l.w*scale);s.source.height=Math.ceil(l.h*scale);
+              s.ctx.setTransform(s.source.width/l.w,0,0,s.source.height/l.h,0,0);
+            }
+            s.time=p.elapsed;
+            s.ctx.clearRect(0,0,l.w,l.h);
+            window.AlertEffects.paint(s.ctx,l,values,p.elapsed,p);
+          }
+          ctx.drawImage(s.source,-l.w/2,-l.h/2,l.w,l.h);
+        }
+        else if(cell.tile) {
+          const glow=l.effect==='paint';
+          const w=glow?cell.tile.w:l.w, h=glow?cell.tile.h:l.h;
+          ctx.drawImage(cell.tile.sheet,-w/2,-h/2,w,h);
+          if(still&&glow)ink.bounds(l,p);
+        } else {
+          ctx.save();
+          ctx.translate(-l.w/2,-l.h/2);
+          ctx.beginPath();ctx.rect(0,0,l.w,l.h);ctx.clip();
+          window.AlertEffects.paint(ctx,l,values,p.elapsed,p,null,step);
+          ctx.restore();
+        }
+      }
+    }
+    return {l:items[0],el:sheet,batch:render,prepare,
+      emitters:cells.filter(c=>c.l.effect==='particles').map(c=>c.l)};
+  }
+  window.AlertComposition={expand,soundtrack,batches,sprites,flatRuns,composite};
 })();

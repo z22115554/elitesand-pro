@@ -155,7 +155,7 @@
   let playhead = 1.5, bg = 'grid', customBg = '#38535c', drag, start, warning;
   let allMotion = false;
   const undo = [], redo = [];
-  let checkpoint, saved, lastField, lastEdit;
+  let checkpoint, checkpointKey, saved, lastField, lastEdit;
   const sample = E.sample();
   const host = window.AlertEditorHost;
   let desk, revision, selection, opening=false;
@@ -291,6 +291,7 @@
     el('name').value = item?.name || (t(eventLabels[design.event]) + ' · ' + templateName(D.choices(design.event, catalog)[0]));
     undo.length = redo.length = 0;
     saved = checkpoint = snapshot();
+    checkpointKey=selected;
     lastField = null;
     refresh();
     el('props').scrollTop=view?.scroll||0;
@@ -374,8 +375,10 @@
   }
   function stepHistory(from, to) {
     if (!from.length || drag || busy) return;
-    to.push(checkpoint);
-    checkpoint = from.pop();
+    to.push({json:checkpoint,selected});
+    const entry=from.pop();
+    checkpoint=entry.json;
+    selected=entry.selected;
     const state = JSON.parse(checkpoint);
     design = state.design;
     solo=null;
@@ -383,6 +386,7 @@
     defaults = {};
     syncScene();
     if (!listKeys().includes(selected)) selected = 'base';
+    checkpointKey=selected;
     playhead = Math.min(playhead, design.duration - 0.001);
     dirty = checkpoint !== saved;
     draft();
@@ -396,14 +400,15 @@
     const field = document.activeElement;
     const now = performance.now();
     if (!field?.matches('input:not([type=checkbox]),textarea') || field !== lastField || now - lastEdit > 750) {
-      undo.push(checkpoint);
-      let bytes=undo.reduce((n,v)=>n+v.length,0);
-      while(undo.length>1 && (undo.length>60 || bytes>12000000))bytes-=undo.shift().length;
+      undo.push({json:checkpoint,selected:checkpointKey});
+      let bytes=undo.reduce((n,v)=>n+v.json.length,0);
+      while(undo.length>1 && (undo.length>60 || bytes>12000000))bytes-=undo.shift().json.length;
     }
     lastField = field;
     lastEdit = now;
     redo.length = 0;
     checkpoint = next;
+    checkpointKey=selected;
     dirty = next !== saved;
     showState();draft();
   }
@@ -452,6 +457,25 @@
     msgId = '';
     playing = false;
   }
+  let minDensity=100,minQuality=100;
+  function meter(perf){
+    const node=el('meter');
+    const slow=perf && (perf.fps<28 || perf.slowFrames>Math.max(2,perf.frames*.05));
+    node.classList.toggle('ad-pressure',!!slow || minDensity<100 || minQuality<100);
+    if(!perf){
+      node.title=tr('meter');
+      node.classList.remove('ad-pressure');
+      node.textContent=design.layers.length+' / '+D.maxLayers;
+      return;
+    }
+    const stats=[perf.fps+' fps',minQuality+'%'];
+    if(minDensity<100)stats.push(tr('density')+' '+minDensity+'%');
+    node.textContent=stats.join(' · ');
+    const details=[tr('meter'),stats.join(' · ')];
+    if(perf.worstGapMs!=null)details.push(tr('worst')+' '+perf.worstGapMs+' ms',tr('slow')+' '+perf.slowFrames);
+    if(slow)details.push(tr('reduce'));
+    node.title=details.join('\n');
+  }
   function preview(play = false) {
     cancelPreview();
     if (!design || !dialog.open) return;
@@ -461,7 +485,7 @@
     if (!ready) return;
     warning = false;
     msgId = 'edit-' + performance.now();
-    if (play) { playhead = 0; filterLayers(); updateTime(); }
+    if (play) { minDensity=minQuality=100;meter();playhead = 0; filterLayers(); updateTime(); }
     const lang = I18n.current();
     post({
       type: 'play', id: msgId, lang, tier: design.tier, variant: design.variant, eventType: design.event,
@@ -499,10 +523,15 @@
       return;
     }
     if (!msgId || m.id !== msgId) return;
-    if(m.type==='design-meter') el('meter').textContent=m.fps+' fps · '+m.quality+'%';
+    if(m.type==='design-meter'&&playing){
+      minDensity=Math.min(minDensity,m.density??100);
+      minQuality=Math.min(minQuality,m.quality??100);
+      meter(m);
+    }
     if (m.type === 'frame') {inkBoxes=m.inkBoxes||{};discover(m);if(point(selected)?.effect==='paint')bounds();}
     if (m.type === 'started' && playing) { start = performance.now(); raf = requestAnimationFrame(tick); }
     if (m.type === 'ended' && playing && m.reason === 'finished') {
+      if(m.perf)meter(m.perf);
       if (desk?.looping()) return preview(true);
       playhead = restTime();
       filterLayers();
@@ -584,6 +613,7 @@
     if(!keep)workspace.reset();
     else tab='style';
     selected = key;
+    if(!keep)checkpointKey=selected;
     allMotion = false;
     if (jump && native(key) && !visibleBoxes[key] && anchors()[key]) {
       const b = design.base;
@@ -846,6 +876,7 @@
     el('name').value=parent.name;
     el('search').value=parent.filter;
     el('now').checked=parent.now;
+    checkpointKey=parent.selected;
     undo.splice(0,undo.length,...parent.undo);
     redo.splice(0,redo.length,...parent.redo);
     tab='style';lastField=null;allMotion=false;
@@ -1274,7 +1305,7 @@
     const audio=Studio.audio(design);
     keys.push(...design.layers.keys());
     if(!editing)keys.push(...audio.map((_,i)=>i?'sound'+i:'sound'));
-    el('meter').textContent=design.layers.length+' / '+D.maxLayers;
+    meter();
     const dense=design.layers.reduce((n,l)=>n+l.frames.length,0)>1500;
     keys.forEach(key => {
       const special = key==='camera' || key==='cues';
@@ -1742,7 +1773,11 @@
       const dial = (key, min, max, step = 1) => num(l, key, min, max, step, pane, toolLabel(key));
       const swatch = key => color(key, l, prefix + key);
       heading(prefix + k);
-      if (k === 'particles') { window.AlertDynamics.particles(api);return extra.particleControls(); }
+      if (k === 'particles') {
+        if(!editing)check(design,'fullParticles');
+        window.AlertDynamics.particles(api);
+        return extra.particleControls();
+      }
       if (['frame','group','shape'].includes(k)) {
         if (D.isFrame(l)) extra.members();
         const shape = combo(l, 'shape', D.shapes, D.shapes.map(toolLabel), prefix + 'geometry');
@@ -2516,14 +2551,15 @@
     const surface = el('surface');
     workspace=window.AlertWorkspace.create({
       dialog,el,text,button,input,point,boxOf,inRange,locked,chain,changed,status,t,select,isolated,mount,owner,
-      read:()=>({design,catalog,selected,media:data.media,editing}),unSolo:()=>{solo=null;},reveal:revealSelection,
+      read:()=>({design,catalog,selected,media:data.media,editing,playing,playhead}),
+      togglePlay:()=>{if(!busy&&!drag&&design&&!dialog.querySelector('dialog[open]'))el('play').click();},unSolo:()=>{solo=null;},reveal:revealSelection,
       afterRemove:()=>{selected=design.layers.length?design.layers.length-1:'base';tab='style';},
       scenePose,parentPose,matrix:i=>inkBoxes[i]?.inverse,bounds,
       post:items=>post({type:'layout',id:msgId,items,frameAt:playhead}),
     });
     desk = window.AlertDesk.create({
       dialog, el, text, button, ask, seek, status,
-      read:()=>({ name:el('name').value, dirty, editing, playhead, itemId, event:design?.event }),
+      read:()=>({ name:el('name').value, dirty, editing, playhead, duration:design?.duration, itemId, event:design?.event }),
       allowed:()=>!!design && !busy && !drag && !editing && !dialog.querySelector('dialog[open]'),
       load:openDocument, capture, resume,
     });
@@ -2639,6 +2675,7 @@
     ready = false;
     drag = null;
     design = null;
+    workspace?.destroy();
     desk?.destroy();
     desk = null;
     dialog.close();
@@ -2648,34 +2685,79 @@
     open.focus();
   }
   dialog.oncancel = e => { e.preventDefault(); if (!host.standalone || editing) close(); };
-  dialog.addEventListener('keydown', e => {
+  function layerShortcut(key) {
+    if(['in','out','prevKey','nextKey'].includes(key)){
+      const layers=workspace.active()?workspace.keys().map(point):[point(selected)];
+      if(key==='in')seek(Math.min(...layers.map(l=>l.delay||0)));
+      else if(key==='out')seek(Math.max(...layers.map(l=>l.end>l.delay?l.end:design.duration))-.001);
+      else {
+        const dir=key==='nextKey'?1:-1;
+        let nearest=Infinity;
+        for(const l of layers){
+          for(const list of [l.frames,l.mask?.frames,...Object.values(l.tracks||{})]){
+            for(const k of list||[]){
+              const delta=(k.at-playhead)*dir;
+              if(delta>.0005 && delta<nearest)nearest=delta;
+            }
+          }
+        }
+        if(Number.isFinite(nearest))seek(playhead+dir*nearest);
+      }
+      return true;
+    }
+    const name={position:'x',rotation:'angle',opacity:'opacity'}[key];
+    if(!name||locked(point(selected)))return false;
+    desk.inspector();
+    if(tab!=='style'){tab='style';inspector();}
+    const field=el(workspace.active()?'many-'+(key==='opacity'?'alpha':name):'prop-'+name);
+    if(field){
+      field.focus();field.select();
+      field.scrollIntoView({block:'nearest'});
+    }
+    return !!field;
+  }
+  function editorKey(e) {
     e.stopPropagation();
-    if (e.isComposing || !design || busy || drag || dialog.querySelector('dialog[open]')) return;
-    const key = e.key.toLowerCase();
-    if (desk?.shortcut(e)) { e.preventDefault(); return; }
-    if(!playing&&workspace.shortcut(e)){e.preventDefault();return;}
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && key === 's') {
-      e.preventDefault();
-      save(false);
-    } else if (mod && (key === 'z' || key === 'y') && !e.target.matches('input[type=text],textarea')) {
-      e.preventDefault();
-      if (key === 'y' || e.shiftKey) stepHistory(redo, undo);
-      else stepHistory(undo, redo);
-    } else if (!mod && !playing && key.startsWith('arrow') && !e.target.matches('input,textarea,select')) {
-      e.preventDefault();
-      const l = point(selected);
-      if(locked(l))return;
-      const step = e.shiftKey ? 10 : 1;
-      const frame = selectedFrame();
-      const horizontal = key === 'arrowleft' || key === 'arrowright';
-      const axis = (frame ? 'd' : '') + (horizontal ? 'x' : 'y');
-      const limit = horizontal ? 1920 : 1080;
-      const delta = key === 'arrowleft' || key === 'arrowup' ? -step : step;
-      const target = frame || Studio.binding(l,l,axis,playhead,status);
-      target[axis] = bound(target[axis] + delta, frame ? -limit : 0, limit);
+    if (e.defaultPrevented || e.isComposing || e.keyCode===229 || !design || busy || drag || dialog.querySelector('dialog[open]')) return;
+    const cmd=e.key==='Escape'?'escape':desk?.lookup(e);
+    if(!cmd)return;
+    const field=e.target.closest('input,textarea,select,[contenteditable]')||e.target.isContentEditable;
+    // Text editing, IME and numeric controls keep all native key combinations.
+    // The standard Save accelerator is safe even with an input focused.
+    if(field && !((cmd==='save'||cmd==='saveAs')&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'))return;
+    if(cmd!=='escape')e.preventDefault();
+    const nudge=/^move(Left|Right|Up|Down)(Ten)?$/.exec(cmd);
+    if(e.repeat && !nudge && !['previous','next','previousTen','nextTen','undo','redo'].includes(cmd))return;
+    if(desk.shortcut(cmd)||workspace.shortcut(cmd,e)){e.preventDefault();return;}
+    if(cmd==='save'||cmd==='saveAs')return save(false,cmd==='saveAs');
+    if(cmd==='redo')return stepHistory(redo,undo);
+    if(cmd==='undo')return stepHistory(undo,redo);
+    if(!nudge){layerShortcut(cmd);return;}
+    if(playing||locked(point(selected)))return;
+    const direction=nudge[1];
+    const step=nudge[2]?10:1;
+    const horizontal=direction==='Left'||direction==='Right';
+    const delta=direction==='Left'||direction==='Up'?-step:step;
+    if(workspace.active())workspace.nudge(horizontal?delta:0,horizontal?0:delta);
+    else{
+      const l=point(selected),frame=selectedFrame();
+      const axis=(frame?'d':'')+(horizontal?'x':'y');
+      const limit=horizontal?1920:1080;
+      const target=frame||Studio.binding(l,l,axis,playhead,status);
+      const [min,max]=frame?[-limit,limit]:l.effect==='paint'?[-8000,8000]:
+        l.inside?[-limit,limit*2]:[0,limit];
+      target[axis]=Math.max(min,Math.min(max,target[axis]+delta));
       syncBoxes();
-      changed();
+    }
+    // Position changes leave the layer list and track layout intact.
+    updateSignals();remember(selected);setDirty();bounds();schedule();
+  }
+  dialog.addEventListener('keydown',editorKey);
+  // Rebuilding the layer list can leave focus on body until the next click.
+  document.addEventListener('keydown',e=>{
+    if(dialog.open && e.target===document.body && !dialog.querySelector('dialog[open]')){
+      el('surface')?.focus({preventScroll:true});
+      editorKey(e);
     }
   });
   open.addEventListener('click', () => {

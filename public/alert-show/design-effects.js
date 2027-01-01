@@ -427,7 +427,7 @@
     ctx.restore();
   }
 
-  function particles(ctx, l, time, power, image) {
+  function particles(ctx, l, time, power, image, step=1) {
     const a = l.particles;
     if (!a || !power) return;
     const burst = a.mode === 'burst', n = count(l, 60, 240);
@@ -463,7 +463,11 @@
     } else path = mark(a.kind);
     if (a.blend === 'add') ctx.globalCompositeOperation = 'lighter';
     const trace = l.field && new Float64Array(32);
-    for (let i = first; i < end; i += i < n ? 1 : stride) {
+    // Keep the original particle IDs and birth times, including after a change
+    // of load. Never suppress a small emitter or double-sample overlapping bursts.
+    const hop=stride===1?Math.min(n,step):1;
+    first=Math.ceil(first/hop)*hop;
+    for (let i = first; i < end; i += stride===1?hop:i<n?1:stride) {
       const born = burst ? Math.floor(i / n) * interval : i * life / n;
       const age = Math.max(0, time - born), q = age / life;
       const angle = (a.direction + (R(i, seed) - 0.5) * a.cone) * Math.PI / 180;
@@ -600,7 +604,7 @@
     }
   }
 
-  function paint(ctx, l, values, t, p, image) {
+  function paint(ctx, l, values, t, p, image, step) {
     l = p?.style || l;
     if (!ctx || !(l.w > 0 && l.h > 0) || !Number.isFinite(t) || t < 0) return;
     const power = clamp((l.intensity ?? 80) / 100);
@@ -614,7 +618,7 @@
         case 'wave': return wave(ctx, l, time, power, t, image);
         case 'clouds': return clouds(ctx, l, time, power);
         case 'led': return led(ctx, l, time, power);
-        case 'particles': return particles(ctx, l, time, power, image);
+        case 'particles': return particles(ctx, l, time, power, image, step);
       }
       if (power <= 0) return;
       ctx.scale(l.w / W, l.h / H);

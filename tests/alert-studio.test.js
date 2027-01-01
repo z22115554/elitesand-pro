@@ -118,3 +118,30 @@ test('clip mixer respects mute, overlapping envelopes, playback offset and immed
   stops.forEach(f=>f());
   assert.ok(elements.every(a=>a.paused&&a.removed));
 });
+
+test('dense scene batching preserves order, guards isolated effects and leaves authored values untouched',()=>{
+  const text={type:'text',text:'{name}',enter:'none',exit:'none'};
+  const shape={type:'effect',effect:'shape',w:60,h:32,enter:'none',exit:'none'};
+  const ink={type:'effect',effect:'paint',brush:{kind:'illustration',params:{areaWidth:48,areaHeight:48}},
+    enter:'none',exit:'none'};
+  const many=Array(32).fill(shape);
+  const run=[text,...many,ink];
+  const scene=D.normalize({...base,fullParticles:true,layers:[...run,{...text,hue:45},...many,{...ink,enter:'glitch'},
+    ...run.map(l=>({...l,behind:true}))]});
+  assert.equal(scene.fullParticles,true);
+  assert.equal(D.normalize(JSON.parse(JSON.stringify(scene))).fullParticles,true);
+  assert.equal(D.normalize({...base,fullParticles:'false'}).fullParticles,undefined);
+  const before=JSON.stringify(scene),map=C.flatRuns(scene),shapes=C.batches(scene,map);
+  assert.equal(map.size,run.length*2);
+  assert.equal(map.get(scene.layers[0]).length,run.length);
+  assert.equal(map.get(scene.layers[0]).at(-1),scene.layers[run.length-1]);
+  assert.equal(shapes.size,many.length);
+  for(const l of shapes.keys())assert(!map.has(l));
+  assert.equal(JSON.stringify(scene),before);
+  assert.equal(C.flatRuns({...scene,code:{enabled:true,draw:'example'}}).size,0);
+  const labels=D.normalize({...base,layers:Array(16).fill(text)});
+  for(const extra of [{inside:1},{blend:'screen'},{mask:{}},{warp:{}},{grade:{}},{drivers:[{}]},
+    {surface:{}},{link:{track:1}},{tracks:{size:frames(10,20)}},{enter:'glitch'},{behind:true}]){
+    assert.equal(C.flatRuns({...labels,layers:[{...labels.layers[0],...extra},...labels.layers.slice(1)]}).size,0);
+  }
+});

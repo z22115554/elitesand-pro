@@ -109,14 +109,17 @@
     resize();
     const cleanup = [], layers = [], animations = [], masks = new Map();
     const comp=window.AlertComposition.expand(design,values,cues);
+    const flat=window.AlertComposition.flatRuns(design);
+    const flatExtents=new Map();
     const needsGlow=l=>l.glow||l.tracks?.glow?.length;
-    const scene = comp.list.filter(l => l.effect!=='paint' && l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
+    const scene = comp.list.filter(l => !flat.has(l) && l.effect!=='paint' && l.effect!=='component' && !(D.isFrame(l)&&l.shape==='none') && l.type === 'effect' && l.visible && (l.effect !== 'art' || needsGlow(l)));
     // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
     const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0)
       + comp.list.reduce((sum,l)=>sum+(l.visible&&l.warp?l.w*l.h*(needsGlow(l)?4:2):0),0);
     const sheetCount=comp.list.filter(l=>l.visible&&l.surface&&l.effect!=='paint').length;
     const sheetBudget=38000000/Math.max(1,sheetCount);
-    let ticks=0,meterStart=0;
+    const emitters=[];
+    let ticks=0,meterStart=0,workMs=0,last=0,stalls=0,fast=0,step=1,overdraw=false;
     let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
     const initial=resolution;
     function surface(box) {
@@ -184,7 +187,7 @@
       ctx.save();
       try {
         const painter = graphics ? window.AlertGraphics : window.AlertEffects;
-        painter.paint(ctx, l, values, pos.elapsed, pos, image);
+        painter.paint(ctx, l, values, pos.elapsed, pos, image, step);
       } finally { ctx.restore(); }
     }
     let ink, closed = false, draw = window.draw, soundtrack, drawing, textCode, portrait = null, nativeDuration;
@@ -233,6 +236,10 @@
     }
     async function prepare() {
       const jobs = [];
+      function loadText(l) {
+        const ready=F.load(l,values,onStop);
+        jobs.push(Promise.race([ready,new Promise(resolve=>setTimeout(resolve,l.fontAsset||l.systemFont?1500:400))]));
+      }
       const { code } = design;
       let mascot;
       if (design.base.visible) {
@@ -242,19 +249,25 @@
       }
       soundtrack=window.AlertComposition.soundtrack({design,message,defaultSound,media,fail,onStop,still});
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
-      const batches=window.AlertComposition.batches(design);
+      const batches=window.AlertComposition.batches(design,flat);
       // Multiple live projects can contain many separate paint batches.
       // Rasterise at the actual output scale, with a small margin for zoom.
       const boardScale=mount?()=>Math.min(1,Math.max(.25,Math.ceil(
         Math.min(innerWidth/1920,innerHeight/1080)*(window.devicePixelRatio||1)*(Number(mount.dataset.scale)||1)*8
       )/8)):null;
-      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,surfaces,media,mediaReady,jobs,still,onStop,lang:message.lang,boardScale});
+      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,surfaces,media,mediaReady,jobs,still,onStop,lang:message.lang,boardScale,flat});
       for (const l of [...comp.list,...native,design.faceBox]) {
         if(l.visible&&l.surface?.asset){
           jobs.push(drawingImage(l.surface.asset,l).then(source=>surfaces.set(l,source)));
         }
       }
       for (const l of [...comp.list, ...native]) {
+        if(flat.has(l)){
+          if(l.type==='text')loadText(l);
+          const group=flat.get(l);
+          if(group)layers.push(window.AlertComposition.composite(group,world,comp,values,ink,still,flatExtents,flat.size));
+          continue;
+        }
         if(l.effect==='paint'){
           if(l.fontAsset || l.brush.params.family && (l.systemFont || l.font===l.brush.params.family))jobs.push(F.load(l,values,onStop));
           const part=ink.make(l);
@@ -302,8 +315,7 @@
             jobs.push(mediaReady(img, src).then(result => { layer.image = result; }));
           }
         } else if (l.type === 'text') {
-          const ready = F.load(l, values, onStop);
-          jobs.push(Promise.race([ready, new Promise(resolve => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
+          loadText(l);
         } else {
           const visual = node(l.type === 'video' ? 'video' : 'img', box, { width: '100%', height: '100%', objectFit: l.lock ? 'contain' : 'fill' });
           if (l.type === 'video') {
@@ -333,11 +345,17 @@
       if ((portrait || mascot) && !(['sub', 'g1'].includes(design.tier) && design.variant === 0)) {
         draw = window.prepareAlertPortrait(portrait, mascot);
       }
-      for (const { el, l, piece } of layers) if (l.type === 'text') {
+      for (const { el, l, piece, batch } of layers) if (!batch && l.type === 'text') {
         if (piece) pieces.text(l); else textLayer(el, l, values);
       }
       for (const layer of layers) {
         const { l, el } = layer;
+        if(layer.batch){
+          layer.prepare?.();
+          if(layer.emitters)emitters.push(...layer.emitters);
+          continue;
+        }
+        if(l.effect==='particles')emitters.push(l);
         if(!layer.piece&&l.warp)layer.warp=window.AlertDynamics.attach(el,l);
         if (!layer.piece && (l.stack?.length || l.grade)) {
           layer.stack = window.AlertStack.create(el,layer.ink?{...l,w:1920,h:1080}:l);
@@ -379,6 +397,7 @@
 
     function frame(t, original) {
       if (closed) return;
+      const begin=still?0:performance.now();
       nativeDuration=original;
       if(cues.context)cues.context.original=original;
       comp.reset();
@@ -431,7 +450,7 @@
           if(layer.stack)layer.stack.update(comp.sample(layer.l,t),comp.time(layer.l,t),layer.sample);
           continue;
         }
-        if(layer.batch){layer.batch(t,resolution);continue;}
+        if(layer.batch){layer.batch(t,resolution,step,overdraw);continue;}
         const { el, l, video } = layer;
         const active = layer.parents.every(p => comp.sample(p,t));
         const visible = active && (layer.piece ? positionAt(l, t, duration, cues) : pose(el,l,t,duration,cues,comp.sample(l,t)));
@@ -462,15 +481,43 @@
       soundtrack(t,original);
       if(!still){
         const now=performance.now();
-        if(!meterStart)meterStart=now;
-        ticks++;
-        if(now-meterStart>=1000){
-          const fps=Math.round((ticks-1)*1000/(now-meterStart));
-          if(fps<24)resolution=Math.max(initial*.4,resolution*.8);
-          else if(fps>=48)resolution=Math.min(initial,resolution*1.04);
+        if(last){
+          if(begin-last>45)stalls++;
+          ticks++;
+          workMs+=now-begin;
+        }else meterStart=begin;
+        last=begin;
+        const span=begin-meterStart;
+        if(span>=450 && ticks>=3){
+          const fps=Math.round(ticks*1000/span);
+          // Ignore a single cold frame and a steady 24/25/30 Hz host clock.
+          // Only thin independently simulated particles if they dominate CPU time.
+          const slow=fps<22 || (fps<30 && (stalls>=2 || workMs/ticks>22));
+          const cost=workMs/ticks;
+          let count=0;
+          if(emitters.length>6){
+            for(const l of emitters){
+              const p=comp.sample(l,t);
+              if(p?.alpha>0)count+=(p.style||l).count;
+            }
+          }
+          if(count<1500)step=1;
+          if(slow){
+            fast=0;
+            if(count>=1500 && fps<16)overdraw=true;
+            if(!design.fullParticles && count>=1500 && (cost>12||overdraw) && step<8){
+              step=Math.min(8,step*(cost>34||fps<16?4:2));
+            }else resolution=Math.max(initial*.4,resolution*(fps<16 ? .55 : .8));
+          }else if(fps>=48 && !stalls){
+            if(++fast>=4){
+              if(step>1 && cost<8)step/=2;
+              else resolution=Math.min(initial,resolution*1.1);
+              fast=0;
+            }
+          }else fast=0;
           if(message.meter) window.parent.postMessage({source:'alert-show-stage',type:'design-meter',id:message.id,
-            fps,quality:Math.round(resolution*100)},location.origin);
-          meterStart=now; ticks=1;
+            fps,quality:Math.round(resolution*100),density:Math.round(100/step)},location.origin);
+          meterStart=begin;ticks=0;workMs=0;stalls=0;
         }
       }
       return drawing?.frame(t);
@@ -502,7 +549,7 @@
       }
       if(item.effect==='paint' && Number.isFinite(box.groupScale))item.groupScale=box.groupScale;
       if (resized && item.effect!=='paint') {
-        const el = key === 'base' ? canvas : layers.find(layer => layer.l === item)?.el;
+        const el = key === 'base' ? canvas : layers.find(layer => !layer.batch && layer.l === item)?.el;
         if (el) {
           Object.assign(el.style, { width: item.w + 'px', height: item.h + 'px' });
           if (item.type === 'text') {
@@ -527,6 +574,7 @@
     }
     function info() {
       const extents = {};
+      for(const [l,size] of flatExtents)extents[design.layers.indexOf(l)]=size;
       for (const [key, l] of Object.entries({ ...design.pieces, titleBox: design.titleBox, lineBox: design.lineBox })) {
         const size = pieces.extent(l);
         if (size) extents[key] = size;

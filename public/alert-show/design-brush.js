@@ -91,7 +91,7 @@
     if(pos.skew)c.transform(1,0,Math.tan(pos.skew*Math.PI/180),1,0,0);
     c.translate(-960,-540);
   }
-  function create({comp,design,values,world,canvas,surfaces=new Map(),media,mediaReady,jobs,still,onStop,lang,boardScale}){
+  function create({comp,design,values,world,canvas,surfaces=new Map(),media,mediaReady,jobs,still,onStop,lang,boardScale,flat=new Map()}){
     const images=new Map(),members=new Map(),runs=new Map(),roots=[],boxes={};
     const indices=new Map(design.layers.map((l,i)=>[l,i]));
     const brushes=comp.list.filter(l=>l.effect==='paint');
@@ -187,7 +187,7 @@
     let last;
     for(const l of comp.list){
       if(!l.visible || metadata(l) || comp.groups.get(l.inside)?.effect==='paint')continue;
-      if(l.effect!=='paint'){last=null;continue;}
+      if(l.effect!=='paint'||flat.has(l)){last=null;continue;}
       const isolated=l.stack?.length||l.grade;
       if(!last || isolated || last.behind!==l.behind || last.inside!==l.inside){
         last=l;runs.set(l,[]);roots.push(l);
@@ -196,7 +196,7 @@
       if(isolated)last=null;
     }
     // A sole canvas can reuse the 1920 x 1080 stage without another scaling pass.
-    const direct=!design.base.visible && roots.length===1 && !roots[0].inside &&
+    const direct=!flat.size && !design.base.visible && roots.length===1 && !roots[0].inside &&
       !design.layers.some(l=>l.visible&&l.effect!=='paint');
     const expand=text=>D.expand(text,values);
     let frameTime;
@@ -459,9 +459,16 @@
         world.appendChild(sheet);
       }
       const maxScale=Math.min(1,Math.sqrt(8/Math.max(1,runs.size)));
+      const fixed=!still && !exits.size && !comp.scopes.has(l) && run.every(r=>
+        r.brush.kind==='illustration' && !r.inside && !r.delay && !r.end &&
+        !r.shake && !r.frames.length && !r.tracks && !r.drivers && !r.gate &&
+        !r.link?.track && !r.brush.params.flicker && !r.glowCycle &&
+        r.enter==='none' && r.exit==='none' && r.colorFx==='none');
+      let drawn=false;
       function render(t){
         const resize=boardScale && !direct && !exits.size ? Math.min(maxScale,boardScale()) : maxScale;
         const width=Math.round(1920*resize),height=Math.round(1080*resize);
+        if(fixed && drawn && sheet.width===width && sheet.height===height)return;
         if(!direct && !run.some(r=>comp.sample(r,t))){
           if(sheet.width>1)sheet.width=sheet.height=1;
           sheet.style.visibility='hidden';
@@ -484,11 +491,16 @@
           const k=lin(at,end-p.span,end-Math.min(p.tail,p.span-.001));
           exitV2(ctx,k,Math.floor(at*60),draw,p.kind);
         }else draw(ctx);
+        drawn=true;
       }
       return {l,el:sheet,ink:render};
     }
     function reset(){if(still)for(const key in boxes)delete boxes[key];}
-    return {make,boxes,direct,reset};
+    function bounds(l,p){
+      const b=l.brush.params;
+      boxes[indices.get(l)]={x:p.x,y:p.y,w:b.areaWidth*p.scale,h:b.areaHeight*p.scale,angle:p.angle,inverse:[1,0,0,1]};
+    }
+    return {make,boxes,direct,reset,bounds,paintOne:(c,l,t)=>paint(c,l,t,origin)};
   }
   window.AlertBrushRenderer={create};
 })();

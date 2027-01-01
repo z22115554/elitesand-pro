@@ -684,6 +684,7 @@
       Surface.normalize(out[name],input[name],asset);
       M.extend(out[name],input[name],duration,curves,bezier);
     }
+    if (input.fullParticles===true) out.fullParticles=true;
     if (input.livePlayback) {
       const {mode,from,to} = input.livePlayback;
       const end = num(to, .01, duration, duration);

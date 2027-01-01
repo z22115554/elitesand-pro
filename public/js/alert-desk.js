@@ -78,6 +78,22 @@
       focus = false;
       update();
     });
+    function shortcuts(){
+      popup.open=false;
+      summary.focus();
+      bindings.show();
+    }
+    const bindings=window.AlertShortcuts.create(api,hints);
+    function hints(){
+      for(const id of ['clean','focus']){
+        const keys=bindings.hint(id);
+        checks[id].nextElementSibling.textContent=tr(id)+(keys?' ('+keys+')':'');
+      }
+      for(const [id,cmd] of Object.entries({play:'play',clone:'clone',remove:'remove',shortcuts:'shortcuts'})){
+        if(el(id))el(id).title=bindings.hint(cmd);
+      }
+    }
+    button(pane,key('shortcuts'),shortcuts).id='ad-shortcuts';
     function outside(e) { if (!popup.contains(e.target)) popup.open = false; }
     editor.addEventListener('pointerdown',outside);
     editor.addEventListener('focusin',outside);
@@ -144,7 +160,7 @@
     update(false);
     function step(direction) {
       const at = read().playhead;
-      const frame = direction > 0 ? Math.floor(at*prefs.fps+1e-6)+1 : Math.ceil(at*prefs.fps-1e-6)-1;
+      const frame = direction > 0 ? Math.floor(at*prefs.fps+1e-6)+direction : Math.ceil(at*prefs.fps-1e-6)+direction;
       seek(frame/prefs.fps);
     }
     for (const [id,icon,fn] of [
@@ -233,20 +249,29 @@
     plus.id = 'ad-new-tab'; plus.title = tr('add'); plus.setAttribute('aria-label',tr('add'));
     plus.textContent = '+';
     const pending = () => tabs.some(state => state?.dirty);
-    function shortcut(e) {
-      if (e.key === 'Escape' && popup.open) { popup.open = false; summary.focus(); return true; }
-      if ((e.metaKey||e.ctrlKey) && e.altKey && e.key.toLowerCase()==='n') { add(); return true; }
-      if (e.target.matches('input,textarea,select,[contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return false;
-      if (e.key === ',' || e.key === '.') { step(e.key===',' ? -1:1); return true; }
-      if (e.key.toLowerCase() === 'f') { focus = !focus; update(); return true; }
-      if (e.key.toLowerCase() === 'h') { if (!e.repeat) {clean=!clean;update(false);} return true; }
-      return false;
+    hints();
+    function shortcut(cmd) {
+      if(cmd==='escape' && popup.open){popup.open=false;summary.focus();return true;}
+      const direction={previous:-1,next:1,previousTen:-10,nextTen:10}[cmd];
+      if(direction){step(direction);return true;}
+      switch(cmd){
+        case 'add':add();break;
+        case 'shortcuts':shortcuts();break;
+        case 'home':seek(0);break;
+        case 'end':seek(read().duration);break;
+        case 'focus':focus=!focus;update();break;
+        case 'clean':clean=!clean;update(false);break;
+        default:return false;
+      }
+      return true;
     }
     function destroy() {
+      bindings.destroy();
       document.removeEventListener('fullscreenchange',syncFullscreen);
       if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
     }
-    return { render, add, pending, shortcut, destroy, looping:()=>loop };
+    return { render, add, pending, shortcut, lookup:bindings.lookup, destroy, looping:()=>loop,
+      inspector(){focus=false;prefs.right=true;update(false);} };
   }
   function scrub(field, reset, css = 'ad-scrub') {
     field.classList.add(css);

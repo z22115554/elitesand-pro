@@ -5,7 +5,6 @@
   const key=id=>'alertDesign.work.'+id;
   const tr=id=>I18n.t(key(id));
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-  const typing=e=>e.target.matches('input,textarea,select,[contenteditable]');
   let clipboard;
   function create(api) {
     const {el,text,button,input,point,boxOf,inRange,locked,chain,changed,status,read,post}=api;
@@ -16,7 +15,7 @@
     const keys=()=>active()?read().design.layers.map((l,i)=>picks.has(l)?i:-1).filter(i=>i>=0):[read().selected].filter(Number.isInteger);
     const reset=()=>{picks.clear();anchor=null;};
     const roots=()=>E.collect(read().design,keys());
-    let anchor=null,space=false,drag=null,zoom=1,tx=0,ty=0;
+    let anchor=null,space=false,panned=false,drag=null,zoom=1,tx=0,ty=0;
     const surface=el('surface'),port=el('viewport');
     const highlights=text(surface,'div','','ad-multi-bounds');
     const marquee=text(surface,'div','','ad-marquee');
@@ -66,6 +65,7 @@
       for(const item of el('batch').options){
         if(item.value==='paste')item.disabled=!clipboard;
         if(item.value==='copy')item.disabled=!Number.isInteger(selected);
+        if(item.value==='cut')item.disabled=!Number.isInteger(selected)||!!locked(point(selected));
       }
     }
     function copy(){
@@ -91,8 +91,17 @@
         api.unSolo();choose(indices);changed(true);api.reveal();
       } catch {status(tr('pasteFail'),true);}
     }
-    function remove(){
-      const {design}=read(),ids=new Set(keys()),layers=design.layers;
+    function cut(){
+      const {all}=roots();
+      if(!all.length)return;
+      if(all.some(i=>locked(point(i))))return status(tr('lockedCut'),true);
+      // Capture the same subtree that will be removed, including linked cues.
+      copy();
+      remove(all);
+      status(tr('cut')+' · '+all.length);
+    }
+    function remove(indices=keys()){
+      const {design}=read(),ids=new Set(indices),layers=design.layers;
       for(const [i,l] of layers.entries())if(!ids.has(i)&&l.inside){
         let owner=api.owner(l);
         if(!ids.has(layers.indexOf(owner)))continue;
@@ -106,6 +115,7 @@
     }
     function action(name){
       if(name==='copy')copy();
+      if(name==='cut')cut();
       if(name==='paste')paste();
       if(name==='all')choose(entries());
       if(name==='one'){reset();api.select(read().selected,false);}
@@ -139,7 +149,7 @@
       pick.id='ad-many-color';
       pick.onchange=()=>{for(const l of keys().map(point))E.recolor(l,pick.value);changed(true);};
       const row=text(pane,'div','','ad-actions');
-      for(const cmd of ['copy','clone','remove'])button(row,key(cmd),()=>action(cmd));
+      for(const cmd of ['cut','copy','clone','remove'])button(row,key(cmd),()=>action(cmd));
       text(pane,'p',tr('hint'),'ad-note');
       return true;
     }
@@ -206,25 +216,41 @@
       el('zoom').setAttribute('aria-label',tr('zoom')+' '+el('zoom').textContent);
       port.classList.toggle('zoomed',zoom>1);
     }
-    function shortcut(e){
-      const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
-      if(typing(e)||e.target.closest('dialog')!==api.dialog)return false;
-      if(k===' '&&!e.target.matches('button')){
-        space=true;port.classList.add('panning');return true;
-      }
+    function shortcut(cmd,e){
       if(drag)return true;
-      if(mod&&k==='a')action('all');
-      else if(mod&&k==='c'&&keys().length)action('copy');
-      else if(mod&&k==='v'&&clipboard)action('paste');
-      else if(mod&&k==='d'&&active())action('clone');
-      else if(k==='delete'&&active())action('remove');
-      else if(active()&&k==='escape')action('one');
-      else if(active()&&k.startsWith('arrow')){
-        const v=e.shiftKey?10:1;
-        for(const l of roots().roots.map(point))E.translate(l,l,k==='arrowleft'?-v:k==='arrowright'?v:0,k==='arrowup'?-v:k==='arrowdown'?v:0);
+      if(cmd==='play'){
+        space=e.code||e.key;panned=false;port.classList.add('panning');return true;
+      }
+      if(read().playing)return false;
+      if(['moveIn','moveOut','trimIn','trimOut'].includes(cmd)){
+        const end=cmd.endsWith('Out');
+        const {design,playhead}=read(), {all}=roots();
+        if(!all.length||all.some(i=>locked(point(i))))return true;
+        const group=all.map(point);
+        const at=Math.round(playhead*1000)/1000;
+        const out=l=>l.end>l.delay?l.end:design.duration;
+        if(cmd.startsWith('trim')){
+          for(const l of group){
+            if(end && at>=l.delay+.01)l.end=at;
+            if(!end && at<=out(l)-.01)l.delay=at;
+          }
+        }else{
+          const delta=at-(end?Math.max(...group.map(out)):Math.min(...group.map(l=>l.delay)));
+          const implicit=end?group.filter(l=>l.end<=l.delay):[];
+          const actual=E.shift(group,delta,design.duration);
+          if(actual<0)for(const l of implicit)l.end=design.duration+actual;
+        }
         changed(true);
-      }else return false;
+        return true;
+      }
+      if(['all','copy','cut','paste'].includes(cmd))action(cmd);
+      else if(cmd==='clone'||cmd==='remove')el(cmd).click();
+      else if(active()&&cmd==='escape')action('one');
+      else return false;
       return true;
+    }
+    function nudge(x,y){
+      for(const l of roots().roots.map(point))E.translate(l,l,x,y);
     }
     function timeline(e,i,lane){
       if(!chosen(i)||e.shiftKey||e.ctrlKey||e.metaKey)return false;
@@ -248,10 +274,11 @@
       };
       return true;
     }
+    const clear=()=>{space=false;port.classList.remove('panning');};
     function setup(){
       const menu=text(el('layer-head'),'select','','input');
       menu.id='ad-batch';menu.setAttribute('aria-label',tr('select'));
-      for(const id of ['','all','one','copy','paste'])menu.add(new Option(tr(id||'select'),id));
+      for(const id of ['','all','one','cut','copy','paste'])menu.add(new Option(tr(id||'select'),id));
       menu.onchange=()=>{const cmd=menu.value;menu.value='';action(cmd);};
       menu.title=tr('hint');
       const zoomBar=text(el('player'),'div','','ad-zoom');
@@ -267,11 +294,17 @@
         const r=port.getBoundingClientRect();
         setZoom(zoom*Math.pow(1.2,Math.sign(-e.deltaY)),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);
       },{passive:false});
-      const clear=()=>{space=false;port.classList.remove('panning');};
-      api.dialog.onkeyup=e=>{if(e.key===' ')clear();};
+      api.dialog.onkeyup=e=>{
+        if(!space||space!==(e.code||e.key))return;
+        const play=space&&!panned;
+        clear();
+        if(play){e.preventDefault();api.togglePlay();}
+      };
+      window.addEventListener('blur',clear);
       api.dialog.onfocusout=clear;
       port.addEventListener('pointerdown',e=>{
         if(!(space||e.button===1))return;
+        if(space)panned=true;
         e.stopPropagation();e.preventDefault();
         port.setPointerCapture(e.pointerId);
         const x=tx-e.clientX,y=ty-e.clientY;
@@ -280,7 +313,7 @@
       },true);
     }
     setup();
-    return {sync,reset,choose,extend,active,chosen,bounds,down,move,up,shortcut,batchPane,action,timeline,
+    return {sync,reset,keys,nudge,destroy:()=>window.removeEventListener('blur',clear),choose,extend,active,chosen,bounds,down,move,up,shortcut,batchPane,action,timeline,
       viewport:()=>({zoom,tx,ty}),
       restore(view){zoom=view.zoom;tx=view.tx;ty=view.ty;setZoom(zoom);},
       home(){reset();setZoom(1);}};

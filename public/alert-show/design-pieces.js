@@ -44,7 +44,7 @@
     segmenter ||= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
     return Array.from(segmenter.segment(s), item => item.segment);
   }
-  function sprite(layer, values, text = layer.text) {
+  function sprite(layer, values, text = layer.text, pixelLimit = Infinity) {
     const out = document.createElement('canvas');
     const c = out.getContext('2d');
     let l = layer, family, depth, dx, rim, stroke, inset, width, layoutKey, boxKey, glyphCount;
@@ -154,7 +154,18 @@
       y0 = -pad - py - Math.max(0, total - l.h) / 2;
       rw = l.w + extra + (pad + px) * 2;
       rh = extent.h + 2 * (pad + py);
-      const scale = Math.min(1, 3072 / rw, 1536 / rh);
+      // Large projects can contain hundreds of wide alignment boxes around short
+      // labels. Crop only unused margins, keeping the original layout coordinates.
+      if (Number.isFinite(pixelLimit) && !a && !l.countUp && l.colorFx==='none') {
+        const used = Math.max(...layout.rows.map(row=>row.limit),0) + dx + inset*2;
+        const trim = Math.floor(Math.max(0,l.w-used-layout.em)/2);
+        const top = Math.floor(Math.max(0,l.h-total-layout.em)/2);
+        x0 += l.align==='left' ? 0 : l.align==='right' ? 2*trim : trim;
+        y0 += top;
+        rw -= 2*trim;
+        rh -= 2*top;
+      }
+      const scale = Math.min(1, 3072 / rw, 1536 / rh, Math.sqrt(pixelLimit/(rw*rh)));
       const w = Math.ceil(rw * scale), h = Math.ceil(rh * scale);
       if (out.width !== w) out.width = w;
       if (out.height !== h) out.height = h;
@@ -341,6 +352,10 @@
     typeset(text);
     updateText({}, true);
     paint.extent = extent;
+    paint.snapshot = () => {
+      draw();
+      return {source:out,left:x0-l.w/2,top:y0-l.h/2,w:rw,h:rh};
+    };
     paint.attach = box => {
       attached = true;
       positionCanvas();
