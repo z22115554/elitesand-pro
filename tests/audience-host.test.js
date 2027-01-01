@@ -47,7 +47,7 @@ function design(event, text = event) {
   return { version:1, event, tier, variant:index, duration:4, base:{visible:false}, layers:[{type:'text', text}] };
 }
 const folder = () => fs.mkdtempSync(path.join(isolated.env.ELITESAND_DATA_DIR, 'host-'));
-function host(t, directory = folder()) {
+function host(t, directory = folder(), youtubeOptions) {
   const time = clock(), plays = [], boards = [], changes = [];
   const designs = createStore(path.join(directory, 'art'));
   let audience;
@@ -59,7 +59,7 @@ function host(t, directory = folder()) {
     },
   });
   audience = createAudience({
-    ...time, directory, designs, show, getLocale:() => 'en', changed:event => changes.push(event),
+    ...time, directory, designs, show, youtubeOptions, getLocale:() => 'en', changed:event => changes.push(event),
     examples:['goal','milestone','custom','bits','poll','hype','credits'].map(id => ({id, name:id, design:design(id)})),
     emit:(output, view) => boards.push({output, ...view}),
   });
@@ -234,6 +234,43 @@ test('native alerts and goal inputs are independent and rehearsals cannot credit
   a.ingest(gift);
   a.ingest(gift);
   assert.equal(f.latest()[0].payload.live.current, 105);
+});
+
+test('a local YouTube rehearsal never credits, consumes cooldown or escapes emergency hide', async t=>{
+  let receive;
+  const onecomme=({onEvent,onStatus})=>({
+    installed:()=>'installed',stop(){},
+    start(){receive=onEvent;onStatus({state:'live'});},
+  });
+  const f=host(t,folder(),{providers:{onecomme},storage:null});
+  const a=f.audience;
+  await a.youtube.ready;
+  a.goal('save',null,goal({showNames:true,inputs:[
+    {type:'superchat',metric:'amountTwd'},{type:'gift',metric:'count'},
+  ]}));
+  const active=f.save('superchat','on-screen');
+  a.saveChannel('superchat',{enabled:true,designId:active.id,cooldownSec:60,showNames:true});
+  a.youtube.command({action:'connect',source:'onecomme'});
+  const chat={source:'youtube',type:'superchat',key:'superChatEvent',eventId:'chat-1',
+    name:'Test viewer',amount:20,currency:'TWD',at:f.now()};
+  const gift={source:'youtube',type:'gift',name:'Gift viewer',eventId:'gift-1',count:5,at:f.now()};
+  assert.equal(a.ingest({...chat,eventId:'sim-invalid'},true).reason,'invalid');
+  f.show.setHidden(true);
+  receive({...chat,eventId:'hidden'},{test:true});
+  f.show.setHidden(false);
+  f.advance(1000);
+  assert.equal(f.plays.length,0);
+  receive(chat,{test:true});receive(chat,{test:true});receive(gift,{test:true});
+  f.advance(17000);
+  assert.equal(a.control().goals[0].current,0);
+  assert.equal(f.plays.filter(p=>p.payload.eventType==='superchat').length,1);
+  receive(chat);receive(chat);receive(gift);
+  f.advance(17000);
+  assert.equal(f.plays.filter(p=>p.payload.eventType==='superchat').length,2);
+  assert.equal(f.plays[0].payload.name,'Test viewer');
+  assert.equal(a.control().goals[0].current,25);
+  const log=fs.readFileSync(path.join(f.directory,'audience-ledger.jsonl'),'utf8');
+  assert.doesNotMatch(log,/Test viewer|Gift viewer|sim-/);
 });
 
 test('recovered YouTube gifts stay silent even when the live page repeats the last item', t => {

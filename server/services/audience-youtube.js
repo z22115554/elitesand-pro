@@ -16,7 +16,7 @@ const clean = (s, n) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]
 const token = s => typeof s === 'string' && s.length > 0 && s.length <= 4096 && !/[\s\u0000-\u001f]/.test(s);
 const positive = n => Number.isSafeInteger(n) && n > 0;
 
-function parseYouTubeMessage(item) {
+function parseYouTubeMessage(item, { allowUnknownMonths = false } = {}) {
   const s = item?.snippet;
   if (!token(item?.id) || item.id.length > 512 || typeof s?.publishedAt !== 'string') return null;
   const at = Date.parse(s.publishedAt);
@@ -29,8 +29,11 @@ function parseYouTubeMessage(item) {
       return { ...common, type: 'membership', title: clean(s.newSponsorDetails?.memberLevelName, 120) };
     case 'memberMilestoneChatEvent': {
       const d = s.memberMilestoneChatDetails;
-      if (!positive(d?.memberMonth) || d.memberMonth > 9999) return null;
-      return { ...common, type: 'membership', months: d.memberMonth,
+      // Some event sources identify a milestone but only supply a localized
+      // label. Never invent a month count or silently turn it into a new join.
+      const unknown = allowUnknownMonths && d?.memberMonth === null;
+      if (!unknown && (!positive(d?.memberMonth) || d.memberMonth > 9999)) return null;
+      return { ...common, type: 'membership', months: unknown ? 0 : d.memberMonth,
         title: clean(d.memberLevelName, 120), message: clean(d.userComment, 400) };
     }
     case 'membershipGiftingEvent': {

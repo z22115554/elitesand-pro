@@ -8,7 +8,7 @@ const { atomicWriteRaw } = require('./atomic-store-file');
 const { createAudienceLedger } = require('./audience-ledger');
 const { classicChannels } = require('./audience-classic');
 const { createAudienceArt } = require('./audience-art');
-const { createYouTubeAudience } = require('./audience-youtube');
+const { createYouTubeSources } = require('./youtube-sources');
 const { formatAmount, toTwd, TWD_RATE, toDonationEvent } = require('./donation-tiers');
 const E = require('../../public/js/alert-events');
 const R = require('../../public/js/alert-routing');
@@ -59,7 +59,15 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
     broken = true;
     faultCode = 'STORE_UNAVAILABLE';
   }
-  const youtube = createYouTubeAudience({ ...youtubeOptions, now, timers, onEvent:ingest, onStatus:notify });
+  const youtube = createYouTubeSources({ ...youtubeOptions, directory, now, timers, getLocale,
+    onEvent: (event, {test,provider}) => {
+      // Only the adapter can identify a rehearsal. Raw events and public
+      // preview requests cannot opt into support accounting.
+      const raw = provider === 'onecomme' ? {...event, transientName:true} : event;
+      if (!test) return ingest(raw);
+      if (show.status().hidden) return;
+      return dispatch({...raw,eventId:'sim-'+randomUUID()},true);
+    }, onStatus:notify });
 
   function notify() {
     if (stopped || dirtyTimer != null) return;
@@ -236,7 +244,10 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
   }
   function observe(input, options) {
     if (!owners.has(input.type) || String(input.eventId || '').startsWith('sim-')) return false;
-    const result = ledger.ingest(normalize(input), {recovery:input.recovery === true || options?.recovery === true});
+    // Local comment integrations contribute totals without retaining the
+    // viewer's identity in the persistent goal ledger.
+    const entry = input.transientName ? {...input,name:'',anonymous:true} : input;
+    const result = ledger.ingest(normalize(entry), {recovery:input.recovery === true || options?.recovery === true});
     if (!result.changed) return false;
     for (const row of result.goals) {
       clocks.set(row.id, row.current - (cache.get(row.id)?.current || 0));
@@ -272,10 +283,13 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
     return false;
   }
   function ingest(raw) {
+    return dispatch(raw,false);
+  }
+  function dispatch(raw, rehearsal) {
     try {
       if (!raw || !needs(raw.type) && raw.type !== 'gift') return {ok:false,reason:'disabled'};
       if (E.activities.includes(raw.type)) return activity(raw);
-      if (!raw.eventId || String(raw.eventId).startsWith('sim-')) return {ok:false,reason:'invalid'};
+      if (!raw.eventId || (String(raw.eventId).startsWith('sim-') && !rehearsal)) return {ok:false,reason:'invalid'};
       if (raw.type === 'gift' && raw.source === 'youtube') {
         if (duplicate(raw)) return {ok:false,reason:'duplicate'};
         if (raw.recovery) return {ok:false,reason:'recovery',credited:observe(raw,{recovery:true})};
@@ -283,15 +297,15 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
       }
       if (!R.notices.includes(raw.type)) return {ok:false,reason:'invalid'};
       const event = normalize(raw);
-      const credited = observe(event);
-      const id = [raw.type,raw.source,raw.eventId].join(':');
+      const credited = !rehearsal && observe(event);
+      const id = rehearsal ? raw.eventId : [raw.type,raw.source,raw.eventId].join(':');
       if (duplicate(raw)) return {ok:false,reason:'duplicate'};
       const spec = settings.channels[event.type];
       const match = R.route(spec,event);
-      if (!match || cooled(raw.type, spec) || raw.recovery) return {ok:credited, credited, reason:!match?'unmatched':'cooldown'};
+      if (!match || (!rehearsal && cooled(raw.type, spec)) || raw.recovery) return {ok:credited, credited, reason:!match?'unmatched':'cooldown'};
       const design = art.resolve(match.designId,event.type);
       const res = show.handleAudience({...notice(event,spec,match), eventId:id}, {design, fixed:!!match.designId});
-      if (res.ok) cooldowns.set(raw.type, now());
+      if (res.ok && !rehearsal) cooldowns.set(raw.type, now());
       return {...res, credited};
     } catch (err) { fault(err); return {ok:false,reason:'unavailable'}; }
   }
@@ -515,7 +529,7 @@ function createAudience({ directory = dataDir, show, designs, emit = () => {}, c
     if (dirtyTimer != null) timers.clearTimeout(dirtyTimer);
     if (boardTimer != null) timers.clearTimeout(boardTimer);
     if (activityTimer != null) timers.clearInterval(activityTimer);
-    youtube.stop();
+    youtube.close();
     activities.clear();
     published = art.publish([]);
   }

@@ -617,12 +617,12 @@
       feature: 'follow-show',
       title: ['新追隨、活動與目標', 'New followers, events and goals', '新規フォロー、イベント、目標', '새 팔로워, 이벤트, 목표', '新关注、活动与目标', 'Nuevos seguidores, eventos y metas'],
       desc: [
-        '可為 Twitch 新追隨、小奇點和發燒列車設定不同演出，也能累計進度，在達標時播放動畫。部分事件需要重新授權。',
-        'Set up separate alerts for Twitch follows, Bits and Hype Trains. Track progress and play an animation when you reach a goal. Some events require you to authorize Twitch again.',
-        'Twitch の新規フォロー、ビッツ、ハイプトレインにそれぞれ演出を設定できます。進捗を表示し、目標達成時にアニメーションを流せます。一部のイベントには再認証が必要です。',
-        'Twitch 팔로우, 비트, 하이프 트레인에 각각 다른 연출을 설정하세요. 진행 상황을 표시하고 목표를 달성하면 애니메이션을 재생할 수 있어요. 일부 이벤트는 Twitch 권한을 다시 허용해야 해요.',
-        '可以为 Twitch 新关注、Bits 和热度列车分别设置动画，还能累计进度，在达成目标时播放动画。部分事件需要重新授权。',
-        'Personaliza las alertas de Twitch para nuevos seguidores, los Bits y el Tren del Hype. Muestra el progreso y reproduce una animación al alcanzar la meta. Algunos eventos requieren volver a autorizar el acceso a Twitch.'
+        '可為 Twitch 新追隨、小奇點和發燒列車設定不同演出，也能累計進度，在達標時播放動畫。部分事件需要重新授權。YouTube 通知可選用 OneComme、Streamer.bot 或 StreamElements，也能一鍵安裝 OneComme 外掛。',
+        'Set up separate alerts for Twitch follows, Bits and Hype Trains. Track progress and play an animation when you reach a goal. Some events require you to authorize Twitch again. For YouTube alerts, choose OneComme, Streamer.bot or StreamElements. Install the OneComme plugin in one click.',
+        'Twitch の新規フォロー、ビッツ、ハイプトレインにそれぞれ演出を設定できます。進捗を表示し、目標達成時にアニメーションを流せます。一部のイベントには再認証が必要です。YouTube の通知は OneComme、Streamer.bot、StreamElements から受信できます。OneComme 用プラグインはワンクリックでインストールできます。',
+        'Twitch 팔로우, 비트, 하이프 트레인에 각각 다른 연출을 설정하세요. 진행 상황을 표시하고 목표를 달성하면 애니메이션을 재생할 수 있어요. 일부 이벤트는 Twitch 권한을 다시 허용해야 해요. YouTube 알림은 OneComme, Streamer.bot, StreamElements 중에서 선택해 받을 수 있어요. OneComme 플러그인은 한 번의 클릭으로 설치할 수 있어요.',
+        '可以为 Twitch 新关注、Bits 和热度列车分别设置动画，还能累计进度，在达成目标时播放动画。部分事件需要重新授权。YouTube 提醒可通过 OneComme、Streamer.bot 或 StreamElements 接收。OneComme 插件支持一键安装。',
+        'Personaliza las alertas de Twitch para nuevos seguidores, los Bits y el Tren del Hype. Muestra el progreso y reproduce una animación al alcanzar la meta. Algunos eventos requieren volver a autorizar el acceso a Twitch. Para las alertas de YouTube, elige OneComme, Streamer.bot o StreamElements. El complemento de OneComme se instala con un clic.'
       ]
     },
     {

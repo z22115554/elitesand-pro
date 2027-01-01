@@ -23,12 +23,13 @@
     const save=()=>api.persist('/channel',{type,config});
     const {left,controls,top,right}=api.layout(typeName(type),save);
     toggle(left,t(activity?'subscribe':['sub','resub'].includes(type)?'enableSubscription':'enableAlert'),config,'enabled',mark);
-    const status=provider(left,type,api);
+    const twitch=provider(left,type,api);
+    const youtube=['membership','superchat','gift'].includes(type)?F.youtubeLink(left,api):null;
+    const status=()=>{twitch();youtube?.();};
     if(type==='firstChat')hint(left,t('firstChatHint'));
     if(type==='reward')hint(left,t('rewardHint'));
     if(type==='chat')hint(left,t('chatHint'));
     if(type==='custom')button(left,t('shortcuts'),()=>api.select('alerts','shortcuts'));
-    if(['membership','superchat'].includes(type))button(left,t('youtube'),()=>api.select('alerts','youtube'));
     const art=artwork(left,api,config,'designId',type,t('template'),t(classic?'tierDefault':'automatic'));
     if(classic){
       const note=hint(left,'');
@@ -180,39 +181,263 @@
     api.setScope({config});
   }
 
+  function youtubeAlerts(panel,api,run){
+    const list=el(panel,'section','aud-yt-alerts');
+    el(list,'h4','',t('alerts'));
+    hint(list,t('yt.alertHint'));
+    const updates=['membership','superchat','gift'].map(type=>{
+      const name=type==='gift'?t('yt.gift'):typeName(type);
+      const line=el(list,'div','aud-yt-alert');
+      const draft=()=>api.drafts.has('alerts/'+type);
+      const box=toggle(line,name,{},'enabled',(_,enabled)=>{
+        // Only change the live switch. Never overwrite a pending artwork draft.
+        const {settings,revisions}=api.state();
+        const saved=settings.channels[type];
+        box.checked=saved.enabled;
+        if(draft())return;
+        const change={type,config:{...saved,enabled},expectedRevision:revisions.channels[type]};
+        run(async()=>{
+          const result=await api.request('/channel',change);
+          await api.load();
+          if(result.notPersisted)api.report(t('error.savingSettings'),true);
+        });
+      });
+      box.dataset.ytToggle=type;
+      const state=el(line,'span','aud-yt-indicator');
+      const setup=button(line,t('configure'),()=>api.select('alerts',type));
+      setup.dataset.ytSettings=type;
+      setup.setAttribute('aria-label',name+' · '+t('configure'));
+      return busy=>{
+        box.checked=!!api.state().settings.channels[type].enabled;
+        box.disabled=busy||draft();
+        state.textContent=draft()?t('pending'):tr(box.checked?'common.on':'common.off');
+        state.classList.toggle('aud-yt-on',box.checked);
+        setup.disabled=busy;
+      };
+    });
+    return busy=>updates.forEach(update=>update(busy));
+  }
+
   function youtube(api){
     goBack(api,group(api.pane,'aud-selector'));
-    const panel=el(api.pane,'div','aud-manager');
-    el(panel,'h3','',t('youtube'));
-    const status=hint(panel,'');
-    const sync=()=>{
-      const info=api.state().youtube;
-      status.textContent=[t('state.'+info.state),info.videoId,info.code?t('yt.'+info.code):''].filter(Boolean).join(' · ');
-    };
-    api.setScope({sync});
-    hint(panel,t('youtubeHint'));
-    if(!api.state().local)return hint(panel,t('error.LOCAL_ONLY'));
-    const form=grid(panel);
-    const values={videoId:api.state().youtube.videoId||''};
-    input(form,t('videoId'),values,'videoId',null,{placeholder:'YouTube URL / ID',size:250});
-    const secret=el(F.host(form,t('apiKey')),'input','input');
-    secret.type='password';secret.maxLength=128;secret.autocomplete='off';secret.spellcheck=false;
-    const actions=group(panel);
-    const commit=stop=>api.run(async()=>{
-      let videoId=values.videoId.trim();
-      try{
-        const parsed=new URL(videoId);
-        if(['youtu.be','www.youtube.com','m.youtube.com','youtube.com'].includes(parsed.hostname))
-          videoId=parsed.searchParams.get('v')||parsed.pathname.split('/').filter(Boolean).at(-1);
-      }catch{}
-      const body=stop?{stop:true}:{videoId,apiKey:secret.value.trim()};
-      secret.value='';
-      try {api.state().youtube=await api.request('/youtube',body);sync();}
-      finally{delete body.apiKey;}
+    const panel=el(api.pane,'div','aud-manager aud-yt');
+    const header=group(panel,'aud-yt-header');
+    el(header,'h3','',t('youtube'));
+    const status=el(header,'span','aud-yt-state');
+    status.id='audience-youtube-status';
+    status.setAttribute('role','status');
+    const current=()=>api.state().youtube||{};
+    if(!api.state().local){
+      hint(panel,t('error.LOCAL_ONLY'));
+      api.setScope({sync:()=>F.youtubeStatus(status,current())});
+      return;
+    }
+    const sources=[['onecomme','OneComme'],['streamerbot','Streamer.bot'],
+      ['streamelements','StreamElements'],['manual',t('yt.manual')]];
+    const picker=menu(panel,t('yt.source'),sources,current().source||'onecomme',()=>{
+      if(!api.state().fault)api.report();
+      editSource();sync();
     });
-    button(actions,t('connect'),()=>commit(false),'btn-primary');
-    button(actions,t('stop'),()=>commit(true));
-    for(const type of ['membership','superchat'])button(actions,typeName(type),()=>api.select('alerts',type));
+    picker.id='audience-youtube-source';
+    const feedback=el(panel,'div','aud-yt-feedback');
+    const error=hint(feedback,'');
+    error.classList.add('aud-error');
+    error.setAttribute('role','status');
+    const receipt=hint(feedback,'');
+    receipt.id='audience-youtube-last';
+    const fields=el(panel,'div','aud-yt-fields');
+    const actions=group(panel,'aud-yt-actions');
+    const action=(parent,id,text,fn,css)=>{
+      const b=button(parent,text,fn,css);
+      b.dataset.ytAction=id;
+      return b;
+    };
+    const connect=action(actions,'connect',t('connect'),()=>editor.connect(),'btn-primary');
+    const stop=action(actions,'stop',t('stop'),()=>send({action:'stop'}));
+    const switching=hint(actions,'');
+    const refresh=action(actions,'refresh',t('yt.refresh'),()=>run(async()=>{
+      if(await api.load() && panel.isConnected && !api.state().fault)api.report(t('yt.checked'));
+    }));
+    const alerts=youtubeAlerts(panel,api,run);
+    let busy=false,editor;
+    function run(fn){
+      if(!panel.isConnected||!api.state().local)return;
+      return api.run(async()=>{
+        busy=true;api.report();sync();
+        try{await fn();}
+        catch(err){
+          if(['STALE_CONFIG','YOUTUBE_BUSY'].includes(err.message))await api.load();
+          if(panel.isConnected)throw err;
+        }finally{busy=false;sync();}
+      });
+    }
+    function clearSecrets(){
+      for(const field of fields.querySelectorAll('input[type="password"]'))field.value='';
+    }
+    function send(body){
+      return run(async()=>{
+        const upgrading=body.action==='install'&&current().plugin==='outdated';
+        if(body.action==='connect')clearSecrets();
+        let result;
+        try{result=await api.request('/youtube',body);}
+        finally{delete body.apiKey;delete body.password;delete body.token;}
+        if(panel.isConnected){
+          api.state().youtube=result;
+          sync();
+          if(body.action==='install'&&!result.code&&result.plugin==='installed')
+            api.report(t(upgrading?'yt.outdated':'yt.installed'));
+        }
+        // Supersede reads started before this action, including after a language change.
+        await api.load();
+      });
+    }
+    function editSource(){
+      clearSecrets();
+      fields.replaceChildren();
+      editor=youtubeSource(fields,picker.value,current(),api,action,send);
+    }
+    function sync(){
+      if(!panel.isConnected)return;
+      const info=current();
+      const active=['connecting','waiting','live','retrying'].includes(info.state);
+      const locked=active||!!info.remembered;
+      if(locked && info.source && info.source!==picker.value){
+        picker.value=info.source;
+        editSource();
+      }
+      const selected=picker.value===info.source||!info.source;
+      F.youtubeStatus(status,selected?info:null);
+      picker.disabled=busy||locked;
+      let code=info.code;
+      if(info.source==='onecomme'){
+        if(code==='auth')code='pairing';
+        if(code==='limited'&&info.state==='live')code='partial';
+      }
+      if(code==='network'&&['onecomme','streamerbot'].includes(info.source))code='localNetwork';
+      const note=selected&&code?t('yt.'+code):'';
+      if(error.textContent!==note)error.textContent=note;
+      error.hidden=!note;
+      const time=info.lastAt?new Date(info.lastAt).toLocaleString(window.I18n.current(),{
+        month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+      const last=selected && (time?t(info.lastTest?'yt.testAt':'yt.lastAt',{time}):active?t('yt.noEvents'):'');
+      receipt.textContent=[selected&&info.videoId,last].filter(Boolean).join(' · ');
+      receipt.hidden=!receipt.textContent;
+      if(locked)clearSecrets();
+      const canConnect=editor.sync(info,busy,locked);
+      connect.hidden=locked||!canConnect;
+      connect.disabled=busy||connect.hidden;
+      stop.hidden=!locked;
+      stop.disabled=busy||!locked;
+      switching.hidden=!locked;
+      switching.textContent=locked?t(info.remembered?'yt.forget':'yt.stopFirst'):'';
+      refresh.hidden=picker.value!=='onecomme'||active;
+      refresh.disabled=busy||refresh.hidden;
+      alerts(busy);
+    }
+    editSource();
+    api.setScope({sync,clearSecrets});
+  }
+
+  function youtubeSource(parent,source,info,api,action,send){
+    const plugin=source==='onecomme',local=plugin||source==='streamerbot';
+    const manual=source==='manual';
+    const form=el(null,'div','aud-yt-form');
+    const data={};
+    let port,password,tokenType,video,remember,storage,pluginState,install,security;
+    if(plugin){
+      const line=group(parent,'aud-yt-plugin');
+      pluginState=el(line,'span','aud-yt-indicator');
+      install=action(line,'install',t('yt.install'),()=>send({action:'install',source}),'btn-primary');
+    }
+    const guide=hint(parent,t(manual?'youtubeHint':'yt.'+source+'Hint'));
+    if(plugin)hint(parent,t('yt.terms')+' '+t('yt.anonymousGoals'));
+    parent.append(form);
+    const secure=(where,label,key)=>{
+      const field=el(F.host(where,label),'input','input');
+      field.dataset.field=key;
+      field.type='password';field.autocomplete='off';field.spellcheck=false;
+      field.maxLength=manual?128:4096;
+      return field;
+    };
+    if(local){
+      const area=plugin?fold(form,t('yt.advanced')):grid(form);
+      data.port=info.source===source&&info.port|| (plugin?11180:8080);
+      port=input(area,t('yt.port'),data,'port',null,{min:1,max:65535});
+      if(!plugin)password=secure(area,t('yt.password'),'password');
+    }else if(manual){
+      const row=grid(form);
+      video=input(row,t('videoId'),{videoId:info.videoId},'videoId',null,{placeholder:'YouTube URL / ID',size:250});
+      password=secure(row,t('apiKey'),'apiKey');
+    }else{
+      hint(form,t('yt.keepSecret'));
+      password=secure(form,'Overlay Token','token');
+      const advanced=fold(form,t('yt.advanced'));
+      const types=[['apikey','Overlay Token'],['oauth2','OAuth 2.0'],['jwt','JWT']];
+      tokenType=menu(advanced,t('yt.tokenType'),types,'apikey',value=>{
+        password.value='';
+        password.parentElement.firstElementChild.textContent=types.find(pair=>pair[0]===value)[1];
+        security.hidden=value!=='jwt';
+      });
+      tokenType.dataset.field='tokenType';
+      security=hint(form,t('yt.jwt'));
+      security.hidden=true;
+    }
+    if(!manual){
+      remember=toggle(form,t('yt.remember'),data,'remember');
+      storage=hint(form,'');
+    }
+    function allowStorage(canStore){
+      if(!remember)return;
+      const allowed=canStore||plugin||(local&&!password.value);
+      storage.hidden=allowed && (plugin||!remember.checked||(local&&!password.value));
+      storage.textContent=t(allowed?'yt.encrypted':'yt.temporary');
+      remember.disabled=!allowed;
+      if(!allowed)remember.checked=false;
+    }
+    if(password)password.oninput=()=>allowStorage(api.state().youtube.persistent);
+    remember?.addEventListener('change',()=>allowStorage(api.state().youtube.persistent));
+    function sync(info,busy,locked){
+      const state=info.plugin||'missingApp';
+      form.hidden=locked||(plugin&&state!=='installed');
+      if(locked&&remember)remember.checked=false;
+      for(const control of form.querySelectorAll('input,select'))control.disabled=busy||locked;
+      if(!busy&&!locked)allowStorage(info.persistent);
+      if(!plugin)return true;
+      pluginState.textContent=t('yt.plugin.'+state);
+      const setup=state==='missingApp'?'yt.openApp':state==='installed'?'yt.setup':'yt.onecommeHint';
+      guide.textContent=t(setup);
+      guide.hidden=info.state==='live';
+      install.hidden=locked||!['missing','outdated'].includes(state);
+      install.disabled=busy||install.hidden;
+      install.textContent=t(state==='outdated'?'yt.update':'yt.install');
+      return state==='installed';
+    }
+    function connect(){
+      const body={action:'connect',source};
+      if(local){
+        if(!port.checkValidity()||!port.value)return api.report(t('yt.invalidPort'),true);
+        body.port=port.valueAsNumber;
+        if(password)body.password=password.value;
+      }else if(manual){
+        let videoId=video.value.trim();
+        try{
+          const url=new URL(videoId);
+          if(['youtu.be','www.youtube.com','m.youtube.com','youtube.com'].includes(url.hostname))
+            videoId=url.searchParams.get('v')||url.pathname.split('/').filter(Boolean).at(-1);
+        }catch{}
+        if(!/^[a-zA-Z0-9_-]{11}$/.test(videoId)||!password.value.trim())
+          return api.report(t('yt.manualInvalid'),true);
+        body.videoId=videoId;
+        body.apiKey=password.value.trim();
+      }else{
+        if(!password.value.trim())return api.report(t('yt.emptyToken'),true);
+        body.tokenType=tokenType.value;
+        body.token=password.value.trim();
+      }
+      if(remember)body.remember=remember.checked&&!remember.disabled;
+      send(body);
+    }
+    return {sync,connect};
   }
 
   function library(api){

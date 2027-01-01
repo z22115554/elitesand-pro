@@ -173,6 +173,19 @@
     hint(box,t('drag'));
     return box;
   }
+  function youtubeStatus(label,info){
+    const code=info?.state||'idle';
+    if(label.dataset.state===code)return;
+    label.dataset.state=code;
+    label.textContent=t(code==='live'?'yt.connected':'state.'+code);
+  }
+  function youtubeLink(parent,api){
+    const link=button(parent,'',()=>api.select('alerts','youtube'),'aud-yt-link');
+    link.id='audience-youtube';
+    el(link,'span','',t('youtube'));
+    const label=el(link,'span','aud-yt-state');
+    return ()=>youtubeStatus(label,api.state().youtube);
+  }
   function provider(parent,type,api){
     const status=el(parent,'div','aud-provider');
     status.dataset.provider=type;
@@ -191,5 +204,5 @@
     return render;
   }
   window.AudienceFields={el,group,grid,button,hint,fold,host,input,toggle,options,menu,picker,eventList,eventKey,
-    variable,phase,typeName,t,tr,presets,artList,edit,artwork,placement,provider};
+    variable,phase,typeName,t,tr,presets,artList,edit,artwork,placement,provider,youtubeLink,youtubeStatus};
 })();

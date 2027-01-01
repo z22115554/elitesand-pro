@@ -25,7 +25,10 @@ function createRouter({audience, show, twitch, campaigns=[]}) {
   });
   router.use((req,res,next) => {res.set('Cache-Control','no-store'); next();});
   router.get('/',requirePin,handle(req => {
-    return {...audience.control(twitch.status()), previous, local:local(req), output:show.getSettings().output};
+    const state = audience.control(twitch.status());
+    const isLocal = local(req);
+    if (!isLocal) state.youtube = {state:state.youtube.state,source:state.youtube.source};
+    return {...state, previous, local:isLocal, output:show.getSettings().output};
   }));
   router.get('/editor',requirePin,handle(() => ({settings:show.getSettings()})));
   router.post('/trial',requirePin,handle(({body}) => {
@@ -50,7 +53,10 @@ function createRouter({audience, show, twitch, campaigns=[]}) {
   router.delete('/goals/:id',requirePin,handle(({params,body}) => audience.goal('remove',params.id,body)));
   router.post('/youtube',requirePin,handle(req => {
     if (!local(req)) throw Object.assign(new Error(),{code:'LOCAL_ONLY', status:403});
-    return req.body?.stop === true ? audience.youtube.stop() : audience.youtube.start(req.body);
+    if (!req.is('application/json') || !isLoopbackAddress(req.hostname.replace(/^\[|\]$/g,''))) {
+      throw Object.assign(new Error(),{code:'LOCAL_ONLY',status:403});
+    }
+    return audience.youtube.command(req.body);
   }));
   return router;
 }

@@ -276,19 +276,20 @@
     view.tab=tab;view.id=last[tab]=id;view.scene=-1;view.trial=null;
     render();
   }
-  function quickRow(){
+  function quickRow(api){
     const row=group(quick,'aud-quick-row');
+    setScope({sync:F.youtubeLink(row,api)});
     const enabled=E.inputs.filter(id=>model.settings.channels[id].enabled);
     const defaults=E.inputs.map(id=>[id,typeName(id)+(enabled.includes(id)?' · '+t('on'):'')]);
     const pick=menu(row,t('moreAlerts'),defaults,enabled[0]||'bits',()=>{});
     pick.id='audience-alert-type';
     button(row,t('configure'),()=>select('alerts',pick.value),'').id='audience-configure';
     button(row,t('shortcuts'),()=>select('alerts','shortcuts'));
-    button(row,t('youtube'),()=>select('alerts','youtube'));
     if(enabled.length)el(row,'span','field-hint',t('enabledCount',{count:enabled.length}));
   }
   function render(){
     if(!model||!active())return;
+    scope?.clearSecrets?.();
     clearTimeout(previewTimer);
     previewSeq++;
     previewData=null;
@@ -308,7 +309,7 @@
     }
     const api={pane:toolbar,gallery,view,state,working,request,changed,mark,move,run,persist,rehearse,report,
       layout,saveActions,select,render,load,ask,trigger,fallback,setScope,drafts,draftId,remember,schedule,clearPreview};
-    if(classic)quickRow();
+    if(classic)quickRow(api);
     else if(view.tab==='goals')window.AudienceGoals.render(api);
     else window.AudienceChannels.render(api);
     if(previewHost)previewHost.classList.toggle('draggable',!!scope?.position);
@@ -377,6 +378,7 @@
       const changedKeys=JSON.stringify(shortcuts)!==JSON.stringify(result.settings.shortcuts);
       const sceneChanged=model?.revisions?.scene!==result.revisions.scene;
       const changedSource=model?.settings.separate!==result.settings.separate;
+      const accessChanged=view.id==='youtube' && model?.local!==result.local;
       const updated=revisionFor(model)!==revisionFor(result) ||
         view.tab==='goals' && Object.keys(model?.revisions.goals||{}).join()!==Object.keys(result.revisions.goals).join() ||
         view.tab==='alerts' && !view.id && JSON.stringify(model?.revisions.channels)!==JSON.stringify(result.revisions.channels);
@@ -387,7 +389,7 @@
       if(!active())return;
       if(changedKeys||force||!rendered)showShortcuts();
       if(changedSource||force||!rendered)sources();
-      if(force||!rendered||updated && !drafts.has(draftId()) && !pane.contains(document.activeElement))render();
+      if(force||accessChanged||!rendered||updated && !drafts.has(draftId()) && !pane.contains(document.activeElement))render();
       else{
         if(different)refreshLibrary();
         else if(sceneChanged && reference.context && scope?.position)schedule();
@@ -395,6 +397,7 @@
         if(result.fault)report(t('error.'+result.fault),true);
         else if(stale())report(t('error.STALE_CONFIG'),true);
       }
+      return true;
     }catch(err){if(my===job)report(errorText(err),true);}
   }
   function refresh(){
@@ -410,7 +413,7 @@
   }
   function enter(){
     if(active())load(true);
-    else{clearPreview();rendered=false;job++;}
+    else{scope?.clearSecrets?.();clearPreview();rendered=false;job++;}
   }
   for(const b of document.querySelectorAll('[data-audience]')){
     b.onclick=()=>select(b.dataset.audience,b.dataset.audience==='alerts'?'':undefined);
@@ -432,7 +435,7 @@
     refresh();
   });
   SocketClient.on('connection-change',connected=>{
-    if(!connected){shortcuts=[];clearPreview();return;}
+    if(!connected){scope?.clearSecrets?.();shortcuts=[];clearPreview();return;}
     request('/shortcuts').then(result=>{shortcuts=result.items;}).catch(()=>{});
     if(active())load(true);
   });
