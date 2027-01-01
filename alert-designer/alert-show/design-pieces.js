@@ -13,6 +13,7 @@
       }
       if (!list.length) list.push("brightness(.76)", "sepia(1)", "saturate(7)", "hue-rotate(" + (degrees - 42) + "deg)");
     }
+    if (p.defocus) list.push("blur(" + p.defocus + "px)");
     if (p.hue) list.push("hue-rotate(" + p.hue + "deg)");
     if (l.brightness != null && l.brightness !== 100) list.push("brightness(" + l.brightness + "%)");
     if (l.saturation != null && l.saturation !== 100) list.push("saturate(" + l.saturation + "%)");
@@ -54,7 +55,7 @@
     segmenter ||= new Intl.Segmenter(void 0, { granularity: "grapheme" });
     return Array.from(segmenter.segment(s), (item) => item.segment);
   }
-  function sprite(layer, values, text = layer.text) {
+  function sprite(layer, values, text = layer.text, pixelLimit = Infinity) {
     const out = document.createElement("canvas");
     const c = out.getContext("2d");
     let l = layer, family, depth, dx, rim, stroke, inset, width, layoutKey, boxKey, glyphCount;
@@ -84,16 +85,32 @@
       ].join("/");
     }
     function tokenize(template) {
-      const pattern = l.countUp > 0 ? /(\{(?:name|viewers|count|months)\})/g : /(\{name\})/g;
+      const pattern = l.countUp > 0 ? D.Events.counterParts : /(\{name\})/g;
       return template.split(pattern).flatMap((part) => {
         const name = part === "{name}";
-        const key = l.countUp > 0 && /^\{(viewers|count|months)\}$/.test(part) ? part.slice(1, -1) : "";
-        if (key && Number.isInteger(values[key]) && values[key] > 1) {
-          return [{ key, text: String(values[key]), name: false }];
-        }
+        const key = l.countUp > 0 && D.Events.counters.test(part) ? part.slice(1, -1) : "";
+        const sequence = key && D.Events.counter(values[key]);
+        if (sequence) return [{ key, text: sequence.text, sequence, name: false }];
         const s = name ? values.name || "" : D.expand(part, values);
-        const chunks = l.letters ? graphemes(s) : l.wrap ? Array.from(s) : s.split(/(\n)/);
-        return chunks.map((text2) => ({ name, text: text2 }));
+        const chunks = l.letters || l.wrap ? graphemes(s) : s.split(/(\n)/);
+        const parts = chunks.map((text2) => ({ name, text: text2 }));
+        if (l.wrap) {
+          for (let i = 0; i < parts.length; ) {
+            if (/\s/u.test(parts[i].text)) {
+              i++;
+              continue;
+            }
+            const start = i;
+            while (i < parts.length && !/\s/u.test(parts[i].text)) i++;
+            if (i - start > 1) {
+              const word = chunks.slice(start, i).join("");
+              if (/[\p{Script=Latin}\p{Script=Hangul}]/u.test(word) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) {
+                parts[start].word = chunks.slice(start, i);
+              }
+            }
+          }
+        }
+        return parts;
       });
     }
     function typeset(template) {
@@ -114,13 +131,22 @@
       c.letterSpacing = l.spacing + "px";
       function measure(size) {
         const rows = [];
-        const widths = l.letters && /* @__PURE__ */ new Map();
+        const widths = l.letters || l.wrap ? /* @__PURE__ */ new Map() : null;
+        function advanceOf(text2, name) {
+          const id = widths && (name ? "n" : "g") + text2;
+          let value = widths?.get(id);
+          if (value === void 0) {
+            value = c.measureText(text2).width;
+            widths?.set(id, value);
+          }
+          return value;
+        }
         let digits, lastFont;
         function row() {
           rows.push({ runs: [], width: 0, limit: 0, height: size });
         }
         row();
-        for (const { text: text2, name, key } of tokens) {
+        for (const { text: text2, name, key, sequence, word } of tokens) {
           if (text2 === "\n") {
             row();
             continue;
@@ -131,32 +157,50 @@
             c.font = font;
             lastFont = font;
           }
-          const cacheKey = widths && (name ? "n" : "g") + text2;
-          let advance = widths?.get(cacheKey);
-          if (advance === void 0) {
-            advance = c.measureText(text2).width;
-            widths?.set(cacheKey, advance);
-          }
+          const advance = advanceOf(text2, name);
           if (key && !digits) digits = Array.from("0123456789", (ch) => c.measureText(ch).width);
-          const limit = key ? Math.max(advance, Math.max(...digits) * text2.length) : advance;
+          let limit = advance;
+          if (key) {
+            const widest = Math.max(...digits);
+            let reserved = 0;
+            for (const ch of text2) {
+              if (digits[ch] == null) digits[ch] = c.measureText(ch).width;
+              reserved += /[0-9]/.test(ch) ? widest : digits[ch];
+            }
+            limit = Math.max(advance, reserved);
+          }
           const last = rows.at(-1);
-          if (l.wrap && last.limit && last.limit + limit > width) row();
+          if (l.wrap && last.limit) {
+            const span = word ? word.reduce((sum, ch) => sum + advanceOf(ch, name), 0) : limit;
+            if (last.limit + (span > width ? limit : span) > width) {
+              if (/^\s+$/u.test(text2)) continue;
+              const tail = last.runs.at(-1);
+              if (tail && /^\s+$/u.test(tail.text)) {
+                last.limit -= tail.advance;
+                last.width -= tail.advance;
+                tail.advance = 0;
+              }
+              row();
+            }
+          }
           const line = rows.at(-1);
-          line.runs.push({ text: text2, font, name, advance, height, key, full: advance });
+          line.runs.push({ text: text2, font, name, advance, height, key, sequence, full: advance });
           line.width += advance;
           line.limit += limit;
           line.height = Math.max(line.height, height);
         }
         const h = rows.reduce((sum, line) => sum + line.height * l.leading, 0);
-        return { rows, h, digits, fits: h + depth <= l.h - inset * 2 && rows.every((line) => line.limit <= width) };
+        return { rows, h, digits, fits: (!l.fitRule || rows.length <= l.fitRule.lines) && h + depth <= l.h - inset * 2 && rows.every((line) => line.limit <= width) };
       }
       let lo = l.autoFit ? 1 : Math.round(l.size), hi = Math.round(l.size);
+      if (l.fitRule && l.autoFit) lo = Math.min(hi, Math.round(l.fitRule.minSize));
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         if (measure(mid).fits) lo = mid;
         else hi = mid - 1;
       }
       layout = measure(lo);
+      if (l.fitRule && !layout.fits) trimLines(lo);
       counters = [];
       for (const line of layout.rows) for (const run of line.runs) {
         run.bold = F.embolden(layer, run.height);
@@ -164,6 +208,45 @@
       }
       layout.em = lo * Math.max(1, l.nameSize / 100);
       surface(true);
+    }
+    function trimLines(size) {
+      const rows = layout.rows;
+      let dropped = false;
+      while (rows.length > 1 && (rows.length > l.fitRule.lines || layout.h + depth > l.h - inset * 2)) {
+        layout.h -= rows.pop().height * l.leading;
+        dropped = true;
+      }
+      for (const line of rows) {
+        if (line.limit <= width && (!dropped || line !== rows.at(-1))) continue;
+        layout.truncated = true;
+        const font = F.weight(layer) + " " + size + "px " + family;
+        c.font = font;
+        const mark = l.fitRule.ellipsis ? "…" : "", advance = mark ? c.measureText(mark).width : 0;
+        while (line.runs.length && line.width + advance > width) {
+          const run = line.runs.pop();
+          line.width -= run.advance;
+          if (run.key || !run.text || line.width + advance >= width) continue;
+          const chars = graphemes(run.text);
+          c.font = run.font;
+          let low = 0, high = Math.max(0, chars.length - 1);
+          while (low < high) {
+            const mid = Math.ceil((low + high) / 2);
+            if (c.measureText(chars.slice(0, mid).join("")).width + line.width + advance <= width) low = mid;
+            else high = mid - 1;
+          }
+          if (low) {
+            run.text = chars.slice(0, low).join("");
+            run.advance = c.measureText(run.text).width;
+            line.runs.push(run);
+            line.width += run.advance;
+          }
+        }
+        if (mark && advance <= width) {
+          line.runs.push({ text: mark, font, name: false, height: size, advance });
+          line.width += advance;
+        }
+        line.limit = line.width;
+      }
     }
     function surface(force) {
       const a = l.letters;
@@ -181,7 +264,16 @@
       y0 = -pad - py - Math.max(0, total - l.h) / 2;
       rw = l.w + extra + (pad + px) * 2;
       rh = extent.h + 2 * (pad + py);
-      const scale = Math.min(1, 3072 / rw, 1536 / rh);
+      if (Number.isFinite(pixelLimit) && !a && !l.countUp && l.colorFx === "none") {
+        const used = Math.max(...layout.rows.map((row) => row.limit), 0) + dx + inset * 2;
+        const trim = Math.floor(Math.max(0, l.w - used - layout.em) / 2);
+        const top = Math.floor(Math.max(0, l.h - total - layout.em) / 2);
+        x0 += l.align === "left" ? 0 : l.align === "right" ? 2 * trim : trim;
+        y0 += top;
+        rw -= 2 * trim;
+        rh -= 2 * top;
+      }
+      const scale = Math.min(1, 3072 / rw, 1536 / rh, Math.sqrt(pixelLimit / (rw * rh)));
       const w = Math.ceil(rw * scale), h = Math.ceil(rh * scale);
       if (out.width !== w) out.width = w;
       if (out.height !== h) out.height = h;
@@ -210,11 +302,11 @@
       }
       let vars;
       for (const { line, run } of counters) {
-        const target = values[run.key], n = 1 + Math.floor((target - 1) * progress);
+        const n = run.sequence.at(progress);
         if (run.n !== n) {
           run.n = n;
           run.text = String(n);
-          const advance = n === target ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
+          const advance = n === run.sequence.text ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
           line.width += advance - run.advance;
           run.advance = advance;
           changed = true;
@@ -225,7 +317,7 @@
         vars = { ...values };
         for (const { run } of counters) vars[run.key] = run.n;
       }
-      out.textContent = D.expand(source, vars || values);
+      out.textContent = layout.truncated ? layout.rows.map((line) => line.runs.map((run) => run.text).join("")).join("\n") : D.expand(source, vars || values);
       extent.w = l.w + Math.max(0, ...layout.rows.map((row) => row.width - width));
       let y = (l.h - depth - layout.h) / 2;
       glyphCount = 0;
@@ -283,7 +375,12 @@
       }
       c.shadowColor = "transparent";
     }
+    let generation = values.generation;
     function draw(p = {}, base = text) {
+      if (generation !== values.generation) {
+        source = null;
+        generation = values.generation;
+      }
       l = p.style || layer;
       const template = p.caption || base;
       const changed = source !== template || metrics() !== layoutKey;
@@ -376,7 +473,12 @@
     }
     typeset(text);
     updateText({}, true);
+    values.__preflight?.text(layer, () => ({ l, layout, depth, dx, inset, width, extent }));
     paint.extent = extent;
+    paint.snapshot = () => {
+      draw();
+      return { source: out, left: x0 - l.w / 2, top: y0 - l.h / 2, w: rw, h: rh };
+    };
     paint.attach = (box) => {
       attached = true;
       positionCanvas();
@@ -419,9 +521,68 @@
     }
     return out;
   }
-  function create(design, values, positionAt, still) {
+  function surfaceGroup() {
+    const anchors = [];
+    return (ctx, key, box, surface, edited, phase = "", place) => {
+      if (key !== "plate" && (edited || !["backdrop", "rim", "wave", "effect", "lights", "ticker", "ribbon"].includes(key))) return;
+      const m = ctx.getTransform();
+      for (const a of anchors) {
+        if (a.ctx !== ctx || a.phase !== phase) continue;
+        const r = a.inverse.multiply(m);
+        const dx = r.a * box.x + r.c * box.y + r.e - a.box.x;
+        const dy = r.b * box.x + r.d * box.y + r.f - a.box.y;
+        const w = Math.abs(r.a * box.w) + Math.abs(r.c * box.h);
+        const h = Math.abs(r.b * box.w) + Math.abs(r.d * box.h);
+        const W = a.box.w, H = a.box.h;
+        const across = Math.abs(dx) < W * 0.03 && Math.abs(w - W) < W * 0.05;
+        const inset = Math.abs(dx) + w / 2 <= W * 0.54 && Math.abs(dy) + h / 2 <= H * 0.54;
+        let attached;
+        if (key === "plate") attached = inset && w * h < W * H * 0.96;
+        else if (key === "ticker" || key === "ribbon") {
+          attached = inset && (Math.abs(dx) + w / 2 >= W * 0.47 || Math.abs(dy) + h / 2 >= H * 0.47);
+        } else if (key === "wave") attached = across && h < H && Math.abs(dy + h / 2 - H / 2) < H * 0.05;
+        else attached = across && Math.abs(dy) < H * 0.03 && Math.abs(h - H) < H * 0.05;
+        if (!attached) continue;
+        if (!a.surface.keepDecor || key === "backdrop") return false;
+        return (draw) => {
+          ctx.save();
+          try {
+            ctx.setTransform(a.matrix);
+            window.AlertSurface.clip(ctx, a.surface, a.box);
+            ctx.setTransform(a.moved ? a.matrix.multiply(r) : m);
+            return draw();
+          } finally {
+            ctx.restore();
+          }
+        };
+      }
+      if (key === "plate" && surface && box.w > 0 && box.h > 0 && m.a * m.d !== m.b * m.c) {
+        const moved = surface.keepDecor && !!place;
+        let matrix = m;
+        if (moved) {
+          ctx.save();
+          try {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            place(ctx);
+            matrix = ctx.getTransform().multiply(m);
+          } finally {
+            ctx.restore();
+          }
+        }
+        anchors.push({ ctx, box, surface, phase, matrix, moved, inverse: m.inverse() });
+      }
+    };
+  }
+  function placePart(ctx, part, pos) {
+    const { ref } = part;
+    ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
+    ctx.rotate((pos.angle || 0) * Math.PI / 180);
+    ctx.scale((part.flipX ? -1 : 1) * pos.scale * part.w / ref.w, (part.flipY ? -1 : 1) * pos.scale * part.h / ref.h);
+    ctx.translate(-ref.x, -ref.y);
+  }
+  function create(design, values, positionAt, still, surfaces = /* @__PURE__ */ new Map()) {
     const art = /* @__PURE__ */ new Map();
-    let time, measuring, boxes, references, labels = {};
+    let time, measuring, boxes, references, decor, labels = {};
     function textArt(part) {
       let draw;
       return (ctx, x, y, w, h, pos, original) => {
@@ -434,29 +595,45 @@
     }
     const seen = /* @__PURE__ */ new Set();
     function painter(ctx, key, x, y, w, h, paint) {
-      if (still) {
-        const b = rect(ctx, x, y, w, h);
-        if (b) boxes[key] = union(boxes[key], b);
-      }
       const part = design.pieces[key];
-      if (measuring || !part || seen.has(key)) return paint();
-      const pos = positionAt(part, time, design.duration);
+      const active = !measuring && part && !seen.has(key);
+      const pos = active && positionAt(part, time, design.duration);
+      const surface = pos && (pos.style?.surface || part.surface);
+      const replaces = surface && window.AlertSurface.replaces(surface, key, art.has(part));
+      const attached = decor?.(
+        ctx,
+        key,
+        { x, y, w, h },
+        (replaces || art.has(part)) && surface,
+        !!part,
+        "",
+        surface?.keepDecor ? (c) => placePart(c, part, pos) : null
+      );
+      if (still) {
+        const area = replaces && attached === void 0 ? window.AlertSurface.bounds(surface, { x, y, w, h }) : null;
+        const b = area ? rect(ctx, area.x, area.y, area.w, area.h) : rect(ctx, x, y, w, h);
+        if (b && !(key === "plate" && attached !== void 0)) boxes[key] = union(boxes[key], b);
+      }
+      if (attached === false) return;
+      if (attached) return attached(paint);
+      if (!active) return paint();
       if (!pos) return;
       const { ref } = part, image = art.get(part);
       const filter = filters(part, pos);
       const changed = pos.angle || pos.x !== ref.x || pos.y !== ref.y || part.w !== ref.w || part.h !== ref.h || pos.alpha !== 1 || pos.scale !== 1 || part.flipX || part.flipY || filter;
-      if (!image && !changed) return paint();
+      if (!surface && !image && !changed) return paint();
       const m = ctx.getTransform();
       ctx.save();
       seen.add(key);
       try {
-        ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
-        ctx.rotate((pos.angle || 0) * Math.PI / 180);
-        ctx.scale((part.flipX ? -1 : 1) * pos.scale * part.w / ref.w, (part.flipY ? -1 : 1) * pos.scale * part.h / ref.h);
-        ctx.translate(-ref.x, -ref.y);
+        placePart(ctx, part, pos);
         ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
         const fx = (pos.alpha < 1 ? "opacity(" + pos.alpha + ") " : "") + filter;
         if (fx) ctx.filter = (ctx.filter === "none" ? "" : ctx.filter + " ") + fx;
+        if (surface) {
+          window.AlertSurface.draw(ctx, surface, { x, y, w, h }, surfaces.get(part));
+          if (replaces) return;
+        }
         if (!image) return paint();
         if (typeof image === "function") return image(ctx, x, y, w, h, pos, labels[key]);
         const iw = image.videoWidth || image.naturalWidth || image.width, ih = image.videoHeight || image.naturalHeight || image.height;
@@ -476,10 +653,14 @@
       labels[key] = String(text);
     };
     painter.changed = (key) => !!design.pieces[key];
-    painter.replaced = (key) => art.has(design.pieces[key]);
+    painter.replaced = (key) => {
+      const part = design.pieces[key];
+      return art.has(part) || !!part?.surface && window.AlertSurface.replaces(part.surface, key, false);
+    };
     painter.measuring = () => measuring;
     function render(draw, t, phase, original, inspect) {
       time = t;
+      decor = null;
       boxes = {};
       labels = {};
       const prev = window.alertPiecePainter;
@@ -501,6 +682,7 @@
           boxes = {};
           labels = {};
         }
+        if (design.pieces.plate?.surface) decor = surfaceGroup();
         draw(Math.min(original - 1e-3, phase * original));
       } finally {
         measuring = false;
@@ -511,7 +693,19 @@
       render,
       set: (part, element) => art.set(part, element),
       text: (part) => art.set(part, textArt(part)),
-      card: (part) => art.get(part),
+      card(part) {
+        const custom = art.get(part);
+        if (!part.surface) return custom;
+        const key = part === design.faceBox ? "faceBox" : part === design.titleBox ? "titleBox" : "lineBox";
+        return (ctx, x, y, w, h, pos, original) => {
+          const surface = pos?.style?.surface || part.surface;
+          window.AlertSurface.draw(ctx, surface, { x, y, w, h }, surfaces.get(part));
+          if (window.AlertSurface.replaces(surface, key, !!custom)) return true;
+          if (!custom) return false;
+          custom(ctx, x, y, w, h, pos, original);
+          return true;
+        };
+      },
       extent: (part) => art.get(part)?.extent,
       info: () => ({ boxes: bounds(boxes || {}), references, labels })
     };
@@ -583,5 +777,5 @@
       throw error;
     }
   }
-  window.AlertPieces = { create, animation, filters, sprite };
+  window.AlertPieces = { create, animation, filters, sprite, surfaceGroup };
 })();

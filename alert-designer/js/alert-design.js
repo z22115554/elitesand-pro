@@ -1,8 +1,8 @@
 (function(factory) {
   "use strict";
-  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("../alert-show/catalog.json"), require("./alert-motion"), require("./alert-look"), require("./alert-brush"));
-  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush);
-})(function(catalog, M, Look, Brush) {
+  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("../alert-show/catalog.json"), require("./alert-motion"), require("./alert-look"), require("./alert-brush"), require("./alert-author"), require("./alert-mask"), require("./alert-dynamics"), require("./alert-signals"), require("./alert-surface"), require("./alert-events"));
+  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush, window.AlertAuthor, window.AlertMask, window.AlertDynamics, window.AlertSignals, window.AlertSurface, window.AlertEvents);
+})(function(catalog, M, Look, Brush, Author, Mask, Dynamics, Signals, Surface, Events) {
   "use strict";
   for (const spec of Brush.tools.values()) for (const [id, field] of Object.entries(spec.params)) {
     const path = "brush.params." + id, prev = M.fields.get(path);
@@ -11,7 +11,8 @@
       M.fields.set(path, Array.isArray(prev) ? [Math.min(min, prev[0]), Math.max(max, prev[1])] : [min, max]);
     } else if (typeof field === "string" && /^#[\da-f]{6}$/i.test(field)) M.fields.set(path, "rgb");
   }
-  const events = ["sub", "resub", "gift", "follow", "raid", "donation"];
+  const { events, fields: eventFields, metrics: metric, variables } = Events;
+  const weights = Object.freeze([100, 200, 300, 400, 500, 600, 700, 800, 900]);
   const effects = ["none", "fade", "slide", "bounce", "zoom", "float", "rise", "leftIn", "rightIn", "topIn", "slam", "glitch", "smear"];
   const { limits } = M;
   const maxLayers = limits.layers;
@@ -50,8 +51,8 @@
     burst: { count: 1, grow: 0.45, intensity: 90 },
     flash: { count: 1, grow: 0.14, intensity: 65 }
   };
-  const fonts = ["Noto Sans TC", "LXGW WenKai TC", "Dela Gothic One", "Noto Sans JP", "Noto Sans KR", "Arial", "Georgia", "monospace"];
-  const vars = ["name", "months", "count", "amount", "message", "viewers", "event"];
+  const fonts = ["Noto Sans TC", "LXGW WenKai TC", "Dela Gothic One", "Noto Sans JP", "Noto Sans KR", "Arial", "Georgia", "monospace", "Fraunces", "Manrope", "JetBrains Mono"];
+  const vars = ["name", "event", ...variables];
   const pieceKeys = [
     "figure",
     "pet",
@@ -99,6 +100,7 @@
   ];
   const colorFx = ["none", "tint", "rainbow", "pulse", "cycle"];
   const maxFrames = limits.frames;
+  const maxMarkers = 128;
   const kinds = { image: ["png", "webp", "gif", "jpg"], video: ["webm"], audio: ["wav", "mp3", "ogg"], font: ["woff2", "ttf"] };
   const obj = (v) => v && typeof v === "object" && !Array.isArray(v);
   const num = (v, min, max, fallback) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -122,7 +124,8 @@
       angle: num(v.angle, -180, 180, 0),
       opacity: num(v.opacity, 0, 100, 100),
       visible: v.visible !== false,
-      lock: v.lock !== false
+      lock: v.lock !== false,
+      ...v.groupScale == null ? {} : { groupScale: num(v.groupScale, 1, 400, 100) }
     };
   }
   const curves = ["linear", "smooth", "hold", "in", "out", "inOut", "back", "bounce", "bezier"];
@@ -273,6 +276,39 @@
       face: pick(v.face, finishes, "")
     };
   }
+  const oscillations = {
+    sway: [1.8, { turn: -8 }, { turn: 8 }],
+    floatUpDown: [2.4, { dy: 16 }, { dy: -16 }],
+    breathe: [2.6, { zoom: 97 }, { zoom: 104 }],
+    twinkle: [1.4, { alpha: 38, zoom: 78 }, { alpha: 100, zoom: 110 }]
+  };
+  const motionPresets = ["fleetColors", "popIn", "slideThrough", ...Object.keys(oscillations)];
+  function presetFrames(id, start, end, duration) {
+    check(motionPresets.includes(id));
+    const from = num(start, 0, duration, 0), to = num(end, from, duration, duration);
+    const frames = /* @__PURE__ */ new Map();
+    function put(fraction, values2) {
+      const key = keyframe({ at: from + (to - from) * fraction, curve: "smooth", ...values2 }, duration);
+      frames.set(key.at, key);
+    }
+    if (id === "fleetColors") {
+      ["#70dfff", "#52ef90", "#ff5260", "#ffe458", "#fff098"].forEach((tone, i) => put([0, 0.24, 0.44, 0.62, 0.78][i], { colorFx: i === 4 ? "rainbow" : "tint", tone, curve: "hold" }));
+    } else if (id === "popIn") {
+      put(0, { zoom: 40, alpha: 0 });
+      put(0.16, { zoom: 125 });
+      put(0.28, {});
+    } else if (id === "slideThrough") {
+      put(0, { dx: -420, alpha: 0 });
+      put(0.22, {});
+      put(0.8, {});
+      put(1, { dx: 420, alpha: 0 });
+    } else {
+      const [period, low, high] = oscillations[id];
+      const cycles = Math.max(1, Math.min(Math.floor((maxFrames - 1) / 2), Math.round((to - from) / period)));
+      for (let i = 0; i <= cycles * 2; i++) put(i / (2 * cycles), i % 2 ? high : low);
+    }
+    return [...frames.values()];
+  }
   function frameAt(l, t) {
     const keys = l.frames;
     if (!keys?.length) return null;
@@ -301,6 +337,7 @@
     check(v.frames == null || Array.isArray(v.frames) && v.frames.length <= maxFrames);
     const frames = (v.frames || []).map((k) => keyframe(camera && obj(k) ? { ...k, camera: true } : k, duration)).sort((a, b) => a.at - b.at);
     return {
+      ...!camera && v.gate ? { gate: Events.gate(v.gate) } : {},
       frames: frames.filter((k, i) => k.at !== frames[i + 1]?.at),
       colorFx: pick(v.colorFx, colorFx),
       tone: color(v.tone, "#ffc762"),
@@ -317,6 +354,7 @@
   }
   function resolveCues(design, values2) {
     const result = [];
+    Object.defineProperty(result, "context", { value: { design, values: values2 } });
     for (const c of design.cues || []) {
       let at = c.at;
       if (c.trigger !== "time") {
@@ -333,10 +371,10 @@
         const restart = (l) => l.link?.restart && l.link.track;
         const first = (l) => restart(l) ? Math.min(...design.cues.filter((v) => v.trigger === "time" && v.at >= l.delay && v.track === l.link.track).map((v) => v.at)) : l.delay;
         const origin = first(layer2);
-        const key = layer2.text?.match(/\{(viewers|count|months)\}/)?.[1];
-        const total = values2[key];
-        if (c.trigger === "value" && (!total || c.value > total)) continue;
-        const fraction = c.trigger === "percent" ? c.value / 100 : total === 1 ? 0 : (Math.ceil(c.value) - 1) / (total - 1);
+        const key = layer2.text?.match(Events.counters)?.[1];
+        const sequence = Events.counter(values2[key]);
+        if (c.trigger === "value" && (!sequence || c.value > sequence.total)) continue;
+        const fraction = c.trigger === "percent" ? c.value / 100 : sequence.crossing(c.value);
         if (fraction > 1) continue;
         const stop = Math.min(design.duration, ...[layer2, ...ancestors].map((l) => l.end > l.delay ? l.end : design.duration));
         const earliest = Math.max(origin, parentStart, ...ancestors.map(first));
@@ -401,11 +439,13 @@
     p.angle += f?.turn || 0;
     return p;
   }
-  function poseAt(l, t, duration, cues = []) {
+  function poseAt(l, t, duration, cues = [], depth = 0) {
     const until = l.end > l.delay ? l.end : duration;
-    if (l.visible === false || t < l.delay || t >= until) return null;
-    const original = l;
+    if (l.visible === false || t < l.delay || t >= until || l.gate && !Events.allowed(l.gate, cues.context?.values)) return null;
+    const original = l, clock = t;
+    if (l.stages && cues.context) t = Signals.stageTime(l, t, cues.context);
     if (l.tracks) l = M.styleAt(l, t, ease);
+    if (l.drivers && cues.context) l = Signals.driven(l, t, cues.context, ease);
     const f = frameAt(l, t);
     let x = (l.x || 0) + (f?.dx || 0), y = (l.y || 0) + (f?.dy || 0);
     let scale = (f?.zoom ?? 100) * (l.groupScale ?? 100) / 1e4, alpha = (l.opacity ?? 100) * (f?.alpha ?? 100) / 1e4;
@@ -479,7 +519,10 @@
       hue: (l.hue || 0) + (f?.shift || 0)
     };
     if (original !== l) pos.style = l;
-    return M.transform(pos, l, t, ease);
+    M.transform(pos, l, t, ease);
+    if (cues.context && (l.distance || cues.context.design.lens?.blur) && l.type) Signals.depth(pos, l, t, cues.context, frameAt);
+    if (original.stages) pos.sampleTime = t;
+    return original.follow ? Signals.follow(pos, original, clock, duration, cues, poseAt, depth) : pos;
   }
   function tint(v) {
     return {
@@ -503,6 +546,10 @@
       out.groupScale = num(v.groupScale, 1, 400, 100);
     }
     Look.normalize(out, v);
+    Dynamics.normalize(out, v);
+    if (v.mask) out.mask = Mask.normalize(v.mask, duration);
+    Surface.normalize(out, v, asset);
+    Signals.normalizeLayer(out, v, duration);
     return M.extend(out, v, duration, curves, bezier);
   }
   function basicLayer(v, duration) {
@@ -527,6 +574,7 @@
       ...tint(v)
     };
     out.label = str(v.label, 36);
+    if (str(v.folder, 36).trim()) out.folder = str(v.folder, 36).trim();
     if (v.type === "image" || v.type === "video" || tool && v.effect === "art") {
       out.glow = num(v.glow, 0, 28, 0);
       out.glowColor = color(v.glowColor, "#ffcc45");
@@ -628,7 +676,7 @@
       systemFont: str(v.systemFont, 256),
       systemFontId: typeof v.systemFontId === "string" && /^[A-Za-z0-9_-]{16,32}$/.test(v.systemFontId) ? v.systemFontId : "",
       size: num(v.size, 8, 320, 78),
-      weight: pick(v.weight, [100, 200, 300, 400, 500, 600, 700, 800, 900], 900),
+      weight: pick(v.weight, weights, 900),
       color: color(v.color, "#ffffff"),
       accent: color(v.accent, "#ffcc65"),
       nameSize: num(v.nameSize, 25, 300, 100),
@@ -652,18 +700,69 @@
       flipY: v.flipY === true,
       ...tint(v)
     };
+    if (!v.type) {
+      Surface.normalize(p, v, asset);
+      M.extend(p, v, duration, curves, bezier);
+    }
     return { ...p, ref: { x, y, w, h } };
   }
+  function normalizeEvent(out, raw) {
+    if (raw.visualEvent != null && raw.visualEvent !== out.event) out.visualEvent = raw.visualEvent;
+    if (raw.eventMap != null) {
+      const map = {};
+      check(obj(raw.eventMap));
+      for (const [key, v] of Object.entries(raw.eventMap)) {
+        check(variables.includes(key) && !eventFields[out.event].includes(key) && obj(v));
+        if (v.field != null) {
+          check(v.value == null && (eventFields[out.event].includes(v.field) || v.field === "name"));
+          check(Events.text.includes(key) || Events.numeric.includes(v.field) || v.field === "amount");
+          map[key] = { field: v.field };
+        } else {
+          check(typeof v.value === "string" || Number.isFinite(v.value));
+          const value = String(v.value);
+          if (!Events.text.includes(key)) check(value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 1e12);
+          map[key] = { value: str(value, 160) };
+        }
+      }
+      if (Object.keys(map).length) out.eventMap = map;
+    }
+    if (raw.eventCopy) {
+      check(obj(raw.eventCopy));
+      out.eventCopy = {};
+      for (const k of ["title", "byline", "detail", "ticker", "badge"]) out.eventCopy[k] = str(raw.eventCopy[k], 160);
+      if (raw.eventCopy.unit != null) out.eventCopy.unit = str(raw.eventCopy.unit, 80);
+    }
+  }
+  function quantity(value) {
+    if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, Math.min(1e12, Math.round(value)));
+    const clean = String(value ?? "").replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+    return clean ? quantity(+clean[0]) : 0;
+  }
+  function mapped(design, raw) {
+    if (!design?.eventMap && !design?.visualEvent && !design?.eventCopy) return raw;
+    const values2 = { ...raw }, available = eventFields[design.event];
+    for (const key of variables) {
+      if (available.includes(key)) continue;
+      const binding = design.eventMap?.[key];
+      const replacement = binding?.field ? raw[binding.field] : binding?.value;
+      if (!binding && !Object.hasOwn(raw, key)) continue;
+      values2[key] = Events.text.includes(key) ? String(replacement ?? "") : quantity(replacement);
+    }
+    return values2;
+  }
   function choices(event, data = catalog) {
-    const group = event === "resub" || event === "follow" ? "sub" : event;
+    if (!events.includes(event)) return [];
+    const group = event === "resub" || event === "follow" || !Events.native.includes(event) ? "sub" : event;
     const rows = group === "donation" ? data.donation : data.tiers.filter((t) => t.group === group);
-    return rows.flatMap((t) => t.variants.map((v) => ({ tier: t.id, ...v }))).filter((v) => event !== "follow" || v.index < 5);
+    return rows.flatMap((t) => t.variants.map((v) => ({ tier: t.id, ...v }))).filter((v) => Events.native.includes(event) && event !== "follow" || v.index < 5);
   }
   function normalize(input, data = catalog) {
     check(obj(input) && input.version === 1 && events.includes(input.event));
     const { tier, variant, event } = input;
     check(typeof tier === "string" && Number.isInteger(variant));
-    const match = data && choices(event, data).find((v) => v.tier === tier && v.index === variant);
+    const visualEvent = input.visualEvent ?? event;
+    check(events.includes(visualEvent));
+    const match = data && choices(visualEvent, data).find((v) => v.tier === tier && v.index === variant);
     check(!data || match);
     check(Array.isArray(input.layers) && input.layers.length <= maxLayers);
     const duration = num(input.duration, 1, limits.duration, match?.dur || 4);
@@ -672,6 +771,7 @@
     check(groups.length === new Set(groups).size && layers.every((l) => !l.inside || groups.includes(l.inside)));
     const uids = layers.map((l) => l.uid).filter(Boolean);
     check(new Set(uids).size === uids.length);
+    Signals.validateLinks(layers);
     for (const l of layers) {
       let node = l, depth = 0;
       while (node.inside) {
@@ -687,8 +787,19 @@
     check(input.components == null || Array.isArray(input.components) && input.components.length <= limits.components);
     const components = (input.components || []).map((v) => {
       check(obj(v) && Number.isInteger(v.id) && v.id > 0 && v.id <= 99999);
-      const sub = normalize({ version: 1, event, tier, variant, duration: v.duration, layers: v.layers, cues: v.cues, camera: v.camera, whole: v.whole }, data);
-      return { id: v.id, name: str(v.name, 60), duration: sub.duration, layers: sub.layers, cues: sub.cues, camera: sub.camera, whole: sub.whole };
+      const sub = normalize({ version: 1, event, visualEvent, tier, variant, duration: v.duration, layers: v.layers, cues: v.cues, camera: v.camera, whole: v.whole, dials: v.dials, lens: v.lens, markers: v.markers }, data);
+      return {
+        id: v.id,
+        name: str(v.name, 60),
+        duration: sub.duration,
+        layers: sub.layers,
+        cues: sub.cues,
+        camera: sub.camera,
+        whole: sub.whole,
+        ...sub.markers ? { markers: sub.markers } : {},
+        ...sub.lens ? { lens: sub.lens } : {},
+        ...sub.dials ? { dials: sub.dials } : {}
+      };
     });
     const table = new Map(components.map((v) => [v.id, v]));
     check(components.length === table.size);
@@ -734,7 +845,7 @@
       ...layout(input[key] || {}, w, h, x, y),
       ...motion(input[key] || {}, duration)
     };
-    return {
+    const out = {
       version: 1,
       splitParts: true,
       event,
@@ -780,28 +891,82 @@
         ...c.params ? { params: M.params(c.params) } : {}
       }
     };
+    for (const name of ["faceBox", "titleBox", "lineBox"]) {
+      if (!input[name] || out[name].type) continue;
+      Surface.normalize(out[name], input[name], asset);
+      M.extend(out[name], input[name], duration, curves, bezier);
+    }
+    if (Array.isArray(input.markers) && input.markers.length) {
+      out.markers = input.markers.slice(0, maxMarkers).filter((m) => Number.isFinite(m?.at)).map((m) => ({ at: num(m.at, 0, out.duration, 0), label: str(m.label, 48) })).sort((a2, b2) => a2.at - b2.at);
+    }
+    if (input.fullParticles === true) out.fullParticles = true;
+    if (input.livePlayback) {
+      const { mode, from, to } = input.livePlayback;
+      const end = num(to, 0.01, duration, duration);
+      out.livePlayback = { mode: pick(mode, ["loop", "hold", "pingpong"]), from: num(from, 0, end - 0.01, 0), to: end };
+    }
+    normalizeEvent(out, input);
+    Signals.normalize(out, input);
+    if (input.author) Author.normalize(out, input.author);
+    return out;
   }
   function assets(design) {
-    const layers = [...design.layers, ...(design.components || []).flatMap((c) => c.layers), ...Object.values(design.pieces || {}), design.titleBox, design.lineBox].filter(Boolean);
-    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio || []).map((s) => s.asset), ...layers.map((l) => l.asset || l.fontAsset)].filter(Boolean))];
+    const layers = [...design.layers, ...(design.components || []).flatMap((c) => c.layers), ...Object.values(design.pieces || {}), design.titleBox, design.lineBox, design.faceBox].filter(Boolean);
+    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio || []).map((s) => s.asset), ...layers.flatMap((l) => [l.asset, l.fontAsset, l.surface?.asset])].filter(Boolean))];
   }
   function values(message) {
-    return {
-      name: str(message.name, 60),
+    return mapped(message.design, {
+      ...message.live || !Events.native.includes(message.eventType) ? Events.live(message.live) : {},
+      name: message.anonymous ? "" : str(message.name, 60),
       months: num(message.months, 0, 9999, 0),
       count: num(message.n, 0, 9999999, 0),
       amount: str(message.amountText, 40),
       message: str(message.message, 400),
       viewers: message.eventType === "raid" ? num(message.n, 0, 9999999, 0) : 0,
       event: pick(message.eventType, events)
-    };
+    });
   }
   function expand(text, values2) {
-    return text.replace(/\{([a-z]+)\}/g, (all, key) => Object.hasOwn(values2, key) ? String(values2[key]) : all);
+    return text.replace(/\{([a-zA-Z]+)\}/g, (all, key) => Object.hasOwn(values2, key) && ["string", "number"].includes(typeof values2[key]) ? String(values2[key]) : all);
+  }
+  const exampleDictionaries = /* @__PURE__ */ new WeakMap();
+  function localizeExample(item, catalogs, locale) {
+    const source = catalogs?.["zh-TW"], target = catalogs?.[locale];
+    if (!source || !target || source === target) return item;
+    const name = target["alertDesign.example.name." + item.id] || item.name;
+    if (!item.design) return { ...item, name };
+    let dict = exampleDictionaries.get(target);
+    if (!dict) {
+      dict = { layer: /* @__PURE__ */ new Map(), copy: /* @__PURE__ */ new Map() };
+      for (const key of Object.keys(source)) {
+        const group = /^alertDesign\.example\.(layer|copy)\./.exec(key)?.[1];
+        if (group && target[key]) dict[group].set(source[key], target[key]);
+      }
+      exampleDictionaries.set(target, dict);
+    }
+    const design = JSON.parse(JSON.stringify(item.design));
+    const copy = (value) => dict.copy.get(value) || value;
+    for (const scope of [design, ...design.components || []]) {
+      for (const cue2 of scope.cues || []) cue2.caption = copy(cue2.caption);
+      for (const layer2 of scope.layers || []) {
+        if (layer2.label) layer2.label = dict.layer.get(layer2.label) || layer2.label;
+        const params = layer2.brush?.params;
+        if (layer2.text && !layer2.brush?.translations?.[locale]?.text) layer2.text = copy(layer2.text);
+        if (params?.text && !layer2.brush.translations?.[locale]?.text) params.text = copy(params.text);
+        for (const step of params?.steps || []) if (step.text) step.text = copy(step.text);
+      }
+    }
+    return { ...item, name, design };
   }
   return {
+    Events,
+    localizeExample,
     normalize,
     choices,
+    eventFields,
+    metric,
+    quantity,
+    mapped,
     layer,
     piece,
     pieceKeys,
@@ -810,6 +975,7 @@
     expand,
     events,
     effects,
+    weights,
     fonts,
     vars,
     curves,
@@ -826,9 +992,12 @@
     wholeAt,
     limits,
     keyframe,
+    presetFrames,
+    motionPresets,
     frameAt,
     poseAt,
     maxFrames,
+    maxMarkers,
     colorFx,
     maxLayers,
     tools,

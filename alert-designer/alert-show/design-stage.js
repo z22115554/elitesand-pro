@@ -2,6 +2,21 @@
   "use strict";
   const D = window.AlertDesign;
   const media = (key) => window.parent.AlertDemoMedia(key);
+  const staticImages = /* @__PURE__ */ new Map();
+  function singleFrame(header) {
+    const view = new DataView(header);
+    if (view.byteLength < 26) return false;
+    if (view.getUint32(0) === 1380533830 && view.getUint32(8) === 1464156752) {
+      return view.getUint32(12) !== 1448097880 || !(view.getUint8(20) & 2);
+    }
+    if (view.getUint32(0) !== 2303741511) return false;
+    for (let i = 8; i + 8 <= view.byteLength; i += view.getUint32(i) + 12) {
+      const type = view.getUint32(i + 4);
+      if (type === 1633899596) return false;
+      if (type === 1229209940) return true;
+    }
+    return false;
+  }
   const clamp = (n) => Math.min(1, Math.max(0, n));
   function node(tag, parent, css) {
     const el = document.createElement(tag);
@@ -9,54 +24,13 @@
     if (parent) parent.appendChild(el);
     return el;
   }
-  function scriptResult(values, source, onStop) {
-    if (!source.trim()) return Promise.resolve("");
-    return new Promise((resolve, reject) => {
-      const worker = new Worker("design-script.js");
-      const timer = setTimeout(() => finish(), 1e3);
-      function finish(value) {
-        clearTimeout(timer);
-        worker.terminate();
-        if (typeof value === "string") resolve(value);
-        else reject(new Error("SCRIPT"));
-      }
-      onStop(() => finish(""));
-      worker.onmessage = (e) => finish(e.data?.result);
-      worker.onerror = () => finish();
-      worker.postMessage({ js: source, values });
-    });
-  }
-  function codeLayer(world, code, values) {
-    if (code.css.includes("<") || /@import|url\s*\(/i.test(code.css)) throw new Error("CSS");
-    const input = document.createElement("template");
-    input.innerHTML = code.html;
-    const clean = document.createElement("div");
-    let limit = 200;
-    function copy(src, parent, depth) {
-      if (--limit < 0 || depth > 14) throw new Error("HTML");
-      if (src.nodeType === Node.TEXT_NODE) {
-        parent.appendChild(document.createTextNode(D.expand(src.textContent, values)));
-        return;
-      }
-      if (src.nodeType !== Node.ELEMENT_NODE) return;
-      const tag = src.localName;
-      if (!["div", "span", "p", "b", "i", "em", "strong", "br", "small", "h1", "h2", "h3", "section", "aside", "label", "ruby", "rt"].includes(tag)) throw new Error("HTML");
-      const dest = node(tag, parent);
-      dest.className = src.getAttribute("class") || "";
-      dest.id = src.id || "";
-      src.childNodes.forEach((child) => copy(child, dest, depth + 1));
-    }
-    input.content.childNodes.forEach((child) => copy(child, clean, 0));
-    const frame = node("iframe", null, { position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, pointerEvents: "none" });
-    frame.setAttribute("sandbox", "");
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>body{margin:0;color:white;font:64px sans-serif;overflow:hidden}` + code.css + "</style>" + clean.innerHTML;
-    world.appendChild(frame);
-  }
   const F = window.AlertFonts;
   const textLayers = /* @__PURE__ */ new WeakMap();
   function textLayer(box, l, values) {
+    const plate = l.surface && box.querySelector(".ad-plate-sheet");
     const art = window.AlertPieces.sprite(l, values);
     textLayers.set(box, art.attach(box));
+    if (plate) box.prepend(plate);
   }
   const positionAt = D.poseAt;
   const filters = window.AlertPieces.filters;
@@ -94,6 +68,15 @@
       i++;
     }
   }
+  function mediaStyle(l) {
+    const fit = l.fitRule;
+    return {
+      width: "100%",
+      height: "100%",
+      objectFit: fit?.mode || (l.lock ? "contain" : "fill"),
+      ...fit ? { objectPosition: fit.x + "% " + fit.y + "%" } : {}
+    };
+  }
   function pose(el, l, t, duration, cues, pos = positionAt(l, t, duration, cues)) {
     el.style.visibility = pos ? "visible" : "hidden";
     if (!pos) return false;
@@ -107,16 +90,36 @@
     if (l.type === "text") textLayers.get(el)?.draw(pos);
     return pos;
   }
-  function create(message, canvas, defaultSound) {
+  function create(message, canvas, defaultSound, mount) {
     const design = D.normalize(message.design);
-    const values = D.values({ ...message, eventType: design.event });
-    if (!values.name || message.anonymous) {
-      values.name = design.event === "donation" ? { "zh-TW": "匿名", en: "Anonymous", ja: "匿名", ko: "익명", "zh-CN": "匿名" }[message.lang] || "Anonymous" : { "zh-TW": "觀眾", en: "Viewer", ja: "視聴者", ko: "시청자", "zh-CN": "观众" }[message.lang] || "Viewer";
+    const values = {};
+    const copy = design.eventCopy;
+    const eventCopy = copy ? {} : null;
+    const metric = D.metric[design.visualEvent] || D.metric[design.event];
+    function project(input) {
+      const raw = D.values({ ...input, design: null, eventType: design.event });
+      if ((!raw.name || input.anonymous) && (!message.persistent || D.Events.inputs.includes(design.event))) {
+        raw.name = design.event === "donation" ? { "zh-TW": "匿名", en: "Anonymous", ja: "匿名", ko: "익명", "zh-CN": "匿名", es: "Anónimo" }[message.lang] || "Anonymous" : { "zh-TW": "觀眾", en: "Viewer", ja: "視聴者", ko: "시청자", "zh-CN": "观众", es: "Espectador" }[message.lang] || "Viewer";
+      }
+      Object.assign(values, D.mapped(design, raw));
+      if (copy) for (const [key, template] of Object.entries({
+        title: copy.title,
+        sub1: copy.byline,
+        sub2: copy.detail,
+        ticker: copy.ticker,
+        medalText: copy.badge,
+        unit: copy.unit ?? copy.title
+      })) eventCopy[key] = D.expand(template, values);
     }
+    project(message);
+    Object.defineProperty(values, "generation", { value: 0, writable: true });
     const cues = D.resolveCues(design, values);
     const still = typeof message.frameAt === "number";
-    const pieces = window.AlertPieces.create(design, values, positionAt, still);
-    const world = node("div", document.body, {
+    const probe = still && message.muted && typeof message.preflight?.attach === "function" ? message.preflight : null;
+    if (probe) Object.defineProperty(values, "__preflight", { value: probe });
+    const surfaces = /* @__PURE__ */ new Map();
+    const pieces = window.AlertPieces.create(design, values, (l, t, duration) => positionAt(l, t, duration, cues), still, surfaces);
+    const world = node("div", mount || document.body, {
       position: "absolute",
       left: "50%",
       top: "50%",
@@ -126,7 +129,8 @@
       visibility: "hidden",
       pointerEvents: "none"
     });
-    world.id = "design-stage";
+    if (mount) world.dataset.liveBoard = message.id;
+    else world.id = "design-stage";
     const light = node("div", world, { position: "absolute", inset: "-50%", zIndex: 1, opacity: 0, visibility: "hidden" });
     let wholeScale = 1, wholeAngle = 0, wholeSkew = 0;
     const resize = () => {
@@ -136,16 +140,48 @@
     resize();
     const cleanup = [], layers = [], animations = [], masks = /* @__PURE__ */ new Map();
     const comp = window.AlertComposition.expand(design, values, cues);
+    let flat = window.AlertComposition.flatRuns(design, (key) => !key.endsWith(".gif") && staticImages.get(key) !== false);
+    const flatExtents = /* @__PURE__ */ new Map();
     const needsGlow = (l) => l.glow || l.tracks?.glow?.length;
-    const scene = comp.list.filter((l) => l.effect !== "paint" && l.effect !== "component" && !(D.isFrame(l) && l.shape === "none") && l.type === "effect" && l.visible && (l.effect !== "art" || needsGlow(l)));
-    const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0);
-    let ticks = 0, meterStart = 0;
-    let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38e6 / Math.max(1, area)));
-    const initial = resolution;
+    function pixelArea() {
+      const scene = comp.list.filter((l) => !flat.has(l) && l.effect !== "paint" && l.effect !== "component" && !(D.isFrame(l) && l.shape === "none") && l.type === "effect" && l.visible && (l.effect !== "art" || needsGlow(l)));
+      return scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0) + comp.list.reduce((sum, l) => sum + (l.visible && l.warp ? l.w * l.h * (needsGlow(l) ? 4 : 2) : 0), 0);
+    }
+    const sheetCount = comp.list.filter((l) => l.visible && l.surface && l.effect !== "paint").length;
+    const sheetBudget = 38e6 / Math.max(1, sheetCount);
+    const emitters = [];
+    let ticks = 0, meterStart = 0, workMs = 0, last = 0, stalls = 0, fast = 0, step = 1, overdraw = false;
+    let initial = 1, resolution = 1;
     function surface(box) {
       const sheet = node("canvas", box, { position: "absolute", inset: "0", width: "100%", height: "100%" });
       sheet.width = sheet.height = 1;
       return sheet;
+    }
+    function plate(layer, pos) {
+      const sheet = layer.plate, l = pos?.style || layer.l, s = l.surface;
+      if (!pos) {
+        if (sheet.width !== 1 || sheet.height !== 1) sheet.width = sheet.height = 1;
+        return;
+      }
+      if (!s) return;
+      const box = { x: l.w / 2, y: l.h / 2, w: l.w, h: l.h };
+      const b = window.AlertSurface.bounds(s, box);
+      const margin = s.strokeWidth + 2, w = Math.ceil(b.w + 2 * margin), h = Math.ceil(b.h + 2 * margin);
+      const scale = Math.min(resolution, 3840 / w, 2160 / h, Math.sqrt(sheetBudget / (w * h)));
+      const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale));
+      const dirty = sheet.width !== width || sheet.height !== height;
+      if (!dirty && !pos.style && !s.asset) return;
+      if (dirty) {
+        sheet.width = width;
+        sheet.height = height;
+      }
+      const x = b.x - w / 2, y = b.y - h / 2;
+      Object.assign(sheet.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto", width: w + "px", height: h + "px" });
+      const ctx = sheet.getContext("2d");
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.setTransform(width / w, 0, 0, height / h, -x * width / w, -y * height / h);
+      window.AlertSurface.draw(ctx, s, box, surfaces.get(layer.l));
     }
     function paint(layer, pos) {
       const { sheet, rim, clip, image } = layer;
@@ -188,12 +224,12 @@
       ctx.save();
       try {
         const painter = graphics ? window.AlertGraphics : window.AlertEffects;
-        painter.paint(ctx, l, values, pos.elapsed, pos, image);
+        painter.paint(ctx, l, values, pos.elapsed, pos, image, step);
       } finally {
         ctx.restore();
       }
     }
-    let ink, closed = false, draw = window.draw, soundtrack, drawing, portrait = null, nativeDuration;
+    let ink, closed = false, draw = window.draw, soundtrack, drawing, textCode, portrait = null, nativeDuration;
     const onStop = (fn) => cleanup.push(fn);
     const fail = (error) => {
       if (!closed && window.parent !== window) window.parent.postMessage({
@@ -245,8 +281,47 @@
         clearTimeout(timer);
       }
     }
+    async function prepareImages(images, jobs) {
+      const sources = /* @__PURE__ */ new Map();
+      const assets = () => new Set([...flat.keys()].filter((l) => l.type === "image").map((l) => l.asset));
+      const inspect = [...assets()].filter((key) => !key.endsWith(".jpg") && !staticImages.has(key));
+      if (inspect.length) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1800);
+        onStop(() => controller.abort());
+        await Promise.all(inspect.map(async (key) => {
+          try {
+            const response = await fetch(media(key), { signal: controller.signal });
+            if (!response.ok) return;
+            const blob = await response.blob();
+            const single = singleFrame(await blob.slice(0, 65536).arrayBuffer());
+            if (closed) return;
+            if (staticImages.size >= 1024) staticImages.delete(staticImages.keys().next().value);
+            staticImages.set(key, single);
+            if (single) sources.set(key, blob);
+          } catch {
+          }
+        }));
+        clearTimeout(timeout);
+        if (closed) return;
+        flat = window.AlertComposition.flatRuns(design, (key) => key.endsWith(".jpg") || staticImages.get(key) === true);
+      }
+      initial = resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38e6 / Math.max(1, pixelArea())));
+      for (const key of assets()) {
+        const url = sources.has(key) ? URL.createObjectURL(sources.get(key)) : null;
+        jobs.push(mediaReady(new Image(), url || media(key)).then((img) => images.set(key, img)).finally(() => {
+          if (url) URL.revokeObjectURL(url);
+        }));
+      }
+    }
     async function prepare() {
-      const jobs = [];
+      const jobs = [], images = /* @__PURE__ */ new Map();
+      await prepareImages(images, jobs);
+      if (closed) return;
+      function loadText(l) {
+        const ready = F.load(l, values, onStop);
+        jobs.push(Promise.race([ready, new Promise((resolve) => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
+      }
       const { code } = design;
       let mascot;
       if (design.base.visible) {
@@ -259,9 +334,24 @@
       }
       soundtrack = window.AlertComposition.soundtrack({ design, message, defaultSound, media, fail, onStop, still });
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
-      const batches = window.AlertComposition.batches(design);
-      ink = window.AlertBrushRenderer.create({ comp, design, values, world, canvas, media, mediaReady, jobs, still, onStop, lang: message.lang });
+      const batches = window.AlertComposition.batches(design, flat);
+      probe?.attach({ design, values, comp, cues, flat, batches, info, draw: (t) => frame(t, nativeDuration) });
+      const boardScale = mount ? () => Math.min(1, Math.max(0.25, Math.ceil(
+        Math.min(innerWidth / 1920, innerHeight / 1080) * (window.devicePixelRatio || 1) * (Number(mount.dataset.scale) || 1) * 8
+      ) / 8)) : null;
+      ink = window.AlertBrushRenderer.create({ comp, design, values, world, canvas, surfaces, media, mediaReady, jobs, still, onStop, lang: message.lang, boardScale, flat });
+      for (const l of [...comp.list, ...native, design.faceBox]) {
+        if (l.visible && l.surface?.asset) {
+          jobs.push(drawingImage(l.surface.asset, l).then((source) => surfaces.set(l, source)));
+        }
+      }
       for (const l of [...comp.list, ...native]) {
+        if (flat.has(l)) {
+          if (l.type === "text") loadText(l);
+          const group = flat.get(l);
+          if (group) layers.push(window.AlertComposition.composite(group, world, comp, values, ink, still, flatExtents, flat.size, images));
+          continue;
+        }
         if (l.effect === "paint") {
           if (l.fontAsset || l.brush.params.family && (l.systemFont || l.font === l.brush.params.family)) jobs.push(F.load(l, values, onStop));
           const part = ink.make(l);
@@ -290,6 +380,12 @@
         if (piece) box.hidden = true;
         else if (l.behind && (!l.inside || comp.scopes.get(l)?.wrapper.group === l.inside)) box.style.zIndex = "-1";
         layers.push(layer);
+        if (!piece && l.surface) {
+          layer.plate = surface(box);
+          layer.plate.className = "ad-plate-sheet";
+          layer.plate.style.zIndex = "-1";
+          if (l.effect === "shape") continue;
+        }
         if (l.type === "effect") {
           const group = D.isFrame(l) || l.effect === "component";
           if ((!group || l.effect !== "component" && l.shape !== "none") && (l.effect !== "art" || needsGlow(l) && l.icon !== "custom")) layer.sheet = surface(box);
@@ -300,7 +396,7 @@
             if (comp.scopes.get(l)?.wrapper === l) layer.light = node("div", box, { position: "absolute", inset: "0", opacity: 0, pointerEvents: "none" });
           }
           if (l.icon && !(l.icon === "ship" && ["fleet", "wave"].includes(l.effect))) {
-            const img = node("img", l.effect === "art" ? box : null, { width: "100%", height: "100%", objectFit: l.lock ? "contain" : "fill" });
+            const img = node("img", l.effect === "art" ? box : null, mediaStyle(l));
             if (layer.sheet && l.effect === "art") img.style.position = "relative";
             const src = l.icon === "custom" ? media(l.asset) : "assets/" + l.icon + ".webp";
             jobs.push(mediaReady(img, src).then((result) => {
@@ -308,10 +404,9 @@
             }));
           }
         } else if (l.type === "text") {
-          const ready = F.load(l, values, onStop);
-          jobs.push(Promise.race([ready, new Promise((resolve) => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
+          loadText(l);
         } else {
-          const visual = node(l.type === "video" ? "video" : "img", box, { width: "100%", height: "100%", objectFit: l.lock ? "contain" : "fill" });
+          const visual = node(l.type === "video" ? "video" : "img", box, mediaStyle(l));
           if (l.type === "video") {
             layer.video = visual;
             visual.muted = true;
@@ -338,8 +433,8 @@
         if (layer.parent) layer.parent.clip.appendChild(layer.el);
       }
       if (code.enabled) {
-        jobs.push(scriptResult(values, code.js, onStop).then((result) => {
-          if (!closed) codeLayer(world, code, { ...values, result });
+        jobs.push(window.AlertDrawing.createText({ world, code, values, onStop, fail }).then((result) => {
+          textCode = result;
         }));
       }
       await Promise.all(jobs.map((job) => job.catch(fail)));
@@ -347,12 +442,19 @@
       if ((portrait || mascot) && !(["sub", "g1"].includes(design.tier) && design.variant === 0)) {
         draw = window.prepareAlertPortrait(portrait, mascot);
       }
-      for (const { el, l, piece } of layers) if (l.type === "text") {
+      for (const { el, l, piece, batch } of layers) if (!batch && l.type === "text") {
         if (piece) pieces.text(l);
         else textLayer(el, l, values);
       }
       for (const layer of layers) {
         const { l, el } = layer;
+        if (layer.batch) {
+          layer.prepare?.();
+          if (layer.emitters) emitters.push(...layer.emitters);
+          continue;
+        }
+        if (l.effect === "particles") emitters.push(l);
+        if (!layer.piece && l.warp) layer.warp = window.AlertDynamics.attach(el, l);
         if (!layer.piece && (l.stack?.length || l.grade)) {
           layer.stack = window.AlertStack.create(el, layer.ink ? { ...l, w: 1920, h: 1080 } : l);
           layer.sample = (time) => comp.local(l, time);
@@ -369,16 +471,70 @@
         }
         if (closed) return;
       }
-      window.alertPortrait = portrait;
-      window.alertCard = {};
-      window.alertCardStyle = design.card;
-      window.alertCaption = D.expand(design.caption, values);
+      if (!mount) {
+        window.alertPortrait = portrait;
+        window.alertCard = {};
+        window.alertCardStyle = design.card;
+        window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || "";
+      }
       world.prepend(canvas);
       Object.assign(canvas.style, { position: "absolute", left: 0, top: 0, width: (ink?.direct ? 1920 : design.base.w) + "px", height: (ink?.direct ? 1080 : design.base.h) + "px", objectFit: "fill" });
     }
+    function update(next) {
+      if (closed) return;
+      project(next);
+      values.generation++;
+      if (!mount) window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || "";
+      if (design.cues.length) cues.splice(0, cues.length, ...D.resolveCues(design, values));
+      for (const scope of new Set(comp.scopes.values())) {
+        if (scope.comp.cues?.length) scope.cues.splice(0, scope.cues.length, ...D.resolveCues(scope.comp, values));
+      }
+      for (const job of [drawing?.update(values), textCode?.update(values)]) job?.catch(fail);
+    }
+    function syncVideo(layer, pos, t, original) {
+      const { video, l } = layer;
+      if (!pos) {
+        layer.started = false;
+        if (!video.paused) video.pause();
+        return;
+      }
+      const duration = video.duration;
+      if (!(duration > 0 && Number.isFinite(duration))) return;
+      const speed = (pos.style || l).speed, seconds = Math.max(0, pos.elapsed * speed);
+      const target = l.loop ? seconds % duration : Math.min(seconds, Math.max(0, duration - 1e-3));
+      const start = !layer.started || layer.restartAt !== pos.restartAt;
+      const step2 = t - layer.videoAt, delta = seconds - layer.videoSeconds;
+      const moving = !still && (l.loop || seconds < duration) && (start || step2 < 0 || delta > 0);
+      layer.started = true;
+      layer.restartAt = pos.restartAt;
+      layer.videoAt = t;
+      layer.videoSeconds = seconds;
+      if (!moving && !video.paused) video.pause();
+      const jump = step2 < 0 || Math.abs(delta - step2 * video.playbackRate) > 0.04;
+      const tolerance = still || start || !delta || jump ? 1e-3 : moving ? 0.12 : 1 / 30;
+      if (Math.abs(video.currentTime - target) > tolerance && (still || start || !video.seeking)) {
+        video.currentTime = target;
+        if (still && layer.piece) video.onseeked = () => {
+          video.onseeked = null;
+          if (!closed && layer.videoAt === t) frame(t, original);
+        };
+      }
+      if (!moving) return;
+      const rate = !start && step2 > 0 ? delta / step2 : speed;
+      const usable = rate >= 0.0625 && rate <= 16 ? rate : speed;
+      if (Math.abs(video.playbackRate - usable) > 1e-3) video.playbackRate = usable;
+      if (video.paused && !layer.blocked) video.play().catch((e) => {
+        if (!closed && e.name !== "AbortError") {
+          layer.blocked = true;
+          fail(e);
+        }
+      });
+    }
     function frame(t, original) {
       if (closed) return;
+      const begin = still ? 0 : performance.now();
       nativeDuration = original;
+      if (cues.context) cues.context.original = original;
       comp.reset();
       const b = design.base, duration = design.duration;
       ink?.reset();
@@ -410,11 +566,12 @@
           resize();
         }
       }
-      if (pose(canvas, b, t, duration)) {
-        for (const animation of animations) animation.tick(t);
+      for (const animation of animations) animation.tick(t);
+      const baseStart = probe && performance.now();
+      if (pose(canvas, b, t, duration, cues)) {
         if ((design.tier === "sub" || design.tier === "g1") && design.variant === 0) {
           for (const key of ["faceBox", "titleBox", "lineBox"]) {
-            const l = design[key], pos = positionAt(l, t, duration);
+            const l = design[key], pos = positionAt(l, t, duration, cues);
             window.alertCard[key] = pos ? {
               x: pos.x,
               y: pos.y,
@@ -430,69 +587,100 @@
         }
         const end = b.end > b.delay ? b.end : duration;
         const phase = clamp((t - b.delay) / Math.max(0.01, end - b.delay));
-        pieces.render(draw, t, phase, original, message.inspectParts);
+        if (probe?.capture) probe.capture(b, canvas.getContext("2d"), () => pieces.render(draw, t, phase, original, message.inspectParts));
+        else pieces.render(draw, t, phase, original, message.inspectParts);
+        probe?.cost(b, performance.now() - baseStart);
       }
       for (const layer of layers) {
+        const start = probe && performance.now();
         if (layer.ink) {
           if (layer.parents.every((p) => comp.sample(p, t))) layer.ink(t);
           else layer.el.style.visibility = "hidden";
-          if (layer.stack) layer.stack.update(comp.sample(layer.l, t), comp.time(layer.l, t), layer.sample);
+          if (layer.stack) {
+            const pos = comp.sample(layer.l, t);
+            layer.stack.update(pos, pos?.sampleTime ?? comp.time(layer.l, t), layer.sample);
+          }
           continue;
         }
         if (layer.batch) {
-          layer.batch(t, resolution);
+          layer.batch(t, resolution, step, overdraw);
+          if (!flat.has(layer.l)) probe?.cost(layer.l, performance.now() - start, "batch");
           continue;
         }
         const { el, l, video } = layer;
         const active = layer.parents.every((p) => comp.sample(p, t));
-        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el, l, t, duration, cues, comp.sample(l, t)));
+        const visible = active && (layer.piece ? positionAt(l, t, duration, cues) : pose(el, l, t, duration, cues, comp.sample(l, t)));
         if (layer.light) {
           layer.light.style.opacity = (visible?.flash || 0) / 100;
           if (visible?.flash) layer.light.style.backgroundColor = visible.flashColor;
         }
         if (!active) el.style.visibility = "hidden";
+        if (layer.plate) plate(layer, visible);
         if (layer.sheet) paint(layer, visible);
-        if (layer.stack) layer.stack.update(visible || null, comp.time(l, t), layer.sample);
-        if (video && visible && (!layer.started || layer.restartAt !== visible.restartAt)) {
-          layer.started = true;
-          layer.restartAt = visible.restartAt;
-          if ((still || visible.restartAt != null) && Number.isFinite(video.duration) && video.duration > 0) {
-            video.currentTime = visible.elapsed * l.speed % video.duration;
-            if (layer.piece) video.onseeked = () => {
-              video.onseeked = null;
-              if (!closed) frame(t, original);
-            };
-          }
-          if (!still) video.play().catch(fail);
-        } else if (video && !visible && layer.started) {
-          layer.started = false;
-          if (!video.paused) video.pause();
-        }
+        layer.warp?.draw(visible || null, resolution);
+        if (layer.stack) layer.stack.update(visible || null, visible?.sampleTime ?? comp.time(l, t), layer.sample);
+        if (visible && l.mask) window.AlertMask.apply(el, l.mask, visible.sampleTime ?? comp.time(l, t));
+        if (video) syncVideo(layer, visible, t, original);
+        if (visible) probe?.cost(l, performance.now() - start);
       }
       world.style.visibility = "visible";
       soundtrack(t, original);
       if (!still) {
         const now = performance.now();
-        if (!meterStart) meterStart = now;
-        ticks++;
-        if (now - meterStart >= 1e3) {
-          const fps = Math.round((ticks - 1) * 1e3 / (now - meterStart));
-          if (fps < 24) resolution = Math.max(initial * 0.4, resolution * 0.8);
-          else if (fps >= 48) resolution = Math.min(initial, resolution * 1.04);
+        if (last) {
+          if (begin - last > 45) stalls++;
+          ticks++;
+          workMs += now - begin;
+        } else meterStart = begin;
+        last = begin;
+        const span = begin - meterStart;
+        if (span >= 450 && ticks >= 3) {
+          const fps = Math.round(ticks * 1e3 / span);
+          const slow = fps < 22 || fps < 30 && (stalls >= 2 || workMs / ticks > 22);
+          const cost = workMs / ticks;
+          let count = 0;
+          if (emitters.length > 6) {
+            for (const l of emitters) {
+              const p = comp.sample(l, t);
+              if (p?.alpha > 0) count += (p.style || l).count;
+            }
+          }
+          if (count < 1500) step = 1;
+          if (slow) {
+            fast = 0;
+            if (count >= 1500 && fps < 16) overdraw = true;
+            if (!design.fullParticles && count >= 1500 && (cost > 12 || overdraw) && step < 8) {
+              step = Math.min(8, step * (cost > 34 || fps < 16 ? 4 : 2));
+            } else resolution = Math.max(initial * 0.4, resolution * (fps < 16 ? 0.55 : 0.8));
+          } else if (fps >= 48 && !stalls) {
+            if (++fast >= 4) {
+              if (step > 1 && cost < 8) step /= 2;
+              else resolution = Math.min(initial, resolution * 1.1);
+              fast = 0;
+            }
+          } else fast = 0;
           if (message.meter) window.parent.postMessage({
             source: "alert-show-stage",
             type: "design-meter",
             id: message.id,
             fps,
-            quality: Math.round(resolution * 100)
+            quality: Math.round(resolution * 100),
+            density: Math.round(100 / step)
           }, location.origin);
-          meterStart = now;
-          ticks = 1;
+          meterStart = begin;
+          ticks = 0;
+          workMs = 0;
+          stalls = 0;
         }
       }
       return drawing?.frame(t);
     }
-    function reposition(key, box, t, ref) {
+    function repositionMany(items, t) {
+      if (closed || !still || !nativeDuration || !Number.isFinite(t) || items.length > D.maxLayers) return;
+      for (const item of items) if (Number.isInteger(item?.key) || typeof item?.key === "string") reposition(item.key, item.box, t, item.ref, true);
+      frame(t, nativeDuration);
+    }
+    function reposition(key, box, t, ref, batch = false) {
       if (closed || !still || !nativeDuration || !box) return;
       if (D.pieceKeys.includes(key) && !design.pieces[key] && ref) design.pieces[key] = D.piece(ref, design.duration);
       const item = Number.isInteger(key) ? design.layers[key] : ["base", "faceBox", "titleBox", "lineBox"].includes(key) ? design[key] : D.pieceKeys.includes(key) ? design.pieces[key] : null;
@@ -511,36 +699,35 @@
         const { dx, dy, zoom } = box.frame;
         Object.assign(frameKey, { dx, dy, zoom });
       }
-      if (item.effect === "paint" && Number.isFinite(box.groupScale)) item.groupScale = box.groupScale;
+      for (const k of ["angle", "anchorX", "anchorY", "groupScale"]) if (Number.isFinite(box[k])) item[k] = box[k];
+      if (frameKey && Number.isFinite(box.frame.turn)) frameKey.turn = box.frame.turn;
       if (resized && item.effect !== "paint") {
-        const el = key === "base" ? canvas : layers.find((layer) => layer.l === item)?.el;
+        const el = key === "base" ? canvas : layers.find((layer) => !layer.batch && layer.l === item)?.el;
         if (el) {
           Object.assign(el.style, { width: item.w + "px", height: item.h + "px" });
           if (item.type === "text") {
             if (item.ref || key === "titleBox" || key === "lineBox") pieces.text(item);
-            else {
-              el.replaceChildren();
-              textLayer(el, item, values);
-            }
+            else textLayer(el, item, values);
           }
         }
       }
-      frame(t, nativeDuration);
+      if (!batch) frame(t, nativeDuration);
     }
     function stop() {
       if (closed) return;
       closed = true;
       window.removeEventListener("resize", resize);
       cleanup.forEach((fn) => fn());
-      if (world.contains(canvas)) {
+      if (!mount && world.contains(canvas)) {
         document.body.prepend(canvas);
         canvas.removeAttribute("style");
       }
       world.remove();
-      window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
+      if (!mount) window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
     }
     function info() {
       const extents = {};
+      for (const [l, size] of flatExtents) extents[design.layers.indexOf(l)] = size;
       for (const [key, l] of Object.entries({ ...design.pieces, titleBox: design.titleBox, lineBox: design.lineBox })) {
         const size = pieces.extent(l);
         if (size) extents[key] = size;
@@ -551,7 +738,25 @@
       }
       return { ...pieces.info(), extents, inkBoxes: ink?.boxes };
     }
-    return { prepare, frame, reposition, stop, info, duration: design.duration, title: D.expand(design.title, values) };
+    return {
+      prepare,
+      frame,
+      update,
+      reposition,
+      repositionMany,
+      stop,
+      info,
+      values,
+      eventCopy,
+      get quantity() {
+        return metric && design.visualEvent ? D.quantity(values[metric]) : null;
+      },
+      duration: design.duration,
+      playback: design.livePlayback,
+      get title() {
+        return D.expand(design.title, values);
+      }
+    };
   }
   window.AlertDesignPlayer = { create };
 })();

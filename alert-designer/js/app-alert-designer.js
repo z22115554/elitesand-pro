@@ -5,12 +5,108 @@
   const pro = (key) => "alertDesign.edit." + key;
   const Studio = window.AlertStudio, sk = Studio.key, tr = Studio.tr;
   const Paint = window.AlertBrushControls;
-  let inkBoxes = {};
+  let inkBoxes = {}, authorPreview = null, workspace;
+  const recovery = window.AlertRecovery;
+  let recoveryFailed = false;
+  function recoveryStatus(failed) {
+    if (failed === recoveryFailed) return;
+    recoveryFailed = failed;
+    if (!dialog.open || !design) return;
+    const message = t("alertDesign.work.storageError");
+    if (failed) status(message, true);
+    else if (el("status").textContent === message) showState();
+  }
+  function draft(saved2 = false) {
+    if (checkpoint) recovery.record(checkpoint, recoveryStatus, saved2);
+  }
+  function historyDialog() {
+    if (editing || busy) return;
+    recovery.show({ dialog, text, button, t, status, media: data.media, restore: async (entry) => {
+      if (dirty && !await ask("discard")) return false;
+      try {
+        const copy = D.normalize(entry.design, catalog);
+        copy.code.enabled = false;
+        load({ name: entry.name.slice(0, 73) + " (2)", design: copy });
+        saved = null;
+        dirty = true;
+        showState();
+        status(t("alertDesign.work.recovered"));
+        return true;
+      } catch {
+        status(t("fileError"), true);
+        return false;
+      }
+    } });
+  }
+  function openAuthor() {
+    if (editing || busy) return;
+    window.AlertAuthor.open({
+      dialog,
+      design,
+      selected,
+      catalog,
+      t,
+      upload,
+      media: () => data.media,
+      layerName: layerLabel,
+      preview: (draft2) => {
+        authorPreview = draft2;
+        schedule();
+      },
+      commit: (draft2) => {
+        authorPreview = null;
+        design = D.normalize(draft2, catalog);
+        playhead = Math.min(playhead, design.duration - 1e-3);
+        changed(true);
+      },
+      status
+    });
+  }
+  function openConvert() {
+    if (editing || busy) return;
+    window.AlertConvert.open({
+      dialog,
+      design,
+      catalog,
+      name: el("name").value.trim(),
+      t,
+      button,
+      text,
+      input,
+      options,
+      eventLabels,
+      commit: (item) => {
+        if (dirty) {
+          draft();
+          recovery.flush();
+        }
+        const view = { selected, tab, playhead, scroll: el("props").scrollTop, now: el("now").checked };
+        load({ ...item, preset: presetId }, item.design.event, view);
+        saved = null;
+        dirty = true;
+        showState();
+        draft();
+        status(t("alertDesign.convert.created"));
+      }
+    });
+  }
+  function openRules() {
+    if (editing || busy) return;
+    window.AlertRules.open({ dialog, data, design, request, work, status, update: (result) => {
+      data = result;
+      renderSelectors();
+      showState();
+    } });
+  }
   let official = [], solo = null, editing = null, presetId = "";
   const locked = (l) => !!l?.pinned || l?.inside && chain(l).some((p) => p.pinned);
   let resolved = [];
   function updateSignals() {
-    resolved = D.resolveCues(design, D.values({ ...testValues(), eventType: design.event }));
+    resolved = D.resolveCues(design, D.values({ ...testValues(), eventType: design.event, design }));
+    if (catalog && (design.sound.wave || design.audio?.some((s) => s.wave))) {
+      const stock = D.choices(design.visualEvent || design.event, catalog).find((v) => v.tier === design.tier && v.index === design.variant);
+      if (stock) resolved.context.original = stock.dur;
+    }
   }
   function chain(l) {
     const parents = [];
@@ -39,11 +135,11 @@
     return p && { ...p, w: l.w, h: l.h, flipX: l.flipX, flipY: l.flipY };
   }
   if (!open || !D) return;
-  const t = (key) => I18n.t(key.includes(".") ? key : "alertDesign." + key);
+  const t = (key, vars) => I18n.t(key.includes(".") ? key : "alertDesign." + key, vars);
   const toolLabel = (key) => t("alertDesign.tool." + key);
   const owner = (l) => l.inside ? design.layers.find((f) => f.group === l.inside) : null;
   const nextGroup = () => Array.from({ length: D.maxLayers }, (_, i) => i + 1).find((id) => !design.layers.some((l) => l.group === id));
-  const eventLabels = { sub: "alertShow.simSub", resub: "alertShow.simResub", gift: "alertShow.simGift", follow: "alertShow.simFollow", raid: "alertShow.simRaid", donation: "donation" };
+  const E = D.Events, eventLabels = E.labels;
   const parts = ["faceBox", "titleBox", "lineBox"];
   const words = [
     "titleBox",
@@ -142,14 +238,13 @@
   let playhead = 1.5, bg = "grid", customBg = "#38535c", drag, start, warning;
   let allMotion = false;
   const undo = [], redo = [];
-  let checkpoint, saved, lastField, lastEdit;
-  const sample = { name: "Mika", months: 6, count: 5, viewers: 23, amount: "NT$ 500", message: "" };
-  window.addEventListener("beforeunload", (event) => {
-    if (dialog.open && dirty) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-  });
+  let checkpoint, checkpointKey, saved, lastField, lastEdit;
+  const sample = E.sample();
+  const host = window.AlertEditorHost;
+  let creation, preflight, layerTools, timeline;
+  let desk, revision, selection, opening = false;
+  const pendingOpens = [];
+  const picking = () => selection && selection.event === design?.event && !editing && !data.linked?.includes(itemId);
   const text = (parent, tag, value, cls) => {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -186,13 +281,14 @@
     el("status").textContent = s;
     el("status").classList.toggle("ad-error", error);
   }
-  function ask(key) {
+  function ask(key, vars, confirmKey = "common.confirm", subject = "") {
     return new Promise((resolve) => {
       const d = text(dialog, "dialog", null, "ad-confirm");
-      text(d, "h3", t(key));
+      if (subject) text(d, "h3", subject);
+      text(d, subject ? "p" : "h3", t(key, vars));
       const r = text(d, "div", "", "ad-row");
-      button(r, "common.close", () => d.close());
-      button(r, "common.confirm", () => d.close("yes"), true);
+      button(r, "common.close", () => d.close()).textContent = t("common.cancel");
+      button(r, "common.confirm", () => d.close("yes"), true).textContent = t(confirmKey);
       d.addEventListener("cancel", (event) => event.stopPropagation());
       d.onclose = () => {
         d.remove();
@@ -201,7 +297,7 @@
       d.showModal();
     });
   }
-  const request = window.AlertDemoStore.request;
+  const request = host.request;
   async function work(fn) {
     if (busy) return;
     busy = true;
@@ -210,7 +306,7 @@
     try {
       await fn();
     } catch (err) {
-      const key = err.message === "UPDATE_SERVER" ? "updateServer" : err.message === "LIMIT_EXCEEDED" ? "full" : ["BAD_ASSET", "BAD_PACKAGE", "INVALID_DESIGN", "MISSING_ASSET"].includes(err.message) ? "fileError" : "error";
+      const key = err.message === "AUTH" ? "alertDesign.studioWindow.locked" : err.message === "CONFLICT" ? "alertDesign.studioWindow.conflict" : err.message === "DESIGN_IN_USE" ? "alertDesign.studioWindow.inUse" : err.message === "UPDATE_SERVER" ? "updateServer" : err.message === "LIMIT_EXCEEDED" ? "full" : ["BAD_ASSET", "BAD_PACKAGE", "INVALID_DESIGN", "MISSING_ASSET"].includes(err.message) ? "fileError" : "error";
       status(t(key), true);
     } finally {
       busy = false;
@@ -221,6 +317,7 @@
         });
       }
       el("foot-actions").inert = !design;
+      if (pendingOpens.length) queueMicrotask(openPending);
     }
   }
   function choose(accept, fn) {
@@ -243,6 +340,7 @@
       if (!accept.split(",").some((kind) => kind === "." + ext || kind.endsWith("/" + (ext === "jpg" ? "jpeg" : ext)))) {
         throw new Error("BAD_ASSET");
       }
+      showState();
       callback(file);
     });
   }
@@ -256,30 +354,55 @@
     const v = template || D.choices(event, catalog)[0];
     return D.normalize({ version: 1, event, variant: v.index, tier: v.tier, duration: v.dur, layers: [] }, catalog);
   }
-  function load(item, event = "sub") {
+  function load(item, event = "sub", view = null, savedSample = null) {
+    recovery.flush();
+    workspace.home();
+    selection = null;
+    timeline?.reset(view?.timeline);
+    layerTools?.clear();
     allMotion = false;
-    window.AlertControls.reset();
-    Studio.reset();
+    if (!view) {
+      window.AlertControls.reset();
+      Studio.reset();
+    }
     solo = null;
     el("search").value = "";
     presetId = item?.preset || "";
     itemId = item?.id || "";
+    revision = item?.revision || "";
+    const previousEvent = design?.event;
     design = item ? D.normalize(item.design, catalog) : defaultDesign(event);
+    if (savedSample || previousEvent !== design.event) Object.assign(sample, savedSample || E.sample(design.event));
     boxKey = "";
     syncScene();
-    playhead = restTime();
-    el("now").checked = !design.base.visible && design.layers.length > 12;
-    selected = initialSelection();
-    tab = "style";
+    playhead = view?.playhead ?? restTime();
+    el("now").checked = view?.now ?? (!design.base.visible && design.layers.length > 12);
+    selected = view?.selected ?? initialSelection();
+    tab = view?.tab || "style";
     dirty = false;
     el("name").value = item?.name || t(eventLabels[design.event]) + " · " + templateName(D.choices(design.event, catalog)[0]);
     undo.length = redo.length = 0;
     saved = checkpoint = snapshot();
+    checkpointKey = selected;
     lastField = null;
     refresh();
+    el("props").scrollTop = view?.scroll || 0;
   }
-  function loadActive(event) {
-    load(data.items.find((i) => i.id === data.active[event]), event);
+  function loadActive(event, fresh = false) {
+    const active = !fresh && data.items.find((i) => i.id === data.active[event]);
+    if (!active && !E.native.includes(event)) {
+      const first = window.AlertRouting.example(official, event);
+      if (first) return load({
+        ...first,
+        id: "",
+        preset: "studio:" + first.id,
+        design: window.AlertRouting.convert(first.design, event, t(eventLabels[event]), catalog)
+      });
+      const draft2 = defaultDesign(event);
+      draft2.base.visible = draft2.sound.enabled = false;
+      return load({ name: t(eventLabels[event]) + " · " + t("newBlank"), design: draft2 });
+    }
+    load(active, event);
   }
   function restTime() {
     return !design.base.visible && design.layers.length > 12 ? +(design.duration * 0.68).toFixed(2) : Math.min(3, design.duration * 0.53);
@@ -291,23 +414,33 @@
       const index = text2 < 0 ? design.layers.findIndex(active) : text2;
       return index < 0 ? design.layers.length - 1 : index;
     }
-    return isCard() && design.lineBox.visible ? "lineBox" : "base";
+    return design.base.visible && isCard() && design.lineBox.visible ? "lineBox" : "base";
   }
   function showState() {
     el("undo").disabled = !undo.length;
     el("redo").disabled = !redo.length;
     const current = itemId && data.active[design.event] === itemId;
+    const pending = itemId && data.staged?.includes(itemId);
+    const linked = itemId && data.linked?.includes(itemId);
+    el("apply").textContent = t(picking() ? "alertDesign.studioWindow.pick" : linked && !current ? "alertDesign.studioWindow.publish" : "apply");
+    desk?.render();
     el("unbind").hidden = !data.active[design.event];
     el("trial").disabled = el("export").disabled = !itemId || dirty;
     el("trial").title = el("export").title = dirty || !itemId ? t("needsSave") : "";
     el("delete").disabled = !itemId;
+    el("restore").textContent = t(itemId ? "resetSaved" : "restore");
+    el("restore").disabled = !saved || !dirty;
+    el("convert").hidden = el("history").hidden = el("author").hidden = el("rules").hidden = !!editing;
+    el("author").textContent = t(design.author?.fields.length ? "alertDesign.author.quick" : "alertDesign.author.title");
     el("copy").disabled = !itemId;
-    el("badge").textContent = dirty ? t("dirty") : current ? t("active") : "";
-    status(editing ? tr("editing") : t(current ? "activeEdit" : "applyHint"));
+    el("badge").textContent = dirty ? t("dirty") : pending ? t("alertDesign.studioWindow.pending") : current ? t("active") : "";
+    if (recoveryFailed) return status(t("alertDesign.work.storageError"), true);
+    status(editing ? tr("editing") : t(picking() ? "alertDesign.studioWindow.pickHint" : linked ? current ? "activeEdit" : "alertDesign.studioWindow.linkedHint" : "applyHint"));
   }
   function save(apply, copy) {
     const name = el("name").value.trim();
     if (!name) {
+      status(t("needName"), true);
       el("name").focus();
       return;
     }
@@ -318,13 +451,21 @@
     }
     work(async () => {
       const id = copy ? "" : itemId;
+      const pick = apply && picking() ? selection.pick : "";
+      const publishOnly = !!(id && data.linked?.includes(id) && data.active[design.event] !== id);
       data = await request("", "POST", {
-        ...id ? { id } : {},
+        ...id ? {
+          id,
+          expectedRevision: revision,
+          isolate: true,
+          publishOnly
+        } : {},
         name: copy ? name.slice(0, 73) + " (2)" : name,
         design: D.normalize(design, catalog),
-        apply
+        apply: apply && !pick
       });
       itemId = data.item.id;
+      revision = data.item.revision || "";
       design = data.item.design;
       solo = null;
       presetId = "";
@@ -332,9 +473,11 @@
       el("name").value = data.item.name;
       dirty = false;
       saved = checkpoint = snapshot();
+      draft(true);
       lastField = null;
       refresh();
-      status(t(apply ? "active" : "saved") + " · " + data.item.name);
+      const returned = pick && host.returnProject(pick, itemId);
+      status(t(returned ? "alertDesign.studioWindow.returned" : apply && !pick ? publishOnly ? "alertDesign.studioWindow.linkedUpdated" : "active" : "saved") + " · " + data.item.name);
     });
   }
   function snapshot() {
@@ -342,8 +485,10 @@
   }
   function stepHistory(from, to) {
     if (!from.length || drag || busy) return;
-    to.push(checkpoint);
-    checkpoint = from.pop();
+    to.push({ json: checkpoint, selected });
+    const entry = from.pop();
+    checkpoint = entry.json;
+    selected = entry.selected;
     const state = JSON.parse(checkpoint);
     design = state.design;
     solo = null;
@@ -351,8 +496,10 @@
     defaults = {};
     syncScene();
     if (!listKeys().includes(selected)) selected = "base";
+    checkpointKey = selected;
     playhead = Math.min(playhead, design.duration - 1e-3);
     dirty = checkpoint !== saved;
+    draft();
     lastField = null;
     refresh();
   }
@@ -366,34 +513,71 @@
     const field = document.activeElement;
     const now = performance.now();
     if (!field?.matches("input:not([type=checkbox]),textarea") || field !== lastField || now - lastEdit > 750) {
-      undo.push(checkpoint);
-      let bytes = undo.reduce((n, v) => n + v.length, 0);
-      while (undo.length > 1 && (undo.length > 60 || bytes > 12e6)) bytes -= undo.shift().length;
+      undo.push({ json: checkpoint, selected: checkpointKey });
+      let bytes = undo.reduce((n, v) => n + v.json.length, 0);
+      while (undo.length > 1 && (undo.length > 60 || bytes > 12e6)) bytes -= undo.shift().json.length;
     }
     lastField = field;
     lastEdit = now;
     redo.length = 0;
     checkpoint = next;
+    checkpointKey = selected;
     dirty = next !== saved;
     showState();
+    draft();
   }
   function post(command) {
     if (ready && dialog.open) el("frame").contentWindow.postMessage({ ...command, target: "alert-show-stage" }, location.origin);
   }
   function testValues() {
-    return {
-      name: sample.name,
-      n: design.event === "raid" ? sample.viewers : design.event === "gift" ? sample.count : 0,
-      months: design.event === "resub" ? sample.months : 0,
-      message: ["resub", "donation"].includes(design.event) ? sample.message : "",
-      amountText: design.event === "donation" ? sample.amount : ""
-    };
+    return E.message(design.event, sample);
   }
-  function trial() {
+  async function trial() {
     if (!itemId || dirty) return;
-    window.AlertDemo.preview(design, testValues(), el("name").value);
+    if (!host.localPreview) {
+      const target = itemId;
+      const subject = t(eventLabels[design.event]) + " · " + el("name").value;
+      if (!await ask("alertShow.confirmBroadcast", {}, "alertShow.obsTest", subject) || target !== itemId || dirty) return;
+    }
+    const values = testValues();
+    const submitted = design;
+    if (!host.localPreview) el("trial").disabled = true;
+    host.trial({ id: itemId, design, name: el("name").value, sample: values }, (result) => {
+      if (!dialog.open || design !== submitted || dirty) return;
+      el("trial").disabled = false;
+      const success = result?.queued === true ? "alertShow.obsTestQueued" : "alertShow.obsTestSent";
+      const failure = result?.code === "OVERLAY_TEST_HIDDEN" ? "overlayShow.testHidden" : "overlayShow.testFailed";
+      status(t(result?.ok ? success : failure), !result?.ok);
+    });
+  }
+  let stageTimer;
+  function stageState(state) {
+    clearTimeout(stageTimer);
+    const note = el("stage-note");
+    const loading = state === "loading";
+    note.hidden = state === "ready";
+    el("frame").setAttribute("aria-busy", String(loading));
+    if (note.hidden) return;
+    note.querySelector("span").textContent = t(loading ? "preparingPreview" : "loadError");
+    note.querySelector("button").hidden = loading;
+    if (loading) stageTimer = setTimeout(stageFailed, 15e3);
+  }
+  function loadStage() {
+    ready = false;
+    stageState("loading");
+    el("frame").src = "alert-show/stage.html?mute=1";
+  }
+  function stageFailed() {
+    if (!dialog.open || ready) return;
+    preview(false);
+    stageState("failed");
+  }
+  let stillReady = false;
+  function reuseStill() {
+    return stillReady && ready && msgId && !playing && !warning && !drag && !authorPreview && !design.code.enabled && !design.base.visible;
   }
   function cancelPreview() {
+    stillReady = false;
     clearTimeout(timer);
     timer = null;
     cancelAnimationFrame(raf);
@@ -401,17 +585,44 @@
     msgId = "";
     playing = false;
   }
-  function preview(play = false) {
+  let minDensity = 100, minQuality = 100;
+  function meter(perf) {
+    const node = el("meter");
+    const slow = perf && (perf.fps < 28 || perf.slowFrames > Math.max(2, perf.frames * 0.05));
+    node.classList.toggle("ad-pressure", !!slow || minDensity < 100 || minQuality < 100);
+    if (!perf) {
+      node.title = tr("meter");
+      node.classList.remove("ad-pressure");
+      node.textContent = design.layers.length + " / " + D.maxLayers;
+      return;
+    }
+    const stats = [perf.fps + " fps", minQuality + "%"];
+    if (minDensity < 100) stats.push(tr("density") + " " + minDensity + "%");
+    node.textContent = stats.join(" · ");
+    const details = [tr("meter"), stats.join(" · ")];
+    if (perf.worstGapMs != null) details.push(tr("worst") + " " + perf.worstGapMs + " ms", tr("slow") + " " + perf.slowFrames);
+    if (slow) details.push(tr("reduce"));
+    node.title = details.join("\n");
+  }
+  let previewFrom = 0, previewTo = 0;
+  function preview(play = false, from) {
     cancelPreview();
     if (!design || !dialog.open) return;
     playing = play;
     el("play").textContent = t(play ? "stop" : "play");
     el("surface").classList.toggle("is-playing", play);
+    if (play) {
+      const [lo, hi] = timeline.range();
+      previewFrom = from ?? (playhead < lo || playhead >= hi - 0.01 ? lo : playhead);
+      previewTo = hi;
+    }
     if (!ready) return;
     warning = false;
     msgId = "edit-" + performance.now();
     if (play) {
-      playhead = 0;
+      minDensity = minQuality = 100;
+      meter();
+      playhead = previewFrom;
       filterLayers();
       updateTime();
     }
@@ -424,60 +635,76 @@
       variant: design.variant,
       eventType: design.event,
       inspectParts: !play && !catalogBoxes.has(sceneKey()) && design.base.visible,
-      titleOverride: design.event === "follow" ? t("alertShow.followTitle") : "",
+      titleOverride: design.event === "follow" && !design.eventCopy ? t("alertShow.followTitle") : "",
       design: previewDesign(),
       meter: true,
       ...testValues(),
       volume: (settings?.alerts?.volume ?? 70) / 100,
-      ...play ? {} : { frameAt: playhead, muted: true }
+      ...play ? { previewStart: previewFrom, previewEnd: previewTo } : { frameAt: playhead, muted: true }
     });
   }
-  function updateTime() {
-    el("seek").max = design.duration;
-    el("seek").value = playhead;
-    el("clock").textContent = playhead.toFixed(2) + " / " + design.duration.toFixed(2) + " s";
+  let lastClock = 0;
+  function updateTime(now) {
+    if (!now || now - lastClock >= 1e3 / 15) {
+      lastClock = now || 0;
+      if (!now) el("seek").max = design.duration;
+      el("seek").value = playhead;
+      el("clock").textContent = playhead.toFixed(2) + " / " + design.duration.toFixed(2) + " s";
+    }
     const cursor = el("cursor");
+    if (playing) timeline?.follow(playhead);
     if (cursor) cursor.style.transform = "translateX(" + playhead / design.duration * 100 + "%)";
   }
   function tick(now) {
     if (!playing) return;
     const before = Math.floor(playhead * 10);
-    playhead = Math.min(design.duration, Math.max(0, (now - start) / 1e3));
+    playhead = Math.min(previewTo, Math.max(0, (now - start) / 1e3));
     if (Math.floor(playhead * 10) !== before && design.layers.length >= 5 && playhead >= nextFilter) filterLayers();
-    updateTime();
-    if (playhead < design.duration) raf = requestAnimationFrame(tick);
+    updateTime(now);
+    if (playhead < previewTo) raf = requestAnimationFrame(tick);
   }
   window.addEventListener("message", (e) => {
     if (!dialog.open || e.origin !== location.origin || e.source !== el("frame").contentWindow || e.data?.source !== "alert-show-stage") return;
     const m = e.data;
+    if (!ready && m.type === "error") return stageFailed();
     if (m.type === "ready") {
+      if (ready) return;
       ready = true;
+      stageState("ready");
       if (settings?.alerts?.character) post({ type: "character", character: settings.alerts.character });
-      preview();
+      if (design && Studio.audio(design).some((s) => s.enabled)) tracks();
+      preview(playing, previewFrom);
       return;
     }
     if (!msgId || m.id !== msgId) return;
-    if (m.type === "design-meter") el("meter").textContent = m.fps + " fps · " + m.quality + "%";
+    if (m.type === "design-meter" && playing) {
+      minDensity = Math.min(minDensity, m.density ?? 100);
+      minQuality = Math.min(minQuality, m.quality ?? 100);
+      meter(m);
+    }
     if (m.type === "frame") {
+      stillReady = true;
       inkBoxes = m.inkBoxes || {};
       discover(m);
       if (point(selected)?.effect === "paint") bounds();
     }
     if (m.type === "started" && playing) {
-      start = performance.now();
+      start = performance.now() - previewFrom * 1e3;
       raf = requestAnimationFrame(tick);
     }
     if (m.type === "ended" && playing && m.reason === "finished") {
-      playhead = restTime();
+      if (m.perf) meter(m.perf);
+      if (desk?.looping()) return preview(true, timeline.range()[0]);
+      playhead = timeline.range()[0];
       filterLayers();
-      if (["motion", "animate", "audio"].includes(tab) || point(selected).tracks) inspector();
+      if (["motion", "animate", "audio"].includes(tab) || point(selected).tracks || point(selected).mask) inspector();
       updateTime();
       preview();
     }
     if (m.type === "error" || m.type === "design-warning") {
       warning = true;
       status(t(["CSS", "HTML", "SCRIPT"].includes(m.error) || m.error?.startsWith("DRAW_") ? "codeError" : "loadError"), true);
-    } else if (m.type === "frame" && !warning && el("status").classList.contains("ad-error")) showState();
+    } else if (m.type === "frame" && !warning && [t("loadError"), t("codeError")].includes(el("status").textContent)) showState();
   });
   function schedule() {
     if (timer) return;
@@ -486,21 +713,65 @@
   }
   function renderSelectors() {
     el("event").value = design.event;
-    options(el("library"), [["", t("new")], ["blank", t("new") + " · " + t("newBlank")], ...data.items.filter((i) => i.design.event === design.event).map((i) => [i.id, (data.active[design.event] === i.id ? t("current") + " · " : "") + i.name])], itemId);
-    const presets = D.choices(design.event, catalog);
+    options(el("library"), [["", t("new")], ["blank", t("new") + " · " + t("newBlank")], ...data.items.filter((i) => i.design.event === design.event).map((i) => {
+      const state = data.staged?.includes(i.id) ? "alertDesign.studioWindow.pending" : data.active[design.event] === i.id ? "current" : "";
+      return [i.id, (state ? t(state) + " · " : "") + i.name];
+    })], itemId);
+    const presets = E.native.includes(design.event) ? D.choices(design.event, catalog) : [];
     const examples = official.filter((p) => p.design.event === design.event);
-    options(
-      el("preset"),
-      [["blank", t("newBlank")], ...examples.map((p) => ["studio:" + p.id, tr("official") + " · " + p.name]), ...presets.map((v) => [v.tier + ":" + v.index, templateName(v)])],
-      presetId || (!design.base.visible ? "blank" : design.tier + ":" + design.variant)
-    );
+    const menu = el("preset");
+    options(menu, [["blank", t("newBlank")], ...examples.map((p) => ["studio:" + p.id, tr("official") + " · " + p.name])], "blank");
+    const id = design.tier + ":" + design.variant;
+    if (design.visualEvent && design.base.visible && !presets.some((v) => v.tier + ":" + v.index === id)) {
+      const v = D.choices(design.visualEvent, catalog).find((v2) => v2.tier + ":" + v2.index === id);
+      if (v) menu.add(new Option(t("alertDesign.convert.source") + " · " + templateName(v), id));
+    }
+    const group = (key, prefix) => {
+      const g = text(menu, "optgroup");
+      g.label = t("alertDesign.convert." + key);
+      for (const v of presets) g.append(new Option(templateName(v), prefix + v.tier + ":" + v.index));
+    };
+    if (presets.length) {
+      group("layered", "layers:");
+      group("legacy", "");
+    }
+    const source = design.visualEvent || design.event;
+    let match = presetId;
+    if (!match && !design.base.visible && design.layers.length) {
+      const kit = window.AlertMotifData.find((k) => k.sound === id);
+      if (kit) {
+        const slots = new Set(design.layers.filter((l) => l.brush?.params.pattern === kit.id).map((l) => l.brush.params.slot));
+        if (kit.slots.every((k) => slots.has(k))) match = "layers:" + id;
+      }
+    }
+    if (match && ![...menu.options].some((o) => o.value === match)) {
+      const v = D.choices(source, catalog).find((v2) => v2.tier + ":" + v2.index === id);
+      const project = official.find((p) => "studio:" + p.id === match);
+      const label = project?.name || v && templateName(v);
+      if (label) {
+        const sourceOption = new Option(t("alertDesign.convert.source") + " · " + label, match);
+        sourceOption.disabled = true;
+        menu.add(sourceOption);
+      }
+    }
+    const custom = !design.base.visible && (design.layers.length || design.audio?.length || design.code.enabled || design.sound.enabled);
+    if (!match && custom) {
+      const current = new Option(t("noBase"), "custom");
+      current.disabled = true;
+      menu.add(current);
+    }
+    if (!match && design.base.visible && design.layers.length) menu.add(new Option(t("hideBase"), "hideBase"));
+    menu.value = match || (design.base.visible ? id : custom ? "custom" : "blank");
     compositionMenu();
     el("duration").value = design.duration;
   }
   function layerLabel(key) {
     const l = point(key);
     if (typeof key === "number" && l.label) return l.label;
-    if (l.brush?.kind === "motif") return window.AlertMotifControls.label(l.brush.params.slot);
+    if (l.brush?.kind === "motif") {
+      const { slot, pattern } = l.brush.params;
+      return window.AlertMotifControls.label(slot, window.AlertMotifData.find((k) => k.id === pattern));
+    }
     if (l.effect === "paint") return Paint.label(l.brush.kind) + " " + (key + 1);
     if (l.effect === "component") return design.components.find((c) => c.id === l.component)?.name || tr("component");
     if (l.type === "effect") return toolLabel(l.effect === "art" ? l.icon : l.effect) + " " + (key + 1);
@@ -517,8 +788,11 @@
     if (typeof key !== "number") return t(key);
     return l.type === "text" ? l.text.slice(0, 32) || t("text") : t(l.type) + " " + (key + 1);
   }
-  function select(key, jump = true) {
+  function select(key, jump = true, keep = false) {
+    if (!keep) workspace.reset();
+    else tab = "style";
     selected = key;
+    if (!keep) checkpointKey = selected;
     allMotion = false;
     if (jump && native(key) && !visibleBoxes[key] && anchors()[key]) {
       const b = design.base;
@@ -530,7 +804,7 @@
       const end = Math.min(...family.map((v) => v.end > v.delay ? v.end : design.duration));
       if (playhead < start2 || playhead >= end) seek(start2 + Math.min(0.7, (end - start2) / 2));
     }
-    if (tab !== "motion" && tab !== "stack" && !(tab === "animate" && typeof key === "number")) tab = "style";
+    if (tab !== "motion" && tab !== "stack" && !(tab === "animate" && (typeof key === "number" || native(key) || parts.includes(key)))) tab = "style";
     renderLayers();
     inspector();
     el("props").scrollTop = 0;
@@ -567,21 +841,27 @@
     now.parentElement.hidden = design.layers.length < 5;
     const query = el("search").value.trim().toLowerCase();
     const tags = tr("tags").split("/");
-    const matches = (l) => ((l.label || "") + " " + (l.text || "") + " " + (tags[l.tag] || "") + " " + (l.effect || l.type)).toLowerCase().includes(query);
+    const matches = (l) => [l.label, l.folder, l.text, tags[l.tag], l.effect || l.type, l.brush?.params.text].join(" ").toLowerCase().includes(query);
+    for (const r of el("layers").querySelectorAll(".ad-layer:not([data-custom])")) {
+      r.hidden = !!query && !layerLabel(r.dataset.layer).toLowerCase().includes(query);
+    }
     for (const r of dialog.querySelectorAll("[data-custom]")) {
       const key = +r.dataset.custom, active = inRange(point(key));
       const l = point(key), ancestors = chain(l);
-      const hide = query ? !(matches(l) || ancestors.some(matches) || layerLabel(key).toLowerCase().includes(query)) : ancestors.some((p) => p.folded) || now.checked && design.layers.length >= 5 && !active && selected !== key;
+      const hide = layerTools.hidden(l, key, query) || (query ? !(matches(l) || ancestors.some(matches) || layerLabel(key).toLowerCase().includes(query)) : ancestors.some((p) => p.folded) || now.checked && design.layers.length >= 5 && !active && selected !== key);
       if (r.hidden !== hide) r.hidden = hide;
       r.classList.toggle("ad-inactive", !active);
     }
+    layerTools.done();
   }
   function renderLayers() {
+    workspace.sync();
+    layerTools.begin();
     const list = el("layers");
     list.replaceChildren();
     for (const key of listKeys()) {
       const l = point(key);
-      const r = text(list, "div", "", "ad-layer" + (selected === key ? " chosen" : "") + (parts.includes(key) ? " ad-part" : ""));
+      const r = text(list, "div", "", "ad-layer" + (selected === key || workspace.chosen(key) ? " chosen" : "") + (parts.includes(key) ? " ad-part" : ""));
       r.dataset.layer = key;
       if (typeof key === "number") {
         r.dataset.custom = key;
@@ -621,7 +901,10 @@
       const name = text(r, "button", layerLabel(key), "ad-layer-label");
       name.type = "button";
       name.title = name.textContent;
-      name.onclick = () => select(key);
+      if (Number.isInteger(key)) layerTools.attach(r, key, name);
+      name.onclick = (e) => {
+        if (!workspace.extend(key, e)) select(key);
+      };
       if (l.component) name.ondblclick = () => beginComposition(l.component);
       if (typeof key === "number" && (l.delay || l.end)) {
         text(r, "small", l.delay.toFixed(2) + " s");
@@ -643,12 +926,14 @@
       };
       r.classList.toggle("off", !l.visible);
     }
+    layerTools.paginate(list);
     const editable = typeof selected === "number" && !locked(point(selected));
     for (const id of ["front", "back", "clone", "remove"]) el(id).disabled = !editable;
     if (editable) {
       el("front").disabled = sibling(1) < 0;
       el("back").disabled = sibling(-1) < 0;
     }
+    if (workspace.active()) el("front").disabled = el("back").disabled = true;
     bounds();
     tracks();
   }
@@ -744,12 +1029,12 @@
     if (root.inside || !layers.length || coupled) return status(tr("captureHint"), true);
     if (countScene(design) + 2 > D.limits.expanded) return status(tr("limit"), true);
     const name = layerLabel(selected);
-    const host = D.layer({ ...instance(id), behind: root.behind }, design.duration);
+    const host2 = D.layer({ ...instance(id), behind: root.behind }, design.duration);
     root.behind = false;
     design.components = [...lib, { id, name, duration: design.duration, layers }];
     design.layers = design.layers.filter((l) => !layers.includes(l) || l === root);
     selected = design.layers.indexOf(root);
-    design.layers[selected] = host;
+    design.layers[selected] = host2;
     solo = null;
     tab = "style";
     changed(true);
@@ -762,11 +1047,13 @@
       selected,
       dirty,
       itemId,
+      revision,
       saved,
       checkpoint,
       undo: undo.slice(),
       redo: redo.slice(),
       name: el("name").value,
+      timeline: timeline.capture(),
       presetId,
       playhead,
       solo,
@@ -775,19 +1062,20 @@
       filter: el("search").value,
       now: el("now").checked
     };
-    const draft = defaultDesign(design.event);
-    draft.base.visible = false;
-    draft.sound.enabled = false;
-    draft.duration = design.duration;
-    if (component) Object.assign(draft, component);
-    load({ name: component?.name || tr("component") + " " + id, design: draft });
+    const draft2 = defaultDesign(design.visualEvent || design.event);
+    for (const key of ["event", "visualEvent", "eventMap", "eventCopy", "tier", "variant"]) draft2[key] = design[key];
+    draft2.base.visible = false;
+    draft2.sound.enabled = false;
+    draft2.duration = design.duration;
+    if (component) Object.assign(draft2, component);
+    load({ name: component?.name || tr("component") + " " + id, design: draft2 });
   }
   function finishComposition(accept) {
     const parent = editing;
     let result = parent.design;
     if (accept) {
       const { layers, duration, whole, camera, cues } = design;
-      const component = { id: parent.id, name: el("name").value.trim(), layers, duration, whole, camera, cues };
+      const component = { id: parent.id, name: el("name").value.trim(), layers, duration, whole, camera, cues, dials: design.dials, lens: design.lens, markers: design.markers };
       const components = parent.design.components?.slice() || [];
       const list = parent.design.layers.slice();
       if (parent.fresh) {
@@ -801,13 +1089,17 @@
       }
     }
     editing = null;
+    if (pendingOpens.length) queueMicrotask(openPending);
+    timeline.reset(parent.timeline);
+    layerTools.clear();
     design = result;
-    ({ itemId, dirty, saved, checkpoint, playhead, presetId, selected } = parent);
+    ({ itemId, revision, dirty, saved, checkpoint, playhead, presetId, selected } = parent);
     solo = accept ? null : parent.solo;
     if (accept && parent.fresh) selected = result.layers.length - 1;
     el("name").value = parent.name;
     el("search").value = parent.filter;
     el("now").checked = parent.now;
+    checkpointKey = parent.selected;
     undo.splice(0, undo.length, ...parent.undo);
     redo.splice(0, redo.length, ...parent.redo);
     tab = "style";
@@ -843,6 +1135,7 @@
     return l.brush?.kind === "beat" || l === solo || chain(l).includes(solo) || chain(solo).includes(l);
   }
   function previewDesign() {
+    if (authorPreview) return authorPreview;
     if (solo && !design.layers.includes(solo)) solo = null;
     if (!solo) return design;
     return {
@@ -935,9 +1228,8 @@
     if (key === "lineBox" && design.caption) return design.caption;
     if (key === "titleBox" && design.title) return design.title;
     if (["amount", "middleCount", "openingCount"].includes(key)) {
-      if (design.event === "donation") return "{amount}";
-      if (design.event === "raid") return "{viewers}";
-      return design.event === "resub" ? "{months}" : "{count}";
+      const metric = D.metric[design.event] || D.metric[design.visualEvent];
+      return metric ? "{" + metric + "}" : "{name}";
     }
     if (key === "message") return "{message}";
     if (key === "middleName") return "{name}";
@@ -1051,7 +1343,8 @@
   function bounds() {
     const box = boxOf(selected);
     const border = el("selection");
-    el("resize").hidden = point(selected).effect === "component" || !!locked(point(selected));
+    workspace.bounds();
+    el("resize").hidden = workspace.active() || point(selected).effect === "component" || !!locked(point(selected));
     border.hidden = !isolated(selected) || !box.visible || native(selected) && !visibleBoxes[selected] || selected === "base" && box.w === 1920 && box.h === 1080 && box.x === 960 && box.y === 540;
     Object.assign(border.style, {
       width: box.w / 19.2 + "%",
@@ -1060,6 +1353,7 @@
       top: box.y / 10.8 + "%",
       transform: "translate(-50%,-50%) rotate(" + box.angle + "deg)"
     });
+    workspace.canvas?.sync(box);
   }
   function selectedFrame() {
     return tab === "motion" && !allMotion && point(selected).frames.find((k) => k.at === +playhead.toFixed(2));
@@ -1097,6 +1391,11 @@
   }
   function onPointer(event) {
     if (playing || event.button !== 0 || !design) return;
+    if (event.ctrlKey && /Mac/.test(navigator.platform)) return;
+    if (workspace.canvas?.start(event)) {
+      drag = { canvas: true };
+      return;
+    }
     const r = el("surface").getBoundingClientRect();
     const x = (event.clientX - r.left) * 1920 / r.width, y = (event.clientY - r.top) * 1080 / r.height;
     const sizing = event.target === el("resize");
@@ -1106,11 +1405,12 @@
       const rank = pickRank;
       hits.sort((k, v) => rank(k) - rank(v) || (rank(k) === 2 ? boxOf(k).w * boxOf(k).h - boxOf(v).w * boxOf(v).h : 0));
       const found = event.altKey ? hits[(hits.indexOf(selected) + 1) % hits.length] : hits.includes(selected) && selected !== "base" && rank(selected) <= rank(hits[0]) && boxOf(selected).w * boxOf(selected).h <= boxOf(hits[0]).w * boxOf(hits[0]).h * 1.05 ? selected : hits[0];
-      if (found == null) return;
+      if (workspace.down(event, found, x, y, r) || found == null) return;
       select(found, false);
     }
     const item = point(selected);
     drag = { r, x: event.clientX, y: event.clientY, initial: { ...window.AlertMotion.styleAt(item, playhead, D.ease) }, sizing };
+    if (!sizing) drag.snap = workspace.canvas?.beginSnap(r, boxOf(selected));
     const frame = selectedFrame();
     if (frame || sizing && item.effect === "paint" && item.brush.kind !== "rectangle") {
       drag.frame = frame;
@@ -1139,23 +1439,18 @@
     }
     l[key] = Math.round(next);
   }
-  function onMove(event) {
-    if (!drag) return;
-    remember(selected);
-    const l = point(selected), v = drag.initial;
+  function localMove(l, x, y) {
     const group = scenePose() || { scale: 1, angle: 0 };
     const angle = -group.angle * Math.PI / 180;
-    const mx = (event.clientX - drag.x) * 1920 / drag.r.width / group.scale;
-    const my = (event.clientY - drag.y) * 1080 / drag.r.height / group.scale;
+    const mx = x / group.scale, my = y / group.scale;
     let dx = mx * Math.cos(angle) - my * Math.sin(angle);
     let dy = mx * Math.sin(angle) + my * Math.cos(angle);
     if (parts.includes(selected) || native(selected)) {
       const b = shownBox(design.base), a = -b.angle * Math.PI / 180;
-      const x = dx * Math.cos(a) - dy * Math.sin(a);
+      const x2 = dx * Math.cos(a) - dy * Math.sin(a);
       dy = (dx * Math.sin(a) + dy * Math.cos(a)) * 1080 / b.h;
-      dx = x * 1920 / b.w;
+      dx = x2 * 1920 / b.w;
     }
-    const frame = owner(l);
     const inverse = l.effect === "paint" && inkBoxes[selected]?.inverse;
     if (inverse) {
       const [a, b, c, d] = inverse;
@@ -1168,6 +1463,44 @@
       dx = offset.x;
       dy = offset.y;
     }
+    return Number.isFinite(dx) && Number.isFinite(dy) ? { dx, dy } : null;
+  }
+  function alignLayer(parent) {
+    const key = "alertDesign.surface.alignLayer";
+    const list = text(row(parent, key), "select", "", "input");
+    list.id = "ad-surface-align-layer";
+    function targets() {
+      const available = listKeys().filter((k) => k !== selected && k !== "base" && (!native(k) || visibleBoxes[k]) && boxOf(k).visible);
+      options(list, [["", t("alertDesign.surface.pickLayer")], ...available.map((k) => [k, layerLabel(k)])], "");
+    }
+    targets();
+    list.onfocus = targets;
+    list.onchange = () => {
+      if (!list.value) return;
+      const target = /^\d+$/.test(list.value) ? +list.value : list.value;
+      const here = boxOf(selected), there = boxOf(target), l = point(selected);
+      if (!here.visible || !there.visible || locked(l)) return;
+      const delta = localMove(l, there.x - here.x, there.y - here.y);
+      if (!delta) return;
+      for (const k of ["x", "y"]) {
+        const dest = Studio.binding(l, l, k, playhead, status);
+        const min = l.effect === "paint" ? -8e3 : owner(l) ? k === "x" ? -1920 : -1080 : 0;
+        const max = l.effect === "paint" ? 8e3 : k === "x" ? 3840 : 2160;
+        dest[k] = bound(Math.round(dest[k] + delta["d" + k]), min, max);
+      }
+      changed(true);
+    };
+  }
+  function onMove(event) {
+    if (drag?.canvas) return workspace.canvas.move(event);
+    if (workspace.move(event) || !drag) return;
+    remember(selected);
+    const l = point(selected), v = drag.initial, frame = owner(l);
+    let move2 = { x: (event.clientX - drag.x) * 1920 / drag.r.width, y: (event.clientY - drag.y) * 1080 / drag.r.height };
+    if (workspace.canvas && !drag.sizing) move2 = workspace.canvas.guide(event, drag.snap, move2);
+    const delta = localMove(l, move2.x, move2.y);
+    if (!delta) return;
+    const { dx, dy } = delta;
     if (drag.frame) {
       const { frame: frame2, startFrame } = drag;
       if (drag.sizing) {
@@ -1191,7 +1524,7 @@
       const x = l.effect === "paint" ? bound(v.x + dx, -8e3, 8e3) : bound(v.x + dx, frame ? -1920 : 0, frame ? 3840 : 1920);
       const y = l.effect === "paint" ? bound(v.y + dy, -8e3, 8e3) : bound(v.y + dy, frame ? -1080 : 0, frame ? 2160 : 1080);
       const cx = frame && l.effect !== "paint" ? frame.w / 2 : 960, cy = frame && l.effect !== "paint" ? frame.h / 2 : 540;
-      const sx = Math.abs(x - cx) < 14, sy = Math.abs(y - cy) < 14;
+      const sx = !workspace.canvas && Math.abs(x - cx) < 14, sy = !workspace.canvas && Math.abs(y - cy) < 14;
       Studio.binding(l, l, "x", playhead, status).x = sx ? cx : x;
       Studio.binding(l, l, "y", playhead, status).y = sy ? cy : y;
       el("surface").classList.toggle("snapX", sx && !frame);
@@ -1215,9 +1548,16 @@
     });
   }
   function endDrag() {
-    if (!drag) return;
+    if (drag?.canvas) {
+      drag = null;
+      if (workspace.canvas.end()) preview();
+      if (pendingOpens.length) queueMicrotask(openPending);
+      return;
+    }
+    if (workspace.up() || !drag) return;
     const moved = drag.moved;
     drag = null;
+    if (pendingOpens.length) queueMicrotask(openPending);
     if (moved) {
       setDirty();
       if (point(selected).tracks) {
@@ -1238,32 +1578,30 @@
   }
   function tracks() {
     const list = el("tracks");
+    const top = list.scrollTop;
     list.replaceChildren();
     const container = text(list, "div", "", "ad-track-list");
     const cursor = text(container, "div", "", "ad-cursor-track");
     text(cursor, "i", "").id = "ad-cursor";
-    const keys = allMotion === true || design.whole.frames.length || design.whole.enter !== "none" || design.whole.exit !== "none" ? ["whole", "base"] : ["base"];
-    if (!design.base.visible && selected !== "base") keys.pop();
-    if (design.base.visible) {
-      keys.push(...entries().filter((key) => key !== "base" && (selected === key || point(key).delay || point(key).end || point(key).frames.length || point(key).enter !== "none" || point(key).exit !== "none")));
-    }
+    timeline.begin(container);
+    const keys = listKeys().filter((key) => Number.isInteger(key) || design.base.visible && (key === "base" || selected === key || point(key).delay || point(key).end || point(key).frames.length || Object.keys(point(key).tracks || {}).length || point(key).enter !== "none" || point(key).exit !== "none"));
+    if (allMotion === true || design.whole.frames.length || design.whole.enter !== "none" || design.whole.exit !== "none") keys.unshift("whole");
     if (design.camera.frames.length || allMotion === "camera") keys.unshift("camera");
     if (design.cues.length || allMotion === "cues") keys.unshift("cues");
     const audio = Studio.audio(design);
-    keys.push(...design.layers.keys());
     if (!editing) keys.push(...audio.map((_, i) => i ? "sound" + i : "sound"));
-    el("meter").textContent = design.layers.length + " / " + D.maxLayers;
-    const dense = design.layers.reduce((n, l) => n + l.frames.length, 0) > 1500;
+    meter();
+    const dense = design.layers.reduce((n, l) => n + l.frames.length + Object.values(l.tracks || {}).reduce((count, frames) => count + frames.length, 0), 0) > 1500;
     keys.forEach((key) => {
       const special = key === "camera" || key === "cues";
       const isAudio = String(key).startsWith("sound");
       const index = isAudio ? +key.slice(5) || 0 : 0;
       const item = isAudio ? audio[index] : key === "cues" ? { delay: 0, frames: resolved } : point(key);
-      const prop = typeof key === "number" && tab === "animate" && selected === key;
-      const frames = (prop ? item.tracks?.[Studio.track()] : isAudio ? item.envelope : item.frames) || [];
+      const frames = (isAudio ? item.envelope : item.frames) || [];
       const r = text(container, "div", "", "ad-track");
       if (typeof key === "number") r.dataset.custom = key;
-      const chooseTrack = () => {
+      const chooseTrack = (e) => {
+        if (workspace.extend(key, e)) return;
         if (key === "whole" || special) {
           tab = "motion";
           allMotion = special ? key : true;
@@ -1272,9 +1610,6 @@
         } else if (isAudio) {
           Studio.setSound(index);
           tab = "audio";
-          inspector();
-          tracks();
-        } else if (prop) {
           inspector();
           tracks();
         } else {
@@ -1289,7 +1624,7 @@
       const bar = text(lane, "button", "", "ad-bar");
       bar.type = "button";
       bar.setAttribute("aria-label", label.textContent);
-      bar.classList.toggle("chosen", tab === "audio" ? isAudio && Studio.sound() === index : tab === "motion" && allMotion ? key === (allMotion === true ? "whole" : allMotion) : selected === key);
+      bar.classList.toggle("chosen", tab === "audio" ? isAudio && Studio.sound() === index : tab === "motion" && allMotion ? key === (allMotion === true ? "whole" : allMotion) : selected === key || workspace.chosen(key));
       bar.classList.toggle("off", isAudio ? !item.enabled : item.visible === false);
       const pct = (time) => Math.min(100, 100 * time / design.duration) + "%";
       bar.style.left = pct(item.delay);
@@ -1298,19 +1633,25 @@
       lane.onclick = (e) => {
         const rect = lane.getBoundingClientRect();
         if (e.target === bar) {
-          chooseTrack();
+          timeline.clear();
+          chooseTrack(e);
           if (!e.detail) return;
         }
         seek((e.clientX - rect.left) / rect.width * design.duration);
       };
-      if (dense && typeof key === "number" && key !== selected && frames.length) {
-        const strip = text(lane, "canvas", "", "ad-key-strip");
-        strip.width = 600;
-        strip.height = 10;
-        const ctx = strip.getContext("2d");
-        ctx.fillStyle = getComputedStyle(container).getPropertyValue("--text-dim");
-        for (const k of frames) ctx.fillRect(k.at * 600 / design.duration, 3, 2, 4);
-      } else for (const k of frames) {
+      if (key !== "cues") timeline.row({
+        r,
+        lane,
+        item,
+        frames,
+        id: key,
+        label,
+        choose: chooseTrack,
+        dense: dense && Number.isInteger(key) && key !== selected,
+        audio: isAudio,
+        props: Number.isInteger(key) || native(key) || parts.includes(key)
+      });
+      else for (const k of frames) {
         const dot = text(lane, "button", "", "ad-key");
         dot.type = "button";
         dot.title = label.textContent + " · " + k.at.toFixed(2) + " s";
@@ -1324,7 +1665,7 @@
         };
         dot.onpointerdown = (e) => {
           if (e.button !== 0 || !e.isPrimary) return;
-          if (key === "cues" && k.trigger !== "time") return;
+          if (k.trigger !== "time") return;
           if (locked(item)) return;
           const i = frames.indexOf(k);
           const min = i ? frames[i - 1].at + 0.01 : 0;
@@ -1336,7 +1677,7 @@
           dot.onpointermove = (move2) => {
             const dx = move2.clientX - e.clientX;
             if (at === origin && Math.abs(dx) < 3) return;
-            at = +Math.min(max, Math.max(min, origin + dx / width * design.duration)).toFixed(2);
+            at = +Math.min(max, Math.max(min, timeline.magnet(origin + dx / width * design.duration, move2))).toFixed(2);
             dot.style.left = pct(at);
             dot.dataset.time = at.toFixed(2);
           };
@@ -1349,7 +1690,7 @@
               window.AlertControls.selectCue(design.cues.indexOf(k.item));
             }
             k.at = playhead = at;
-            tab = isAudio ? "audio" : prop ? "animate" : "motion";
+            tab = isAudio ? "audio" : "motion";
             allMotion = special ? key : key === "whole";
             if (isAudio) Studio.setSound(index);
             else if (!allMotion) selected = key;
@@ -1364,6 +1705,7 @@
       if (special || locked(item)) return;
       bar.onpointerdown = (e) => {
         if (e.button !== 0) return;
+        if (workspace.timeline(e, key, lane)) return;
         const x = e.clientX, delay = item.delay, stop = item.end;
         const rect = lane.getBoundingClientRect();
         bar.setPointerCapture(e.pointerId);
@@ -1373,7 +1715,7 @@
           moved = true;
           remember(key);
           const max = design.duration - (stop > delay ? stop - delay : 0.05);
-          item.delay = +Math.max(0, Math.min(max, delay + (next.clientX - x) / rect.width * design.duration)).toFixed(2);
+          item.delay = Math.min(max, timeline.magnet(delay + (next.clientX - x) / rect.width * design.duration, next));
           bar.style.left = pct(item.delay);
           if (stop > delay) {
             item.end = +(stop - delay + item.delay).toFixed(2);
@@ -1387,7 +1729,7 @@
             const shift = (t2) => +Math.max(0, Math.min(design.duration, t2 + delta)).toFixed(2);
             const moveKeys = (l) => {
               if (l.path) l.path.start = shift(l.path.start);
-              for (const list2 of [...Object.values(l.tracks || {}), l.envelope]) {
+              for (const list2 of [...Object.values(l.tracks || {}), l.envelope, l.mask?.frames]) {
                 if (!list2) continue;
                 for (const k of list2) k.at = shift(k.at);
                 const unique = new Map(list2.map((k) => [k.at, k]));
@@ -1414,54 +1756,22 @@
         };
       };
     });
+    layerTools.paginate(container);
     filterLayers();
+    timeline.finish(top);
     updateTime();
   }
-  function seek(time) {
+  function seek(time, reuse = false) {
     playhead = Math.max(0, Math.min(design.duration - 1e-3, time));
     filterLayers();
-    if (["motion", "animate", "audio"].includes(tab) || point(selected).tracks) inspector();
+    if (["motion", "animate", "audio"].includes(tab) || point(selected).tracks || point(selected).mask) inspector();
     updateTime();
-    preview();
+    if (reuse && reuseStill()) post({ type: "seek", id: msgId, frameAt: playhead });
+    else preview();
   }
   function scrub(field) {
-    field.classList.add("ad-scrub");
-    field.title = t("scrub");
-    field.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !e.isPrimary || field.disabled) return;
-      const start2 = Number(field.value), x = e.clientX;
-      let moved = false;
-      const move2 = (event) => {
-        const dx = event.clientX - x;
-        if (!moved && Math.abs(dx) < 4) return;
-        if (!moved) {
-          moved = true;
-          field.focus({ preventScroll: true });
-          field.classList.add("dragging");
-          field.setPointerCapture(event.pointerId);
-          lastField = null;
-        }
-        event.preventDefault();
-        const step = Number(field.step) || 1;
-        const units = Math.round(dx * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1));
-        field.value = +Math.min(+field.max, Math.max(+field.min, start2 + step * units)).toFixed(3);
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      };
-      const stop = () => {
-        window.removeEventListener("pointermove", move2);
-        window.removeEventListener("pointerup", stop);
-        window.removeEventListener("pointercancel", stop);
-        window.removeEventListener("blur", stop);
-        if (moved) {
-          lastField = null;
-          field.classList.remove("dragging");
-          field.blur();
-        }
-      };
-      window.addEventListener("pointermove", move2);
-      window.addEventListener("pointerup", stop);
-      window.addEventListener("pointercancel", stop);
-      window.addEventListener("blur", stop);
+    window.AlertDesk.scrub(field, () => {
+      lastField = null;
     });
   }
   function inspector() {
@@ -1486,6 +1796,9 @@
       num,
       combo,
       color,
+      media: () => data.media,
+      surfaceChanged: changed,
+      alignLayer,
       text,
       stringField,
       changed,
@@ -1512,6 +1825,14 @@
         inspector();
         tracks();
       },
+      editing: !!editing,
+      current: () => dialog.open && api.design === design,
+      audioUrl: (s) => {
+        if (s.asset) return host.media(s.asset);
+        const [tier, ix] = (s.source || sceneKey()).split(":");
+        const frame = el("frame");
+        return new URL(frame.contentWindow.__alertStage.sfxBase(tier, Number(ix)) + ".ogg", frame.src).href;
+      },
       activate: () => {
         tab = "animate";
         inspector();
@@ -1522,16 +1843,27 @@
     const extra = window.AlertControls.inspector(api);
     api.curve = extra.curve;
     const custom = typeof selected === "number";
+    const animatable = custom || native(selected) || isPart;
     const isLocked = custom && locked(l);
     const shortcut = (parent, obj, k, label) => {
-      if (custom && ["style", "stack", "motion"].includes(tab)) Studio.shortcut(api, parent, obj, k, label);
+      if (animatable && ["style", "stack", "motion"].includes(tab)) Studio.shortcut(api, parent, obj, k, label);
     };
+    window.AlertMask.clear?.();
     pane.replaceChildren();
     el("tabs").querySelectorAll("button").forEach((b) => {
-      b.hidden = b.dataset.action === "animate" && !custom || !!editing && ["audio", "code"].includes(b.dataset.action);
+      b.hidden = b.dataset.action === "animate" && !animatable || !!editing && ["audio", "code"].includes(b.dataset.action);
       b.classList.toggle("active", b.dataset.action === tab);
       b.setAttribute("aria-pressed", String(b.dataset.action === tab));
     });
+    if (tab === "style" && workspace.batchPane(pane)) return;
+    if (tab === "style" && selected === "base" && !design.base.visible && !design.layers.length) {
+      const start2 = text(pane, "div", "", "ad-blank-start");
+      text(start2, "h4", t("newBlank"));
+      for (const key of ["addText", "addImage"]) button(start2, key, () => el("left").querySelector("[data-action=" + key + "]").click(), key === "addText");
+      button(start2, "alertDesign.time.shape", () => add({ type: "effect", effect: "shape", enter: "zoom", exit: "fade" }));
+      button(start2, "media", library);
+      return;
+    }
     function heading(key) {
       text(pane, "h4", t(key));
     }
@@ -1554,7 +1886,7 @@
       const lab = text(r, "label", label);
       const live = Studio.binding(l, obj, key, playhead, status);
       const range = slide && input(r, "range", live[key], label);
-      const displayed = () => key === "end" && !obj.end ? design.duration : live[key];
+      const displayed = () => key === "end" && !obj.end ? design.duration : key === "distance" ? live[key] ?? 0 : live[key];
       const n = input(r, "number", displayed(), label);
       if (range) range.value = displayed();
       n.id = "ad-prop-" + key;
@@ -1577,6 +1909,10 @@
           else if (range) range.value = v;
           if (key === "w" || key === "h") el("prop-" + (key === "w" ? "h" : "w")).value = obj[key === "w" ? "h" : "w"];
           if (obj === sample) {
+            if (["target", "current"].includes(key)) {
+              sample.progress = sample.target > 0 ? Math.min(100, Math.round(sample.current / sample.target * 1e4) / 100) : 0;
+              if (el("prop-progress")) el("prop-progress").value = sample.progress;
+            }
             updateSignals();
             tracks();
             schedule();
@@ -1637,9 +1973,13 @@
       const presets = text(row(pane, "keyPreset"), "select", "", "input");
       if (camera) presets.parentElement.hidden = true;
       presets.id = "ad-fx-preset";
-      options(presets, ["choosePreset", "fleetColors", "popIn", "slideThrough", ...list.length ? ["clearKeys"] : []].map((k) => [k, t(k)]), "choosePreset");
-      presets.onchange = () => {
+      options(presets, ["choosePreset", ...D.motionPresets, ...list.length ? ["clearKeys"] : []].map((k) => [k, t(k)]), "choosePreset");
+      presets.onchange = async () => {
         if (presets.value === "choosePreset") return;
+        if (list.length && !await ask(presets.value === "clearKeys" ? "clearKeys" : "replaceFrames")) {
+          presets.value = "choosePreset";
+          return;
+        }
         const nativeRange = design.tier === "r4" && design.variant < 2 && target === l && {
           openingTitle: design.variant ? [0.55, 1.73] : [0.95, 2.58],
           openingCount: [0.8, 2.58],
@@ -1655,17 +1995,9 @@
         const scale = design.duration / (design.variant ? 9.4 : 9.6);
         const start2 = Math.max(target.delay, nativeRange ? nativeRange[0] * scale : 0);
         const end = Math.min(target.end > target.delay ? target.end : design.duration, nativeRange ? nativeRange[1] * scale : design.duration);
-        const frame = (fraction, v) => D.keyframe({ at: start2 + (end - start2) * fraction, curve: "smooth", ...v }, design.duration);
-        if (presets.value === "clearKeys") target.frames = [];
-        else if (presets.value === "fleetColors") {
-          if (target === l && style && !l.type) style.type = "text";
-          target.frames = ["#70dfff", "#52ef90", "#ff5260", "#ffe458", "#fff098"].map((tone, i) => frame([0, 0.24, 0.44, 0.62, 0.78][i], { colorFx: i === 4 ? "rainbow" : "tint", tone, curve: "hold" }));
-        } else if (presets.value === "popIn") {
-          target.frames = [frame(0, { zoom: 40, alpha: 0 }), frame(0.16, { zoom: 125 }), frame(0.28, {})];
-        } else {
-          target.frames = [frame(0, { dx: -420, alpha: 0 }), frame(0.22, {}), frame(0.8, {}), frame(1, { dx: 420, alpha: 0 })];
-        }
-        if (target.frames.length) playhead = target.frames[1].at;
+        if (presets.value === "fleetColors" && target === l && style && !l.type) style.type = "text";
+        target.frames = presets.value === "clearKeys" ? [] : D.presetFrames(presets.value, start2, end, design.duration);
+        if (target.frames.length) playhead = (target.frames[1] || target.frames[0]).at;
         changed(true);
       };
       const top = text(pane, "div", "", "ad-row ad-key-head");
@@ -1716,7 +2048,7 @@
         if (!list.length && !camera) colorEffects(target);
         return;
       }
-      extra.curve(current);
+      extra.curve(current, "curve", "curve", list);
       if (camera) return extra.camera(current);
       if (target === l && style?.countUp > 0) {
         const r = row(pane, pro("keyCount")), enabled = input(r, "checkbox", "", t(pro("keyCount")));
@@ -1766,7 +2098,7 @@
         const hints = text(r, "div", "", "ad-vars");
         hints.setAttribute("aria-label", t("vars"));
         for (const variable of variables()) {
-          const b = button(hints, variable, () => {
+          const b = button(hints, E.variableKey(variable, design), () => {
             const tag = "{" + variable + "}";
             if (n.value.length - n.selectionEnd + n.selectionStart + tag.length > len) return;
             n.setRangeText(tag, n.selectionStart, n.selectionEnd, "end");
@@ -1794,32 +2126,36 @@
     }
     function assetControl(obj, key, title, accept, mediaKinds, container = pane) {
       const r = text(container, "div", "", "ad-media");
+      const audio = mediaKinds.includes("audio");
       button(r, title, () => upload(accept, (file) => {
-        if (obj === design.sound) {
+        if (audio) {
           obj.source = "";
-          if (!obj.asset) obj.enabled = true;
+          obj.enabled = true;
+          delete obj.wave;
         }
         obj[key] = file.asset;
         if (key === "asset" && obj.effect === "paint") obj.brush.params.icon = "custom";
-        else if (key === "asset" && obj !== design.sound) obj.type = file.kind;
+        else if (key === "asset" && !audio) obj.type = file.kind;
         changed(true);
       }));
       const stock = data.media.filter((m) => mediaKinds.includes(m.kind));
       if (stock.length) {
         const select2 = text(r, "select", "", "input");
         select2.setAttribute("aria-label", t("media"));
+        const fallback = audio && obj.source && !obj.asset ? "noUploadedSound" : "original";
         options(select2, [
-          ...obj === l && l.type !== "text" && l.effect !== "paint" ? [] : [["", t("original")]],
+          ...obj === l && l.type !== "text" && l.effect !== "paint" ? [] : [["", t(fallback)]],
           ...stock.map((m, i) => [m.asset, i + 1 + " · " + m.asset.slice(-5).replace(/^.\./, ".") + " · " + formatSize(m.bytes)])
         ], obj[key]);
         select2.onchange = () => {
-          if (obj === design.sound && select2.value) {
+          if (audio) {
             obj.source = "";
-            if (!obj.asset) obj.enabled = true;
+            obj.enabled = true;
+            delete obj.wave;
           }
           obj[key] = select2.value;
           if (key === "asset" && obj.effect === "paint") obj.brush.params.icon = select2.value ? "custom" : "actor";
-          else if (key === "asset" && obj !== design.sound) obj.type = stock.find((f) => f.asset === obj[key]).kind;
+          else if (key === "asset" && !audio) obj.type = stock.find((f) => f.asset === obj[key])?.kind || obj.type;
           changed(true);
         };
       }
@@ -1827,7 +2163,7 @@
       text(container, "p", formats + (mediaKinds.includes("font") ? " · 4 MB" : " · 12 MB"), "ad-note");
     }
     function variables() {
-      return ["name", ...{ sub: [], follow: [], resub: ["months", "message"], gift: ["count"], raid: ["viewers"], donation: ["amount", "message"] }[design.event]];
+      return ["name", ...D.eventFields[design.event], ...Object.keys(design.eventMap || {})];
     }
     function layerOptions() {
       const title = stringField(l, "label", 36, "alertDesign.tool.label");
@@ -1859,7 +2195,11 @@
       const dial = (key, min, max, step = 1) => num(l, key, min, max, step, pane, toolLabel(key));
       const swatch = (key) => color(key, l, prefix + key);
       heading(prefix + k);
-      if (k === "particles") return extra.particleControls();
+      if (k === "particles") {
+        if (!editing) check(design, "fullParticles");
+        window.AlertDynamics.particles(api);
+        return extra.particleControls();
+      }
       if (["frame", "group", "shape"].includes(k)) {
         if (D.isFrame(l)) extra.members();
         const shape = combo(l, "shape", D.shapes, D.shapes.map(toolLabel), prefix + "geometry");
@@ -1968,6 +2308,7 @@
         l.y = parent && l.effect !== "paint" ? parent.h / 2 : 540;
         changed(true);
       });
+      if (l.groupScale != null && l.effect !== "paint" && l.effect !== "component" && !D.isFrame(l)) num(l, "groupScale", 1, 400, 1, pane, tr("scale"));
       num(l, "angle", -180, 180);
       num(l, "opacity", 0, 100);
     }
@@ -2012,12 +2353,12 @@
         button(bar, "swapArt", () => upload(images + ",video/webm", (f) => replaceArt(key, f)));
       }
       if (!style) button(bar, "swapText", () => {
-        const credit = design.event === "donation" ? "{amount}" : design.event === "raid" ? "{viewers}" : design.event === "resub" ? "{months}" : design.event === "gift" ? "{count}" : "{name}";
+        const credit = originalText("amount");
         const value = {
           heading: design.title || t(eventLabels[design.event]),
           byline: design.caption || "{name}",
           amount: credit,
-          message: ["donation", "resub"].includes(design.event) ? "{message}" : "{name}"
+          message: D.eventFields[design.event].includes("message") ? "{message}" : "{name}"
         }[key];
         design.pieces[key] = D.piece({
           ...l,
@@ -2047,7 +2388,10 @@
         changed(true);
       });
     }
-    if (tab === "animate" && custom) return Studio.animate(api);
+    if (tab === "animate" && animatable) {
+      if (custom) window.AlertBindings.controls(api);
+      return Studio.animate(api);
+    }
     if (tab === "stack") {
       if (custom) effectPresets(api);
       return extra.stack();
@@ -2064,7 +2408,10 @@
         if (typeof all === "string") b.dataset.action = all;
       }
       if (allMotion === "cues") return extra.cues();
-      if (allMotion === "camera") return keyControls(design.camera);
+      if (allMotion === "camera") {
+        window.AlertBindings.lens(api);
+        return keyControls(design.camera);
+      }
       if (!allMotion && typeof selected === "number") extra.links();
       if (!allMotion && (isPart || native(selected))) note("timingNote");
       const target = allMotion ? design.whole : l;
@@ -2075,7 +2422,8 @@
       num(target, "end", 0, design.duration, 0.05);
       note("durationHint");
       combo(target, "enter", D.effects);
-      combo(target, "exit", D.effects);
+      const exitNames = { leftIn: "leftOut", rightIn: "rightOut", topIn: "topOut" };
+      combo(target, "exit", D.effects, D.effects.map((effect) => t(exitNames[effect] || effect)));
       num(target, "speed", 0.2, 4, 0.1);
       num(target, "shake", 0, 80, 1, pane, toolLabel("shake"));
       num(target, "repeat", 1, 30);
@@ -2083,17 +2431,24 @@
     } else if (tab === "audio") {
       const a = Studio.audioPicker(api);
       check(a, "enabled", "enableSound");
-      const stock = D.choices(design.event, catalog);
+      const stock = [...new Map(D.events.flatMap((e) => D.choices(e, catalog)).map((v) => [v.tier + ":" + v.index, v])).values()];
       const source = combo(
         a,
         "source",
         ["", ...stock.map((v) => v.tier + ":" + v.index)],
-        [a.asset ? t("replace") : t("original"), ...stock.map(templateName)],
+        [t("original"), ...stock.map(templateName)],
         "alertDesign.tool.track"
       );
+      if (a.asset) {
+        const current = new Option(t("uploadedSound"), "uploaded");
+        current.disabled = true;
+        source.add(current);
+        source.value = current.value;
+      }
       source.onchange = () => {
         a.source = source.value;
         a.asset = "";
+        delete a.wave;
         a.enabled = true;
         changed(true);
       };
@@ -2106,11 +2461,56 @@
       Studio.envelope(api, a);
     } else if (tab === "sample") {
       heading("local");
-      for (const key of variables()) {
-        if (["count", "months", "viewers"].includes(key)) num(sample, key, 1, 9999, 1, pane, t(key), false);
-        else stringField(sample, key, key === "message" ? 140 : key === "amount" ? 24 : 40, key, key === "message");
+      const redrawSample = () => {
+        updateSignals();
+        tracks();
+        schedule();
+      };
+      const buttons = text(pane, "div", "", "ad-actions");
+      button(buttons, "play", () => preview(true, 0), true);
+      button(buttons, "alertDesign.preflight.title", () => preflight.open());
+      button(buttons, "alertDesign.live.reset", () => {
+        Object.assign(sample, E.sample(design.event));
+        inspector();
+        redrawSample();
+      });
+      window.AlertConditions.test(api, sample, redrawSample);
+      for (const key of ["name", ...E.fields[design.event]]) {
+        const label = E.variableKey(key, design);
+        if (E.numeric.includes(key)) {
+          const min = key === "delta" ? -1e12 : 0;
+          num(sample, key, min, key === "progress" ? 100 : 1e12, 1, pane, t(label), false);
+        } else stringField(sample, key, key === "message" ? 140 : key === "amount" ? 24 : 80, label, key === "message");
       }
-      button(pane, "play", () => preview(true), true);
+      if (!E.native.includes(design.event)) {
+        note("alertDesign.live.sampleHint");
+        for (const kind of ["entries", "choices", "leaders"]) {
+          const group = text(pane, "details", "", "ad-sample-list");
+          text(group, "summary", t("alertDesign.live." + kind));
+          const field = text(group, "textarea", "", "input");
+          field.id = "ad-sample-" + kind;
+          field.setAttribute("aria-label", group.firstElementChild.textContent);
+          field.maxLength = 12e3;
+          field.value = sample[kind].map((row2) => (row2.name || row2.title || "") + ", " + row2.value).join("\n");
+          field.oninput = () => {
+            const rows = field.value.split("\n").filter((line) => line.trim()).map((line) => {
+              const at = Math.max(line.lastIndexOf(","), line.lastIndexOf("，"));
+              const name = (at === -1 ? line : line.slice(0, at)).trim();
+              return { name, title: name, value: at === -1 ? 1 : Number(line.slice(at + 1)) || 0, type: "custom" };
+            });
+            sample[kind] = E.rows(rows, kind, kind === "entries" ? 100 : kind === "leaders" ? 10 : 25);
+            if (kind === "choices" && E.isVote(design.event)) {
+              const votes = E.totalOf(sample.choices);
+              for (const key of ["current", "total"]) {
+                sample[key] = votes;
+                const field2 = el("prop-" + key);
+                if (field2) field2.value = votes;
+              }
+            }
+            redrawSample();
+          };
+        }
+      }
     } else if (tab === "code") {
       const c = design.code;
       button(pane, "editSource", editSource);
@@ -2118,7 +2518,8 @@
       note("sandbox");
       window.AlertDrawControls.inspector(api);
       const r = text(pane, "div", "", "ad-row");
-      button(r, "source", () => {
+      button(r, "source", async () => {
+        if ((c.html || c.css || c.js) && !await ask("overwriteCode")) return;
         Object.assign(c, {
           enabled: true,
           html: '<div class="note">{result}</div>',
@@ -2127,10 +2528,11 @@
         });
         changed(true);
       });
-      button(r, "common.reset", () => {
-        design.code = itemId ? { ...data.items.find((i) => i.id === itemId).design.code } : defaultDesign(design.event).code;
+      button(r, "common.reset", async () => {
+        if (!await ask("overwriteCode", {}, "resetCode")) return;
+        design.code = saved ? JSON.parse(saved).design.code : defaultDesign(design.event).code;
         changed(true);
-      });
+      }).textContent = t("resetCode");
       note("syntax");
       text(pane, "code", variables().map((key) => "{" + key + "}").join(" "), "ad-help");
       for (const key of ["html", "css", "js"]) {
@@ -2151,8 +2553,24 @@
         note("alertDesign.tool.start");
         return;
       }
+      window.AlertConditions.controls(api);
       if (native(selected) && !style) pieceOptions();
-      if (typeof selected === "number") layerOptions();
+      if (typeof selected === "number") {
+        layerOptions();
+        window.AlertMask.controls(api);
+        const depthWrap = text(pane, "details", "", "ad-depth-panel");
+        text(depthWrap, "summary", t("alertDesign.signal.space"));
+        depthWrap.open = !!l.distance || !!l.tracks?.distance;
+        num(l, "distance", -100, 100, 1, depthWrap, t("alertDesign.signal.distance"));
+        window.AlertBindings.lens({ ...api, pane: depthWrap });
+      }
+      const hasSurface = l.effect === "paint" ? ["plate", "rectangle"].includes(l.brush.kind) || l.brush.kind === "motif" && l.brush.params.slot !== "exit" : !["component", "group", "frame"].includes(l.effect);
+      if (selected !== "base" && hasSurface) {
+        window.AlertSurface.controls(api, l, {
+          layers: typeof selected !== "number" || l.effect === "paint",
+          decor: selected === "plate" || l.brush?.params.slot?.split(".").pop() === "plate"
+        });
+      }
       if (l.effect === "paint") return Paint.controls({ ...api, assetControl, layout, members: extra.members, variables });
       if (selected === "faceBox") {
         combo(design.card, "crop", ["circle", "round", "square", "free"], ["circle", "round", "square", "unframed"].map(t));
@@ -2171,7 +2589,7 @@
         stringField(style, "text", 500, "text", true, true).placeholder = t("original");
         window.AlertFonts.picker(pane, style, changed, t("font"), t("fontFile"));
         num(style, "size", 8, 320);
-        combo(style, "weight", [400, 500, 600, 700, 800, 900], [400, 500, 600, 700, 800, 900]);
+        combo(style, "weight", D.weights, D.weights);
         color("color", style);
         color("accent", style);
         num(style, "nameSize", 25, 300);
@@ -2179,7 +2597,7 @@
         combo(style, "finish", D.finishes, D.finishes.map(toolLabel), "alertDesign.tool.finish");
         num(style, "depth", 0, 40, 1, pane, toolLabel("depth"));
         num(style, "rim", 0, 24, 1, pane, toolLabel("rim"));
-        if (["raid", "gift", "resub"].includes(design.event)) {
+        if (style.countUp || [...D.eventFields[design.event], ...Object.keys(design.eventMap || {})].some((k) => E.counterFields.includes(k))) {
           num(style, "countUp", 0, design.duration, 0.01, pane, toolLabel("countUp"));
           extra.curve(style, "countCurve", "countCurve");
         }
@@ -2206,6 +2624,7 @@
         } else if (l.type === "effect") effectOptions();
         else if (l.type) assetControl(l, "asset", "replace", images + ",video/webm", ["image", "video"]);
         if (l.effect === "art" || l.type === "image" || l.type === "video") {
+          if (l.type === "image" || l.effect === "art") window.AlertDynamics.controls(api);
           num(l, "glow", 0, 28, 1, pane, toolLabel("outline"));
           check(l, "glowCycle", "alertDesign.tool.outlineCycle", true);
           if (!l.glowCycle) color("glowColor", l, "alertDesign.tool.edge");
@@ -2244,7 +2663,10 @@
     const modal = text(dialog, "dialog", "", "ad-confirm ad-collection");
     const header = text(modal, "div", "", "ad-row");
     text(header, "h3", t("editSource"));
-    button(header, "common.close", () => modal.close());
+    async function closeEditor() {
+      if (raw.value === initial || await ask("discard")) modal.close();
+    }
+    button(header, "common.close", closeEditor);
     const generator = text(modal, "details", "", "ad-generator");
     text(generator, "summary", tr("generate"));
     text(generator, "p", tr("generateHint"), "ad-note");
@@ -2264,7 +2686,7 @@
       clearTimeout(timeout);
       worker?.terminate();
       worker = null;
-      run.disabled = raw.readOnly = false;
+      run.disabled = raw.readOnly = reset.disabled = apply.disabled = false;
     }
     function reject() {
       halt();
@@ -2281,7 +2703,7 @@
       try {
         const input2 = JSON.stringify(parse(raw.value));
         worker = new Worker("alert-show/design-generate.js");
-        run.disabled = raw.readOnly = true;
+        run.disabled = raw.readOnly = reset.disabled = apply.disabled = true;
         worker.onerror = reject;
         timeout = setTimeout(reject, 5e3);
         worker.onmessage = ({ data: data2 }) => {
@@ -2303,15 +2725,18 @@
     const raw = text(modal, "textarea", "", "input ad-source");
     raw.id = "ad-json";
     raw.setAttribute("aria-label", t("editSource"));
-    raw.value = JSON.stringify(design, null, 2);
+    const initial = JSON.stringify(design, null, 2);
+    raw.value = initial;
     raw.maxLength = 16777216;
     raw.spellcheck = false;
     const actions = text(modal, "div", "", "ad-row");
-    button(actions, "common.reset", () => {
-      raw.value = JSON.stringify(design, null, 2);
+    const reset = button(actions, "common.reset", async () => {
+      if (worker || raw.value !== initial && !await ask("overwriteCode")) return;
+      raw.value = initial;
+      error.textContent = report.textContent = "";
     });
     const error = text(actions, "span", "", "ad-error");
-    button(actions, "useSource", () => {
+    const apply = button(actions, "useSource", () => {
       if (worker) return;
       try {
         design = parse(raw.value);
@@ -2323,7 +2748,11 @@
         error.textContent = t("invalidSource");
       }
     }, true);
-    modal.oncancel = (e) => e.stopPropagation();
+    modal.oncancel = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeEditor();
+    };
     modal.onclose = () => {
       halt();
       modal.remove();
@@ -2340,11 +2769,14 @@
     text(header, "h3", t("media"));
     button(header, "common.close", () => modal.close());
     const body = text(modal, "div", "", "ad-files");
+    const usage = layerTools.library(modal, body);
+    const audio = Studio.audio(design);
+    const track = Math.min(Studio.sound(), audio.length - 1);
     for (const file of data.media) {
       const card = text(body, "div", "", "ad-file");
       if (file.kind === "image" || file.kind === "video") {
         const media = text(card, file.kind === "video" ? "video" : "img");
-        media.src = window.AlertDemoMedia(file.asset);
+        media.src = host.media(file.asset);
         media.muted = true;
         media.preload = "metadata";
       } else text(card, "strong", file.asset.split(".").pop().toUpperCase());
@@ -2354,9 +2786,12 @@
       const btn = button(bar, label, () => {
         modal.close();
         if (file.kind === "audio") {
-          design.sound.asset = file.asset;
-          design.sound.source = "";
-          design.sound.enabled = true;
+          const clip = audio[track];
+          clip.asset = file.asset;
+          clip.source = "";
+          clip.enabled = true;
+          delete clip.wave;
+          Studio.setSound(track);
           tab = "audio";
           changed(true);
         } else if (file.kind === "font") {
@@ -2365,6 +2800,8 @@
           changed(true);
         } else add({ type: file.kind, asset: file.asset, enter: "zoom" });
       });
+      if (file.kind === "audio") btn.textContent = t("useOnTrack", { n: track + 1 });
+      if (file.kind === "font") btn.textContent = t("applyFont");
       btn.disabled = file.kind === "font" && point(selected).type !== "text" && point(selected).brush?.params.family == null;
       if (file.kind === "image" && point(selected).brush?.params.icon) {
         button(bar, "replace", () => {
@@ -2381,6 +2818,7 @@
           replaceArt(selected, file);
         }).title = layerLabel(selected);
       }
+      usage(card, file.asset);
       if (!file.used && !D.assets(design).includes(file.asset)) {
         button(bar, "common.delete", async () => {
           if (!await ask("removeAsset")) return;
@@ -2407,23 +2845,33 @@
     modal.showModal();
   }
   function build() {
-    dialog.innerHTML = '<div id="ad-editor"><header class="ad-head"><h2 id="ad-title"></h2><input id="ad-name" class="input" maxlength="80"><span id="ad-badge"></span><div id="ad-actions"></div></header><div class="ad-grid"><aside class="ad-sidebar" id="ad-left"></aside><main class="ad-center"><div id="ad-previewbar" class="ad-row"></div><div id="ad-surface"><iframe id="ad-frame" tabindex="-1" allow="autoplay"></iframe><div id="ad-selection" hidden><i id="ad-resize"></i></div></div><div id="ad-player" class="ad-row"></div><div id="ad-timebar" class="ad-row"></div><div id="ad-tracks"></div></main><aside class="ad-sidebar ad-right"><select id="ad-insert" class="input"></select><div id="ad-tabs"></div><div id="ad-props"></div></aside></div></div><footer class="ad-foot"><span id="ad-status" role="status"></span><div id="ad-foot-actions"></div></footer>';
+    dialog.innerHTML = '<div id="ad-editor"><header class="ad-head"><h2 id="ad-title"></h2><input id="ad-name" class="input" maxlength="80"><span id="ad-badge"></span><div id="ad-actions"></div></header><div class="ad-grid"><aside class="ad-sidebar" id="ad-left"></aside><main class="ad-center"><div id="ad-previewbar" class="ad-row"></div><div id="ad-viewport"><div id="ad-surface"><iframe id="ad-frame" tabindex="-1" allow="autoplay"></iframe><div id="ad-selection" hidden><i id="ad-resize"></i></div></div></div><div id="ad-player" class="ad-row"></div><div id="ad-timebar" class="ad-row"></div><div id="ad-tracks"></div></main><aside class="ad-sidebar ad-right"><select id="ad-insert" class="input"></select><div id="ad-tabs"></div><div id="ad-props"></div></aside></div></div><footer class="ad-foot"><span id="ad-status" role="status"></span><div id="ad-foot-actions"></div></footer>';
     el("title").textContent = t("title");
     insertMenu();
     el("name").setAttribute("aria-label", t("templateName"));
     el("name").oninput = setDirty;
     const act = el("actions");
+    button(act, "alertDesign.work.history", historyDialog).id = "ad-history";
     button(act, "save", () => save(false));
     button(act, "saveAs", () => save(false, true)).id = "ad-copy";
-    button(act, "apply", () => save(true), true);
+    button(act, "apply", () => save(true), true).id = "ad-apply";
     button(act, "common.close", close);
     const foot = el("foot-actions");
     foot.inert = true;
-    button(foot, "unassign", () => work(async () => {
-      data = await request("/activate", "POST", { id: "", event: design.event });
-      renderSelectors();
-      showState();
-    })).id = "ad-unbind";
+    button(foot, "alertDesign.author.title", openAuthor).id = "ad-author";
+    button(foot, "alertDesign.rules.title", openRules).id = "ad-rules";
+    button(foot, "unassign", async () => {
+      const event = design.event;
+      const id = data.active[event];
+      const item = data.items.find((i) => i.id === id);
+      if (!id || !await ask("confirmUnassign", { event: t(eventLabels[event]), name: item?.name || t("current") }, "unassign")) return;
+      if (data.active[event] !== id) return status(t("alertDesign.studioWindow.conflict"), true);
+      work(async () => {
+        data = await request("/activate", "POST", { id: "", event });
+        renderSelectors();
+        showState();
+      });
+    }).id = "ad-unbind";
     button(foot, "alertShow.obsTest", trial).id = "ad-trial";
     const left = el("left");
     function selectField(key, fn) {
@@ -2443,6 +2891,13 @@
       loadActive(next);
     });
     options(events, D.events.map((e) => [e, t(eventLabels[e])]), "sub");
+    const heading = text(left, "div", "", "ad-row ad-event-heading");
+    events.parentNode.before(heading);
+    const caption = events.previousElementSibling;
+    caption.id = "ad-event-label";
+    events.setAttribute("aria-labelledby", caption.id);
+    heading.append(caption);
+    button(heading, "alertDesign.convert.open", openConvert).id = "ad-convert";
     selectField("library", async () => {
       const blank = el("library").value === "blank";
       const item = data.items.find((i) => i.id === el("library").value);
@@ -2451,10 +2906,11 @@
         return;
       }
       if (blank) {
-        const draft = defaultDesign(design.event);
-        draft.base.visible = draft.sound.enabled = false;
-        load({ design: draft, name: t(eventLabels[draft.event]) + " · " + t("newBlank") });
-      } else load(item, design.event);
+        const draft2 = defaultDesign(design.event);
+        draft2.base.visible = draft2.sound.enabled = false;
+        load({ design: draft2, name: t(eventLabels[draft2.event]) + " · " + t("newBlank") });
+      } else if (item) load(item);
+      else loadActive(design.event, true);
     });
     const file = text(left, "div", "", "ad-actions");
     button(file, "import", async () => {
@@ -2475,7 +2931,9 @@
       showState();
     })).id = "ad-export";
     button(file, "common.delete", async () => {
-      if (!await ask("confirmDelete")) return;
+      const name = data.items.find((i) => i.id === itemId)?.name || el("name").value;
+      const referenced = data.active[design.event] === itemId || data.rules?.some((r) => r.targets.includes(itemId));
+      if (!await ask(referenced ? "confirmDeleteLinked" : "confirmDelete", { name }, "common.delete")) return;
       work(async () => {
         data = await request("/" + itemId, "DELETE");
         loadActive(design.event);
@@ -2483,6 +2941,30 @@
     }).id = "ad-delete";
     selectField("preset", async () => {
       const which = el("preset").value;
+      if (which === presetId || which === "custom") return;
+      if (which === "blank") {
+        if (dirty && !await ask("discard")) {
+          renderSelectors();
+          return;
+        }
+        return openDocument({ event: design.event, blank: true });
+      }
+      if (which.startsWith("layers:")) {
+        if (dirty && !await ask("discard")) {
+          renderSelectors();
+          return;
+        }
+        const id = which.slice(7);
+        const v = D.choices(design.event, catalog).find((v2) => v2.tier + ":" + v2.index === id);
+        if (!v) {
+          renderSelectors();
+          return;
+        }
+        const kit = window.AlertMotifData.find((p) => p.sound === id);
+        const draft2 = window.AlertConvert.layered(design.event, v, kit, catalog);
+        load({ design: draft2, name: t(eventLabels[design.event]) + " · " + templateName(v), preset: which });
+        return;
+      }
       if (which.startsWith("studio:")) {
         const p = official.find((p2) => "studio:" + p2.id === which);
         if (dirty && !await ask("discard")) {
@@ -2498,22 +2980,21 @@
           return;
         }
         const variant = D.choices(design.event, catalog).find((v) => v.tier + ":" + v.index === which);
-        const draft = defaultDesign(design.event, variant);
-        if (variant) return load({ design: draft, name: t(eventLabels[draft.event]) + " · " + templateName(variant) });
-        draft.base.visible = draft.sound.enabled = false;
-        return load({ design: draft, name: t(eventLabels[draft.event]) + " · " + t("newBlank") });
+        const draft2 = defaultDesign(design.event, variant);
+        if (variant) return load({ design: draft2, name: t(eventLabels[draft2.event]) + " · " + templateName(variant) });
+        draft2.base.visible = draft2.sound.enabled = false;
+        return load({ design: draft2, name: t(eventLabels[draft2.event]) + " · " + t("newBlank") });
       }
       presetId = "";
-      if (which === "blank") {
+      if (which === "hideBase") {
         design.base.visible = false;
         design.sound.enabled = false;
-        if (!itemId) el("name").value = t(eventLabels[design.event]) + " · " + t("newBlank");
-        selected = design.layers.length ? initialSelection() : "base";
+        selected = initialSelection();
       } else {
         const variant = D.choices(design.event, catalog).find((v) => v.tier + ":" + v.index === which);
         const previous = design;
         design = defaultDesign(previous.event, variant);
-        Object.assign(design, { layers: previous.layers, components: previous.components, cues: previous.cues, camera: previous.camera, whole: previous.whole, audio: previous.audio, code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
+        Object.assign(design, { layers: previous.layers, markers: previous.markers, components: previous.components, cues: previous.cues, camera: previous.camera, whole: previous.whole, audio: previous.audio, code: previous.code, portrait: previous.portrait, mascot: previous.mascot });
         if (previous.sound.asset) design.sound = previous.sound;
         if (!itemId) el("name").value = t(eventLabels[design.event]) + " · " + templateName(variant);
         selected = initialSelection();
@@ -2522,7 +3003,15 @@
       playhead = Math.min(3, design.duration * 0.53);
       changed(true);
     }).title = t("switchBack");
+    const project = document.createElement("details");
+    project.className = "ad-template-fold";
+    project.open = true;
+    const summary = text(project, "summary", t("alertDesign.studioWindow.projects"));
+    summary.id = "ad-project-controls";
+    project.append(...left.children);
+    left.append(project);
     const header = text(left, "div", "", "ad-row ad-section");
+    header.id = "ad-layer-head";
     text(header, "h4", t("layers"));
     button(header, "media", library);
     const comp = text(left, "select", "", "input");
@@ -2550,6 +3039,7 @@
     button(tools, "front", () => move(1)).id = "ad-front";
     button(tools, "back", () => move(-1)).id = "ad-back";
     button(tools, "copy", () => {
+      if (workspace.active()) return workspace.action("clone");
       const l = point(selected);
       if (D.isFrame(l)) {
         const children = design.layers.filter((child) => chain(child).includes(l));
@@ -2572,6 +3062,7 @@
       add({ ...l, x: Math.min(l.x + 32, 1920), y: Math.min(l.y + 32, 1080) });
     }).id = "ad-clone";
     button(tools, "common.delete", () => {
+      if (workspace.active()) return workspace.action("remove");
       const l = point(selected);
       if (D.isFrame(l)) {
         for (const child of design.layers) if (child.inside === l.group) mount(child, owner(l), true);
@@ -2581,25 +3072,27 @@
       changed(true);
     }).id = "ad-remove";
     button(left, "restore", async () => {
-      if (!await ask("restore")) return;
-      const original = official.find((p) => "studio:" + p.id === presetId);
-      if (original) return load({ ...original, id: "", preset: presetId });
-      const variant = D.choices(design.event, catalog).find((v) => v.tier === design.tier && v.index === design.variant);
-      design = defaultDesign(design.event, variant);
-      presetId = "";
+      if (!saved || !dirty) return;
+      const original = JSON.parse(saved);
+      if (!await ask("confirmRestore", { name: original.name }, itemId ? "resetSaved" : "restore")) return;
+      design = original.design;
+      el("name").value = original.name;
       solo = null;
-      selected = "base";
+      selected = initialSelection();
       tab = "style";
       changed(true);
-    });
+    }).id = "ad-restore";
     for (const key of ["style", "motion", "animate", "stack", "audio", "sample", "code"]) {
       const b = button(el("tabs"), key === "stack" ? pro(key) : key === "animate" ? sk(key) : key, () => {
+        const affectsTracks = (value) => value === "audio" || value === "animate" || value === "motion" && allMotion;
+        const redraw = affectsTracks(tab) || affectsTracks(key);
         tab = key;
         inspector();
-        tracks();
+        if (redraw) tracks();
         el("props").scrollTop = 0;
       });
       b.dataset.action = key;
+      if (["motion", "animate"].includes(key)) b.title = t("alertDesign.studioWindow." + key + "Tip");
     }
     const toolbar = el("previewbar");
     text(toolbar, "strong", t("local"));
@@ -2624,7 +3117,7 @@
     const player = el("player");
     button(player, "play", () => playing ? seek(playhead) : preview(true)).id = "ad-play";
     const seekInput = input(player, "range", playhead, t("position"));
-    Object.assign(seekInput, { id: "ad-seek", step: 0.01, min: 0, oninput: () => seek(+seekInput.value) });
+    Object.assign(seekInput, { id: "ad-seek", step: 0.01, min: 0, oninput: () => seek(+seekInput.value, true) });
     text(player, "output").id = "ad-clock";
     const timebar = el("timebar");
     text(timebar, "h4", t("timeline"));
@@ -2640,67 +3133,418 @@
       changed(true);
     };
     const surface = el("surface");
+    workspace = window.AlertWorkspace.create({
+      dialog,
+      el,
+      text,
+      button,
+      input,
+      point,
+      boxOf,
+      inRange,
+      locked,
+      chain,
+      changed,
+      status,
+      t,
+      select,
+      isolated,
+      mount,
+      owner,
+      listKeys,
+      remember,
+      textSettings,
+      selectedFrame,
+      layerPose,
+      layerLabel,
+      native,
+      parts,
+      syncNameOptions,
+      hit,
+      group: () => layerTools.group(),
+      creation: () => creation.open(),
+      layerClipboard: () => timeline.dropClipboard(),
+      snapTime: (at, event) => timeline.magnet(at, event),
+      read: () => ({ design, catalog, selected, media: data.media, editing, playing, playhead, busy, tab, inkBoxes }),
+      togglePlay: () => {
+        if (!busy && !drag && design && !dialog.querySelector("dialog[open]")) el("play").click();
+      },
+      unSolo: () => {
+        solo = null;
+      },
+      reveal: revealSelection,
+      afterRemove: () => {
+        selected = design.layers.length ? design.layers.length - 1 : "base";
+        tab = "style";
+      },
+      scenePose,
+      parentPose,
+      matrix: (i) => inkBoxes[i]?.inverse,
+      bounds,
+      post: (items) => post({ type: "layout", id: msgId, items, frameAt: playhead })
+    });
+    desk = window.AlertDesk.create({
+      dialog,
+      el,
+      text,
+      button,
+      ask,
+      seek: (time) => seek(time, true),
+      status,
+      read: () => ({ name: el("name").value, dirty, editing, playhead, duration: design?.duration, itemId, event: design?.event }),
+      allowed: () => !!design && !busy && !drag && !editing && !dialog.querySelector("dialog[open]"),
+      load: openDocument,
+      capture,
+      resume,
+      palette: () => layerTools.palette()
+    });
+    const api = {
+      dialog,
+      el,
+      text,
+      button,
+      input,
+      options,
+      t,
+      ask,
+      point,
+      boxOf,
+      inRange,
+      locked,
+      chain,
+      changed,
+      status,
+      select,
+      isolated,
+      mount,
+      owner,
+      scenePose,
+      parentPose,
+      layerPose,
+      bounds,
+      remember,
+      refresh,
+      inspector,
+      schedule,
+      layerLabel,
+      seek,
+      canContain,
+      nextGroup,
+      textSettings,
+      hit,
+      listKeys,
+      workspace,
+      desk,
+      testValues,
+      host,
+      upload,
+      tracks,
+      renderLayers,
+      filterLayers,
+      library,
+      add,
+      read: () => ({ design, catalog, selected, media: data.media, editing, playing, playhead, tab, dirty, busy, drag, sample, resolved, solo, inkBoxes, character: settings?.alerts?.character, volume: settings?.alerts?.volume ?? 70 }),
+      show: (index, panel = "style", at, audioIndex) => {
+        solo = null;
+        el("search").value = "";
+        el("now").checked = false;
+        layerTools?.clear();
+        const l = point(index);
+        if (!l) return;
+        for (const p of chain(l)) p.folded = false;
+        desk.inspector();
+        if (Number.isInteger(audioIndex)) Studio.setSound(audioIndex);
+        select(index, at == null);
+        tab = panel;
+        if (Number.isFinite(at)) seek(at);
+        inspector();
+        tracks();
+        revealSelection();
+      },
+      component: beginComposition,
+      property: (index) => {
+        desk.inspector();
+        tab = "animate";
+        select(index, false);
+      },
+      pause: () => {
+        if (playing) seek(playhead);
+      },
+      commit: (draft2, indices = []) => {
+        const next = D.normalize(draft2, catalog);
+        design = next;
+        solo = null;
+        workspace.reset();
+        if (indices.length) workspace.choose(indices);
+        else if (!point(selected)) selected = initialSelection();
+        changed(true);
+      },
+      relink: (payload, missing = D.assets(payload).filter((id) => !data.media.some((f) => f.asset === id))) => layerTools.relink(payload, missing),
+      creation: () => creation.open(),
+      preflight: () => preflight.open()
+    };
+    layerTools = window.AlertLayerTools?.create(api);
+    timeline = window.AlertTimeline?.create(api);
+    creation = window.AlertCreation?.create(api);
+    preflight = window.AlertPreflight?.create(api);
+    button(el("foot-actions"), "alertDesign.preflight.title", () => preflight.open()).id = "ad-check-show";
+    button(header, "alertDesign.creation.title", () => creation.open()).id = "ad-creation-open";
     surface.onpointerdown = onPointer;
     surface.onpointermove = onMove;
     surface.onlostpointercapture = endDrag;
     el("frame").title = t("title");
-    el("frame").src = "alert-show/stage.html?mute=1";
+    const note = text(el("viewport"), "div");
+    note.id = "ad-stage-note";
+    note.setAttribute("role", "status");
+    text(note, "span");
+    button(note, "retryPreview", loadStage);
+    loadStage();
   }
+  function capture() {
+    recovery.flush();
+    return {
+      itemId,
+      revision,
+      selection,
+      event: design.event,
+      dirty,
+      saved,
+      checkpoint,
+      presetId,
+      name: el("name").value,
+      view: { selected, tab, playhead, timeline: timeline.capture(), scroll: el("props").scrollTop, now: el("now").checked },
+      undo: undo.slice(),
+      redo: redo.slice(),
+      sample: structuredClone(sample),
+      search: el("search").value,
+      viewport: workspace.viewport(),
+      filter: el("layers").scrollTop,
+      left: el("left").scrollTop
+    };
+  }
+  function resume(doc) {
+    const item = JSON.parse(doc.checkpoint);
+    load({ ...item, id: doc.itemId, revision: doc.revision, preset: doc.presetId }, item.design.event, doc.view, doc.sample);
+    selection = doc.selection;
+    saved = doc.saved;
+    dirty = doc.dirty;
+    checkpoint = doc.checkpoint;
+    undo.push(...doc.undo);
+    redo.push(...doc.redo);
+    el("search").value = doc.search;
+    filterLayers();
+    el("layers").scrollTop = doc.filter;
+    el("left").scrollTop = doc.left;
+    workspace.restore(doc.viewport);
+    showState();
+  }
+  function openDocument(params) {
+    const event = D.events.includes(params.event) ? params.event : "sub";
+    const item = params.item && data.items.find((record) => record.id === params.item);
+    const original = params.template && official.find((record) => record.id === params.template);
+    Object.assign(sample, E.sample(params.event ? event : item?.design.event || original?.design.event || event));
+    if (item) {
+      if (params.event && event !== item.design.event) {
+        load({ name: item.name, design: window.AlertRouting.convert(item.design, event, t(eventLabels[event]), catalog) });
+      } else load(item);
+    } else if (params.preset) {
+      const [, source, tier, index] = String(params.preset).split(":");
+      const match = E.native.includes(source) && D.choices(source, catalog).find((v) => v.tier === tier && String(v.index) === index);
+      if (!match) return loadActive(event);
+      const draft2 = defaultDesign(source, match);
+      load({ name: templateName(match), design: window.AlertRouting.convert(draft2, event, t(eventLabels[event]), catalog) });
+    } else if (original) {
+      const project = params.event && event !== original.design.event ? window.AlertRouting.convert(original.design, event, t(eventLabels[event]), catalog) : original.design;
+      load({ ...original, design: project, id: "", preset: "studio:" + original.id });
+    } else if (params.blank) {
+      const draft2 = defaultDesign(event);
+      draft2.base.visible = draft2.sound.enabled = false;
+      load({ design: draft2, name: t(eventLabels[event]) + " · " + t("newBlank") });
+    } else loadActive(event);
+    if (params.pick && host.returnProject) {
+      selection = { pick: String(params.pick).slice(0, 100), event };
+      showState();
+    }
+    if (params.media) library();
+    if (params.fallback) status(t("alertDesign.studioWindow.fallback"));
+  }
+  window.addEventListener("alert-bindings", (e) => {
+    if (!dialog.open || !design || !data || !e.detail) return;
+    const { active, linked, staged } = e.detail;
+    if (!active || !Array.isArray(linked) || !Array.isArray(staged)) return;
+    Object.assign(data, { active, linked, staged });
+    if (!busy && itemId) showState();
+  });
+  async function openPending() {
+    if (!pendingOpens.length || opening || !dialog.open || !design || busy || drag || editing || dialog.querySelector("dialog[open]")) return;
+    const params = pendingOpens.shift();
+    opening = true;
+    let loaded = false;
+    try {
+      await work(async () => {
+        data = await request("");
+        loaded = true;
+      });
+      if (loaded) desk?.add(params);
+    } finally {
+      opening = false;
+      if (pendingOpens.length) queueMicrotask(openPending);
+    }
+  }
+  window.addEventListener("alert-open-project", (e) => {
+    if (!host.standalone || !e.detail) return;
+    pendingOpens.push(e.detail);
+    openPending();
+  });
+  dialog.addEventListener("close", () => queueMicrotask(openPending), true);
+  window.addEventListener("beforeunload", (event) => {
+    if (dialog.open && (dirty || editing?.dirty || desk?.pending())) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
   async function close() {
-    if (busy || dirty && !await ask("discard")) return;
+    if (busy || (dirty || !editing && desk?.pending()) && !await ask(!editing && desk?.pending() ? "alertDesign.studioWindow.leave" : "discard")) return;
     if (editing) return finishComposition(false);
+    recovery.flush();
     cancelPreview();
     post({ type: "stop" });
+    clearTimeout(stageTimer);
     ready = false;
     drag = null;
     design = null;
+    creation?.destroy?.();
+    preflight?.destroy?.();
+    layerTools?.destroy?.();
+    timeline?.destroy?.();
+    workspace?.destroy();
+    desk?.destroy();
+    desk = null;
     dialog.close();
     dialog.replaceChildren();
+    pendingOpens.length = 0;
+    if (host.standalone && window.opener) window.close();
     open.focus();
   }
   dialog.oncancel = (e) => {
     e.preventDefault();
-    close();
+    if (!host.standalone || editing) close();
   };
-  dialog.addEventListener("keydown", (e) => {
+  function layerShortcut(key) {
+    if (["in", "out", "prevKey", "nextKey"].includes(key)) {
+      const layers = workspace.active() ? workspace.keys().map(point) : [point(selected)];
+      if (key === "in") seek(Math.min(...layers.map((l) => l.delay || 0)));
+      else if (key === "out") seek(Math.max(...layers.map((l) => l.end > l.delay ? l.end : design.duration)) - 1e-3);
+      else {
+        const dir = key === "nextKey" ? 1 : -1;
+        let nearest = Infinity;
+        for (const l of layers) {
+          for (const list of [l.frames, l.mask?.frames, ...Object.values(l.tracks || {})]) {
+            for (const k of list || []) {
+              const delta = (k.at - playhead) * dir;
+              if (delta > 5e-4 && delta < nearest) nearest = delta;
+            }
+          }
+        }
+        if (Number.isFinite(nearest)) seek(playhead + dir * nearest);
+      }
+      return true;
+    }
+    const name = { position: "x", rotation: "angle", opacity: "opacity" }[key];
+    if (!name || locked(point(selected))) return false;
+    desk.inspector();
+    if (tab !== "style") {
+      tab = "style";
+      inspector();
+    }
+    const field = el(workspace.active() ? "many-" + (key === "opacity" ? "alpha" : name) : "prop-" + name);
+    if (field) {
+      field.focus();
+      field.select();
+      field.scrollIntoView({ block: "nearest" });
+    }
+    return !!field;
+  }
+  function editorKey(e) {
     e.stopPropagation();
-    if (e.isComposing || !design || busy || drag || dialog.querySelector("dialog[open]")) return;
-    const key = e.key.toLowerCase();
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && key === "s") {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || !design || busy || drag || dialog.querySelector("dialog[open]")) return;
+    const cmd = e.key === "Escape" ? "escape" : desk?.lookup(e);
+    if (!cmd) return;
+    const field = e.target.closest("input,textarea,select,[contenteditable]") || e.target.isContentEditable;
+    if (field && !((cmd === "save" || cmd === "saveAs") && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) return;
+    if (cmd !== "escape") e.preventDefault();
+    const nudge = /^move(Left|Right|Up|Down)(Ten)?$/.exec(cmd);
+    if (e.repeat && !nudge && !["previous", "next", "previousTen", "nextTen", "undo", "redo"].includes(cmd)) return;
+    if (timeline.shortcut(cmd) || layerTools?.shortcut(cmd) || desk.shortcut(cmd) || workspace.shortcut(cmd, e)) {
       e.preventDefault();
-      save(false);
-    } else if (mod && (key === "z" || key === "y") && !e.target.matches("input[type=text],textarea")) {
-      e.preventDefault();
-      if (key === "y" || e.shiftKey) stepHistory(redo, undo);
-      else stepHistory(undo, redo);
-    } else if (!mod && !playing && key.startsWith("arrow") && !e.target.matches("input,textarea,select")) {
-      e.preventDefault();
-      const l = point(selected);
-      if (locked(l)) return;
-      const step = e.shiftKey ? 10 : 1;
-      const frame = selectedFrame();
-      const horizontal = key === "arrowleft" || key === "arrowright";
+      return;
+    }
+    if (cmd === "save" || cmd === "saveAs") return save(false, cmd === "saveAs");
+    if (cmd === "redo") return stepHistory(redo, undo);
+    if (cmd === "undo") return stepHistory(undo, redo);
+    if (!nudge) {
+      layerShortcut(cmd);
+      return;
+    }
+    if (playing || locked(point(selected))) return;
+    const direction = nudge[1];
+    const step = nudge[2] ? 10 : 1;
+    const horizontal = direction === "Left" || direction === "Right";
+    const delta = direction === "Left" || direction === "Up" ? -step : step;
+    if (workspace.active()) workspace.nudge(horizontal ? delta : 0, horizontal ? 0 : delta);
+    else {
+      const l = point(selected), frame = selectedFrame();
       const axis = (frame ? "d" : "") + (horizontal ? "x" : "y");
       const limit = horizontal ? 1920 : 1080;
-      const delta = key === "arrowleft" || key === "arrowup" ? -step : step;
       const target = frame || Studio.binding(l, l, axis, playhead, status);
-      target[axis] = bound(target[axis] + delta, frame ? -limit : 0, limit);
+      const [min, max] = frame ? [-limit, limit] : l.effect === "paint" ? [-8e3, 8e3] : l.inside ? [-limit, limit * 2] : [0, limit];
+      target[axis] = Math.max(min, Math.min(max, target[axis] + delta));
       syncBoxes();
-      changed();
+    }
+    updateSignals();
+    remember(selected);
+    setDirty();
+    bounds();
+    if (reuseStill() && !workspace.active() && Number.isInteger(selected) && !point(selected).tracks) {
+      const { x, y, w, h } = point(selected);
+      post({
+        type: "layout",
+        id: msgId,
+        key: selected,
+        box: { x, y, w, h, frame: selectedFrame() },
+        frameAt: playhead,
+        reportFrame: point(selected).effect === "paint"
+      });
+    } else schedule();
+  }
+  dialog.addEventListener("keydown", editorKey);
+  document.addEventListener("keydown", (e) => {
+    if (dialog.open && e.target === document.body && !dialog.querySelector("dialog[open]")) {
+      el("surface")?.focus({ preventScroll: true });
+      editorKey(e);
     }
   });
-  open.addEventListener("click", () => {
-    if (dialog.open) return;
+  let openingEditor = false;
+  open.addEventListener("click", async () => {
+    if (dialog.open || openingEditor) return;
+    openingEditor = true;
+    try {
+      await recovery.start(recoveryStatus);
+    } finally {
+      openingEditor = false;
+    }
     build();
     dialog.showModal();
-    settings = { alerts: { volume: 70, character: {} } };
+    host.settings((result) => {
+      if (!dialog.open || !result?.settings) return;
+      settings = result.settings;
+      post({ type: "character", character: settings.alerts.character });
+    });
     work(async () => {
       [data, catalog, official] = await Promise.all([request(""), ...["catalog", "official"].map((id) => fetch("alert-show/" + id + ".json").then((r) => r.json()))]);
       if (!data.studio) throw new Error("UPDATE_SERVER");
-      const initial = window.AlertDemo.initial(official);
-      if (initial) load(initial);
-      else loadActive(window.AlertDemo.event());
+      official = official.map((item) => D.localizeExample(item, window.I18n.catalogs, window.I18n.current()));
+      openDocument(host.initial());
     });
   });
 })();

@@ -11,6 +11,7 @@ alert-show/design-draw.js
 alert-show/design-effects.js
 alert-show/design-generate.js
 alert-show/design-graphics.js
+alert-show/design-live.js
 alert-show/design-motifs.js
 alert-show/design-pieces.js
 alert-show/design-script.js
@@ -28,25 +29,52 @@ alert-show/stage.js
 css/alert-designer.css
 css/base.css
 css/font-picker.css
+css/setlist-fonts.css
 demo.css
 index.html
+js/alert-activities.js
+js/alert-author.js
+js/alert-bindings.js
 js/alert-brush-controls.js
+js/alert-brush-data.js
 js/alert-brush-fx.js
+js/alert-brush-ink.js
 js/alert-brush-scene.js
 js/alert-brush-type.js
 js/alert-brush.js
+js/alert-canvas.js
+js/alert-conditions.js
 js/alert-controls.js
+js/alert-convert.js
+js/alert-creation.js
 js/alert-design.js
+js/alert-desk.js
 js/alert-draw-controls.js
+js/alert-dynamics.js
+js/alert-edits.js
+js/alert-events.js
 js/alert-fonts.js
 js/alert-geometry.js
+js/alert-layer-tools.js
 js/alert-look.js
+js/alert-mask.js
 js/alert-motif-controls.js
 js/alert-motif-data.js
 js/alert-motion.js
+js/alert-preflight.js
+js/alert-publication.js
+js/alert-recovery.js
+js/alert-routing.js
+js/alert-rules.js
+js/alert-shortcuts.js
+js/alert-signals.js
 js/alert-studio.js
+js/alert-surface.js
+js/alert-timeline.js
+js/alert-workspace.js
 js/app-alert-designer.js
 js/demo.js
+js/editor-host.js
 js/editor.js
 js/font-picker.js
 js/fonts.js
@@ -69,6 +97,8 @@ vendor/licenses/js-interpreter-acorn-MIT.txt.
 
 IBM Plex Sans and IBM Plex Mono: Copyright 2019 IBM Corp.; SIL OFL 1.1.
 Full notice: fonts/OFL-IBM-Plex.txt.
+
+Noto Sans TC (Latin) · SIL OFL 1.1 · vendor/practice-cards/fonts/LICENSE-OFL.txt
 
 Subscription / gift / raid shows (alert-show)
 ----------------------------------------------------

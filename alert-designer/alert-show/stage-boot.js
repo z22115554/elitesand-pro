@@ -10,6 +10,32 @@
     if (src.has(key)) out.set(key, src.get(key));
   });
   history.replaceState(null, "", location.pathname + "?" + out.toString());
+  if (document.currentScript?.dataset.runtime === "engine.js") {
+    var boards = src.get("boards") === "1";
+    var loading;
+    var runtime = {
+      boards,
+      load: function() {
+        if (!loading) loading = new Promise(function(resolve, reject) {
+          var script = document.createElement("script");
+          script.src = "engine.js";
+          script.onload = function() {
+            if (window.ready) resolve();
+            else reject(new Error("ENGINE"));
+          };
+          script.onerror = function() {
+            reject(new Error("ENGINE"));
+          };
+          document.head.appendChild(script);
+        });
+        return loading;
+      }
+    };
+    window.AlertStageRuntime = runtime;
+    if (boards) document.getElementById("c").style.display = "none";
+    else runtime.load().catch(function() {
+    });
+  }
   var online = [];
   var local = document.getElementById("stage-fonts");
   online.forEach(function(href) {

@@ -1,4 +1,4 @@
-window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげこさしそぞたちっつでとなにのはぱへほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゼソゾチッツテトドニノバパビピフブプマミムメャュョリルレロン・ーヿ㐀一七三上下不且世丘並中串临主之乐乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團圣在地场址坐垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害家容實寫寬寶寸对射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿挂指按挖捲掃掉排掛探接控推描插換揪揭援搖搭撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱树校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹橇機橡橫檔檢檻次欢歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑满滴滾滿漏演漫漲漸潮激濾瀏火灯灰炮炸点為热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示礼神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聖聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订证诞说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰迎近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鎮鏡鐘镇長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚驾骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구권급기긴께꽃나내노눈뉴니님다대도독드득등뜨량레려로를리림립마매메명물박발별보볼부불비빛사살상새서선설속손수스습승시신썰아악야어에와외요운워원으을응의이익자장잭전점지집착참청초촤컬쾅쿠크큰탑터템트티파판팟필함합했형호획후힯！（）＋，／：；＝？～";
+window.__V2_TEXT = "—…→◀★♪　、。〉》「」』】぀あいうえかがぎくけげこさしそぞたちっつでとなにのはぱへほまみもゅよらりるれろをんアィイェォカキギクコゴサザシジスズセゼソゾチッツテトドニノバパピフブプマミムメャュリルレロン・ーヿ㐀一七三上下不与且世丘並中串临主之乐乗乘也亂了予二五些交亮人什今介他代以件任份仿众伙会伝传伴伺位低住体佔何作你佬併使來例依便保信個倍倒候借值假偏做停側偵偶偷備傳傷傾像價元先光兌免入內全兩八六共其具典再冒凍出击函刀分切列別利到制券刺刻則前剩剪副創劃劇力加動勝勞化匿區十升半卡印即厚原去参參反发取口句另只叫召可台右号各合吉吊同名向含吸告员周呼命和咖咻品員哥哪唱啡啦啪喔喚喜單嘯器噴囊四回固圈國圍圓圖團圣在地场址坐垂型城執堆報場塊塔塗塘塞填塵墊墜墨壁壓壞夏外多夜夥大天太央失头夾奇奖套好始子孔字宇完宙定宝害家容寄實寫寬寶寸对射將專對小少尖就尺尾局屋屏屑層屬山峙崩嶼工左巨差己已巴市布带席帶帷常幅幕幣平年幸幾序应底度座廓建式弦弧張強彈彎当形彩影往待很律後徑得從復微徽心必応快急意愛感態慢懂應成戒或截戲戳戶所扇扉手才打扭批把抓投抖报抽拆拉拍拖招括拱拼拿挂指按挖捲掃掉排掛探接控推描插換揪揭援搖搭撐撕撞撥播擊擋擔據擠擬擲擴擺攏攤支收改放效敗散数整數文斑斗料斜斩斬新斷方於旁旋旗日昇明星映是時晃普景晶暈暖暗暫曉更書替最會有服望朝期末本杀杆材束来板析果架柄柏某柔查柱树校核根格桅框案桌條棒棚楚構槍樂樓標模樣樹橇機橡橫檔檢檻次欢歌歡止正步歩死殘段殺殼殿母每比毛氣水池決沉沒沸油法泡波泥洞活派流浪浮海消液淡深清減測港游満準滑满滴滾滿漏演漫漲漸潮激濾瀏火灯灰炮炸点為烟热無然煙照熄熱燈爆爍爬爾牆片版牌物特狀狂獎獨獲率玉现玻珠現球璃環瓶生用甩由甲画界留畫當疊疲痕登發白的皮盒盞盤目直相省看真眼眾着睛瞄瞬知短矮石砰破砸碎碰確碼示礼神祥票祭禮秒移稀程稍稜種稱稿空突窄窗立站章端竹符第筆等算管箭箱節範簡籠籤粉粒粗糊系約紅紋純紙級素紧紫細終組結給統絲綁經綠網緊総緒線緞緣緩縫縮繁繞繪繼續缺罩置羅羽翅翻翼者而聖聚聞聲聴聽股胃背胜能脈脹腦膀膠臂臉臨自至致與舊舞舰舷船艘艦色芒花英草获菊華菱落著蒙蓄蓋藍藏處號虹蛋螢螺蟲蠟血行街衝表衰被袭裁裂補裝裡製襲要覆見規視覽觀观角解觸言訂計訊記設詞試話該誕誘語說説調謝證警譯讀變讓讚订讯证诞说谢負貨貼資賞質贈赏赠赤走起超越跑距跟跡路跳蹦身躲軌転軸較載輕輪輸轉轟轰迎近追退送逆透逐這通速連進遇遊運過道達遠遮避還邊那部郵都配重野量金釘針鈕銀銭鋪鋸鋼錄錨錯録鎖鎮鏡鐘镇長門閃閉開間閱關阅队降限陣陰陽隊階隔隙際隧隨險隻集雙雜離雨雪雲雷電需震霓露霸青靜靠面韓音響頁頂順預頭頸頻顆題額顏類顯風飄飛飾餌餘首馬駁騰驚骨骰體高鬧鴉麒麗麟麼黃黑點齊齐齒鿿가감강개거격견고과광구궁권규급기긴께꽃나내노눈뉴니님다대도독드득등뜨량레를리림립마매메명모물박반발별보볼불빛사살상새서선설셨속손수스습승시신썰쏟아악야어에와왔외요우운워원을응의이익인자장잭전점져졌지집짝착참청초촤컬켜쾅쿠크큰탑템트티파판팟필함합했형호획후힯！（）＋，／：；＝？～";
 const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
 const cv = document.getElementById("c");
 const g = cv.getContext("2d");
@@ -1018,6 +1018,9 @@ const TIERS = {
 };
 let CFG = Object.assign({}, BASE, TIERS.g50);
 window.TIERS = TIERS;
+function animatedCount(progress) {
+  return window.alertQuantity === 0 ? 0 : Math.max(1, Math.round(CFG.n * progress));
+}
 window.setTier = function(id) {
   CFG = Object.assign({}, BASE, TIERS[id]);
   CFG.id = id;
@@ -1264,7 +1267,7 @@ function sceneCard(ctx, t) {
     ctx.translate(140, -40);
     const bs = eback(bk, 2.2);
     ctx.scale(bs, bs);
-    drawBust(ctx, 0, 0, 118, t);
+    if (!parts.faceBox?.paint || parts.faceBox.paint(ctx, 0, 0, 236, 236, parts.faceBox.pos) === false) drawBust(ctx, 0, 0, 118, t);
     ctx.restore();
   }
   const tk = lin(t, 0.28, 0.5);
@@ -1274,8 +1277,7 @@ function sceneCard(ctx, t) {
     ctx.translate(290, -18);
     const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1;
     ctx.scale(ts, ts);
-    if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
-    else {
+    if (!parts.titleBox?.paint || parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title) === false) {
       ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'";
       ctx.textBaseline = "middle";
       ctx.lineJoin = "round";
@@ -1303,10 +1305,8 @@ function sceneCard(ctx, t) {
     ctx.globalAlpha = nk;
     cardPart(ctx, parts.lineBox, 625, 912, 545, 48, sc);
     ctx.translate(292 + (1 - nk) * 40, 52);
-    if (parts.lineBox?.paint) {
-      const line = window.alertEvent === "follow" ? "{name}" : CFG.n ? LX("nameGift", "{name}", CFG.n) : LX("nameSub", "{name}");
-      parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
-    } else {
+    const line = window.alertEvent === "follow" ? "{name}" : CFG.n ? LX("nameGift", "{name}", CFG.n) : LX("nameSub", "{name}");
+    if (!parts.lineBox?.paint || parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line) === false) {
       ctx.font = "900 40px 'Noto Sans TC'";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
@@ -3896,7 +3896,7 @@ function vStamp(ctx, t) {
   stX.fillStyle = "#d03050";
   stX.textAlign = "left";
   stX.textBaseline = "middle";
-  stX.fillText("SUB", -140, 160);
+  stX.fillText(alertLabel("medalText", "SUB"), -140, 160, 110);
   stX.font = "900 26px 'Noto Sans TC'";
   stX.fillStyle = "#334";
   stX.textAlign = "right";
@@ -3992,7 +3992,7 @@ function vStamp(ctx, t) {
       ctx.stroke();
     });
     ctx.font = "900 34px 'Noto Sans TC'";
-    const title = CFG.title.replace(/!/g, "");
+    const title = CFG.title.replace(/[¡!]/g, "");
     alertPiece(ctx, "heading", 0, 2, Math.max(1, ctx.measureText(title).width), 34, () => ctx.fillText(title, 0, 2));
     alertPiece(ctx, "badge", 0, 1, 118, 112, () => {
       ctx.font = "700 17px 'Noto Sans TC'";
@@ -4719,7 +4719,7 @@ function vNeon(ctx, t) {
   ctx.font = fT;
   const tW0 = ctx.measureText(CFG.title).width;
   ctx.font = fN;
-  const nW0 = ctx.measureText("×" + (CFG.n || 1)).width;
+  const nW0 = ctx.measureText("×" + (window.alertQuantity ?? (CFG.n || 1))).width;
   ctx.letterSpacing = "5px";
   ctx.font = fM;
   const mW0 = ctx.measureText(nameLine()).width;
@@ -4775,7 +4775,7 @@ function vNeon(ctx, t) {
   alertPiece(ctx, "heading", tx + tW0 / 2, -50, Math.max(1, tW0), 74, () => neonText(ctx, CFG.title, tx, -50, "#ff4ac0", titleOn, t, 2));
   const tW = ctx.measureText(CFG.title).width;
   ctx.font = fN;
-  alertPiece(ctx, "amount", tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, "×" + (CFG.n || 1), tx + tW + 24, -46, "#ffd400", numOn, t, 3));
+  alertPiece(ctx, "amount", tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, "×" + (window.alertQuantity ?? (CFG.n || 1)), tx + tW + 24, -46, "#ffd400", numOn, t, 3));
   ctx.letterSpacing = "5px";
   ctx.font = fM;
   alertPiece(ctx, "byline", tx + mW0 / 2, 54, Math.max(1, mW0), 44, () => neonText(ctx, nameLine(), tx, 54, "#5cff8a", nameOn, t, 4));
@@ -4814,7 +4814,8 @@ const _setTierBase = window.setTier;
 window.setTier = function(id, v) {
   const d = _setTierBase(id);
   CFG.id = id;
-  if (P.n && id !== "sub") {
+  if (id !== "sub" && window.alertQuantity != null) CFG.n = window.alertQuantity;
+  else if (P.n && id !== "sub") {
     CFG.n = Math.max(1, Math.round(Number(P.n)));
   }
   if (TITLE_T[id]) CFG.title = TITLE_T[id].replace("{n}", CFG.n);
@@ -4950,7 +4951,7 @@ function vFirework(ctx, t) {
       const s = lk < 1 ? 1.5 - 0.5 * eback(lk, 1.6) : 1;
       ctx.translate(TX, TY - 190);
       ctx.scale(s, s);
-      smallTitle(ctx, t, "贈訂", 0, 0, 72, pal, "center");
+      smallTitle(ctx, t, alertLabel("title", "贈訂"), 0, 0, 72, pal, "center");
       ctx.restore();
     }
     const bk = lin(t, BURST + 0.45, BURST + 0.75);
@@ -5718,7 +5719,7 @@ function vScan(ctx, t) {
     ctx.fillStyle = HUD_R;
     ctx.fillRect(0, 0, 12, ph);
     ctx.restore();
-    const rows = [["GIFT FROM", P.name], ["SUBS", "×" + CFG.n], ["STATUS", "MAX HAPPY"]];
+    const rows = [[alertLabel("title", "GIFT FROM"), P.name], [alertLabel("medalText", "SUBS"), "×" + CFG.n], ["STATUS", "MAX HAPPY"]];
     rows.forEach((r, i) => {
       const k = l - 0.35 - i * 0.12;
       if (k < 0) return;
@@ -6162,7 +6163,7 @@ function vVersus(ctx, t) {
       ctx.lineTo(680, 960);
       ctx.lineTo(20, 960);
       ctx.fill();
-      hudText(ctx, "GIFTER", 90, 840, 26, "#8fc4ff");
+      hudText(ctx, alertLabel("title", "GIFTER"), 90, 840, 26, "#8fc4ff");
       ctx.font = "900 54px 'Noto Sans TC'";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
@@ -6170,7 +6171,7 @@ function vVersus(ctx, t) {
       ctx.restore();
     }
     if (t > CLASH) {
-      const g2 = lin(t, CLASH, PUSH), n = Math.max(1, Math.round(CFG.n * eo(g2)));
+      const g2 = lin(t, CLASH, PUSH), n = animatedCount(eo(g2));
       ctx.save();
       ctx.fillStyle = "rgba(0,0,0,0.55)";
       ctx.fillRect(80, 70, 700, 40);
@@ -6183,7 +6184,7 @@ function vVersus(ctx, t) {
       ctx.lineWidth = 3;
       ctx.strokeRect(80, 70, 700, 40);
       ctx.restore();
-      hudText(ctx, "GIFT POWER", 84, 140, 26, "#bfe0ff");
+      hudText(ctx, alertLabel("title", "GIFT POWER"), 84, 140, 26, "#bfe0ff");
       smallTitle(ctx, t, "×" + n, 820, 92, 70, PAL.sky, "left");
     }
     const vk = lin(t, VS, VS + 0.18);
@@ -9158,7 +9159,7 @@ function v2VersusPre(ctx, t) {
       ctx.fillStyle = "#5fd0ff";
       ctx.fillRect(40, 1002, 720, 8);
     });
-    hudText(ctx, "GIFTER", 96, 860, 30, "#8fc4ff");
+    hudText(ctx, alertLabel("title", "GIFTER"), 96, 860, 30, "#8fc4ff");
     ctx.font = "900 70px 'Noto Sans TC'";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#fff";
@@ -9166,7 +9167,7 @@ function v2VersusPre(ctx, t) {
     ctx.restore();
   }
   if (t > T.clash) {
-    const q = eo(ten), n = Math.max(1, Math.round(CFG.n * q)), a = eo(lin(t, T.clash, T.clash + 0.2));
+    const q = eo(ten), n = animatedCount(q), a = eo(lin(t, T.clash, T.clash + 0.2));
     alertPiece(ctx, "ticker", 500, 90, 900, 64, () => {
       ctx.save();
       ctx.globalAlpha = a;
@@ -9181,7 +9182,7 @@ function v2VersusPre(ctx, t) {
       ctx.lineWidth = 4;
       ctx.strokeRect(70, 62, 780, 56);
       ctx.restore();
-      hudText(ctx, "GIFT POWER", 76, 150, 30, "#bfe0ff", "left", a);
+      hudText(ctx, alertLabel("title", "GIFT POWER"), 76, 150, 30, "#bfe0ff", "left", a);
     });
     wordV2(ctx, "×" + n, 1010, 100, a, { piece: "amount", s: 0.72, pop: false, fill: "#8fe0ff", rot: -0.04, beat: Math.sin(t * 30) * 0.03, stroke: "#061a5a", box: false });
   }
@@ -11932,7 +11933,7 @@ window.setTier = function(id, v) {
   const d = _setTierRaid(id, v);
   CFG.medalText = null;
   if (RAID[id]) {
-    CFG.n = Math.max(1, Math.round(Number(P.n) || RAID[id].n));
+    CFG.n = window.alertQuantity ?? Math.max(1, Math.round(Number(P.n) || RAID[id].n));
     CFG.title = RAID[id].title;
     CFG.sub1 = `${P.name} 帶著`;
     CFG.sub2 = `${CFG.n} 位夥伴來了`;
@@ -12267,7 +12268,7 @@ function vRaid1(ctx, t) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
-      ctx.fillText("RAID", 0, 3);
+      ctx.fillText(alertLabel("medalText", "RAID"), 0, 3);
     });
     ctx.restore();
   }
@@ -12380,7 +12381,7 @@ function bigWaveV2(ctx, t, top) {
   seaLayer(ctx, t, top + 190, { col: SEA_COL[1][0], col2: SEA_COL[1][1], amp: 54, wl: 460, sp: 6, ph: 0.3, lw: 12, band: 140 });
 }
 function vRaid3Pre(ctx, t) {
-  const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = Math.max(1, Math.round(CFG.n * eo(lin(t, T.radar + 0.2, T.lock)))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
+  const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = animatedCount(eo(lin(t, T.radar + 0.2, T.lock))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
   const pk = decay(t, [[T.word, 1], [T.lock, 1]], 10), wv = eio(lin(t, T.wave, T.T - 0.08));
   ctx.save();
   camV2(ctx, 960, 560, 1.014 + pk * 0.045 + 0.05 * sstep(lin(t, T.radar, T.lock)));
@@ -12422,9 +12423,9 @@ function vRaid3Pre(ctx, t) {
   if (t < T.wave + 0.25) {
     ctx.save();
     ctx.globalAlpha = 1 - lin(t, T.wave, T.wave + 0.25);
-    wordV2(ctx, "RAID!!", 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? "#ff2a3a" : "#ffe14a", stroke: "#1a0008", rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
+    wordV2(ctx, alertLabel("title", "RAID!!"), 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? "#ff2a3a" : "#ffe14a", stroke: "#1a0008", rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
     if (t > T.radar + 0.2) {
-      hudText(ctx, "RAID DETECTED", 960, 946, 34, "#7dffc0", "center", eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
+      hudText(ctx, alertLabel("ticker", "RAID DETECTED"), 960, 946, 34, "#7dffc0", "center", eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
       wordV2(ctx, ppl(cnt), 960, 600, 1, { piece: "amount", pop: false, s: 0.9 + (t >= T.lock ? Math.exp(-(t - T.lock) * 8) * 0.5 : 0), font: "150px 'Dela Gothic One', 'Noto Sans TC'", fill: t >= T.lock ? "#ffe14a" : "#ffffff", stroke: "#04160f", rot: -0.03, box: false });
     }
     ctx.restore();
@@ -12472,7 +12473,7 @@ const RD4 = { scope: 0.5, steps: [0.95, 1.35, 1.7, 2, 2.25], panel: [2.5, 2.85, 
 function raidSeal(ctx, t, x, y, k, pk) {
   if (k <= 0) return;
   const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
-  window.alertPiecePainter?.label?.("badge", "RAID");
+  window.alertPiecePainter?.label?.("badge", alertLabel("medalText", "RAID"));
   alertPiece(ctx, "badge", x, y, 388 * s, 140 * s, () => {
     ctx.save();
     ctx.translate(x, y);
@@ -12500,7 +12501,7 @@ function raidSeal(ctx, t, x, y, k, pk) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = rainbowFill(ctx, -30, 30, t);
-    ctx.fillText("RAID", 0, 4);
+    ctx.fillText(alertLabel("medalText", "RAID"), 0, 4);
     ctx.restore();
   });
   if (k >= 1) dbgBoxC(ctx, "text", "seal", x, y, 400, 150, 0.12);
@@ -12510,7 +12511,7 @@ function vRaid4Pre(ctx, t) {
   let lv = 0;
   for (const s of T.steps) if (t >= s) lv++;
   const hits = [[0.12, 0.6], ...T.steps.map((s, i) => [s, 0.4 + 0.14 * i]), ...T.panel.map((p) => [p, 0.9])], pk = decay(t, hits, 11), wv = eio(lin(t, T.wave, T.T - 0.06));
-  const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6)));
+  const cnt = animatedCount(Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6));
   ctx.save();
   camV2(ctx, 960, 540, 1.014 + pk * 0.05 + lv * 0.012);
   shakeAt(ctx, t, pk * 24 + lv * 1.5 + wv * 16);
@@ -12837,7 +12838,7 @@ function finCount(ctx, m, t, pk, T0, q) {
   }
   const ck = lin(m, T0 + 0.12, T0 + 0.5), l2 = m - T0 - 0.5;
   if (ck > 0) {
-    const pre = raid ? "" : "×", full = pre + CFG.n, txt = pre + Math.max(1, Math.round(CFG.n * eo(ck)));
+    const pre = raid ? "" : "×", full = pre + CFG.n, txt = pre + animatedCount(eo(ck));
     ctx.save();
     ctx.font = "150px 'Dela Gothic One'";
     const w = ctx.measureText(full).width + 60;
@@ -12893,7 +12894,7 @@ function finLower(ctx, m, t, pk, T0, q) {
       ctx.fillStyle = "#ffe14a";
       ctx.fillRect(x0, by - bh / 2 - 8, bw, 8);
     });
-    fitText(ctx, o.tag || (isRaid() ? "RAID" : "GIFT"), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", "#ffffff", "rgba(20,10,48,0.55)", 8, "center", "badge");
+    fitText(ctx, alertLabel("medalText", o.tag || (isRaid() ? "RAID" : "GIFT")), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", "#ffffff", "rgba(20,10,48,0.55)", 8, "center", "badge");
     fitText(ctx, CFG.sub1, x0 + 320, by - 50, 790, "900 54px 'Noto Sans TC'", "#ffffff", null, 0, "left", "byline");
     fitText(ctx, CFG.sub2, x0 + 320, by + 40, 790, "900 90px 'Noto Sans TC'", goldFill(ctx, 46), "#ffffff", 14, "left", "amount");
     ctx.restore();
@@ -13182,7 +13183,7 @@ function vRaid1B(ctx, t) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#e8243c";
-    ctx.fillText("RAID", cxs, 34);
+    ctx.fillText(alertLabel("medalText", "RAID"), cxs, 34);
   });
   fitText(ctx, String(CFG.n), cxs, 128, 196, "112px 'Dela Gothic One'", "#e8243c", null, 0, "center", "amount");
   alertPiece(ctx, "accent", cxs, 214, 180, 40, () => {
@@ -13239,7 +13240,7 @@ function vRaid1B(ctx, t) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "46px 'Dela Gothic One'";
-      ctx.fillText("RAID", 0, 2);
+      ctx.fillText(alertLabel("medalText", "RAID"), 0, 2);
       ctx.font = "900 15px 'Noto Sans TC'";
       ctx.fillText("WELCOME", 0, -42);
       ctx.fillText("★ ★ ★", 0, 44);
@@ -13346,7 +13347,7 @@ function vRaid2B(ctx, t) {
 }
 const RF3 = { fill0: 0.45, full: 2.3, burst: 2.9, T: 3.25 };
 function vRaid3BPre(ctx, t) {
-  const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = Math.max(1, Math.round(CFG.n * eo(fk))), full = t >= T.full, bl = t - T.burst, M = 84;
+  const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = animatedCount(eo(fk)), full = t >= T.full, bl = t - T.burst, M = 84;
   const pk = decay(t, [[T.full, 0.8], [T.burst, 1]], 9);
   ctx.save();
   camV2(ctx, 960, 560, 1.014 + 0.05 * sstep(fk) + pk * 0.05);
@@ -13541,7 +13542,7 @@ function vRaid4BPre(ctx, t) {
   let lv = 0;
   for (const c of T.c) if (t >= c) lv++;
   const open = t >= T.open, ol = t - T.open, hits = [...T.c.map((c, i) => [c, 0.5 + 0.2 * i]), [T.open, 1], [T.flag, 0.6]], pk = decay(t, hits, 10), fu = lin(t, T.flag, T.hit);
-  const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5)));
+  const cnt = animatedCount(Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5));
   ctx.save();
   camV2(ctx, CXp, CYp, 1.014 + pk * 0.05 + lv * 0.015 + ei(fu) * 0.12);
   shakeAt(ctx, t, pk * 24 + lv * 2 + fu * 10);
@@ -13667,8 +13668,14 @@ VARS.r1[1] = { name: "登船證蓋章", fn: vRaid1B, dur: 4.2 };
 VARS.r2[1] = { name: "吉祥物遊行", fn: vRaid2B, dur: 5.6 };
 VARS.r3[1] = { name: "擠爆滿員", fn: vRaid3B, dur: 7.4 };
 VARS.r4[1] = { name: "傳送門艦隊", fn: vRaid4B, dur: 9.4 };
-const LANGS = ["zh-TW", "en", "ja", "ko", "zh-CN"];
-const subsEn = (n) => Number(n) === 1 ? "1 sub" : `${n} subs`;
+const LANGS = ["zh-TW", "en", "ja", "ko", "zh-CN", "es"];
+function showLocale(l) {
+  if (typeof l === "string" && /^es(?:[-_]|$)/i.test(l)) return "es";
+  return LANGS.includes(l) ? l : "zh-TW";
+}
+P.lang = showLocale(P.lang);
+const viewersEs = (n) => Number(n) === 1 ? "1 espectador" : `${n} espectadores`;
+const subCount = (n) => Number(n) === 1 ? "1 sub" : `${n} subs`;
 const L10N = {
   "zh-TW": {
     title: { sub: "感謝訂閱!", g1: "贈送訂閱!", g5: "贈訂 ×{n}!", g10: "贈訂 ×{n}!!", g25: "大量贈訂!!", g50: "大物降臨!!", g100: "神降臨!!", r1: "揪團來了!", r2: "揪團來襲!", r3: "揪團來襲!!", r4: "大揪團來襲!!" },
@@ -13701,7 +13708,7 @@ const L10N = {
     viewer: "觀眾"
   },
   "zh-CN": {
-    title: { sub: "感谢订阅!", g1: "赠送订阅!", g5: "赠订 ×{n}!", g10: "赠订 ×{n}!!", g25: "大量赠订!!", g50: "大佬降临!!", g100: "神降临!!", r1: "突袭来了!", r2: "突袭驾到!", r3: "突袭驾到!!", r4: "超大突袭!!" },
+    title: { sub: "感谢订阅!", g1: "赠送订阅!", g5: "赠订 ×{n}!", g10: "赠订 ×{n}!!", g25: "大量赠订!!", g50: "大佬降临!!", g100: "神明降临!!", r1: "突袭来了!", r2: "突袭来啦!", r3: "突袭来啦!!", r4: "超大突袭!!" },
     sub1Gift: (name) => `${name} 送出了`,
     sub2Gift: (n) => `${n} 份订阅`,
     sub1Sub: (name) => `${name}`,
@@ -13733,19 +13740,19 @@ const L10N = {
   ja: {
     title: { sub: "サブスク感謝!", g1: "サブギフ!", g5: "ギフト ×{n}!", g10: "ギフト ×{n}!!", g25: "大量ギフト!!", g50: "大物降臨!!", g100: "神降臨!!", r1: "レイド来た!", r2: "レイド襲来!", r3: "レイド襲来!!", r4: "大レイド襲来!!" },
     sub1Gift: (name) => `${name} さんから`,
-    sub2Gift: (n) => `${n} 個のサブギフト`,
+    sub2Gift: (n) => `${n} 件のサブスクギフト`,
     sub1Sub: (name) => `${name} さん`,
     sub2Sub: "サブスク登録!",
     sub1Raid: (name) => `${name} さんが`,
     sub2Raid: (n) => `${n} 人でレイド!`,
-    nameGift: (name, n) => `${name} さんから ${n} 個のサブギフト`,
+    nameGift: (name, n) => `${name} さんから ${n} 件のサブスクギフト`,
     nameSub: (name) => `${name} さんがサブスク登録`,
     raidLine: (name, n) => `${name} さんが ${n} 人とレイド`,
     speechSub: (name) => `${name} さん、サブスクありがとう！`,
-    speechGift: (name, n) => `${name} さん、${n} 個のギフトありがとう！`,
-    lblGift: "サブギフト!",
+    speechGift: (name, n) => `${name} さん、サブギフ ${n} 件ありがとう！`,
+    lblGift: "件のサブギフ!",
     lblRaid: "人でレイド!",
-    lblGift0: "個ギフト",
+    lblGift0: "件のギフト",
     unit: "人",
     ppl: (n) => `${n} 人`,
     medal: (n) => `${n}人`,
@@ -13756,25 +13763,25 @@ const L10N = {
     ex2: "外",
     fleet: "艦隊、全員集合！",
     pass: " ・ 乗船券",
-    notice1: "1 個のサブギフト",
+    notice1: "サブスクギフト 1 件",
     tickerR: "RAID ★ 大艦隊襲来 ★",
     viewer: "視聴者"
   },
   ko: {
-    title: { sub: "구독 감사!", g1: "구독 선물!", g5: "선물 ×{n}!", g10: "선물 ×{n}!!", g25: "대량 선물!!", g50: "큰손 강림!!", g100: "신 강림!!", r1: "레이드 도착!", r2: "레이드 습격!", r3: "레이드 습격!!", r4: "초대형 레이드!!" },
-    sub1Gift: (name) => `${name} 님이`,
+    title: { sub: "구독 감사!", g1: "구독 선물!", g5: "선물 ×{n}!", g10: "선물 ×{n}!!", g25: "대량 선물!!", g50: "큰손 강림!!", g100: "신 강림!!", r1: "레이드 도착!", r2: "레이드가 왔어요!", r3: "대규모 레이드!!", r4: "초대형 레이드!!" },
+    sub1Gift: (name) => `${name}님이`,
     sub2Gift: (n) => `구독 ${n}개 선물`,
-    sub1Sub: (name) => `${name} 님`,
+    sub1Sub: (name) => `${name}님`,
     sub2Sub: "구독했어요!",
-    sub1Raid: (name) => `${name} 님이`,
-    sub2Raid: (n) => `${n}명과 레이드!`,
-    nameGift: (name, n) => `${name} 님이 구독 ${n}개 선물`,
-    nameSub: (name) => `${name} 님이 구독`,
-    raidLine: (name, n) => `${name} 님이 ${n}명과 함께`,
-    speechSub: (name) => `${name} 님, 구독 감사합니다!`,
-    speechGift: (name, n) => `${name} 님, 구독 ${n}개 감사합니다!`,
+    sub1Raid: (name) => `${name}님이`,
+    sub2Raid: (n) => `${n}명과 함께 왔어요!`,
+    nameGift: (name, n) => `${name}님이 구독 ${n}개 선물!`,
+    nameSub: (name) => `${name}님이 구독했어요!`,
+    raidLine: (name, n) => `${name}님이 ${n}명과 함께 왔어요!`,
+    speechSub: (name) => `${name}님, 구독 감사합니다!`,
+    speechGift: (name, n) => `${name}님, 구독 ${n}개 선물 감사합니다!`,
     lblGift: "구독 선물!",
-    lblRaid: "명과 레이드!",
+    lblRaid: "명과 함께 왔어요!",
     lblGift0: "개 선물",
     unit: "명",
     ppl: (n) => `${n}명`,
@@ -13790,22 +13797,52 @@ const L10N = {
     tickerR: "RAID ★ 대함대 습격 ★",
     viewer: "시청자"
   },
+  es: {
+    title: { sub: "¡NUEVA SUB!", g1: "¡SUB DE REGALO!", g5: "¡REGALO ×{n}!", g10: "¡REGALO ×{n}!", g25: "¡LLUVIA DE SUBS!", g50: "¡DE LEYENDA!", g100: "¡NIVEL DIOS!", r1: "¡RAID!", r2: "¡LLEGA UNA RAID!", r3: "¡ALERTA DE RAID!", r4: "¡RAID MASIVA!" },
+    sub1Gift: (name) => `${name} regaló`,
+    sub2Gift: (n) => subCount(n),
+    sub1Sub: (name) => `${name}`,
+    sub2Sub: "¡Se suscribió!",
+    sub1Raid: (name) => `${name} llega`,
+    sub2Raid: (n) => `con ${viewersEs(n)}`,
+    nameGift: (name, n) => `${name} regaló ${subCount(n)}`,
+    nameSub: (name) => `${name} se suscribió`,
+    raidLine: (name, n) => `${name} llega con ${viewersEs(n)}`,
+    speechSub: (name) => `¡Gracias por suscribirte, ${name}!`,
+    speechGift: (name, n) => `¡Gracias por regalar ${subCount(n)}, ${name}!`,
+    lblGift: () => Number(CFG.n) === 1 ? "¡SUB!" : "¡SUBS!",
+    lblRaid: () => Number(CFG.n) === 1 ? "PERSONA" : "PERSONAS",
+    lblGift0: () => Number(CFG.n) === 1 ? "SUB" : "SUBS",
+    unit: "",
+    ppl: (n) => `×${n}`,
+    medal: (n) => `×${n}`,
+    gift: "REGALO",
+    victory: "¡VICTORIA!",
+    extra: "¡EXTRA!",
+    ex1: "EX",
+    ex2: "TRA",
+    fleet: "¡LLEGÓ LA FLOTA!",
+    pass: "",
+    notice1: "regaló 1 sub",
+    tickerR: "RAID ★ RAID MASIVA ★",
+    viewer: "Espectador"
+  },
   en: {
     title: { sub: "NEW SUB!", g1: "GIFT SUB!", g5: "GIFT ×{n}!", g10: "GIFT ×{n}!!", g25: "MEGA GIFT!!", g50: "LEGENDARY!!", g100: "GODLIKE!!", r1: "RAID!", r2: "RAID INCOMING!", r3: "RAID ALERT!!", r4: "MEGA RAID!!" },
     sub1Gift: (name) => `${name} gifted`,
-    sub2Gift: (n) => subsEn(n),
+    sub2Gift: (n) => subCount(n),
     sub1Sub: (name) => `${name}`,
     sub2Sub: "subscribed!",
     sub1Raid: (name) => `${name} is raiding`,
-    sub2Raid: (n) => `with ${n} viewers`,
-    nameGift: (name, n) => `${name} gifted ${subsEn(n)}`,
+    sub2Raid: (n) => Number(n) === 1 ? "with 1 viewer" : `with ${n} viewers`,
+    nameGift: (name, n) => `${name} gifted ${subCount(n)}`,
     nameSub: (name) => `${name} subscribed`,
     raidLine: (name, n) => `${name} raids with ${n}`,
     speechSub: (name) => `Thanks for the sub, ${name}!`,
-    speechGift: (name, n) => `Thanks for ${subsEn(n)}, ${name}!`,
-    lblGift: "GIFT SUBS!",
-    lblRaid: "RAIDERS!",
-    lblGift0: "SUBS",
+    speechGift: (name, n) => `Thanks for ${subCount(n)}, ${name}!`,
+    lblGift: () => Number(CFG.n) === 1 ? "GIFT SUB!" : "GIFT SUBS!",
+    lblRaid: () => Number(CFG.n) === 1 ? "RAIDER!" : "RAIDERS!",
+    lblGift0: () => Number(CFG.n) === 1 ? "SUB" : "SUBS",
     unit: "",
     ppl: (n) => `×${n}`,
     medal: (n) => `×${n}`,
@@ -13822,7 +13859,38 @@ const L10N = {
   }
 };
 const curLang = () => L10N[P.lang] ? P.lang : "zh-TW";
+const alertLabelSlots = Object.freeze({
+  sub1Gift: "sub1",
+  sub1Raid: "sub1",
+  sub1Sub: "sub1",
+  sub1Don: "sub1",
+  nameGift: "sub1",
+  nameSub: "sub1",
+  raidLine: "sub1",
+  speechGift: "sub1",
+  speechSub: "sub1",
+  sub2Gift: "sub2",
+  sub2Raid: "sub2",
+  sub2Sub: "sub2",
+  ppl: "sub2",
+  genRaidBig: "sub2",
+  lblGift: "unit",
+  lblGift0: "unit",
+  lblRaid: "unit",
+  gift: "title",
+  fleet: "title",
+  notice1: "title",
+  tickerR: "ticker",
+  medal: "medalText",
+  unit: "unit",
+  thanks: "title"
+});
+function alertLabel(slot, fallback) {
+  return window.alertConversion?.[slot] ?? fallback;
+}
 function LX(key, ...a) {
+  const slot = alertLabelSlots[key];
+  if (window.alertConversion && slot) return window.alertConversion[slot];
   const v = L10N[curLang()][key] ?? L10N["zh-TW"][key];
   return typeof v === "function" ? v(...a) : v;
 }
@@ -13852,11 +13920,11 @@ window.setTier = function(id, v) {
     CFG.sub1 = LX("sub1Sub", P.name);
     CFG.sub2 = LX("sub2Sub");
   }
-  if (id === "g100") CFG.ticker = `PREMIUM ★ ${CFG.title.replace(/!+$/, "")} ★`;
+  if (id === "g100") CFG.ticker = `PREMIUM ★ ${CFG.title.replace(/^¡|!+$/g, "")} ★`;
   return d;
 };
 window.setLang = function(l) {
-  P.lang = LANGS.includes(l) ? l : "zh-TW";
+  P.lang = showLocale(l);
   for (const k of Object.keys(_tw)) delete _tw[k];
   setTier(CFG.id, CFG.v);
   fontsForName();
@@ -13885,7 +13953,10 @@ function canvasFontStack(v) {
   let out = cache.get(key);
   if (out) return out;
   out = v;
-  if (l === "ko") out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
+  if (l === "es") {
+    if (out.includes("'LXGW WenKai TC'")) out = out.replace("'LXGW WenKai TC'", "'Notas ES', 'LXGW WenKai TC'");
+    else out = out.replace(/'Dela Gothic One'(?:,\s*'Noto Sans TC')?|'Noto Sans TC'/, "'Alertas ES', 'Noto Sans TC'");
+  } else if (l === "ko") out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
   else if (l === "zh-CN") out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
   const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", "zh-CN": "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
   if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
@@ -14354,9 +14425,9 @@ const DON_L10N = {
     from: (n) => `来自 ${n}`,
     thanks: "谢谢你的打赏！",
     mkPrize: "头奖",
-    donTitle: { d1: ["应援收到!", "参加奖!", "打赏感谢!"], d2: ["全场应援!", "四奖!", "热打赏!"], d3: ["大屏幕感谢!!", "三奖!!", "激热!!"], d4: ["全场起立!!", "夜市大奖!!", "激热打赏!!", "紧急快报!!", "谢谢你!!", "必杀打赏!!", "花火打赏!!", "传说宝箱!!", "雪夜大奖!!", "星光!!", "水晶球之光!!"] },
+    donTitle: { d1: ["收到应援!", "参与奖!", "感谢打赏!"], d2: ["全场应援!", "四等奖!", "热力打赏!"], d3: ["大屏致谢!!", "三等奖!!", "激热!!"], d4: ["全场起立!!", "夜市大奖!!", "激热打赏!!", "紧急快报!!", "谢谢你!!", "必杀打赏!!", "烟花打赏!!", "传说宝箱!!", "雪夜大奖!!", "星光!!", "水晶球之光!!"] },
     nwShow: "打赏快报",
-    nwFlash: "速报",
+    nwFlash: "快讯",
     nwMsg: "观众留言",
     nwExtra: "号外",
     nwIndex: "打赏指数",
@@ -14372,12 +14443,12 @@ const DON_L10N = {
     pxItem: "物品说明"
   },
   ja: {
-    anon: "匿名さん",
+    anon: "匿名",
     sub1Don: (n) => `${n} さんから`,
     from: (n) => `${n} さんより`,
     thanks: "投げ銭ありがとう！",
     mkPrize: "一等賞",
-    donTitle: { d1: ["応援ありがとう!", "参加賞!", "投げ銭感謝!"], d2: ["みんなで応援!", "四等賞!", "アツい投げ銭!"], d3: ["大型ビジョン感謝!!", "三等賞!!", "激アツ!!"], d4: ["総立ち!!", "屋台大当たり!!", "激アツ投げ銭!!", "緊急速報!!", "ありがとう!!", "必殺投げ銭!!", "打ち上げ花火!!", "伝説の宝箱!!", "雪の贈り物!!", "ツリーに光を!!", "雪の世界!!"] },
+    donTitle: { d1: ["応援ありがとう!", "参加賞!", "投げ銭感謝!"], d2: ["みんなで応援!", "四等賞!", "アツい投げ銭!"], d3: ["大画面で感謝!!", "三等賞!!", "激アツ!!"], d4: ["総立ち!!", "屋台大当たり!!", "激アツ投げ銭!!", "緊急速報!!", "ありがとう!!", "必殺投げ銭!!", "打ち上げ花火!!", "伝説の宝箱!!", "雪の贈り物!!", "ツリーに光を!!", "雪の世界!!"] },
     nwShow: "投げ銭ニュース",
     nwFlash: "速報",
     nwMsg: "視聴者コメント",
@@ -14396,26 +14467,49 @@ const DON_L10N = {
   },
   ko: {
     anon: "익명",
-    sub1Don: (n) => `${n} 님의 후원`,
-    from: (n) => `${n} 님으로부터`,
+    sub1Don: (n) => `${n}님의 후원`,
+    from: (n) => `${n}님이 보내셨어요`,
     thanks: "후원 감사합니다!",
     mkPrize: "1등",
-    donTitle: { d1: ["응원 고마워!", "참가상!", "후원 감사!"], d2: ["다 함께 응원!", "4등!", "뜨거운 후원!"], d3: ["전광판 감사!!", "3등!!", "대박!!"], d4: ["기립박수!!", "야시장 대박!!", "잭팟 후원!!", "긴급 속보!!", "고마워!!", "필살 후원!!", "불꽃 후원!!", "전설의 보물상자!!", "크리스마스 선물!!", "등불이 가득!!", "선물이 가득!!"] },
+    donTitle: { d1: ["응원 고마워!", "참가상!", "후원 감사!"], d2: ["다 함께 응원!", "4등!", "뜨거운 후원!"], d3: ["전광판 감사 인사!!", "3등!!", "대박!!"], d4: ["기립박수!!", "야시장 대박!!", "잭팟 후원!!", "긴급 속보!!", "고마워!!", "필살 후원!!", "불꽃 후원!!", "전설의 보물상자!!", "크리스마스 선물!!", "등불이 가득!!", "선물이 가득!!"] },
     nwShow: "후원 뉴스",
     nwFlash: "속보",
     nwMsg: "시청자 메시지",
     nwExtra: "호외",
     nwIndex: "후원 지수",
     cyStamp: "감사",
-    mgSfx1: "쿠구구",
+    mgSfx1: "쿠구궁",
     mgSfx2: "촤악!",
     mgSfx3: "쾅!!",
-    mgAtk: (n) => `${n} 님의 필살 후원!`,
+    mgAtk: (n) => `${n}님의 필살 후원!`,
     mgCrit: "크리티컬!",
-    pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`,
-    pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`,
+    pxFound: (n) => `${n}님이 전설의 보물 상자를 발견했다!`,
+    pxGot: (n, a) => `${n}님, ${a} 획득!`,
     pxRare: "전설",
     pxItem: "아이템 설명"
+  },
+  es: {
+    anon: "Anónimo",
+    sub1Don: (n) => `${n} donó`,
+    from: (n) => `De ${n}`,
+    thanks: "¡GRACIAS!",
+    mkPrize: "1.er PREMIO",
+    donTitle: { d1: ["¡GRACIAS POR EL APOYO!", "¡BUEN INTENTO!", "¡GRACIAS POR DONAR!"], d2: ["¡TODOS A ANIMAR!", "¡4.º PREMIO!", "¡QUÉ DONACIÓN!"], d3: ["¡EN PANTALLA GIGANTE!", "¡3.er PREMIO!", "¡QUÉ ACIERTO!"], d4: ["¡OVACIÓN DE PIE!", "¡GRAN PREMIO!", "¡PREMIO MAYOR!", "¡ÚLTIMA HORA!", "¡GRACIAS!", "¡GOLPE FINAL!", "¡FUEGOS ARTIFICIALES!", "¡BOTÍN LEGENDARIO!", "¡ENTREGA NAVIDEÑA!", "¡ENCIENDE EL ÁRBOL!", "¡BOLA DE NIEVE MÁGICA!"] },
+    nwShow: "DONACIONES AL DÍA",
+    nwFlash: "URGENTE",
+    nwMsg: "MENSAJE DEL CHAT",
+    nwExtra: "EXTRA",
+    nwIndex: "ÍNDICE DE DONACIONES",
+    cyStamp: "GRACIAS",
+    mgSfx1: "GRRR",
+    mgSfx2: "¡ZAS!",
+    mgSfx3: "¡BUM!",
+    mgAtk: (n) => `¡DONACIÓN FINAL DE ${n}!`,
+    mgCrit: "¡GOLPE CRÍTICO!",
+    pxFound: (n) => `¡${n} encontró un cofre legendario!`,
+    pxGot: (n, a) => `¡${n} obtuvo ${a}!`,
+    pxRare: "LEGENDARIO",
+    pxItem: "DETALLES"
   },
   en: {
     anon: "Anonymous",
@@ -14503,7 +14597,7 @@ window.setTier = function(id, v) {
     CFG.sub1 = LX("sub1Don", P.name);
     CFG.sub2 = P.amountText;
     CFG.medalText = P.amountText;
-    CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/!+$/, "")} ★ ${P.amountText} ★`;
+    CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/^¡|!+$/g, "")} ★ ${P.amountText} ★`;
     const V = (VARS[id] || [])[CFG.v];
     CFG.holdSec = V && V.hold ? donSnapHold(P.holdSec || 0, donHoldStep(V)) : 0;
     if (CFG.holdSec) {
@@ -16254,10 +16348,12 @@ function nwFont(px) {
   return `900 ${px}px ${l === "zh-CN" ? "'Noto Sans SC'" : l === "ja" ? "'Noto Sans JP'" : l === "ko" ? "'Noto Sans KR'" : "'Noto Sans TC'"}`;
 }
 function nwHead() {
-  return LX("sub1Don", P.name) + (curLang() === "en" ? "!" : "！");
+  const head = LX("sub1Don", P.name);
+  if (curLang() === "es") return "¡" + head + "!";
+  return head + (curLang() === "en" ? "!" : "！");
 }
 function nwUpCol() {
-  return curLang() === "en" ? "#33f08a" : "#ff4b5c";
+  return ["en", "es"].includes(curLang()) ? "#33f08a" : "#ff4b5c";
 }
 function nwFitDraw(ctx, full, shown, x, y, maxW, font, fill, align = "left", box = null) {
   ctx.save();
@@ -22507,9 +22603,10 @@ load("../assets/xmas8_celebration.png").then((im) => {
 });
 const XS8T_TITLE = {
   "zh-TW": ["驚喜送到!", "滿天星光!", "禮物雨!!"],
-  "zh-CN": ["心意送到!", "雪夜星光!", "宝物雨!!"],
+  "zh-CN": ["心意送到!", "雪夜星光!", "礼物雨!!"],
   ja: ["贈り物到着!", "星降る夜!", "空から贈り物!!"],
   ko: ["선물 도착!", "메리 크리스마스!", "선물 가득!!"],
+  es: ["¡ENTREGA ESPECIAL!", "¡TRINEO BAJO LA LUNA!", "¡LLUVIA DE REGALOS!"],
   en: ["SPECIAL DELIVERY!", "MOONLIT SLEIGH!", "GIFT SHOWER!!"]
 };
 for (const [l, list] of Object.entries(XS8T_TITLE)) {
@@ -25487,9 +25584,10 @@ function xt9t_d3(ctx, t) {
 }
 const XT9T_TITLES = {
   "zh-TW": ["亮晶晶!", "燈串亮起!", "滿樹星光!!"],
-  "zh-CN": ["亮晶晶!", "亮起来!", "星星亮了!!"],
+  "zh-CN": ["亮晶晶!", "灯串亮了!", "满树星光!!"],
   ja: ["ピカッ!", "光をありがとう!", "ツリーが光った!!"],
-  ko: ["등불 고마워!", "감사의 등불!", "크리스마스 등불!!"],
+  es: ["¡DESTELLOS!", "¡LUCES ENCENDIDAS!", "¡BRILLA EL ÁRBOL!"],
+  ko: ["반짝반짝!", "불이 켜졌어요!", "트리 가득 별빛!!"],
   en: ["TWINKLE!", "LIGHTS ON!", "TREE LIGHTS UP!!"]
 };
 for (const l of Object.keys(XT9T_TITLES)) ["d1", "d2", "d3"].forEach((id, i) => {
@@ -25511,9 +25609,10 @@ const XG10T_C = { d1: { x: 640, y: 878, w: 640, h: 290 }, d2: { x: 1060, y: 872,
 const XG10T_AMT3 = { x: 1350, y: 372, w: 700 }, XG10T_TITLE3 = { x: 1310, y: 168, maxW: 880 };
 const XG10T_TITLES = {
   "zh-TW": ["雪花小禮物!", "搖一搖!", "水晶球發光!!"],
-  "zh-CN": ["雪花小心意!", "晃一晃!", "水晶球发光!!"],
+  "zh-CN": ["雪花寄心意!", "晃一晃!", "水晶球发光!!"],
   ja: ["雪のドーム!", "シャカシャカ!", "光の雪!!"],
   ko: ["선물이야!", "메리 크리스마스!", "대박 선물!!"],
+  es: ["¡BOLA DE NIEVE!", "¡AGÍTALA!", "¡EXPLOSIÓN DE NIEVE!"],
   en: ["SNOW GLOBE!", "SHAKE IT UP!", "SNOW BURST!!"]
 };
 for (const l of Object.keys(XG10T_TITLES)) {
@@ -26410,12 +26509,15 @@ const GEN_L10N = {
   "zh-CN": { genRaidBig: (n) => `${n} 人` },
   ja: { genRaidBig: (n) => `${n} 人` },
   ko: { genRaidBig: (n) => `${n}명` },
-  en: { genRaidBig: (n) => `${n} RAIDERS` }
+  es: { genRaidBig: (n) => viewersEs(n).toUpperCase() },
+  en: { genRaidBig: (n) => Number(n) === 1 ? "1 RAIDER" : `${n} RAIDERS` }
 };
 const genPick = (byLang) => byLang ? byLang[curLang()] || byLang["zh-TW"] || "" : "";
 for (const l of Object.keys(GEN_L10N)) Object.assign(L10N[l], GEN_L10N[l]);
 function genText(G) {
-  const n = CFG.n || 1, name = P.name;
+  const copy = window.alertConversion;
+  if (copy) return { big: copy.sub2 || P.name, small: copy.sub1 };
+  const n = window.alertQuantity ?? (CFG.n || 1), name = P.name;
   if (G.kind === "gift") return { big: `×${n}`, small: LX("nameGift", name, n) };
   if (G.kind === "raid") return { big: LX("genRaidBig", n), small: `${LX("sub1Raid", name)} ${LX("sub2Raid", n)}` };
   return { big: name, small: genPick(G.subLine) || LX("nameSub", name) };
@@ -26465,33 +26567,34 @@ const XMAS_SUB_LINE = {
   "zh-CN": "谢谢你的订阅！圣诞快乐！",
   ja: "サブスクありがとう！メリークリスマス！",
   ko: "구독 감사합니다! 메리 크리스마스!",
-  en: "Thanks for subscribing! Merry Christmas!"
+  en: "Thanks for subscribing! Merry Christmas!",
+  es: "¡Gracias por suscribirte! ¡Feliz Navidad!"
 };
 genRegister(8, {
   name: "聖誕雪橇",
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { "zh-TW": "禮物雨!!", "zh-CN": "礼物雨!!", ja: "プレゼントの雨!!", ko: "선물 비가 내려요!!", en: "GIFT DROP!!" },
-    raid: { "zh-TW": "聖誕大揪團!!", "zh-CN": "圣诞大突袭!!", ja: "クリスマス大レイド!!", ko: "크리스마스 레이드!!", en: "CHRISTMAS RAID!!" },
-    sub: { "zh-TW": "歡迎搭上雪橇!!", "zh-CN": "欢迎坐上雪橇!!", ja: "ソリへようこそ!!", ko: "썰매에 탑승!!", en: "ALL ABOARD!!" }
+    gift: { "zh-TW": "禮物雨!!", "zh-CN": "礼物雨!!", ja: "プレゼントの雨!!", ko: "선물이 쏟아져요!!", en: "GIFT DROP!!", es: "¡LLUVIA DE REGALOS!" },
+    raid: { "zh-TW": "聖誕大揪團!!", "zh-CN": "圣诞大突袭!!", ja: "クリスマス大レイド!!", ko: "크리스마스 레이드!!", en: "CHRISTMAS RAID!!", es: "¡RAID NAVIDEÑA!" },
+    sub: { "zh-TW": "歡迎搭上雪橇!!", "zh-CN": "欢迎乘坐雪橇!!", ja: "ソリへようこそ!!", ko: "썰매에 탑승!!", en: "ALL ABOARD!!", es: "¡TODOS A BORDO!" }
   }
 });
 genRegister(9, {
   name: "聖誕樹點燈",
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { "zh-TW": "禮物掛滿樹!!", "zh-CN": "礼物挂满树!!", ja: "ツリーにギフト!!", ko: "트리에 선물 가득!!", en: "GIFTS ON THE TREE!!" },
-    raid: { "zh-TW": "大家來點燈!!", "zh-CN": "大家来点灯!!", ja: "みんなで点灯!!", ko: "다 함께 점등!!", en: "LIGHT IT UP TOGETHER!!" },
-    sub: { "zh-TW": "點亮新的星星!!", "zh-CN": "点亮新的星星!!", ja: "新しい星が灯った!!", ko: "새 별이 빛나요!!", en: "A NEW STAR!!" }
+    gift: { "zh-TW": "禮物掛滿樹!!", "zh-CN": "礼物挂满树!!", ja: "ツリーにギフト!!", ko: "트리에 선물 가득!!", en: "GIFTS ON THE TREE!!", es: "¡REGALOS EN EL ÁRBOL!" },
+    raid: { "zh-TW": "大家來點燈!!", "zh-CN": "一起点灯!!", ja: "みんなで点灯!!", ko: "다 함께 점등!!", en: "LIGHT IT UP TOGETHER!!", es: "¡ENCENDAMOS LAS LUCES!" },
+    sub: { "zh-TW": "點亮新的星星!!", "zh-CN": "点亮新的星星!!", ja: "新しい星が灯った!!", ko: "새 별이 빛나요!!", en: "A NEW STAR!!", es: "¡UNA ESTRELLA MÁS!" }
   }
 });
 genRegister(10, {
   name: "雪花水晶球",
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { "zh-TW": "禮物滿滿!!", "zh-CN": "礼物满满!!", ja: "ギフトがいっぱい!!", ko: "선물이 가득!!", en: "GIFTS GALORE!!" },
-    raid: { "zh-TW": "水晶球派對!!", "zh-CN": "水晶球派对!!", ja: "スノードームに集合!!", ko: "스노볼 파티!!", en: "SNOW GLOBE PARTY!!" },
-    sub: { "zh-TW": "歡迎來到雪花小鎮!!", "zh-CN": "欢迎来到雪花小镇!!", ja: "雪の街へようこそ!!", ko: "눈의 마을에 어서 와요!!", en: "WELCOME TO SNOWTOWN!!" }
+    gift: { "zh-TW": "禮物滿滿!!", "zh-CN": "礼物满满!!", ja: "ギフトがいっぱい!!", ko: "선물이 가득!!", en: "GIFTS GALORE!!", es: "¡MONTONES DE REGALOS!" },
+    raid: { "zh-TW": "水晶球派對!!", "zh-CN": "水晶球派对!!", ja: "スノードームに集合!!", ko: "스노우볼 파티!!", en: "SNOW GLOBE PARTY!!", es: "¡FIESTA EN LA NIEVE!" },
+    sub: { "zh-TW": "歡迎來到雪花小鎮!!", "zh-CN": "欢迎来到雪花小镇!!", ja: "雪の街へようこそ!!", ko: "눈의 마을에 어서 와요!!", en: "WELCOME TO SNOWTOWN!!", es: "¡BIENVENIDOS A VILLA NIEVE!" }
   }
 });
 const TITLE_MAX = 16;

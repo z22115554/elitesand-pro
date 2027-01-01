@@ -18,7 +18,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   function raidSeal(ctx, t, x, y, k, pk) {
     if (k <= 0) return;
     const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
-    window.alertPiecePainter?.label?.("badge", "RAID");
+    window.alertPiecePainter?.label?.("badge", alertLabel("medalText", "RAID"));
     $part(ctx, "badge", x, y, 388 * s, 140 * s, () => {
       ctx.save();
       ctx.translate(x, y);
@@ -46,7 +46,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = rainbowFill(ctx, -30, 30, t);
-      $stroke(ctx, "fillText", "RAID", 0, 4);
+      $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), 0, 4);
       ctx.restore();
     });
     if (k >= 1) dbgBoxC(ctx, "text", "seal", x, y, 400, 150, 0.12);
@@ -812,7 +812,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.fillStyle = "#ffe14a";
         $stroke(ctx, "fillRect", x0, by - bh / 2 - 8, bw, 8);
       });
-      fitText(ctx, o.tag || (isRaid() ? "RAID" : "GIFT"), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", "#ffffff", "rgba(20,10,48,0.55)", 8, "center", "badge");
+      fitText(ctx, alertLabel("medalText", o.tag || (isRaid() ? "RAID" : "GIFT")), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", "#ffffff", "rgba(20,10,48,0.55)", 8, "center", "badge");
       fitText(ctx, CFG.sub1, x0 + 320, by - 50, 790, "900 54px 'Noto Sans TC'", "#ffffff", null, 0, "left", "byline");
       fitText(ctx, CFG.sub2, x0 + 320, by + 40, 790, "900 90px 'Noto Sans TC'", goldFill(ctx, 46), "#ffffff", 14, "left", "amount");
       ctx.restore();
@@ -881,7 +881,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     }
     const ck = lin(m, T0 + 0.12, T0 + 0.5), l2 = m - T0 - 0.5;
     if (ck > 0) {
-      const pre = raid ? "" : "×", full = pre + CFG.n, txt = pre + Math.max(1, Math.round(CFG.n * eo(ck)));
+      const pre = raid ? "" : "×", full = pre + CFG.n, txt = pre + animatedCount(eo(ck));
       ctx.save();
       ctx.font = "150px 'Dela Gothic One'";
       const w = ctx.measureText(full).width + 60;
@@ -1202,7 +1202,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     let lv = 0;
     for (const c of T.c) if (t >= c) lv++;
     const open = t >= T.open, ol = t - T.open, hits = [...T.c.map((c, i) => [c, 0.5 + 0.2 * i]), [T.open, 1], [T.flag, 0.6]], pk = decay(t, hits, 10), fu = lin(t, T.flag, T.hit);
-    const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5)));
+    const cnt = animatedCount(Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5));
     ctx.save();
     camV2(ctx, CXp, CYp, 1.014 + pk * 0.05 + lv * 0.015 + ei(fu) * 0.12);
     shakeAt(ctx, t, pk * 24 + lv * 2 + fu * 10);
@@ -1610,7 +1610,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     let lv = 0;
     for (const s of T.steps) if (t >= s) lv++;
     const hits = [[0.12, 0.6], ...T.steps.map((s, i) => [s, 0.4 + 0.14 * i]), ...T.panel.map((p) => [p, 0.9])], pk = decay(t, hits, 11), wv = eio(lin(t, T.wave, T.T - 0.06));
-    const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6)));
+    const cnt = animatedCount(Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6));
     ctx.save();
     camV2(ctx, 960, 540, 1.014 + pk * 0.05 + lv * 0.012);
     shakeAt(ctx, t, pk * 24 + lv * 1.5 + wv * 16);
@@ -1839,7 +1839,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     });
   }
   function vRaid3BPre(ctx, t) {
-    const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = Math.max(1, Math.round(CFG.n * eo(fk))), full = t >= T.full, bl = t - T.burst, M = 84;
+    const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = animatedCount(eo(fk)), full = t >= T.full, bl = t - T.burst, M = 84;
     const pk = decay(t, [[T.full, 0.8], [T.burst, 1]], 9);
     ctx.save();
     camV2(ctx, 960, 560, 1.014 + 0.05 * sstep(fk) + pk * 0.05);
@@ -2037,7 +2037,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     });
   }
   function vRaid3Pre(ctx, t) {
-    const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = Math.max(1, Math.round(CFG.n * eo(lin(t, T.radar + 0.2, T.lock)))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
+    const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = animatedCount(eo(lin(t, T.radar + 0.2, T.lock))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
     const pk = decay(t, [[T.word, 1], [T.lock, 1]], 10), wv = eio(lin(t, T.wave, T.T - 0.08));
     ctx.save();
     camV2(ctx, 960, 560, 1.014 + pk * 0.045 + 0.05 * sstep(lin(t, T.radar, T.lock)));
@@ -2079,9 +2079,9 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (t < T.wave + 0.25) {
       ctx.save();
       ctx.globalAlpha = 1 - lin(t, T.wave, T.wave + 0.25);
-      wordV2(ctx, "RAID!!", 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? "#ff2a3a" : "#ffe14a", stroke: "#1a0008", rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
+      wordV2(ctx, alertLabel("title", "RAID!!"), 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? "#ff2a3a" : "#ffe14a", stroke: "#1a0008", rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
       if (t > T.radar + 0.2) {
-        hudText(ctx, "RAID DETECTED", 960, 946, 34, "#7dffc0", "center", eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
+        hudText(ctx, alertLabel("ticker", "RAID DETECTED"), 960, 946, 34, "#7dffc0", "center", eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
         wordV2(ctx, ppl(cnt), 960, 600, 1, { piece: "amount", pop: false, s: 0.9 + (t >= T.lock ? Math.exp(-(t - T.lock) * 8) * 0.5 : 0), font: "150px 'Dela Gothic One', 'Noto Sans TC'", fill: t >= T.lock ? "#ffe14a" : "#ffffff", stroke: "#04160f", rot: -0.03, box: false });
       }
       ctx.restore();
@@ -2421,7 +2421,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#e8243c";
-      $stroke(ctx, "fillText", "RAID", cxs, 34);
+      $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), cxs, 34);
     });
     fitText(ctx, String(CFG.n), cxs, 128, 196, "112px 'Dela Gothic One'", "#e8243c", null, 0, "center", "amount");
     $part(ctx, "accent", cxs, 214, 180, 40, () => {
@@ -2478,7 +2478,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = "46px 'Dela Gothic One'";
-        $stroke(ctx, "fillText", "RAID", 0, 2);
+        $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), 0, 2);
         ctx.font = "900 15px 'Noto Sans TC'";
         $stroke(ctx, "fillText", "WELCOME", 0, -42);
         $stroke(ctx, "fillText", "★ ★ ★", 0, 44);
@@ -2654,7 +2654,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#fff";
-        $stroke(ctx, "fillText", "RAID", 0, 3);
+        $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), 0, 3);
       });
       ctx.restore();
     }
@@ -13658,7 +13658,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.fillStyle = "#5fd0ff";
         $stroke(ctx, "fillRect", 40, 1002, 720, 8);
       });
-      hudText(ctx, "GIFTER", 96, 860, 30, "#8fc4ff");
+      hudText(ctx, alertLabel("title", "GIFTER"), 96, 860, 30, "#8fc4ff");
       ctx.font = "900 70px 'Noto Sans TC'";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
@@ -13666,7 +13666,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.restore();
     }
     if (t > T.clash) {
-      const q = eo(ten), n = Math.max(1, Math.round(CFG.n * q)), a = eo(lin(t, T.clash, T.clash + 0.2));
+      const q = eo(ten), n = animatedCount(q), a = eo(lin(t, T.clash, T.clash + 0.2));
       $part(ctx, "ticker", 500, 90, 900, 64, () => {
         ctx.save();
         ctx.globalAlpha = a;
@@ -13681,7 +13681,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.lineWidth = 4;
         $stroke(ctx, "strokeRect", 70, 62, 780, 56);
         ctx.restore();
-        hudText(ctx, "GIFT POWER", 76, 150, 30, "#bfe0ff", "left", a);
+        hudText(ctx, alertLabel("title", "GIFT POWER"), 76, 150, 30, "#bfe0ff", "left", a);
       });
       wordV2(ctx, "×" + n, 1010, 100, a, { piece: "amount", s: 0.72, pop: false, fill: "#8fe0ff", rot: -0.04, beat: Math.sin(t * 30) * 0.03, stroke: "#061a5a", box: false });
     }
@@ -14880,7 +14880,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     ctx.font = fT;
     const tW0 = ctx.measureText(CFG.title).width;
     ctx.font = fN;
-    const nW0 = ctx.measureText("×" + (CFG.n || 1)).width;
+    const nW0 = ctx.measureText("×" + (window.alertQuantity ?? (CFG.n || 1))).width;
     ctx.letterSpacing = "5px";
     ctx.font = fM;
     const mW0 = ctx.measureText(nameLine()).width;
@@ -14936,7 +14936,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     $part(ctx, "heading", tx + tW0 / 2, -50, Math.max(1, tW0), 74, () => neonText(ctx, CFG.title, tx, -50, "#ff4ac0", titleOn, t, 2));
     const tW = ctx.measureText(CFG.title).width;
     ctx.font = fN;
-    $part(ctx, "amount", tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, "×" + (CFG.n || 1), tx + tW + 24, -46, "#ffd400", numOn, t, 3));
+    $part(ctx, "amount", tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, "×" + (window.alertQuantity ?? (CFG.n || 1)), tx + tW + 24, -46, "#ffd400", numOn, t, 3));
     ctx.letterSpacing = "5px";
     ctx.font = fM;
     $part(ctx, "byline", tx + mW0 / 2, 54, Math.max(1, mW0), 44, () => neonText(ctx, nameLine(), tx, 54, "#5cff8a", nameOn, t, 4));
@@ -15977,7 +15977,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     stX.fillStyle = "#d03050";
     stX.textAlign = "left";
     stX.textBaseline = "middle";
-    $stroke(stX, "fillText", "SUB", -140, 160);
+    $stroke(stX, "fillText", alertLabel("medalText", "SUB"), -140, 160, 110);
     stX.font = "900 26px 'Noto Sans TC'";
     stX.fillStyle = "#334";
     stX.textAlign = "right";
@@ -16073,7 +16073,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         $stroke(ctx, "stroke");
       });
       ctx.font = "900 34px 'Noto Sans TC'";
-      const title = CFG.title.replace(/!/g, "");
+      const title = CFG.title.replace(/[¡!]/g, "");
       $part(ctx, "heading", 0, 2, Math.max(1, ctx.measureText(title).width), 34, () => $stroke(ctx, "fillText", title, 0, 2));
       $part(ctx, "badge", 0, 1, 118, 112, () => {
         ctx.font = "700 17px 'Noto Sans TC'";
@@ -16444,7 +16444,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.translate(140, -40);
         const bs = eback(bk, 2.2);
         ctx.scale(bs, bs);
-        drawBust(ctx, 0, 0, 118, t);
+        if (!parts.faceBox?.paint || parts.faceBox.paint(ctx, 0, 0, 236, 236, parts.faceBox.pos) === false) drawBust(ctx, 0, 0, 118, t);
         ctx.restore();
       });
     }
@@ -16456,8 +16456,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.translate(290, -18);
         const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1;
         ctx.scale(ts, ts);
-        if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
-        else {
+        if (!parts.titleBox?.paint || parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title) === false) {
           ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'";
           ctx.textBaseline = "middle";
           ctx.lineJoin = "round";
@@ -16487,10 +16486,8 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.globalAlpha = nk;
         cardPart(ctx, parts.lineBox?.motionOnly ? null : parts.lineBox, 625, 912, 545, 48, sc);
         ctx.translate(292 + (1 - nk) * 40, 52);
-        if (parts.lineBox?.paint) {
-          const line = window.alertEvent === "follow" ? "{name}" : CFG.n ? LX("nameGift", "{name}", CFG.n) : LX("nameSub", "{name}");
-          parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
-        } else {
+        const line = window.alertEvent === "follow" ? "{name}" : CFG.n ? LX("nameGift", "{name}", CFG.n) : LX("nameSub", "{name}");
+        if (!parts.lineBox?.paint || parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line) === false) {
           ctx.font = "900 40px 'Noto Sans TC'";
           ctx.textBaseline = "middle";
           ctx.fillStyle = "#fff";

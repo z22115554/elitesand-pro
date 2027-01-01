@@ -2,34 +2,39 @@
   "use strict";
   const packs = window.AlertDemoCatalogs;
   const query = new URLSearchParams(location.search);
-  const lang = Object.hasOwn(packs, query.get("lang")) ? query.get("lang") : "zh-TW";
+  const requested = query.get("lang");
+  const lang = /^es(?:[-_]|$)/i.test(requested) ? "es" : Object.hasOwn(packs, requested) ? requested : "zh-TW";
   const strings = packs[lang];
   const copy = {
-    "zh-TW": ["網頁試用", "開啟編輯器", "作品和素材只存於此瀏覽器。清除網站資料前，請先匯出 .esalert 備份。", "獨立試播", "已套用至此瀏覽器的試用版。", "無法開啟本機資料庫，請允許網站儲存資料後重新整理。", "原始碼與授權"],
-    "zh-CN": ["网页试用", "打开编辑器", "作品和素材只保存在此浏览器。清除网站数据前，请先导出 .esalert 备份。", "独立试播", "已应用到此浏览器的试用版。", "无法打开本地数据库，请允许网站存储数据后刷新。", "源代码与许可"],
-    en: ["Web demo", "Open editor", "Projects and media stay in this browser. Export a .esalert backup before clearing site data.", "Pop-out preview", "Applied to this browser’s demo.", "Could not open local storage. Allow site data and reload.", "Source and licenses"],
-    ja: ["ウェブ体験版", "エディターを開く", "作品と素材はこのブラウザにのみ保存されます。サイトデータを消去する前に .esalert を書き出してください。", "別画面で再生", "このブラウザの体験版に適用しました。", "サイトデータの保存を許可してから再読み込みしてください。", "ソースとライセンス"],
-    ko: ["웹 체험판", "편집기 열기", "작업물과 소재는 이 브라우저에만 저장됩니다. 사이트 데이터를 지우기 전에 .esalert 파일로 내보내세요.", "별도 미리보기", "이 브라우저의 체험판에 적용했습니다.", "사이트 데이터 저장을 허용한 다음 새로고침하세요.", "소스 및 라이선스"]
+    "zh-TW": ["網頁試用", "開啟編輯器", "作品和素材只存於此瀏覽器。清除網站資料前，請先匯出 .esalert 備份。", "獨立試播", "變更尚未套用", "無法開啟本機資料庫，請允許網站儲存資料後重新整理。", "原始碼與授權"],
+    "zh-CN": ["网页试用", "打开编辑器", "作品和素材仅保存在当前浏览器中。清除网站数据前，请先导出 .esalert 文件备份。", "新窗口预览", "更改尚未应用", "无法打开本地数据库。请允许此网站存储数据，然后刷新页面。", "源代码与许可证"],
+    es: ["Demo web", "Abrir editor", "Los proyectos y recursos se guardan solo en este navegador. Exporta una copia .esalert antes de borrar los datos del sitio.", "Vista previa en otra ventana", "Cambios sin aplicar", "No se pudo abrir la base de datos local. Permite el almacenamiento del sitio y vuelve a cargar la página.", "Código fuente y licencias"],
+    en: ["Web demo", "Open editor", "Projects and media stay in this browser. Export a .esalert backup before clearing site data.", "Pop-out preview", "Changes not applied", "Could not open local storage. Allow site data and reload.", "Source and licenses"],
+    ja: ["ウェブ体験版", "エディターを開く", "作品と素材はこのブラウザにのみ保存されます。サイトデータを消去する前に、作品を .esalert 形式で書き出してください。", "別ウィンドウでプレビュー", "変更は未適用", "ローカルデータベースを開けません。サイトデータの保存を許可し、ページを再読み込みしてください。", "ソースコードとライセンス"],
+    ko: ["웹 체험판", "편집기 열기", "작품과 미디어는 이 브라우저에만 저장됩니다. 사이트 데이터를 지우기 전에 .esalert 파일로 내보내세요.", "새 창에서 미리보기", "변경 사항 미적용", "로컬 데이터베이스를 열 수 없습니다. 사이트 데이터 저장을 허용한 다음 페이지를 새로 고치세요.", "소스 코드 및 라이선스"]
   }[lang];
   const enableAudio = {
     "zh-TW": "瀏覽器已暫停音效，請按「播放預覽」啟用聲音。",
-    "zh-CN": "浏览器已暂停音效，请按播放按钮启用声音。",
+    "zh-CN": "浏览器已拦截音频播放。请点击“播放预览”启用声音。",
+    es: "El navegador ha bloqueado el audio. Pulsa reproducir para activar el sonido.",
     en: "The browser blocked audio. Press play to enable sound.",
-    ja: "音声を有効にするには再生ボタンを押してください。",
+    ja: "ブラウザが音声をブロックしました。再生ボタンを押して音を有効にしてください。",
     ko: "재생 버튼을 눌러 소리를 켜세요."
   };
   const t = (key, vars = {}) => (strings[key] || packs["zh-TW"][key] || key).replace(/\{(\w+)\}/g, (match, id) => Object.hasOwn(vars, id) ? String(vars[id]) : match);
-  window.I18n = { current: () => lang, t };
+  window.I18n = { current: () => lang, t, catalogs: packs };
   strings["alertDesign.title"] += " · " + copy[0];
   strings["alertDesign.applyHint"] = copy[2];
-  strings["alertDesign.activeEdit"] = copy[4];
+  strings["alertDesign.activeEdit"] = t("alertDesign.demoActive");
+  strings["alertDesign.studioWindow.pending"] = copy[4];
   strings["alertShow.obsTest"] = copy[3];
-  strings["alertDesign.needsSave"] = strings["alertDesign.needsSave"].replace(/\b(?:on )?OBS\b */g, "");
+  strings["alertDesign.needsSave"] = t("alertDesign.demoNeedsSave");
   const byId = (id) => document.getElementById(id);
   document.documentElement.lang = lang;
   byId("demo-name").textContent = t("alertDesign.title");
   document.title = "Elitesand Pro · " + t("alertDesign.title");
   byId("demo-language").value = lang;
+  byId("demo-language").setAttribute("aria-label", t("language.label"));
   byId("demo-language").onchange = (event) => {
     query.set("lang", event.target.value);
     location.search = query.toString();

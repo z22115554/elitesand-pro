@@ -1,7 +1,17 @@
-(function() {
+(function initStage() {
   "use strict";
+  var runtime = window.AlertStageRuntime;
+  if (runtime && runtime.boards) {
+    post("ready", {});
+    return;
+  }
+  if (runtime && !window.ready) {
+    runtime.load().then(initStage, function() {
+      post("error", { error: "ENGINE" });
+    });
+    return;
+  }
   var canvas = document.getElementById("c");
-  var LANGS = ["zh-TW", "en", "ja", "ko", "zh-CN"];
   var raf = 0;
   var audio = null;
   var current = null;
@@ -10,6 +20,8 @@
   function clearDesign() {
     if (designPlayer) designPlayer.stop();
     designPlayer = null;
+    window.alertConversion = null;
+    window.alertQuantity = null;
     window.alertEvent = "";
   }
   function post(type, extra) {
@@ -225,9 +237,13 @@
     if (!isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
   }
-  function waitFonts(name) {
+  function waitFonts(name, lang) {
     var jobs = [];
     try {
+      if (lang === "es") {
+        jobs.push(document.fonts.load("900 46px 'Alertas ES'", "¡Gracias! ÁÉÍÓÚÑ"));
+        jobs.push(document.fonts.load("700 46px 'Notas ES'", name));
+      }
       jobs.push(document.fonts.load("900 46px 'Noto Sans TC'", name));
       jobs.push(document.fonts.load("900 46px 'Noto Sans JP'", name));
       jobs.push(document.fonts.load("900 46px 'Noto Sans KR'", name));
@@ -252,7 +268,7 @@
     if (!list[variant]) variant = 0;
     var donation = !!(window.DON_TIERS && window.DON_TIERS[tier]);
     var count = tier === "sub" ? 0 : clampInt(message.n, 1, 9999999, 1);
-    var lang = LANGS.indexOf(message.lang) >= 0 ? message.lang : "zh-TW";
+    var lang = typeof window.showLocale === "function" ? window.showLocale(message.lang) : "zh-TW";
     var name = String(message.name == null ? "" : message.name).slice(0, 60);
     var titleOverride = String(message.titleOverride == null ? "" : message.titleOverride).slice(0, 64);
     var don = donation ? {
@@ -266,11 +282,29 @@
     if (!isFinite(volume)) volume = 0.7;
     stop("replaced");
     var mine = ++token;
-    current = { id: String(message.id || "") };
+    current = { id: String(message.id || ""), persistent: message.persistent === true };
+    var pendingState, acceptingUpdates = false;
+    if (current.persistent) current.update = function(data) {
+      if (!acceptingUpdates || !designPlayer) {
+        pendingState = data;
+        return;
+      }
+      designPlayer.update(data);
+      var view = designPlayer.values;
+      window.alertConversion = designPlayer.eventCopy;
+      window.alertQuantity = designPlayer.quantity;
+      P.n = window.alertQuantity ?? (donation ? 1 : data.n || 0);
+      P.msg = view.message;
+      P.amountText = view.amount;
+      setTitle(designPlayer.title || "");
+      if (don) window.setDonation(Object.assign(don, { name: view.name, amountText: view.amount, message: view.message }));
+      else window.setName(view.name);
+      if (window.alertConversion) Object.assign(CFG, window.alertConversion);
+    };
     window.ready.then(function() {
       return characterJob;
     }).then(function() {
-      return waitFonts(name + (don ? don.message + don.amountText : "") + titleOverride);
+      return waitFonts(name + (don ? don.message + don.amountText : "") + titleOverride, lang);
     }).then(function() {
       if (mine !== token) return;
       window.alertEvent = message.eventType || "";
@@ -280,18 +314,37 @@
           canvas,
           sfxBase(tier, variant) + ".ogg"
         );
+        if (designPlayer.eventCopy) titleOverride = "";
         if (designPlayer.title) titleOverride = designPlayer.title;
         return designPlayer.prepare();
       }
     }).then(function() {
       if (mine !== token) return;
-      P.n = donation ? 1 : count;
+      var values = designPlayer && designPlayer.values;
+      window.alertConversion = designPlayer && designPlayer.eventCopy;
+      if (values) {
+        name = values.name;
+        if (don) Object.assign(don, { name, amountText: values.amount, message: values.message });
+      }
+      P.dName = "";
+      P.dAnon = false;
+      P.amountText = values ? values.amount : "";
+      P.msg = values ? values.message : "";
+      window.alertQuantity = designPlayer && designPlayer.quantity;
+      P.n = window.alertQuantity ?? (donation ? 1 : count);
       P.bg = "0";
       setTitle(titleOverride);
       window.setTier(tier, variant);
       window.setLang(lang);
       if (don) window.setDonation(don);
       else window.setName(name);
+      if (window.alertConversion) {
+        Object.assign(CFG, window.alertConversion);
+        if (P.titleOverride) CFG.title = P.titleOverride;
+      }
+      acceptingUpdates = true;
+      if (pendingState && current.persistent) current.update(pendingState);
+      pendingState = null;
       var nativeDuration = Number(window.DUR) || 4;
       var duration = designPlayer ? designPlayer.duration : nativeDuration;
       var sound = !designPlayer && volume > 0 && !message.muted;
@@ -302,6 +355,9 @@
       return buffers.then(function(decoded) {
         if (mine !== token) return;
         var lead = sound && startSound(tier, variant, volume, plan, decoded) === "hold" ? 30 : 0;
+        var partial = designPlayer && !message.persistent && !Number.isFinite(message.frameAt);
+        if (partial && Number.isFinite(message.previewEnd)) duration = Math.min(duration, Math.max(0.01, message.previewEnd));
+        var from = partial && Number.isFinite(message.previewStart) ? Math.min(duration - 0.01, Math.max(0, message.previewStart)) : 0;
         var t0 = performance.now() + lead;
         var frames = 0;
         var slow = 0;
@@ -309,14 +365,17 @@
         var lastNow = t0;
         post("started", { id: current.id, tier, variant, duration });
         if (designPlayer && Number.isFinite(message.frameAt)) {
-          var drawOnce = designPlayer.frame(Math.max(0, Math.min(duration - 1e-3, message.frameAt)), nativeDuration);
+          current.seek = function(time) {
+            return designPlayer.frame(Math.max(0, Math.min(duration - 1e-3, time)), nativeDuration);
+          };
+          var drawOnce = current.seek(message.frameAt);
           return Promise.resolve(drawOnce).then(function() {
             if (mine === token && designPlayer) post("frame", Object.assign({ id: current.id }, designPlayer.info()));
           });
         }
         var loop = function(now) {
           if (mine !== token) return;
-          var t = Math.max(0, (now - t0) / 1e3);
+          var t = from + Math.max(0, (now - t0) / 1e3);
           var gap = now - lastNow;
           lastNow = now;
           if (frames > 0) {
@@ -324,6 +383,7 @@
             if (gap > worst) worst = gap;
           }
           frames += 1;
+          if (message.persistent && designPlayer) t = window.AlertLive.timeAt(t, duration, designPlayer.playback);
           if (t >= duration) {
             raf = 0;
             clearDesign();
@@ -339,7 +399,7 @@
             audio = null;
             stopHoldAudio();
             setTitle("");
-            window.__alertStagePerf = { tier, variant, frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / duration) };
+            window.__alertStagePerf = { tier, variant, frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / (duration - from)) };
             post("ended", { id: done ? done.id : "", reason: "finished", perf: window.__alertStagePerf });
             return;
           }
@@ -423,8 +483,18 @@
     if (message.type === "play") {
       applyFace(message.face);
       play(message);
+    } else if (message.type === "update" && current && current.persistent && message.id === current.id && message.payload) current.update(message.payload);
+    else if (message.type === "seek" && designPlayer && current && current.seek && message.id === current.id && Number.isFinite(message.frameAt)) {
+      try {
+        current.seek(message.frameAt);
+        post("frame", Object.assign({ id: current.id }, designPlayer.info()));
+      } catch (_) {
+        post("error", { id: current.id, error: "DESIGN" });
+      }
     } else if (message.type === "layout" && designPlayer && current && message.id === current.id) {
-      designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
+      if (Array.isArray(message.items)) designPlayer.repositionMany(message.items, message.frameAt);
+      else designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
+      if (message.reportFrame && current.seek) post("frame", Object.assign({ id: current.id }, designPlayer.info()));
     } else if (message.type === "stop") stop("stopped");
     else if (message.type === "face") applyFace(message.face);
     else if (message.type === "character") applyCharacter(message.character);
@@ -435,7 +505,7 @@
   window.ready.then(function() {
     clearCanvas();
     post("ready", {});
-    setTimeout(function() {
+    if (!new URLSearchParams(location.search).has("boards")) setTimeout(function() {
       if (!current && typeof window.warmDonation === "function") window.warmDonation(function() {
         return !!current;
       });

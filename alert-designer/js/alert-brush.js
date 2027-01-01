@@ -3,10 +3,12 @@
     require("./alert-brush-scene"),
     require("./alert-brush-type"),
     require("./alert-brush-fx"),
-    require("./alert-motif-data")
+    require("./alert-motif-data"),
+    require("./alert-brush-data"),
+    require("./alert-brush-ink")
   );
-  else window.AlertBrush = factory(window.AlertBrushScene, window.AlertBrushType, window.AlertBrushFx, window.AlertMotifData);
-})(function(scene, type, fx, kits) {
+  else window.AlertBrush = factory(window.AlertBrushScene, window.AlertBrushType, window.AlertBrushFx, window.AlertMotifData, window.AlertBrushData, window.AlertBrushInk);
+})(function(scene, type, fx, kits, data, ink) {
   "use strict";
   kits = kits || [];
   const scalar = [0, -8e3, 8e3, 0.01], sec = [0, 0, 300, 0.01], span = [0.4, 1e-3, 300, 0.01], power = [0, -50, 50, 1e-3];
@@ -94,7 +96,7 @@
     } },
     transition: { params: { kind: ["smear", "slice", "crt"], span: [0.5, 0.01, 300, 0.01], tail: [0, 0, 300, 0.01] } }
   } };
-  const sources = { core, scene, type, fx }, tools = /* @__PURE__ */ new Map();
+  const sources = { core, scene, type, fx, ...data ? { data } : {}, ...ink ? { ink } : {} }, tools = /* @__PURE__ */ new Map();
   for (const [category, source] of Object.entries(sources)) {
     for (const [kind, spec] of Object.entries(source.specs)) {
       if (tools.has(kind)) throw new Error("Duplicate brush " + kind);
@@ -128,7 +130,7 @@
     }
     return out;
   }
-  const languages = ["zh-TW", "en", "ja", "ko", "zh-CN"];
+  const languages = ["zh-TW", "en", "ja", "ko", "zh-CN", "es"];
   const captions = (params) => ["text", "prefix", "suffix"].filter((k) => Object.hasOwn(params, k));
   function read(raw, duration) {
     check(object(raw) && tools.has(raw.kind));

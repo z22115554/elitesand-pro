@@ -64,7 +64,7 @@ function sample(time) {
   }
   delete vm.FUNCTION_PROTO.properties.constructor;
   const expose = (key, value) => vm.setProperty(root, key, value);
-  expose("event", record(vm, eventData));
+  expose("event", vm.nativeToPseudo(eventData || {}));
   expose("params", record(vm, parameters));
   expose("t", time);
   expose("time", time);
@@ -106,10 +106,10 @@ self.onmessage = ({ data }) => {
     if (!program) {
       if (typeof data.source !== "string" || data.source.length > 64e3) throw new Error("LIMIT");
       program = new self.JSInterpreter('(function(){\n"use strict";\n' + data.source + "\n})();").ast;
-      eventData = data.event;
       parameters = data.params;
       duration = data.duration;
     }
+    if (data.event) eventData = data.event;
     if (!Number.isFinite(data.t)) throw new Error("VALUE");
     self.postMessage({ commands: sample(data.t) });
   } catch (err) {

@@ -13,13 +13,18 @@
   };
   const inks = { bitmap: "images", outline: "strokes", letters: "glyphs", surface: "fills" };
   let state;
-  function replace(ctx, item, x, y, w, h) {
-    if (!(w > 0 && h > 0)) return;
+  function replace(ctx, item, x, y, w, h, key, measured = false) {
+    if (!(w > 0 && h > 0)) return true;
+    const replaces = item.surface && window.AlertSurface.replaces(item.surface, key, !!(item.image || item.text));
     ctx.save();
     try {
       ctx.globalAlpha *= item.alpha;
       if (item.filter) ctx.filter = item.filter;
       if (item.blend) ctx.globalCompositeOperation = item.blend;
+      if (item.surface) {
+        window.AlertSurface.draw(ctx, item.surface, { x, y, w, h }, item.surfaceImage);
+        if (replaces || measured) return true;
+      }
       if (item.image) {
         const scale = Math.min(w / item.image.width, h / item.image.height);
         const iw = item.image.width * scale, ih = item.image.height * scale;
@@ -39,7 +44,8 @@
           if (p.outline) ctx.strokeText(line, x, cy);
           ctx.fillText(line, x, cy);
         });
-      }
+      } else return false;
+      return true;
     } finally {
       ctx.restore();
     }
@@ -83,15 +89,33 @@
       state.part = prior;
     }
   }
+  function anchor(c, item, x, y, w, h, key) {
+    if (item.surface) {
+      item.anchored = true;
+      if (!item.bounds) return;
+      if (window.AlertSurface.replaces(item.surface, key, !!(item.text || item.image)))
+        ({ x, y, w, h } = window.AlertSurface.bounds(item.surface, { x, y, w, h }));
+    }
+    item.bounds?.(c, x, y, w, h);
+  }
   function part(c, key, x, y, w, h, draw) {
     if (key === "intro") return phase("in.", draw);
     const item = state.layers.get(state.phase + key);
-    if (item?.bounds) item.bounds(c, x, y, w, h);
-    if (!item || !item.text && !item.image || state.replaced === item) return group(key, draw);
+    let attached;
+    if (state.decor) {
+      const custom = item?.text || item?.image;
+      const paired = !item && state.plates?.get(state.phase + key);
+      const owner = item ? (custom || window.AlertSurface.replaces(item.surface, key)) && item.surface : paired?.surface;
+      attached = state.decor(c, key, { x, y, w, h }, owner, item?.edited || item?.surface || custom, state.phase, paired?.place);
+    }
+    if (!item || state.replaced === item) return group(key, draw);
+    if (attached) return attached(() => group(key, draw));
+    if (attached !== false || key !== "plate") anchor(c, item, x, y, w, h, key);
+    if (attached !== false && !item.surface && !item.text && !item.image) return group(key, draw);
+    if (attached !== false && !replace(c, item, x, y, w, h, key)) return group(key, draw);
     const old = state.replaced;
     state.replaced = item;
     try {
-      replace(c, item, x, y, w, h);
       return group(key, draw);
     } finally {
       state.replaced = old;
@@ -132,16 +156,19 @@
     else scene(ctx);
   }
   const shapes = window.AlertGeometryPrograms({ stroke, part, group, sequence });
-  function render(ctx, kit, t, layers, probe) {
+  function render(ctx, kit, t, layers, probe, plates) {
     const prior = state, old = CFG, amount = P.amountText, msg = P.msg, card = window.alertCard, style = window.alertCardStyle;
-    const quantity = kit.quantity ? Math.max(1, Math.round(Number(P.n) || kit.quantity)) : 0;
+    const quantity = kit.quantity ? window.alertQuantity ?? Math.max(1, Math.round(Number(P.n) || kit.quantity)) : 0;
     const data = { quantity, name: P.name, amount };
-    state = { ctx, layers, probe, phase: "", part: "" };
+    state = { ctx, layers, probe, phase: "", part: "", plates };
+    if (plates?.size || layers.get("plate")?.surface || layers.get("in.plate")?.surface)
+      state.decor = window.AlertPieces.surfaceGroup();
     ctx.save();
     try {
       CFG = { ...kit.style, dur: kit.duration, n: quantity, gen: kit.binding };
       for (const [k, v] of Object.entries(kit.labels[P.lang] || kit.labels["zh-TW"]))
         CFG[k] = v.replace(/\{(name|quantity|amount)\}/g, (_, id) => data[id]);
+      if (window.alertConversion) Object.assign(CFG, window.alertConversion);
       if (P.titleOverride) CFG.title = P.titleOverride;
       if (kit.binding) {
         const txt = genText(kit.binding);
@@ -150,10 +177,13 @@
       }
       window.alertCard = {};
       window.alertCardStyle = null;
-      for (const name of ["titleBox", "lineBox"]) {
+      for (const name of ["faceBox", "titleBox", "lineBox"]) {
         const item = layers.get(name);
-        if (!item || !item.text && !item.image) continue;
-        window.alertCard[name] = { paint: (c, x, y, w, h) => replace(c, item, x, y, w, h), motionOnly: true };
+        if (!item || !item.surface && (name === "faceBox" || !item.text && !item.image)) continue;
+        window.alertCard[name] = { paint: (c, x, y, w, h) => {
+          anchor(c, item, x, y, w, h, name);
+          return replace(c, item, x, y, w, h, name);
+        }, motionOnly: true };
       }
       if (kit.scale) {
         const [x, y, z] = kit.scale, ratio = z ?? (nameUnits() > 9 ? 1 : 1.18);
@@ -172,5 +202,5 @@
       window.alertCardStyle = style;
     }
   }
-  window.AlertMotifs = { patterns, render };
+  window.AlertMotifs = { patterns, render, replace };
 })();

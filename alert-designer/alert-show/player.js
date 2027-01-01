@@ -18,54 +18,60 @@
   const picker = window.ElitesandFontPicker;
   if (!picker) return;
   const strings = {
-    ask: ["讀取本機字型", "List local fonts", "端末のフォント", "기기 글꼴 찾기", "读取本机字体"],
-    refresh: ["重新整理", "Refresh", "更新", "새로 고침", "刷新"],
+    ask: ["讀取本機字型", "List local fonts", "端末のフォントを読み込む", "설치된 글꼴 찾기", "读取本机字体", "Ver fuentes locales"],
+    refresh: ["重新整理", "Refresh", "更新", "새로 고침", "刷新", "Actualizar"],
     hint: [
       "只讀取名稱，系統字型檔會留在你的裝置。",
       "Only names are listed. System font files stay on this device.",
-      "読み取るのは名前のみです。フォントファイルは端末に残ります。",
-      "이름만 불러옵니다. 시스템 글꼴 파일은 기기에 남습니다.",
-      "仅读取名称，系统字体文件保留在你的设备上。"
+      "読み取るのはフォント名だけです。フォントファイルは端末の外に送信されません。",
+      "글꼴 이름만 불러옵니다. 시스템 글꼴 파일은 기기 밖으로 전송되지 않습니다.",
+      "仅读取名称，系统字体文件保留在你的设备上。",
+      "Solo se muestran los nombres. Los archivos de las fuentes del sistema se quedan en este equipo."
     ],
     unsupported: [
       "此瀏覽器無法列出本機字型。可使用內建字型或選取 TTF、WOFF2 檔。",
       "This browser cannot list local fonts. Use a built-in font or choose a TTF or WOFF2 file.",
       "このブラウザーでは端末のフォントを一覧表示できません。内蔵フォントか TTF・WOFF2 ファイルを選んでください。",
-      "이 브라우저에서는 기기 글꼴을 나열할 수 없습니다. 내장 글꼴이나 TTF, WOFF2 파일을 선택하세요.",
-      "此浏览器无法列出本机字体。可使用内置字体或选择 TTF、WOFF2 文件。"
+      "이 브라우저에서는 설치된 글꼴 목록을 불러올 수 없습니다. 내장 글꼴이나 TTF 또는 WOFF2 파일을 선택하세요.",
+      "此浏览器不支持读取本机字体列表。可使用内置字体或选择 TTF、WOFF2 文件。",
+      "Este navegador no permite listar las fuentes locales. Usa una fuente incluida o elige un archivo TTF o WOFF2."
     ],
     blocked: [
       "瀏覽器封鎖了本機字型。請在新分頁以 HTTPS 開啟，或直接選取字型檔。",
       "Local fonts are blocked. Open this page in a new HTTPS tab or choose a font file.",
       "端末のフォントへのアクセスが制限されています。新しいタブで HTTPS ページを開くか、フォントファイルを選んでください。",
-      "기기 글꼴이 차단되었습니다. 새 탭에서 HTTPS로 열거나 글꼴 파일을 선택하세요.",
-      "浏览器已阻止读取本机字体。请在新标签页中使用 HTTPS 打开，或直接选择字体文件。"
+      "설치된 글꼴에 대한 접근이 차단되었습니다. 새 탭에서 HTTPS 주소로 열거나 글꼴 파일을 선택하세요.",
+      "浏览器已阻止访问本机字体。请在新标签页中通过 HTTPS 打开此页面，或直接选择字体文件。",
+      "El acceso a las fuentes locales está bloqueado. Abre esta página en una pestaña HTTPS nueva o elige un archivo de fuente."
     ],
     denied: [
       "未取得本機字型權限。可在網站設定允許後重試，或直接選取字型檔。",
       "Font access was denied. Allow local fonts in site settings and retry, or choose a font file.",
       "フォントの読み取りが許可されていません。サイト設定で許可して再試行するか、フォントファイルを選んでください。",
-      "글꼴 접근 권한이 없습니다. 사이트 설정에서 허용 후 다시 시도하거나 글꼴 파일을 선택하세요.",
-      "未获得本机字体权限。可在网站设置中允许后重试，或直接选择字体文件。"
+      "글꼴 접근 권한이 없습니다. 사이트 설정에서 접근을 허용한 뒤 다시 시도하거나 글꼴 파일을 선택하세요.",
+      "没有读取本机字体的权限。请在网站设置中授权后重试，或直接选择字体文件。",
+      "Acceso a las fuentes denegado. Permite las fuentes locales en la configuración del sitio y vuelve a intentarlo o elige un archivo de fuente."
     ],
     none: [
       "找不到可用的本機字型。請確認權限，或使用內建字型或字型檔。",
       "No local fonts were found. Check permissions, use a built-in font or choose a font file.",
-      "端末に使えるフォントが見つかりません。権限を確認するか、内蔵フォントやファイルを選んでください。",
-      "사용 가능한 기기 글꼴이 없습니다. 권한을 확인하거나 내장 글꼴 또는 글꼴 파일을 선택하세요.",
-      "找不到可用的本机字体。请确认权限，或使用内置字体或字体文件。"
+      "この端末で使えるフォントが見つかりません。アクセス権を確認するか、内蔵フォントまたはフォントファイルを選んでください。",
+      "사용할 수 있는 글꼴이 없습니다. 접근 권한을 확인하거나 내장 글꼴 또는 글꼴 파일을 선택하세요.",
+      "找不到可用的本机字体。请确认权限，或使用内置字体或字体文件。",
+      "No se encontraron fuentes locales. Revisa los permisos, usa una fuente incluida o elige un archivo de fuente."
     ],
     failed: [
       "無法讀取字型清單。請在此分頁重試，或直接選取字型檔。",
       "Could not read the font list. Retry in this tab or choose a font file.",
       "フォント一覧を読み取れません。このタブで再試行するか、フォントファイルを選んでください。",
       "글꼴 목록을 불러올 수 없습니다. 이 탭에서 다시 시도하거나 글꼴 파일을 선택하세요.",
-      "无法读取字体列表。请在此标签页重试，或直接选择字体文件。"
+      "无法读取字体列表。请在此标签页重试，或直接选择字体文件。",
+      "No se pudo leer la lista de fuentes. Inténtalo de nuevo en esta pestaña o elige un archivo de fuente."
     ]
   };
   function message(key) {
     const lang = window.I18n?.current() || document.documentElement.lang;
-    const i = ["zh-TW", "en", "ja", "ko", "zh-CN"].indexOf(lang);
+    const i = ["zh-TW", "en", "ja", "ko", "zh-CN", "es"].indexOf(lang);
     return strings[key][i < 0 ? 0 : i];
   }
   function clean(value) {
@@ -161,6 +167,7 @@
       }
       if (!list.length) list.push("brightness(.76)", "sepia(1)", "saturate(7)", "hue-rotate(" + (degrees - 42) + "deg)");
     }
+    if (p.defocus) list.push("blur(" + p.defocus + "px)");
     if (p.hue) list.push("hue-rotate(" + p.hue + "deg)");
     if (l.brightness != null && l.brightness !== 100) list.push("brightness(" + l.brightness + "%)");
     if (l.saturation != null && l.saturation !== 100) list.push("saturate(" + l.saturation + "%)");
@@ -202,7 +209,7 @@
     segmenter ||= new Intl.Segmenter(void 0, { granularity: "grapheme" });
     return Array.from(segmenter.segment(s), (item) => item.segment);
   }
-  function sprite(layer, values, text = layer.text) {
+  function sprite(layer, values, text = layer.text, pixelLimit = Infinity) {
     const out = document.createElement("canvas");
     const c = out.getContext("2d");
     let l = layer, family, depth, dx, rim, stroke, inset, width, layoutKey, boxKey, glyphCount;
@@ -232,16 +239,32 @@
       ].join("/");
     }
     function tokenize(template) {
-      const pattern = l.countUp > 0 ? /(\{(?:name|viewers|count|months)\})/g : /(\{name\})/g;
+      const pattern = l.countUp > 0 ? D.Events.counterParts : /(\{name\})/g;
       return template.split(pattern).flatMap((part) => {
         const name = part === "{name}";
-        const key = l.countUp > 0 && /^\{(viewers|count|months)\}$/.test(part) ? part.slice(1, -1) : "";
-        if (key && Number.isInteger(values[key]) && values[key] > 1) {
-          return [{ key, text: String(values[key]), name: false }];
-        }
+        const key = l.countUp > 0 && D.Events.counters.test(part) ? part.slice(1, -1) : "";
+        const sequence = key && D.Events.counter(values[key]);
+        if (sequence) return [{ key, text: sequence.text, sequence, name: false }];
         const s = name ? values.name || "" : D.expand(part, values);
-        const chunks = l.letters ? graphemes(s) : l.wrap ? Array.from(s) : s.split(/(\n)/);
-        return chunks.map((text2) => ({ name, text: text2 }));
+        const chunks = l.letters || l.wrap ? graphemes(s) : s.split(/(\n)/);
+        const parts = chunks.map((text2) => ({ name, text: text2 }));
+        if (l.wrap) {
+          for (let i = 0; i < parts.length; ) {
+            if (/\s/u.test(parts[i].text)) {
+              i++;
+              continue;
+            }
+            const start = i;
+            while (i < parts.length && !/\s/u.test(parts[i].text)) i++;
+            if (i - start > 1) {
+              const word = chunks.slice(start, i).join("");
+              if (/[\p{Script=Latin}\p{Script=Hangul}]/u.test(word) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) {
+                parts[start].word = chunks.slice(start, i);
+              }
+            }
+          }
+        }
+        return parts;
       });
     }
     function typeset(template) {
@@ -262,13 +285,22 @@
       c.letterSpacing = l.spacing + "px";
       function measure(size) {
         const rows = [];
-        const widths = l.letters && /* @__PURE__ */ new Map();
+        const widths = l.letters || l.wrap ? /* @__PURE__ */ new Map() : null;
+        function advanceOf(text2, name) {
+          const id = widths && (name ? "n" : "g") + text2;
+          let value = widths?.get(id);
+          if (value === void 0) {
+            value = c.measureText(text2).width;
+            widths?.set(id, value);
+          }
+          return value;
+        }
         let digits, lastFont;
         function row() {
           rows.push({ runs: [], width: 0, limit: 0, height: size });
         }
         row();
-        for (const { text: text2, name, key } of tokens) {
+        for (const { text: text2, name, key, sequence, word } of tokens) {
           if (text2 === "\n") {
             row();
             continue;
@@ -279,32 +311,50 @@
             c.font = font;
             lastFont = font;
           }
-          const cacheKey = widths && (name ? "n" : "g") + text2;
-          let advance = widths?.get(cacheKey);
-          if (advance === void 0) {
-            advance = c.measureText(text2).width;
-            widths?.set(cacheKey, advance);
-          }
+          const advance = advanceOf(text2, name);
           if (key && !digits) digits = Array.from("0123456789", (ch) => c.measureText(ch).width);
-          const limit = key ? Math.max(advance, Math.max(...digits) * text2.length) : advance;
+          let limit = advance;
+          if (key) {
+            const widest = Math.max(...digits);
+            let reserved = 0;
+            for (const ch of text2) {
+              if (digits[ch] == null) digits[ch] = c.measureText(ch).width;
+              reserved += /[0-9]/.test(ch) ? widest : digits[ch];
+            }
+            limit = Math.max(advance, reserved);
+          }
           const last = rows.at(-1);
-          if (l.wrap && last.limit && last.limit + limit > width) row();
+          if (l.wrap && last.limit) {
+            const span = word ? word.reduce((sum, ch) => sum + advanceOf(ch, name), 0) : limit;
+            if (last.limit + (span > width ? limit : span) > width) {
+              if (/^\s+$/u.test(text2)) continue;
+              const tail = last.runs.at(-1);
+              if (tail && /^\s+$/u.test(tail.text)) {
+                last.limit -= tail.advance;
+                last.width -= tail.advance;
+                tail.advance = 0;
+              }
+              row();
+            }
+          }
           const line = rows.at(-1);
-          line.runs.push({ text: text2, font, name, advance, height, key, full: advance });
+          line.runs.push({ text: text2, font, name, advance, height, key, sequence, full: advance });
           line.width += advance;
           line.limit += limit;
           line.height = Math.max(line.height, height);
         }
         const h = rows.reduce((sum, line) => sum + line.height * l.leading, 0);
-        return { rows, h, digits, fits: h + depth <= l.h - inset * 2 && rows.every((line) => line.limit <= width) };
+        return { rows, h, digits, fits: (!l.fitRule || rows.length <= l.fitRule.lines) && h + depth <= l.h - inset * 2 && rows.every((line) => line.limit <= width) };
       }
       let lo = l.autoFit ? 1 : Math.round(l.size), hi = Math.round(l.size);
+      if (l.fitRule && l.autoFit) lo = Math.min(hi, Math.round(l.fitRule.minSize));
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         if (measure(mid).fits) lo = mid;
         else hi = mid - 1;
       }
       layout = measure(lo);
+      if (l.fitRule && !layout.fits) trimLines(lo);
       counters = [];
       for (const line of layout.rows) for (const run of line.runs) {
         run.bold = F.embolden(layer, run.height);
@@ -312,6 +362,45 @@
       }
       layout.em = lo * Math.max(1, l.nameSize / 100);
       surface(true);
+    }
+    function trimLines(size) {
+      const rows = layout.rows;
+      let dropped = false;
+      while (rows.length > 1 && (rows.length > l.fitRule.lines || layout.h + depth > l.h - inset * 2)) {
+        layout.h -= rows.pop().height * l.leading;
+        dropped = true;
+      }
+      for (const line of rows) {
+        if (line.limit <= width && (!dropped || line !== rows.at(-1))) continue;
+        layout.truncated = true;
+        const font = F.weight(layer) + " " + size + "px " + family;
+        c.font = font;
+        const mark = l.fitRule.ellipsis ? "…" : "", advance = mark ? c.measureText(mark).width : 0;
+        while (line.runs.length && line.width + advance > width) {
+          const run = line.runs.pop();
+          line.width -= run.advance;
+          if (run.key || !run.text || line.width + advance >= width) continue;
+          const chars = graphemes(run.text);
+          c.font = run.font;
+          let low = 0, high = Math.max(0, chars.length - 1);
+          while (low < high) {
+            const mid = Math.ceil((low + high) / 2);
+            if (c.measureText(chars.slice(0, mid).join("")).width + line.width + advance <= width) low = mid;
+            else high = mid - 1;
+          }
+          if (low) {
+            run.text = chars.slice(0, low).join("");
+            run.advance = c.measureText(run.text).width;
+            line.runs.push(run);
+            line.width += run.advance;
+          }
+        }
+        if (mark && advance <= width) {
+          line.runs.push({ text: mark, font, name: false, height: size, advance });
+          line.width += advance;
+        }
+        line.limit = line.width;
+      }
     }
     function surface(force) {
       const a = l.letters;
@@ -329,7 +418,16 @@
       y0 = -pad - py - Math.max(0, total - l.h) / 2;
       rw = l.w + extra + (pad + px) * 2;
       rh = extent.h + 2 * (pad + py);
-      const scale = Math.min(1, 3072 / rw, 1536 / rh);
+      if (Number.isFinite(pixelLimit) && !a && !l.countUp && l.colorFx === "none") {
+        const used = Math.max(...layout.rows.map((row) => row.limit), 0) + dx + inset * 2;
+        const trim = Math.floor(Math.max(0, l.w - used - layout.em) / 2);
+        const top = Math.floor(Math.max(0, l.h - total - layout.em) / 2);
+        x0 += l.align === "left" ? 0 : l.align === "right" ? 2 * trim : trim;
+        y0 += top;
+        rw -= 2 * trim;
+        rh -= 2 * top;
+      }
+      const scale = Math.min(1, 3072 / rw, 1536 / rh, Math.sqrt(pixelLimit / (rw * rh)));
       const w = Math.ceil(rw * scale), h = Math.ceil(rh * scale);
       if (out.width !== w) out.width = w;
       if (out.height !== h) out.height = h;
@@ -358,11 +456,11 @@
       }
       let vars;
       for (const { line, run } of counters) {
-        const target = values[run.key], n = 1 + Math.floor((target - 1) * progress);
+        const n = run.sequence.at(progress);
         if (run.n !== n) {
           run.n = n;
           run.text = String(n);
-          const advance = n === target ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
+          const advance = n === run.sequence.text ? run.full : Array.from(run.text).reduce((w, d) => w + layout.digits[d], 0);
           line.width += advance - run.advance;
           run.advance = advance;
           changed = true;
@@ -373,7 +471,7 @@
         vars = { ...values };
         for (const { run } of counters) vars[run.key] = run.n;
       }
-      out.textContent = D.expand(source, vars || values);
+      out.textContent = layout.truncated ? layout.rows.map((line) => line.runs.map((run) => run.text).join("")).join("\n") : D.expand(source, vars || values);
       extent.w = l.w + Math.max(0, ...layout.rows.map((row) => row.width - width));
       let y = (l.h - depth - layout.h) / 2;
       glyphCount = 0;
@@ -431,7 +529,12 @@
       }
       c.shadowColor = "transparent";
     }
+    let generation = values.generation;
     function draw(p = {}, base = text) {
+      if (generation !== values.generation) {
+        source = null;
+        generation = values.generation;
+      }
       l = p.style || layer;
       const template = p.caption || base;
       const changed = source !== template || metrics() !== layoutKey;
@@ -524,7 +627,12 @@
     }
     typeset(text);
     updateText({}, true);
+    values.__preflight?.text(layer, () => ({ l, layout, depth, dx, inset, width, extent }));
     paint.extent = extent;
+    paint.snapshot = () => {
+      draw();
+      return { source: out, left: x0 - l.w / 2, top: y0 - l.h / 2, w: rw, h: rh };
+    };
     paint.attach = (box) => {
       attached = true;
       positionCanvas();
@@ -567,9 +675,68 @@
     }
     return out;
   }
-  function create(design, values, positionAt, still) {
+  function surfaceGroup() {
+    const anchors = [];
+    return (ctx, key, box, surface, edited, phase = "", place) => {
+      if (key !== "plate" && (edited || !["backdrop", "rim", "wave", "effect", "lights", "ticker", "ribbon"].includes(key))) return;
+      const m = ctx.getTransform();
+      for (const a of anchors) {
+        if (a.ctx !== ctx || a.phase !== phase) continue;
+        const r = a.inverse.multiply(m);
+        const dx = r.a * box.x + r.c * box.y + r.e - a.box.x;
+        const dy = r.b * box.x + r.d * box.y + r.f - a.box.y;
+        const w = Math.abs(r.a * box.w) + Math.abs(r.c * box.h);
+        const h = Math.abs(r.b * box.w) + Math.abs(r.d * box.h);
+        const W = a.box.w, H = a.box.h;
+        const across = Math.abs(dx) < W * 0.03 && Math.abs(w - W) < W * 0.05;
+        const inset = Math.abs(dx) + w / 2 <= W * 0.54 && Math.abs(dy) + h / 2 <= H * 0.54;
+        let attached;
+        if (key === "plate") attached = inset && w * h < W * H * 0.96;
+        else if (key === "ticker" || key === "ribbon") {
+          attached = inset && (Math.abs(dx) + w / 2 >= W * 0.47 || Math.abs(dy) + h / 2 >= H * 0.47);
+        } else if (key === "wave") attached = across && h < H && Math.abs(dy + h / 2 - H / 2) < H * 0.05;
+        else attached = across && Math.abs(dy) < H * 0.03 && Math.abs(h - H) < H * 0.05;
+        if (!attached) continue;
+        if (!a.surface.keepDecor || key === "backdrop") return false;
+        return (draw) => {
+          ctx.save();
+          try {
+            ctx.setTransform(a.matrix);
+            window.AlertSurface.clip(ctx, a.surface, a.box);
+            ctx.setTransform(a.moved ? a.matrix.multiply(r) : m);
+            return draw();
+          } finally {
+            ctx.restore();
+          }
+        };
+      }
+      if (key === "plate" && surface && box.w > 0 && box.h > 0 && m.a * m.d !== m.b * m.c) {
+        const moved = surface.keepDecor && !!place;
+        let matrix = m;
+        if (moved) {
+          ctx.save();
+          try {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            place(ctx);
+            matrix = ctx.getTransform().multiply(m);
+          } finally {
+            ctx.restore();
+          }
+        }
+        anchors.push({ ctx, box, surface, phase, matrix, moved, inverse: m.inverse() });
+      }
+    };
+  }
+  function placePart(ctx, part, pos) {
+    const { ref } = part;
+    ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
+    ctx.rotate((pos.angle || 0) * Math.PI / 180);
+    ctx.scale((part.flipX ? -1 : 1) * pos.scale * part.w / ref.w, (part.flipY ? -1 : 1) * pos.scale * part.h / ref.h);
+    ctx.translate(-ref.x, -ref.y);
+  }
+  function create(design, values, positionAt, still, surfaces = /* @__PURE__ */ new Map()) {
     const art = /* @__PURE__ */ new Map();
-    let time, measuring, boxes, references, labels = {};
+    let time, measuring, boxes, references, decor, labels = {};
     function textArt(part) {
       let draw;
       return (ctx, x, y, w, h, pos, original) => {
@@ -582,29 +749,45 @@
     }
     const seen = /* @__PURE__ */ new Set();
     function painter(ctx, key, x, y, w, h, paint) {
-      if (still) {
-        const b = rect(ctx, x, y, w, h);
-        if (b) boxes[key] = union(boxes[key], b);
-      }
       const part = design.pieces[key];
-      if (measuring || !part || seen.has(key)) return paint();
-      const pos = positionAt(part, time, design.duration);
+      const active = !measuring && part && !seen.has(key);
+      const pos = active && positionAt(part, time, design.duration);
+      const surface = pos && (pos.style?.surface || part.surface);
+      const replaces = surface && window.AlertSurface.replaces(surface, key, art.has(part));
+      const attached = decor?.(
+        ctx,
+        key,
+        { x, y, w, h },
+        (replaces || art.has(part)) && surface,
+        !!part,
+        "",
+        surface?.keepDecor ? (c) => placePart(c, part, pos) : null
+      );
+      if (still) {
+        const area = replaces && attached === void 0 ? window.AlertSurface.bounds(surface, { x, y, w, h }) : null;
+        const b = area ? rect(ctx, area.x, area.y, area.w, area.h) : rect(ctx, x, y, w, h);
+        if (b && !(key === "plate" && attached !== void 0)) boxes[key] = union(boxes[key], b);
+      }
+      if (attached === false) return;
+      if (attached) return attached(paint);
+      if (!active) return paint();
       if (!pos) return;
       const { ref } = part, image = art.get(part);
       const filter = filters(part, pos);
       const changed = pos.angle || pos.x !== ref.x || pos.y !== ref.y || part.w !== ref.w || part.h !== ref.h || pos.alpha !== 1 || pos.scale !== 1 || part.flipX || part.flipY || filter;
-      if (!image && !changed) return paint();
+      if (!surface && !image && !changed) return paint();
       const m = ctx.getTransform();
       ctx.save();
       seen.add(key);
       try {
-        ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
-        ctx.rotate((pos.angle || 0) * Math.PI / 180);
-        ctx.scale((part.flipX ? -1 : 1) * pos.scale * part.w / ref.w, (part.flipY ? -1 : 1) * pos.scale * part.h / ref.h);
-        ctx.translate(-ref.x, -ref.y);
+        placePart(ctx, part, pos);
         ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
         const fx = (pos.alpha < 1 ? "opacity(" + pos.alpha + ") " : "") + filter;
         if (fx) ctx.filter = (ctx.filter === "none" ? "" : ctx.filter + " ") + fx;
+        if (surface) {
+          window.AlertSurface.draw(ctx, surface, { x, y, w, h }, surfaces.get(part));
+          if (replaces) return;
+        }
         if (!image) return paint();
         if (typeof image === "function") return image(ctx, x, y, w, h, pos, labels[key]);
         const iw = image.videoWidth || image.naturalWidth || image.width, ih = image.videoHeight || image.naturalHeight || image.height;
@@ -624,10 +807,14 @@
       labels[key] = String(text);
     };
     painter.changed = (key) => !!design.pieces[key];
-    painter.replaced = (key) => art.has(design.pieces[key]);
+    painter.replaced = (key) => {
+      const part = design.pieces[key];
+      return art.has(part) || !!part?.surface && window.AlertSurface.replaces(part.surface, key, false);
+    };
     painter.measuring = () => measuring;
     function render(draw, t, phase, original, inspect) {
       time = t;
+      decor = null;
       boxes = {};
       labels = {};
       const prev = window.alertPiecePainter;
@@ -649,6 +836,7 @@
           boxes = {};
           labels = {};
         }
+        if (design.pieces.plate?.surface) decor = surfaceGroup();
         draw(Math.min(original - 1e-3, phase * original));
       } finally {
         measuring = false;
@@ -659,7 +847,19 @@
       render,
       set: (part, element) => art.set(part, element),
       text: (part) => art.set(part, textArt(part)),
-      card: (part) => art.get(part),
+      card(part) {
+        const custom = art.get(part);
+        if (!part.surface) return custom;
+        const key = part === design.faceBox ? "faceBox" : part === design.titleBox ? "titleBox" : "lineBox";
+        return (ctx, x, y, w, h, pos, original) => {
+          const surface = pos?.style?.surface || part.surface;
+          window.AlertSurface.draw(ctx, surface, { x, y, w, h }, surfaces.get(part));
+          if (window.AlertSurface.replaces(surface, key, !!custom)) return true;
+          if (!custom) return false;
+          custom(ctx, x, y, w, h, pos, original);
+          return true;
+        };
+      },
       extent: (part) => art.get(part)?.extent,
       info: () => ({ boxes: bounds(boxes || {}), references, labels })
     };
@@ -731,7 +931,7 @@
       throw error;
     }
   }
-  window.AlertPieces = { create, animation, filters, sprite };
+  window.AlertPieces = { create, animation, filters, sprite, surfaceGroup };
 })();
 
 ;
@@ -1813,7 +2013,7 @@
     ctx.stroke();
     ctx.restore();
   }
-  function particles(ctx, l, time, power, image) {
+  function particles(ctx, l, time, power, image, step = 1) {
     const a = l.particles;
     if (!a || !power) return;
     const burst2 = a.mode === "burst", n = count(l, 60, 240);
@@ -1844,7 +2044,9 @@
     } else path = mark(a.kind);
     if (a.blend === "add") ctx.globalCompositeOperation = "lighter";
     const trace = l.field && new Float64Array(32);
-    for (let i = first; i < end; i += i < n ? 1 : stride) {
+    const hop = stride === 1 ? Math.min(n, step) : 1;
+    first = Math.ceil(first / hop) * hop;
+    for (let i = first; i < end; i += stride === 1 ? hop : i < n ? 1 : stride) {
       const born = burst2 ? Math.floor(i / n) * interval : i * life / n;
       const age = Math.max(0, time - born), q = age / life;
       const angle = (a.direction + (R(i, seed) - 0.5) * a.cone) * Math.PI / 180;
@@ -1981,7 +2183,7 @@
       ringBurst(ctx, CX, CY, age, { r0: 64, r1: 850, sq: 0.55, dur: span, rot: 0, w: 52 * power, col });
     }
   }
-  function paint(ctx, l, values, t, p, image) {
+  function paint(ctx, l, values, t, p, image, step) {
     l = p?.style || l;
     if (!ctx || !(l.w > 0 && l.h > 0) || !Number.isFinite(t) || t < 0) return;
     const power = clamp((l.intensity ?? 80) / 100);
@@ -2000,7 +2202,7 @@
         case "led":
           return led(ctx, l, time, power);
         case "particles":
-          return particles(ctx, l, time, power, image);
+          return particles(ctx, l, time, power, image, step);
       }
       if (power <= 0) return;
       ctx.scale(l.w / W, l.h / H);
@@ -2034,6 +2236,26 @@
   const limit = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const num = (n, fallback = 0) => Number.isFinite(n) ? limit(n, -16384, 16384) : fallback;
   const rad = (degrees) => num(degrees) * Math.PI / 180;
+  function eventData(values, fallback = "") {
+    const E = window.AlertDesign.Events;
+    const v = values || {};
+    const text = (value, n) => typeof value === "string" ? value.slice(0, n) : "";
+    const type = text(v.event || v.type || fallback, 36);
+    const amount = text(v.amount, 40);
+    const match = amount.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+    return {
+      ...E.live(v),
+      type,
+      event: type,
+      name: v.anonymous ? "" : text(v.name, 60),
+      message: text(v.message, 400),
+      months: E.number(v.months),
+      count: E.number(v.count),
+      viewers: E.number(v.viewers),
+      amount,
+      amountValue: match ? Number(match[0]) : 0
+    };
+  }
   function color(value) {
     return typeof value === "string" && /^(?:#[0-9a-f]{3,8}|[a-z]{1,24}|(?:rgba?|hsla?)\([\d.%+ ,/-]{1,80}\))$/i.test(value) ? value : "#ffffff";
   }
@@ -2274,13 +2496,7 @@
     }
     const urls = sources(design, media), images = /* @__PURE__ */ new Map(), loaded = /* @__PURE__ */ new Map(), cancelLoads = /* @__PURE__ */ new Set();
     let worker, watchdog, closed = false, pending, complete, requested, sent, painted;
-    const amount = String(values.amount || "").replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
-    const init = {
-      source: code.draw,
-      duration: design.duration,
-      params: code.params,
-      event: { ...values, type: values.event || design.event, amountValue: amount ? Number(amount[0]) : 0 }
-    };
+    let currentEvent = eventData(values, design.event), sentEvent, paintedEvent;
     function finish() {
       pending = null;
       complete?.();
@@ -2327,19 +2543,27 @@
     function request() {
       const first = sent === void 0;
       sent = requested;
+      const message = { t: sent };
+      if (first) Object.assign(message, { source: code.draw, duration: design.duration, params: code.params });
+      if (sentEvent !== currentEvent) message.event = sentEvent = currentEvent;
       watchdog = setTimeout(() => error("DRAW_LIMIT"), first ? 1500 : 450);
-      worker.postMessage(first ? { ...init, t: sent } : { t: sent });
+      worker.postMessage(message);
     }
     function frame(t) {
       if (closed || !Number.isFinite(t)) return;
       requested = limit(t, 0, design.duration);
       if (pending) return pending;
-      if (painted === requested) return;
+      if (painted === requested && paintedEvent === currentEvent) return;
       pending = new Promise((resolve) => {
         complete = resolve;
       });
       request();
       return pending;
+    }
+    async function update(next) {
+      if (closed) return;
+      currentEvent = eventData(next, design.event);
+      return frame(requested);
     }
     async function accept({ data }) {
       clearTimeout(watchdog);
@@ -2347,7 +2571,7 @@
       if (data.error) return error(data.error);
       try {
         if (!Array.isArray(data.commands) || data.commands.length > 1200) throw new Error("DRAW_LIMIT");
-        if (!still || sent === requested) {
+        if (sentEvent === currentEvent && (!still || sent === requested)) {
           const jobs = /* @__PURE__ */ new Map();
           for (const [op, id] of data.commands) {
             if (op !== "image" || images.has(id) || jobs.has(id)) continue;
@@ -2362,12 +2586,13 @@
             }));
           }
           if (closed) return;
-          if (!still || sent === requested) {
+          if (sentEvent === currentEvent && (!still || sent === requested)) {
             render(ctx, data.commands, elements, motions, images);
             painted = sent;
+            paintedEvent = sentEvent;
           }
         }
-        if (sent !== requested) request();
+        if (sent !== requested || sentEvent !== currentEvent) request();
         else finish();
       } catch (err) {
         error(err.message === "DRAW_IMAGE" || err.message === "DRAW_LIMIT" ? err.message : "DRAW_COMMAND");
@@ -2381,9 +2606,118 @@
     } catch (_) {
       error("DRAW_SCRIPT");
     }
-    return { frame, stop };
+    return { frame, update, stop };
   }
-  window.AlertDrawing = { create };
+  async function createText({ world, code, values, onStop, fail }) {
+    if (!code?.enabled || !(code.html || code.css || code.js)) return null;
+    const { html = "", css = "", js = "" } = code;
+    if (css.length > 8e3 || css.includes("<") || /@import|url\s*\(/i.test(css)) throw new Error("CSS");
+    if (html.length > 8e3) throw new Error("HTML");
+    if (js.length > 4e3) throw new Error("SCRIPT");
+    const input = document.createElement("template");
+    input.innerHTML = html;
+    const tags = ["div", "span", "p", "b", "i", "em", "strong", "br", "small", "h1", "h2", "h3", "section", "aside", "label", "ruby", "rt"];
+    const bindings = [];
+    let budget = 200;
+    function copy(src, parent, depth) {
+      if (--budget < 0 || depth > 14) throw new Error("HTML");
+      const doc = parent.ownerDocument;
+      if (src.nodeType === Node.TEXT_NODE) {
+        const node = doc.createTextNode("");
+        parent.appendChild(node);
+        bindings.push({ node, template: src.data });
+      } else if (src.nodeType === Node.ELEMENT_NODE) {
+        if (!tags.includes(src.localName)) throw new Error("HTML");
+        const dest = doc.createElement(src.localName);
+        dest.className = src.getAttribute("class") || "";
+        dest.id = src.id || "";
+        parent.appendChild(dest);
+        src.childNodes.forEach((child) => copy(child, dest, depth + 1));
+      }
+    }
+    const frame = document.createElement("iframe");
+    Object.assign(frame.style, { position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, pointerEvents: "none" });
+    frame.setAttribute("sandbox", "allow-same-origin");
+    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style></style><body>`;
+    let closed = false, worker, watchdog, pending, complete, latest, sent;
+    function finish() {
+      clearTimeout(watchdog);
+      pending = null;
+      complete?.();
+      complete = null;
+    }
+    function stop() {
+      if (closed) return;
+      closed = true;
+      frame.onload = null;
+      frame.remove();
+      worker?.terminate();
+      finish();
+    }
+    function error() {
+      if (closed) return;
+      stop();
+      fail(new Error("SCRIPT"));
+    }
+    function bind(result) {
+      const data = { ...latest, result };
+      for (const { node, template } of bindings) {
+        const text = window.AlertDesign.expand(template, data);
+        if (node.data !== text) node.data = text;
+      }
+    }
+    function request() {
+      sent = latest;
+      watchdog = setTimeout(error, 1e3);
+      worker.postMessage({ js, values: sent });
+    }
+    async function update(next) {
+      if (closed) return;
+      latest = eventData(next);
+      if (!worker) return bind("");
+      if (pending) return pending;
+      pending = new Promise((resolve) => {
+        complete = resolve;
+      });
+      request();
+      return pending;
+    }
+    onStop(stop);
+    try {
+      await new Promise((resolve) => {
+        complete = resolve;
+        frame.onload = finish;
+        watchdog = setTimeout(error, 2500);
+        world.appendChild(frame);
+      });
+      if (closed) return null;
+      frame.onload = null;
+      const doc = frame.contentDocument;
+      const content = doc.createDocumentFragment();
+      input.content.childNodes.forEach((child) => copy(child, content, 0));
+      doc.querySelector("style").textContent = "body{margin:0;color:white;font:64px sans-serif;overflow:hidden}" + css;
+      if (js.trim()) {
+        worker = new Worker("design-script.js");
+        worker.onerror = worker.onmessageerror = error;
+        worker.onmessage = ({ data }) => {
+          if (closed) return;
+          clearTimeout(watchdog);
+          if (typeof data?.result !== "string") return error();
+          if (sent !== latest) return request();
+          bind(data.result);
+          finish();
+        };
+      }
+      await update(values);
+      if (closed) return null;
+      doc.body.appendChild(content);
+      return { update, stop };
+    } catch (err) {
+      stop();
+      throw err;
+    }
+  }
+  window.AlertDrawing = { create, createText };
 })();
 
 ;
@@ -2494,7 +2828,16 @@
         if (!track.started) {
           track.started = true;
           if (!s.asset && !s.source) el.playbackRate = Math.max(0.25, Math.min(4, original / design.duration));
-          if (s.offset) el.currentTime = s.offset;
+          const start = (s.offset || 0) + Math.max(0, (message.previewStart || 0) - s.delay) * el.playbackRate;
+          if (start) {
+            if (Number.isFinite(el.duration) && el.duration > 0) {
+              if (!el.loop && start >= el.duration) {
+                track.done = true;
+                continue;
+              }
+              el.currentTime = start % el.duration;
+            } else el.currentTime = start;
+          }
           el.play().catch(fail);
         }
         const left = !el.loop && Number.isFinite(el.duration) ? (el.duration - el.currentTime) / el.playbackRate : Infinity;
@@ -2503,10 +2846,10 @@
       }
     };
   }
-  function batches(design) {
+  function batches(design, flat) {
     const map = /* @__PURE__ */ new Map();
-    if (design.layers.length < 24 || design.code.enabled && design.code.draw) return map;
-    const ok = (l) => l.visible && l.effect === "shape" && !l.inside && l.w <= 256 && l.h <= 256 && !l.tracks && !l.stack?.length && !l.grade && !l.link?.track && (!l.blend || l.blend === "normal") && !l.hue && l.brightness === 100 && l.saturation === 100 && l.colorFx === "none" && ![l.enter, l.exit].some((k) => k === "glitch" || k === "smear") && l.frames.every((k) => !k.shift && k.colorFx === "none");
+    if (design.lens?.blur || design.layers.length < 24 || design.code.enabled && design.code.draw) return map;
+    const ok = (l) => l.visible && !l.surface && !l.distance && !l.drivers && !l.mask && l.effect === "shape" && !l.inside && l.w <= 256 && l.h <= 256 && !l.tracks && !l.stack?.length && !l.grade && !l.link?.track && (!l.blend || l.blend === "normal") && !l.hue && l.brightness === 100 && l.saturation === 100 && l.colorFx === "none" && ![l.enter, l.exit].some((k) => k === "glitch" || k === "smear") && l.frames.every((k) => !k.shift && k.colorFx === "none");
     let run = [], count = 0;
     function end() {
       if (run.length >= 24 && count < 4) {
@@ -2517,7 +2860,7 @@
       run = [];
     }
     for (const l of design.layers) {
-      if (!ok(l)) {
+      if (flat?.has(l) || !ok(l)) {
         end();
         continue;
       }
@@ -2576,7 +2919,229 @@
       }
     };
   }
-  window.AlertComposition = { expand, soundtrack, batches, sprites };
+  function flatRuns(design, staticImage = () => false) {
+    const map = /* @__PURE__ */ new Map();
+    if (design.layers.length < 16 || design.lens?.blur || design.code.enabled && design.code.draw || design.layers.some((l) => l.visible && l.brush?.kind === "transition")) return map;
+    const eligible = (l) => {
+      if (!l.visible || l.inside || l.brush?.translations || l.group || l.distance || l.surface || l.drivers || l.mask || l.warp || l.grade || l.link?.track || l.blend && l.blend !== "normal" || l.hue || l.saturation !== 100 || l.brightness !== 100 || l.glow || l.colorFx !== "none" || [l.enter, l.exit].some((k) => k === "glitch" || k === "smear") || l.frames.some((k) => k.shift || k.colorFx !== "none") || l.tracks && Object.keys(l.tracks).some((k) => !["x", "y", "angle", "opacity", "groupScale"].includes(k))) return false;
+      if (l.stack?.length) {
+        const [fx] = l.stack, p = l.brush?.params;
+        return l.brush?.kind === "illustration" && l.stack.length === 1 && fx.kind === "glow" && fx.enabled && !fx.cycle && !fx.dx && !fx.dy && !fx.delay && !fx.end && fx.opacity > 0 && fx.amount > 0 && fx.amount <= 36 && p.areaWidth <= 256 && p.areaHeight <= 256 && p.lineWidth <= 24 && !p.jitter && !p.flicker && !p.relative && !l.tracks && (l.groupScale ?? 100) === 100 && !l.frames.some((k) => k.zoom !== 100) && l.opacity === 100 && l.frames.every((f) => f.alpha === 100) && l.enter === "none" && l.exit === "none";
+      }
+      if (l.type === "image") return !!l.asset && staticImage(l.asset);
+      return l.type === "text" || l.brush?.kind === "illustration" || l.effect === "shape" && l.w <= 256 && l.h <= 256 || l.effect === "particles" && l.particles.kind !== "image" && l.particles.blend === "normal" && l.opacity === 100 && !l.tracks && l.frames.every((f) => f.alpha === 100) && l.enter === "none" && l.exit === "none";
+    };
+    let run = [], count = 0;
+    function end() {
+      if (run.length >= 16 && count < 4 && (run.some((l) => l.type === "text" || l.type === "image" || l.stack?.length || l.effect === "particles") || run.some((l) => l.effect !== run[0].effect))) {
+        map.set(run[0], run);
+        for (let i = 1; i < run.length; i++) map.set(run[i], null);
+        count++;
+      }
+      run = [];
+    }
+    for (const l of design.layers) {
+      if (!eligible(l)) {
+        end();
+        continue;
+      }
+      if (run.length && run[0].behind !== l.behind) end();
+      run.push(l);
+    }
+    end();
+    return map;
+  }
+  function stamp(l, limit) {
+    const sheet = document.createElement("canvas"), ctx = sheet.getContext("2d");
+    if (l.effect === "shape") {
+      sheet.width = Math.ceil(l.w);
+      sheet.height = Math.ceil(l.h);
+      window.AlertGraphics.paint(ctx, l);
+    } else {
+      const p = l.brush.params, fx = l.stack[0];
+      const gutter = Math.ceil(2 * fx.amount + p.lineWidth + 3);
+      const w = Math.ceil(p.areaWidth * 1.5) + 2 * gutter, h = Math.ceil(p.areaHeight * 1.5) + 2 * gutter;
+      const scale = Math.min(1, Math.sqrt(limit / (w * h)));
+      sheet.width = Math.ceil(w * scale);
+      sheet.height = Math.ceil(h * scale);
+      const raw = document.createElement("canvas");
+      raw.width = sheet.width;
+      raw.height = sheet.height;
+      const brush = raw.getContext("2d");
+      brush.scale(raw.width / w, raw.height / h);
+      window.AlertBrushInk.draw(brush, "illustration", p, { x: w / 2, y: h / 2, layer: l });
+      const alpha = Math.round(fx.opacity * 2.55).toString(16).padStart(2, "0");
+      ctx.filter = "drop-shadow(0px 0px " + fx.amount * scale / 2 + "px " + fx.color + alpha + ")";
+      ctx.drawImage(raw, 0, 0);
+      return { sheet, w, h };
+    }
+    return { sheet, w: l.w, h: l.h };
+  }
+  function drawImage(ctx, l, image) {
+    if (!image) return;
+    const { w, h, fitRule: fit } = l;
+    const mode = fit?.mode || (l.lock ? "contain" : "fill");
+    if (mode === "fill") return ctx.drawImage(image, -w / 2, -h / 2, w, h);
+    const x = (fit?.x ?? 50) / 100, y = (fit?.y ?? 50) / 100;
+    const iw = image.naturalWidth, ih = image.naturalHeight;
+    if (mode === "cover") {
+      const scale = Math.max(w / iw, h / ih), sw = w / scale, sh = h / scale;
+      ctx.drawImage(image, (iw - sw) * x, (ih - sh) * y, sw, sh, -w / 2, -h / 2, w, h);
+    } else {
+      const scale = Math.min(w / iw, h / ih), dw = iw * scale, dh = ih * scale;
+      ctx.drawImage(image, (w - dw) * x - w / 2, (h - dh) * y - h / 2, dw, dh);
+    }
+  }
+  function composite(items, world, comp, values, ink, still, extents, total, images) {
+    const probe = values.__preflight;
+    const sheet = document.createElement("canvas"), ctx = sheet.getContext("2d");
+    sheet.width = 1920;
+    sheet.height = 1080;
+    Object.assign(sheet.style, { position: "absolute", inset: "0", width: "100%", height: "100%", visibility: "visible" });
+    if (items[0].behind) sheet.style.zIndex = "-1";
+    world.appendChild(sheet);
+    const cells = items.map((l) => ({ l }));
+    const cached = /* @__PURE__ */ new Map();
+    function tile(l) {
+      const id = l.effect === "shape" ? l : JSON.stringify([l.brush.params, l.stack]);
+      if (!cached.has(id)) cached.set(id, stamp(l, pixelLimit));
+      return cached.get(id);
+    }
+    const pixelLimit = Math.floor(24e6 / total);
+    const streams = /* @__PURE__ */ new Map();
+    for (const cell of cells) {
+      const l = cell.l;
+      if (l.effect !== "particles" || l.w * l.h > 512 * 512 || l.w % 1 || l.h % 1) continue;
+      const key = JSON.stringify([
+        l.w,
+        l.h,
+        l.delay,
+        l.count,
+        l.multi,
+        l.color,
+        l.color2,
+        l.intensity,
+        l.rate,
+        l.particles,
+        l.field
+      ]);
+      if (!streams.has(key)) streams.set(key, []);
+      streams.get(key).push(cell);
+    }
+    for (const group of streams.values()) {
+      const { l } = group[0];
+      if (group.length < 3 || l.w * l.h > pixelLimit * group.length) continue;
+      const source = document.createElement("canvas");
+      source.width = l.w;
+      source.height = l.h;
+      const stream = { source, ctx: source.getContext("2d"), w: l.w, h: l.h };
+      for (const cell of group) cell.stream = stream;
+    }
+    let generation;
+    function prepare() {
+      generation = values.generation;
+      let atlas, x = 0, y = 0, row = 0;
+      for (const cell of cells) {
+        const l = cell.l;
+        if (l.type === "text") {
+          const art = window.AlertPieces.sprite(l, values, l.text, pixelLimit);
+          if (still) extents.set(l, art.extent);
+          cell.label = null;
+          cell.art = art;
+          if (still || l.countUp || l.letters || l.frames.some((f) => f.caption || f.face)) continue;
+          const label = art.snapshot();
+          const { width: w, height: h } = label.source;
+          if (w > 2044 || h > 1020) continue;
+          if (x + w + 4 > 2048) {
+            x = 0;
+            y += row;
+            row = 0;
+          }
+          if (!atlas || y + h + 4 > 1024) {
+            atlas = document.createElement("canvas");
+            atlas.width = 2048;
+            atlas.height = 1024;
+            x = y = row = 0;
+          }
+          atlas.getContext("2d").drawImage(label.source, x + 2, y + 2);
+          cell.label = { ...label, source: atlas, x: x + 2, y: y + 2, sw: w, sh: h };
+          cell.art = null;
+          x += w + 4;
+          row = Math.max(row, h + 4);
+        } else if (l.effect === "shape" || l.stack?.length) cell.tile = tile(l);
+      }
+    }
+    let fallback = false;
+    function render(t, resolution, step, overdraw) {
+      if (overdraw) fallback = true;
+      if (generation !== values.generation) prepare();
+      const scale = still ? 1 : resolution;
+      const width = Math.ceil(1920 * scale), height = Math.ceil(1080 * scale);
+      if (sheet.width !== width || sheet.height !== height) {
+        sheet.width = width;
+        sheet.height = height;
+      }
+      ctx.resetTransform();
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, width, height);
+      for (const cell of cells) {
+        const { l, art, label } = cell, p = comp.sample(l, t);
+        if (!p || p.alpha <= 0 || p.scale <= 0) continue;
+        if (l.effect === "paint" && !cell.tile) {
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          ctx.globalAlpha = 1;
+          ink.paintOne(ctx, l, t);
+          continue;
+        }
+        const start = probe && performance.now();
+        const angle = p.angle * Math.PI / 180, a = Math.cos(angle) * p.scale * scale, b = Math.sin(angle) * p.scale * scale;
+        const sx = l.flipX ? -1 : 1, sy = l.flipY ? -1 : 1;
+        ctx.setTransform(a * sx, b * sx, -b * sy, a * sy, p.x * scale, p.y * scale);
+        ctx.globalAlpha = Math.min(1, p.alpha);
+        if (l.type === "image") drawImage(ctx, l, images.get(l.asset));
+        else if (art) art(ctx, 0, 0, l.w, l.h, p);
+        else if (label) {
+          ctx.drawImage(label.source, label.x, label.y, label.sw, label.sh, label.left, label.top, label.w, label.h);
+        } else if (cell.stream && cell.stream.w === l.w && cell.stream.h === l.h && !fallback) {
+          const s = cell.stream;
+          if (s.time !== p.elapsed || s.scale !== scale) {
+            if (s.scale !== scale) {
+              s.scale = scale;
+              s.source.width = Math.ceil(l.w * scale);
+              s.source.height = Math.ceil(l.h * scale);
+              s.ctx.setTransform(s.source.width / l.w, 0, 0, s.source.height / l.h, 0, 0);
+            }
+            s.time = p.elapsed;
+            s.ctx.clearRect(0, 0, l.w, l.h);
+            window.AlertEffects.paint(s.ctx, l, values, p.elapsed, p);
+          }
+          ctx.drawImage(s.source, -l.w / 2, -l.h / 2, l.w, l.h);
+        } else if (cell.tile) {
+          const glow = l.effect === "paint";
+          const w = glow ? cell.tile.w : l.w, h = glow ? cell.tile.h : l.h;
+          ctx.drawImage(cell.tile.sheet, -w / 2, -h / 2, w, h);
+          if (still && glow) ink.bounds(l, p);
+        } else {
+          ctx.save();
+          ctx.translate(-l.w / 2, -l.h / 2);
+          ctx.beginPath();
+          ctx.rect(0, 0, l.w, l.h);
+          ctx.clip();
+          window.AlertEffects.paint(ctx, l, values, p.elapsed, p, null, step);
+          ctx.restore();
+        }
+        probe?.cost(l, performance.now() - start);
+      }
+    }
+    return {
+      l: items[0],
+      el: sheet,
+      batch: render,
+      prepare,
+      emitters: cells.filter((c) => c.l.effect === "particles").map((c) => c.l)
+    };
+  }
+  window.AlertComposition = { expand, soundtrack, batches, sprites, flatRuns, composite };
 })();
 
 ;
@@ -2601,7 +3166,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   function raidSeal(ctx, t, x, y, k, pk) {
     if (k <= 0) return;
     const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
-    window.alertPiecePainter?.label?.("badge", "RAID");
+    window.alertPiecePainter?.label?.("badge", alertLabel("medalText", "RAID"));
     $part(ctx, "badge", x, y, 388 * s, 140 * s, () => {
       ctx.save();
       ctx.translate(x, y);
@@ -2629,7 +3194,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = rainbowFill(ctx, -30, 30, t);
-      $stroke(ctx, "fillText", "RAID", 0, 4);
+      $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), 0, 4);
       ctx.restore();
     });
     if (k >= 1) dbgBoxC(ctx, "text", "seal", x, y, 400, 150, 0.12);
@@ -3395,7 +3960,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.fillStyle = "#ffe14a";
         $stroke(ctx, "fillRect", x0, by - bh / 2 - 8, bw, 8);
       });
-      fitText(ctx, o.tag || (isRaid() ? "RAID" : "GIFT"), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", "#ffffff", "rgba(20,10,48,0.55)", 8, "center", "badge");
+      fitText(ctx, alertLabel("medalText", o.tag || (isRaid() ? "RAID" : "GIFT")), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", "#ffffff", "rgba(20,10,48,0.55)", 8, "center", "badge");
       fitText(ctx, CFG.sub1, x0 + 320, by - 50, 790, "900 54px 'Noto Sans TC'", "#ffffff", null, 0, "left", "byline");
       fitText(ctx, CFG.sub2, x0 + 320, by + 40, 790, "900 90px 'Noto Sans TC'", goldFill(ctx, 46), "#ffffff", 14, "left", "amount");
       ctx.restore();
@@ -3464,7 +4029,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     }
     const ck = lin(m, T0 + 0.12, T0 + 0.5), l2 = m - T0 - 0.5;
     if (ck > 0) {
-      const pre = raid ? "" : "×", full = pre + CFG.n, txt = pre + Math.max(1, Math.round(CFG.n * eo(ck)));
+      const pre = raid ? "" : "×", full = pre + CFG.n, txt = pre + animatedCount(eo(ck));
       ctx.save();
       ctx.font = "150px 'Dela Gothic One'";
       const w = ctx.measureText(full).width + 60;
@@ -3785,7 +4350,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     let lv = 0;
     for (const c of T.c) if (t >= c) lv++;
     const open = t >= T.open, ol = t - T.open, hits = [...T.c.map((c, i) => [c, 0.5 + 0.2 * i]), [T.open, 1], [T.flag, 0.6]], pk = decay(t, hits, 10), fu = lin(t, T.flag, T.hit);
-    const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5)));
+    const cnt = animatedCount(Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5));
     ctx.save();
     camV2(ctx, CXp, CYp, 1.014 + pk * 0.05 + lv * 0.015 + ei(fu) * 0.12);
     shakeAt(ctx, t, pk * 24 + lv * 2 + fu * 10);
@@ -4193,7 +4758,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     let lv = 0;
     for (const s of T.steps) if (t >= s) lv++;
     const hits = [[0.12, 0.6], ...T.steps.map((s, i) => [s, 0.4 + 0.14 * i]), ...T.panel.map((p) => [p, 0.9])], pk = decay(t, hits, 11), wv = eio(lin(t, T.wave, T.T - 0.06));
-    const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6)));
+    const cnt = animatedCount(Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6));
     ctx.save();
     camV2(ctx, 960, 540, 1.014 + pk * 0.05 + lv * 0.012);
     shakeAt(ctx, t, pk * 24 + lv * 1.5 + wv * 16);
@@ -4422,7 +4987,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     });
   }
   function vRaid3BPre(ctx, t) {
-    const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = Math.max(1, Math.round(CFG.n * eo(fk))), full = t >= T.full, bl = t - T.burst, M = 84;
+    const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = animatedCount(eo(fk)), full = t >= T.full, bl = t - T.burst, M = 84;
     const pk = decay(t, [[T.full, 0.8], [T.burst, 1]], 9);
     ctx.save();
     camV2(ctx, 960, 560, 1.014 + 0.05 * sstep(fk) + pk * 0.05);
@@ -4620,7 +5185,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     });
   }
   function vRaid3Pre(ctx, t) {
-    const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = Math.max(1, Math.round(CFG.n * eo(lin(t, T.radar + 0.2, T.lock)))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
+    const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = animatedCount(eo(lin(t, T.radar + 0.2, T.lock))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
     const pk = decay(t, [[T.word, 1], [T.lock, 1]], 10), wv = eio(lin(t, T.wave, T.T - 0.08));
     ctx.save();
     camV2(ctx, 960, 560, 1.014 + pk * 0.045 + 0.05 * sstep(lin(t, T.radar, T.lock)));
@@ -4662,9 +5227,9 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (t < T.wave + 0.25) {
       ctx.save();
       ctx.globalAlpha = 1 - lin(t, T.wave, T.wave + 0.25);
-      wordV2(ctx, "RAID!!", 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? "#ff2a3a" : "#ffe14a", stroke: "#1a0008", rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
+      wordV2(ctx, alertLabel("title", "RAID!!"), 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? "#ff2a3a" : "#ffe14a", stroke: "#1a0008", rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
       if (t > T.radar + 0.2) {
-        hudText(ctx, "RAID DETECTED", 960, 946, 34, "#7dffc0", "center", eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
+        hudText(ctx, alertLabel("ticker", "RAID DETECTED"), 960, 946, 34, "#7dffc0", "center", eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
         wordV2(ctx, ppl(cnt), 960, 600, 1, { piece: "amount", pop: false, s: 0.9 + (t >= T.lock ? Math.exp(-(t - T.lock) * 8) * 0.5 : 0), font: "150px 'Dela Gothic One', 'Noto Sans TC'", fill: t >= T.lock ? "#ffe14a" : "#ffffff", stroke: "#04160f", rot: -0.03, box: false });
       }
       ctx.restore();
@@ -5004,7 +5569,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#e8243c";
-      $stroke(ctx, "fillText", "RAID", cxs, 34);
+      $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), cxs, 34);
     });
     fitText(ctx, String(CFG.n), cxs, 128, 196, "112px 'Dela Gothic One'", "#e8243c", null, 0, "center", "amount");
     $part(ctx, "accent", cxs, 214, 180, 40, () => {
@@ -5061,7 +5626,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = "46px 'Dela Gothic One'";
-        $stroke(ctx, "fillText", "RAID", 0, 2);
+        $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), 0, 2);
         ctx.font = "900 15px 'Noto Sans TC'";
         $stroke(ctx, "fillText", "WELCOME", 0, -42);
         $stroke(ctx, "fillText", "★ ★ ★", 0, 44);
@@ -5237,7 +5802,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#fff";
-        $stroke(ctx, "fillText", "RAID", 0, 3);
+        $stroke(ctx, "fillText", alertLabel("medalText", "RAID"), 0, 3);
       });
       ctx.restore();
     }
@@ -16241,7 +16806,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.fillStyle = "#5fd0ff";
         $stroke(ctx, "fillRect", 40, 1002, 720, 8);
       });
-      hudText(ctx, "GIFTER", 96, 860, 30, "#8fc4ff");
+      hudText(ctx, alertLabel("title", "GIFTER"), 96, 860, 30, "#8fc4ff");
       ctx.font = "900 70px 'Noto Sans TC'";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
@@ -16249,7 +16814,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.restore();
     }
     if (t > T.clash) {
-      const q = eo(ten), n = Math.max(1, Math.round(CFG.n * q)), a = eo(lin(t, T.clash, T.clash + 0.2));
+      const q = eo(ten), n = animatedCount(q), a = eo(lin(t, T.clash, T.clash + 0.2));
       $part(ctx, "ticker", 500, 90, 900, 64, () => {
         ctx.save();
         ctx.globalAlpha = a;
@@ -16264,7 +16829,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.lineWidth = 4;
         $stroke(ctx, "strokeRect", 70, 62, 780, 56);
         ctx.restore();
-        hudText(ctx, "GIFT POWER", 76, 150, 30, "#bfe0ff", "left", a);
+        hudText(ctx, alertLabel("title", "GIFT POWER"), 76, 150, 30, "#bfe0ff", "left", a);
       });
       wordV2(ctx, "×" + n, 1010, 100, a, { piece: "amount", s: 0.72, pop: false, fill: "#8fe0ff", rot: -0.04, beat: Math.sin(t * 30) * 0.03, stroke: "#061a5a", box: false });
     }
@@ -17463,7 +18028,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     ctx.font = fT;
     const tW0 = ctx.measureText(CFG.title).width;
     ctx.font = fN;
-    const nW0 = ctx.measureText("×" + (CFG.n || 1)).width;
+    const nW0 = ctx.measureText("×" + (window.alertQuantity ?? (CFG.n || 1))).width;
     ctx.letterSpacing = "5px";
     ctx.font = fM;
     const mW0 = ctx.measureText(nameLine()).width;
@@ -17519,7 +18084,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     $part(ctx, "heading", tx + tW0 / 2, -50, Math.max(1, tW0), 74, () => neonText(ctx, CFG.title, tx, -50, "#ff4ac0", titleOn, t, 2));
     const tW = ctx.measureText(CFG.title).width;
     ctx.font = fN;
-    $part(ctx, "amount", tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, "×" + (CFG.n || 1), tx + tW + 24, -46, "#ffd400", numOn, t, 3));
+    $part(ctx, "amount", tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, "×" + (window.alertQuantity ?? (CFG.n || 1)), tx + tW + 24, -46, "#ffd400", numOn, t, 3));
     ctx.letterSpacing = "5px";
     ctx.font = fM;
     $part(ctx, "byline", tx + mW0 / 2, 54, Math.max(1, mW0), 44, () => neonText(ctx, nameLine(), tx, 54, "#5cff8a", nameOn, t, 4));
@@ -18560,7 +19125,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     stX.fillStyle = "#d03050";
     stX.textAlign = "left";
     stX.textBaseline = "middle";
-    $stroke(stX, "fillText", "SUB", -140, 160);
+    $stroke(stX, "fillText", alertLabel("medalText", "SUB"), -140, 160, 110);
     stX.font = "900 26px 'Noto Sans TC'";
     stX.fillStyle = "#334";
     stX.textAlign = "right";
@@ -18656,7 +19221,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         $stroke(ctx, "stroke");
       });
       ctx.font = "900 34px 'Noto Sans TC'";
-      const title = CFG.title.replace(/!/g, "");
+      const title = CFG.title.replace(/[¡!]/g, "");
       $part(ctx, "heading", 0, 2, Math.max(1, ctx.measureText(title).width), 34, () => $stroke(ctx, "fillText", title, 0, 2));
       $part(ctx, "badge", 0, 1, 118, 112, () => {
         ctx.font = "700 17px 'Noto Sans TC'";
@@ -19027,7 +19592,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.translate(140, -40);
         const bs = eback(bk, 2.2);
         ctx.scale(bs, bs);
-        drawBust(ctx, 0, 0, 118, t);
+        if (!parts.faceBox?.paint || parts.faceBox.paint(ctx, 0, 0, 236, 236, parts.faceBox.pos) === false) drawBust(ctx, 0, 0, 118, t);
         ctx.restore();
       });
     }
@@ -19039,8 +19604,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.translate(290, -18);
         const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1;
         ctx.scale(ts, ts);
-        if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
-        else {
+        if (!parts.titleBox?.paint || parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title) === false) {
           ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'";
           ctx.textBaseline = "middle";
           ctx.lineJoin = "round";
@@ -19070,10 +19634,8 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         ctx.globalAlpha = nk;
         cardPart(ctx, parts.lineBox?.motionOnly ? null : parts.lineBox, 625, 912, 545, 48, sc);
         ctx.translate(292 + (1 - nk) * 40, 52);
-        if (parts.lineBox?.paint) {
-          const line = window.alertEvent === "follow" ? "{name}" : CFG.n ? LX("nameGift", "{name}", CFG.n) : LX("nameSub", "{name}");
-          parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
-        } else {
+        const line = window.alertEvent === "follow" ? "{name}" : CFG.n ? LX("nameGift", "{name}", CFG.n) : LX("nameSub", "{name}");
+        if (!parts.lineBox?.paint || parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line) === false) {
           ctx.font = "900 40px 'Noto Sans TC'";
           ctx.textBaseline = "middle";
           ctx.fillStyle = "#fff";
@@ -19162,13 +19724,18 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   };
   const inks = { bitmap: "images", outline: "strokes", letters: "glyphs", surface: "fills" };
   let state;
-  function replace(ctx, item, x, y, w, h) {
-    if (!(w > 0 && h > 0)) return;
+  function replace(ctx, item, x, y, w, h, key, measured = false) {
+    if (!(w > 0 && h > 0)) return true;
+    const replaces = item.surface && window.AlertSurface.replaces(item.surface, key, !!(item.image || item.text));
     ctx.save();
     try {
       ctx.globalAlpha *= item.alpha;
       if (item.filter) ctx.filter = item.filter;
       if (item.blend) ctx.globalCompositeOperation = item.blend;
+      if (item.surface) {
+        window.AlertSurface.draw(ctx, item.surface, { x, y, w, h }, item.surfaceImage);
+        if (replaces || measured) return true;
+      }
       if (item.image) {
         const scale = Math.min(w / item.image.width, h / item.image.height);
         const iw = item.image.width * scale, ih = item.image.height * scale;
@@ -19188,7 +19755,8 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           if (p.outline) ctx.strokeText(line, x, cy);
           ctx.fillText(line, x, cy);
         });
-      }
+      } else return false;
+      return true;
     } finally {
       ctx.restore();
     }
@@ -19232,15 +19800,33 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       state.part = prior;
     }
   }
+  function anchor(c, item, x, y, w, h, key) {
+    if (item.surface) {
+      item.anchored = true;
+      if (!item.bounds) return;
+      if (window.AlertSurface.replaces(item.surface, key, !!(item.text || item.image)))
+        ({ x, y, w, h } = window.AlertSurface.bounds(item.surface, { x, y, w, h }));
+    }
+    item.bounds?.(c, x, y, w, h);
+  }
   function part(c, key, x, y, w, h, draw) {
     if (key === "intro") return phase("in.", draw);
     const item = state.layers.get(state.phase + key);
-    if (item?.bounds) item.bounds(c, x, y, w, h);
-    if (!item || !item.text && !item.image || state.replaced === item) return group(key, draw);
+    let attached;
+    if (state.decor) {
+      const custom = item?.text || item?.image;
+      const paired = !item && state.plates?.get(state.phase + key);
+      const owner = item ? (custom || window.AlertSurface.replaces(item.surface, key)) && item.surface : paired?.surface;
+      attached = state.decor(c, key, { x, y, w, h }, owner, item?.edited || item?.surface || custom, state.phase, paired?.place);
+    }
+    if (!item || state.replaced === item) return group(key, draw);
+    if (attached) return attached(() => group(key, draw));
+    if (attached !== false || key !== "plate") anchor(c, item, x, y, w, h, key);
+    if (attached !== false && !item.surface && !item.text && !item.image) return group(key, draw);
+    if (attached !== false && !replace(c, item, x, y, w, h, key)) return group(key, draw);
     const old = state.replaced;
     state.replaced = item;
     try {
-      replace(c, item, x, y, w, h);
       return group(key, draw);
     } finally {
       state.replaced = old;
@@ -19281,16 +19867,19 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     else scene(ctx);
   }
   const shapes = window.AlertGeometryPrograms({ stroke, part, group, sequence });
-  function render(ctx, kit, t, layers, probe) {
+  function render(ctx, kit, t, layers, probe, plates) {
     const prior = state, old = CFG, amount = P.amountText, msg = P.msg, card = window.alertCard, style = window.alertCardStyle;
-    const quantity = kit.quantity ? Math.max(1, Math.round(Number(P.n) || kit.quantity)) : 0;
+    const quantity = kit.quantity ? window.alertQuantity ?? Math.max(1, Math.round(Number(P.n) || kit.quantity)) : 0;
     const data = { quantity, name: P.name, amount };
-    state = { ctx, layers, probe, phase: "", part: "" };
+    state = { ctx, layers, probe, phase: "", part: "", plates };
+    if (plates?.size || layers.get("plate")?.surface || layers.get("in.plate")?.surface)
+      state.decor = window.AlertPieces.surfaceGroup();
     ctx.save();
     try {
       CFG = { ...kit.style, dur: kit.duration, n: quantity, gen: kit.binding };
       for (const [k, v] of Object.entries(kit.labels[P.lang] || kit.labels["zh-TW"]))
         CFG[k] = v.replace(/\{(name|quantity|amount)\}/g, (_, id) => data[id]);
+      if (window.alertConversion) Object.assign(CFG, window.alertConversion);
       if (P.titleOverride) CFG.title = P.titleOverride;
       if (kit.binding) {
         const txt = genText(kit.binding);
@@ -19299,10 +19888,13 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       }
       window.alertCard = {};
       window.alertCardStyle = null;
-      for (const name of ["titleBox", "lineBox"]) {
+      for (const name of ["faceBox", "titleBox", "lineBox"]) {
         const item = layers.get(name);
-        if (!item || !item.text && !item.image) continue;
-        window.alertCard[name] = { paint: (c, x, y, w, h) => replace(c, item, x, y, w, h), motionOnly: true };
+        if (!item || !item.surface && (name === "faceBox" || !item.text && !item.image)) continue;
+        window.alertCard[name] = { paint: (c, x, y, w, h) => {
+          anchor(c, item, x, y, w, h, name);
+          return replace(c, item, x, y, w, h, name);
+        }, motionOnly: true };
       }
       if (kit.scale) {
         const [x, y, z] = kit.scale, ratio = z ?? (nameUnits() > 9 ? 1 : 1.18);
@@ -19321,7 +19913,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       window.alertCardStyle = style;
     }
   }
-  window.AlertMotifs = { patterns, render };
+  window.AlertMotifs = { patterns, render, replace };
 })();
 
 ;
@@ -19448,11 +20040,55 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   const groups = { iris, panel, travel: moving, camera, rectangle };
   const metadata = (l) => l.brush?.kind === "beat" || l.brush?.kind === "transition";
   const origin = { x: 0, y: 0, r: 0, k: 0 };
-  function create({ comp, design, values, world, canvas, media, mediaReady, jobs, still, onStop, lang }) {
+  function placeMotif(c, l, pos) {
+    c.translate(pos.x, pos.y);
+    c.rotate(pos.angle * Math.PI / 180);
+    c.scale(pos.scale * (l.flipX ? -1 : 1), pos.scale * (l.flipY ? -1 : 1));
+    if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
+    c.translate(-960, -540);
+  }
+  function create({ comp, design, values, world, canvas, surfaces = /* @__PURE__ */ new Map(), media, mediaReady, jobs, still, onStop, lang, boardScale, flat = /* @__PURE__ */ new Map() }) {
+    const probe = values.__preflight;
     const images = /* @__PURE__ */ new Map(), members = /* @__PURE__ */ new Map(), runs = /* @__PURE__ */ new Map(), roots = [], boxes = {};
     const indices = new Map(design.layers.map((l, i) => [l, i]));
     const brushes = comp.list.filter((l) => l.effect === "paint");
     if (!brushes.length) return null;
+    const plateSets = /* @__PURE__ */ new WeakMap();
+    if (brushes.some((l) => l.visible && l.surface && l.brush.kind === "motif" && ["plate", "in.plate"].includes(l.brush.params.slot))) {
+      const sets = [];
+      for (const l of brushes) {
+        if (l.brush.kind !== "motif") continue;
+        const { pattern, slot } = l.brush.params, scope = comp.scopes.get(l);
+        let set = sets.find((s) => s.pattern === pattern && s.inside === l.inside && s.scope === scope && !s.channels.has(slot));
+        if (!set) {
+          set = { pattern, scope, inside: l.inside, channels: /* @__PURE__ */ new Map() };
+          sets.push(set);
+        }
+        set.channels.set(slot, l);
+        plateSets.set(l, set.channels);
+      }
+    }
+    function platesFor(l, kit, time) {
+      const set = plateSets.get(l);
+      if (!set) return;
+      let owners;
+      for (const slot of ["plate", "in.plate"]) {
+        const plate = set.get(slot);
+        if (!plate?.visible || !plate.surface) continue;
+        const pos = comp.sample(plate, time);
+        if (!pos || pos.alpha <= 0) continue;
+        const active = pos.style || plate;
+        const at = (comp.time(plate, time) - active.brush.origin) * active.speed + active.brush.params.shift;
+        if (at < 0 || at >= kit.duration) continue;
+        const surface = active.surface || plate.surface;
+        const custom = images.get(plate) || pos.caption || active.brush.translations?.[lang]?.text || active.brush.params.text;
+        if (custom || window.AlertSurface.replaces(surface, slot)) {
+          const place = surface.keepDecor ? (c) => placeMotif(c, plate, pos) : null;
+          (owners ||= /* @__PURE__ */ new Map()).set(slot, { surface, place });
+        }
+      }
+      return owners;
+    }
     const signals = /* @__PURE__ */ new Map(), exits = /* @__PURE__ */ new Map(), effects = /* @__PURE__ */ new Map(), scratch = [];
     let depth = 0;
     function filtered(c, l, time, box, pos) {
@@ -19507,7 +20143,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     let last;
     for (const l of comp.list) {
       if (!l.visible || metadata(l) || comp.groups.get(l.inside)?.effect === "paint") continue;
-      if (l.effect !== "paint") {
+      if (l.effect !== "paint" || flat.has(l)) {
         last = null;
         continue;
       }
@@ -19520,7 +20156,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       runs.get(last).push(l);
       if (isolated) last = null;
     }
-    const direct = !design.base.visible && roots.length === 1 && !roots[0].inside && !design.layers.some((l) => l.visible && l.effect !== "paint");
+    const direct = !flat.size && !design.base.visible && roots.length === 1 && !roots[0].inside && !design.layers.some((l) => l.visible && l.effect !== "paint");
     const expand = (text) => D.expand(text, values);
     let frameTime;
     function clocks(l, t) {
@@ -19537,34 +20173,131 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       return signals.get(scope);
     }
     let motionSheet;
-    function paintList(c, list, time, box) {
+    const maskAreas = /* @__PURE__ */ new WeakMap();
+    let outline;
+    function inkArea(l, skipEmpty = false) {
+      if (!outline) outline = mk(320, 180).getContext("2d", { willReadFrequently: true });
+      outline.clearRect(0, 0, 320, 180);
+      outline.drawImage(motionSheet, 0, 0, 320, 180);
+      const data = outline.getImageData(0, 0, 320, 180).data;
+      let left = 320, right = -1, top = 180, bottom = -1;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 4) continue;
+        const n = i >> 2, x = n % 320, y = Math.floor(n / 320);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+      if (right < left) return skipEmpty ? null : { x: 960, y: 540, w: l.w, h: l.h, matrix: new DOMMatrix() };
+      return {
+        x: (left + right + 1) * 3,
+        y: (top + bottom + 1) * 3,
+        w: (right - left + 1) * 6,
+        h: (bottom - top + 1) * 6,
+        matrix: new DOMMatrix()
+      };
+    }
+    function masked(c, l, time, box) {
+      const pos = comp.sample(l, time);
+      if (!pos || pos.alpha <= 0) return;
+      const surface = scratch[depth] ||= document.createElement("canvas");
+      if (surface.width !== c.canvas.width || surface.height !== c.canvas.height) {
+        surface.width = c.canvas.width;
+        surface.height = c.canvas.height;
+      }
+      const local = surface.getContext("2d");
+      local.resetTransform();
+      local.clearRect(0, 0, surface.width, surface.height);
+      local.setTransform(c.getTransform());
+      maskAreas.delete(l);
+      depth++;
+      try {
+        paintList(local, [l], time, box, true);
+      } finally {
+        depth--;
+      }
+      const area = maskAreas.get(l);
+      if (!area) return;
+      window.AlertMask.paint(local, l.mask, comp.time(l, time), area);
+      c.save();
+      try {
+        c.resetTransform();
+        if (l.blend && l.blend !== "normal") c.globalCompositeOperation = l.blend === "plus-lighter" ? "lighter" : l.blend;
+        c.drawImage(surface, 0, 0);
+      } finally {
+        c.restore();
+      }
+    }
+    function paintList(c, list, time, box, single = false) {
       let batch;
       function flush() {
         if (!batch) return;
-        const { kit, at, items, transform } = batch;
+        const start = probe && performance.now();
+        const { kit, at, items, transform, owners } = batch;
         const separate = transform || list.length !== items.size || c === bctx || members.has(list[0].inside);
-        if (!separate) window.AlertMotifs.render(c, kit, at, items);
+        if (!separate) window.AlertMotifs.render(c, kit, at, items, null, owners);
         else {
           if (!motionSheet) motionSheet = mk();
           const local = motionSheet.getContext("2d");
+          let behind;
           local.setTransform(1, 0, 0, 1, 0, 0);
           local.clearRect(0, 0, 1920, 1080);
-          window.AlertMotifs.render(local, kit, at, items);
+          window.AlertMotifs.render(local, kit, at, items, null, owners);
+          if (transform?.measure) {
+            const { l } = transform;
+            const slot = l.brush.params.slot, item = items.get(slot);
+            if (!item.anchored) {
+              const area = inkArea(l, true);
+              if (!area) {
+                batch = null;
+                return;
+              }
+              const args = [item, area.x, area.y, area.w, area.h, slot, true];
+              if (window.AlertSurface.replaces(item.surface, slot, !!(item.text || item.image))) {
+                local.clearRect(0, 0, 1920, 1080);
+                window.AlertMotifs.replace(local, ...args);
+                maskAreas.set(l, { ...window.AlertSurface.bounds(item.surface, area), matrix: area.matrix });
+              } else {
+                behind = args;
+                maskAreas.set(l, area);
+              }
+            }
+          }
           c.save();
           if (transform) {
             const { pos, l } = transform;
-            c.translate(pos.x, pos.y);
-            c.rotate(pos.angle * Math.PI / 180);
-            c.scale(pos.scale * (l.flipX ? -1 : 1), pos.scale * (l.flipY ? -1 : 1));
-            if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
-            c.translate(-960, -540);
+            placeMotif(c, l, pos);
+            if (behind) window.AlertMotifs.replace(c, ...behind);
+            if (l.mask || transform.measure) {
+              const a = maskAreas.get(l) || inkArea(l);
+              a.matrix = c.getTransform().multiply(a.matrix);
+              maskAreas.set(l, a);
+              if (still && indices.has(l)) {
+                const m = a.matrix, r = Math.hypot(m.a, m.b);
+                boxes[indices.get(l)] = {
+                  x: m.a * a.x + m.c * a.y + m.e,
+                  y: m.b * a.x + m.d * a.y + m.f,
+                  w: r * a.w,
+                  h: r * a.h,
+                  angle: Math.atan2(m.b, m.a) * 180 / Math.PI,
+                  inverse: [1, 0, 0, 1]
+                };
+              }
+            }
           }
           c.drawImage(motionSheet, 0, 0);
           c.restore();
         }
+        probe?.cost(batch.first, performance.now() - start, items.size > 1 ? "batch" : "");
         batch = null;
       }
       for (const l of list) {
+        if (l.mask && !single) {
+          flush();
+          masked(c, l, time, box);
+          continue;
+        }
         if (l.brush.kind !== "motif") {
           flush();
           paint(c, l, time, box);
@@ -19574,13 +20307,16 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         if (!pos || pos.alpha <= 0) continue;
         const active = pos.style || l, b = active.brush;
         const p = pos.style ? B.fields(B.tools.get("motif").params, b.params) : b.params;
-        const at = (comp.time(l, time) - b.origin) * active.speed + p.shift;
+        const at = ((pos.sampleTime ?? comp.time(l, time)) - b.origin) * active.speed + p.shift;
         const kit = window.AlertMotifs.patterns.get(p.pattern);
         if (!kit || at < 0 || at >= kit.duration) continue;
         const rank = kit.slots.indexOf(p.slot);
-        const move = pos.x !== 960 || pos.y !== 540 || pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY;
-        if (batch && (kit !== batch.kit || at !== batch.at || rank <= batch.rank || move)) flush();
-        if (!batch) batch = { kit, at, items: /* @__PURE__ */ new Map(), transform: move ? { pos, l } : null };
+        const surface = active.surface || l.surface;
+        const measure = surface && ["surface", "outline", "letters", "bitmap", "flash"].includes(p.slot.replace(/^in\./, ""));
+        const move = measure || !!l.mask || pos.x !== 960 || pos.y !== 540 || pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY;
+        const set = plateSets.get(l);
+        if (batch && (kit !== batch.kit || at !== batch.at || rank <= batch.rank || move || batch.set !== set)) flush();
+        if (!batch) batch = { kit, at, set, first: l, items: /* @__PURE__ */ new Map(), owners: platesFor(l, kit, time), transform: move ? { pos, l, measure } : null };
         batch.rank = rank;
         const text = expand(pos.caption || b.translations?.[lang]?.text || p.text);
         const item = {
@@ -19588,12 +20324,18 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           index: 0,
           text,
           font: text ? window.AlertFonts.family(l) : "",
+          surface,
+          surfaceImage: surfaces.get(l),
           image: images.get(l),
           alpha: Math.min(pos.alpha, 1),
           filter: window.AlertPieces.filters(active, pos),
-          blend: l.blend === "normal" ? "" : l.blend === "plus-lighter" ? "lighter" : l.blend
+          blend: l.mask || l.blend === "normal" ? "" : l.blend === "plus-lighter" ? "lighter" : l.blend
         };
-        if (still && indices.has(l)) {
+        item.edited = move || item.alpha !== 1 || item.filter || item.blend || p.tint || p.ink !== "allInk" || p.firstInk > 1 || p.lastInk || p.shift || l.stack?.length || l.grade || l.tracks || l.frames?.length || l.delay || l.speed !== 1 || b.origin;
+        if (l.mask || measure) {
+          maskAreas.delete(l);
+          item.bounds = (ctx, x, y, w, h) => maskAreas.set(l, { x, y, w, h, matrix: ctx.getTransform() });
+        } else if (still && indices.has(l)) {
           const i = indices.get(l);
           item.bounds = (ctx, x, y, w, h) => {
             const m = ctx.getTransform(), s = Math.hypot(m.a, m.b) * pos.scale;
@@ -19616,11 +20358,13 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     function paint(c, l, time, box, isolated = false) {
       const pos = comp.sample(l, time);
       if (!pos || pos.alpha <= 0) return;
+      const startCost = probe && performance.now();
+      let nested = 0;
       if (!isolated && comp.groups.get(l.inside)?.effect === "paint" && (l.stack?.length || l.grade))
         return filtered(c, l, time, box, pos);
       const active = pos.style || l;
       const { kind, params, origin: start, beat } = active.brush;
-      const schema = B.tools.get(kind), t = comp.time(l, time), signal = clocks(l, time);
+      const schema = B.tools.get(kind), t = pos.sampleTime ?? comp.time(l, time), signal = clocks(l, time);
       const e = {
         x: pos.x,
         y: pos.y,
@@ -19635,10 +20379,12 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         expand,
         signal,
         pos,
+        lang,
         ...signal(beat)
       };
       const x = pos.x, y = pos.y;
-      const parent = still && indices.has(l) ? c.getTransform() : null;
+      const surface = (kind === "plate" || kind === "rectangle") && (active.surface || l.surface);
+      const parent = surface || l.mask || still && indices.has(l) ? c.getTransform() : null;
       c.save();
       try {
         if (pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY) {
@@ -19648,12 +20394,11 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
           c.translate(-x, -y);
         }
-        if (!isolated && l.blend && l.blend !== "normal") c.globalCompositeOperation = l.blend === "plus-lighter" ? "lighter" : l.blend;
+        if (!isolated && !l.mask && l.blend && l.blend !== "normal") c.globalCompositeOperation = l.blend === "plus-lighter" ? "lighter" : l.blend;
         c.globalAlpha *= Math.min(1, pos.alpha);
         const filter = window.AlertPieces.filters(active, pos);
         if (filter) c.filter = filter;
         if (parent) {
-          const matrix = c.getTransform();
           let px = x + (params.relative ? box.x : 0), py = y + (params.relative ? box.y : 0), bw = l.w, bh = l.h;
           if (kind === "iris") bw = bh = params.radius * 2 + params.border;
           if (kind === "rectangle" && params.mode === "aperture") {
@@ -19672,6 +20417,15 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           if (kind === "plate") {
             bw = params.width;
             bh = params.height;
+          }
+          if (schema.category === "data") {
+            const area = window.AlertBrushData.bounds(kind, params);
+            bw = area.w;
+            bh = area.h;
+          }
+          if (schema.category === "ink") {
+            bw = params.areaWidth;
+            bh = params.areaHeight;
           }
           if (kind === "sprite" || kind === "cloud" || kind === "sea") {
             px += (params.driftX || 0) * e.m;
@@ -19694,26 +20448,61 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
               }
             }
           }
-          const inv = parent.inverse();
-          const h = Math.hypot(matrix.a, matrix.b);
-          boxes[indices.get(l)] = {
-            x: matrix.a * px + matrix.c * py + matrix.e,
-            y: matrix.b * px + matrix.d * py + matrix.f,
-            w: bw * h,
-            h: bh * h,
-            angle: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,
-            inverse: [inv.a, inv.b, inv.c, inv.d]
-          };
+          if (surface) {
+            const replace = window.AlertSurface.replaces(surface, kind);
+            if (!replace) c.save();
+            try {
+              let sx = px, sy = py;
+              if (kind === "plate") {
+                const a = eo(params.span > 0 ? lin(e.m, 0, params.span) : e.m < 0 ? 0 : 1);
+                if (a <= 0) return;
+                c.globalAlpha *= a;
+                c.translate(x + (1 - a) * params.offsetX, y + (1 - a) * params.offsetY);
+                c.rotate(params.angle * Math.PI / 180);
+                sx = sy = 0;
+              } else c.globalAlpha *= params.alpha * (params.fade ? eo(lin(e.m, 0, params.fade)) : 1);
+              const area = { x: sx, y: sy, w: bw, h: bh };
+              window.AlertSurface.draw(c, surface, area, surfaces.get(l));
+              if (replace) ({ x: px, y: py, w: bw, h: bh } = window.AlertSurface.bounds(surface, area));
+            } finally {
+              if (!replace) c.restore();
+            }
+          }
+          const matrix = c.getTransform();
+          if (l.mask) maskAreas.set(l, { x: px, y: py, w: bw, h: bh, matrix });
+          if (still && indices.has(l)) {
+            const inv = parent.inverse();
+            const h = Math.hypot(matrix.a, matrix.b);
+            boxes[indices.get(l)] = {
+              x: matrix.a * px + matrix.c * py + matrix.e,
+              y: matrix.b * px + matrix.d * py + matrix.f,
+              w: bw * h,
+              h: bh * h,
+              angle: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,
+              inverse: [inv.a, inv.b, inv.c, inv.d]
+            };
+          }
+          if (surface && window.AlertSurface.replaces(surface, kind)) return;
         }
-        const children = (next) => paintList(c, members.get(l.group) || [], time, next);
+        const children = (next) => {
+          if (!probe) return paintList(c, members.get(l.group) || [], time, next);
+          const before = performance.now();
+          try {
+            return paintList(c, members.get(l.group) || [], time, next);
+          } finally {
+            nested += performance.now() - before;
+          }
+        };
         let p = pos.style ? B.fields(schema.params, params) : params;
         if (active.brush.translations?.[lang]) p = { ...p, ...active.brush.translations[lang] };
         if (pos.caption && "text" in p) p = { ...p, text: pos.caption };
         if (pos.face && "finish" in p && ["rainbow", "gold"].includes(pos.face)) p = { ...p, finish: pos.face };
         if (schema.category === "core") groups[kind](c, p, e, children);
+        else if (probe?.capture && schema.category === "type") probe.capture(l, c, () => schema.draw(c, kind, p, e));
         else schema.draw(c, kind, p, e);
       } finally {
         c.restore();
+        probe?.cost(l, performance.now() - startCost - nested);
       }
     }
     function make(l) {
@@ -19727,9 +20516,13 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         if (l.behind && !l.inside) sheet.style.zIndex = "-1";
         world.appendChild(sheet);
       }
-      const resize = Math.min(1, Math.sqrt(8 / Math.max(1, runs.size)));
-      const width = Math.round(1920 * resize), height = Math.round(1080 * resize);
+      const maxScale = Math.min(1, Math.sqrt(8 / Math.max(1, runs.size)));
+      const fixed = !still && !exits.size && !comp.scopes.has(l) && run.every((r) => r.brush.kind === "illustration" && !r.inside && !r.delay && !r.end && !r.shake && !r.frames.length && !r.tracks && !r.drivers && !r.gate && !r.link?.track && !r.brush.params.flicker && !r.glowCycle && r.enter === "none" && r.exit === "none" && r.colorFx === "none");
+      let drawn = false;
       function render(t) {
+        const resize = boardScale && !direct && !exits.size ? Math.min(maxScale, boardScale()) : maxScale;
+        const width = Math.round(1920 * resize), height = Math.round(1080 * resize);
+        if (fixed && drawn && sheet.width === width && sheet.height === height) return;
         if (!direct && !run.some((r) => comp.sample(r, t))) {
           if (sheet.width > 1) sheet.width = sheet.height = 1;
           sheet.style.visibility = "hidden";
@@ -19757,13 +20550,18 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           const k = lin(at, end - p.span, end - Math.min(p.tail, p.span - 1e-3));
           exitV2(ctx, k, Math.floor(at * 60), draw, p.kind);
         } else draw(ctx);
+        drawn = true;
       }
       return { l, el: sheet, ink: render };
     }
     function reset() {
       if (still) for (const key in boxes) delete boxes[key];
     }
-    return { make, boxes, direct, reset };
+    function bounds(l, p) {
+      const b = l.brush.params;
+      boxes[indices.get(l)] = { x: p.x, y: p.y, w: b.areaWidth * p.scale, h: b.areaHeight * p.scale, angle: p.angle, inverse: [1, 0, 0, 1] };
+    }
+    return { make, boxes, direct, reset, bounds, paintOne: (c, l, t) => paint(c, l, t, origin) };
   }
   window.AlertBrushRenderer = { create };
 })();
@@ -19774,6 +20572,21 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   "use strict";
   const D = window.AlertDesign;
   const media = (key) => window.parent.AlertDemoMedia(key);
+  const staticImages = /* @__PURE__ */ new Map();
+  function singleFrame(header) {
+    const view = new DataView(header);
+    if (view.byteLength < 26) return false;
+    if (view.getUint32(0) === 1380533830 && view.getUint32(8) === 1464156752) {
+      return view.getUint32(12) !== 1448097880 || !(view.getUint8(20) & 2);
+    }
+    if (view.getUint32(0) !== 2303741511) return false;
+    for (let i = 8; i + 8 <= view.byteLength; i += view.getUint32(i) + 12) {
+      const type = view.getUint32(i + 4);
+      if (type === 1633899596) return false;
+      if (type === 1229209940) return true;
+    }
+    return false;
+  }
   const clamp = (n) => Math.min(1, Math.max(0, n));
   function node(tag, parent, css) {
     const el = document.createElement(tag);
@@ -19781,54 +20594,13 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (parent) parent.appendChild(el);
     return el;
   }
-  function scriptResult(values, source, onStop) {
-    if (!source.trim()) return Promise.resolve("");
-    return new Promise((resolve, reject) => {
-      const worker = new Worker("design-script.js");
-      const timer = setTimeout(() => finish(), 1e3);
-      function finish(value) {
-        clearTimeout(timer);
-        worker.terminate();
-        if (typeof value === "string") resolve(value);
-        else reject(new Error("SCRIPT"));
-      }
-      onStop(() => finish(""));
-      worker.onmessage = (e) => finish(e.data?.result);
-      worker.onerror = () => finish();
-      worker.postMessage({ js: source, values });
-    });
-  }
-  function codeLayer(world, code, values) {
-    if (code.css.includes("<") || /@import|url\s*\(/i.test(code.css)) throw new Error("CSS");
-    const input = document.createElement("template");
-    input.innerHTML = code.html;
-    const clean = document.createElement("div");
-    let limit = 200;
-    function copy(src, parent, depth) {
-      if (--limit < 0 || depth > 14) throw new Error("HTML");
-      if (src.nodeType === Node.TEXT_NODE) {
-        parent.appendChild(document.createTextNode(D.expand(src.textContent, values)));
-        return;
-      }
-      if (src.nodeType !== Node.ELEMENT_NODE) return;
-      const tag = src.localName;
-      if (!["div", "span", "p", "b", "i", "em", "strong", "br", "small", "h1", "h2", "h3", "section", "aside", "label", "ruby", "rt"].includes(tag)) throw new Error("HTML");
-      const dest = node(tag, parent);
-      dest.className = src.getAttribute("class") || "";
-      dest.id = src.id || "";
-      src.childNodes.forEach((child) => copy(child, dest, depth + 1));
-    }
-    input.content.childNodes.forEach((child) => copy(child, clean, 0));
-    const frame = node("iframe", null, { position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, pointerEvents: "none" });
-    frame.setAttribute("sandbox", "");
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>body{margin:0;color:white;font:64px sans-serif;overflow:hidden}` + code.css + "</style>" + clean.innerHTML;
-    world.appendChild(frame);
-  }
   const F = window.AlertFonts;
   const textLayers = /* @__PURE__ */ new WeakMap();
   function textLayer(box, l, values) {
+    const plate = l.surface && box.querySelector(".ad-plate-sheet");
     const art = window.AlertPieces.sprite(l, values);
     textLayers.set(box, art.attach(box));
+    if (plate) box.prepend(plate);
   }
   const positionAt = D.poseAt;
   const filters = window.AlertPieces.filters;
@@ -19866,6 +20638,15 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       i++;
     }
   }
+  function mediaStyle(l) {
+    const fit = l.fitRule;
+    return {
+      width: "100%",
+      height: "100%",
+      objectFit: fit?.mode || (l.lock ? "contain" : "fill"),
+      ...fit ? { objectPosition: fit.x + "% " + fit.y + "%" } : {}
+    };
+  }
   function pose(el, l, t, duration, cues, pos = positionAt(l, t, duration, cues)) {
     el.style.visibility = pos ? "visible" : "hidden";
     if (!pos) return false;
@@ -19879,16 +20660,36 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (l.type === "text") textLayers.get(el)?.draw(pos);
     return pos;
   }
-  function create(message, canvas, defaultSound) {
+  function create(message, canvas, defaultSound, mount) {
     const design = D.normalize(message.design);
-    const values = D.values({ ...message, eventType: design.event });
-    if (!values.name || message.anonymous) {
-      values.name = design.event === "donation" ? { "zh-TW": "匿名", en: "Anonymous", ja: "匿名", ko: "익명", "zh-CN": "匿名" }[message.lang] || "Anonymous" : { "zh-TW": "觀眾", en: "Viewer", ja: "視聴者", ko: "시청자", "zh-CN": "观众" }[message.lang] || "Viewer";
+    const values = {};
+    const copy = design.eventCopy;
+    const eventCopy = copy ? {} : null;
+    const metric = D.metric[design.visualEvent] || D.metric[design.event];
+    function project(input) {
+      const raw = D.values({ ...input, design: null, eventType: design.event });
+      if ((!raw.name || input.anonymous) && (!message.persistent || D.Events.inputs.includes(design.event))) {
+        raw.name = design.event === "donation" ? { "zh-TW": "匿名", en: "Anonymous", ja: "匿名", ko: "익명", "zh-CN": "匿名", es: "Anónimo" }[message.lang] || "Anonymous" : { "zh-TW": "觀眾", en: "Viewer", ja: "視聴者", ko: "시청자", "zh-CN": "观众", es: "Espectador" }[message.lang] || "Viewer";
+      }
+      Object.assign(values, D.mapped(design, raw));
+      if (copy) for (const [key, template] of Object.entries({
+        title: copy.title,
+        sub1: copy.byline,
+        sub2: copy.detail,
+        ticker: copy.ticker,
+        medalText: copy.badge,
+        unit: copy.unit ?? copy.title
+      })) eventCopy[key] = D.expand(template, values);
     }
+    project(message);
+    Object.defineProperty(values, "generation", { value: 0, writable: true });
     const cues = D.resolveCues(design, values);
     const still = typeof message.frameAt === "number";
-    const pieces = window.AlertPieces.create(design, values, positionAt, still);
-    const world = node("div", document.body, {
+    const probe = still && message.muted && typeof message.preflight?.attach === "function" ? message.preflight : null;
+    if (probe) Object.defineProperty(values, "__preflight", { value: probe });
+    const surfaces = /* @__PURE__ */ new Map();
+    const pieces = window.AlertPieces.create(design, values, (l, t, duration) => positionAt(l, t, duration, cues), still, surfaces);
+    const world = node("div", mount || document.body, {
       position: "absolute",
       left: "50%",
       top: "50%",
@@ -19898,7 +20699,8 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       visibility: "hidden",
       pointerEvents: "none"
     });
-    world.id = "design-stage";
+    if (mount) world.dataset.liveBoard = message.id;
+    else world.id = "design-stage";
     const light = node("div", world, { position: "absolute", inset: "-50%", zIndex: 1, opacity: 0, visibility: "hidden" });
     let wholeScale = 1, wholeAngle = 0, wholeSkew = 0;
     const resize = () => {
@@ -19908,16 +20710,48 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     resize();
     const cleanup = [], layers = [], animations = [], masks = /* @__PURE__ */ new Map();
     const comp = window.AlertComposition.expand(design, values, cues);
+    let flat = window.AlertComposition.flatRuns(design, (key) => !key.endsWith(".gif") && staticImages.get(key) !== false);
+    const flatExtents = /* @__PURE__ */ new Map();
     const needsGlow = (l) => l.glow || l.tracks?.glow?.length;
-    const scene = comp.list.filter((l) => l.effect !== "paint" && l.effect !== "component" && !(D.isFrame(l) && l.shape === "none") && l.type === "effect" && l.visible && (l.effect !== "art" || needsGlow(l)));
-    const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0);
-    let ticks = 0, meterStart = 0;
-    let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38e6 / Math.max(1, area)));
-    const initial = resolution;
+    function pixelArea() {
+      const scene = comp.list.filter((l) => !flat.has(l) && l.effect !== "paint" && l.effect !== "component" && !(D.isFrame(l) && l.shape === "none") && l.type === "effect" && l.visible && (l.effect !== "art" || needsGlow(l)));
+      return scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0) + comp.list.reduce((sum, l) => sum + (l.visible && l.warp ? l.w * l.h * (needsGlow(l) ? 4 : 2) : 0), 0);
+    }
+    const sheetCount = comp.list.filter((l) => l.visible && l.surface && l.effect !== "paint").length;
+    const sheetBudget = 38e6 / Math.max(1, sheetCount);
+    const emitters = [];
+    let ticks = 0, meterStart = 0, workMs = 0, last = 0, stalls = 0, fast = 0, step = 1, overdraw = false;
+    let initial = 1, resolution = 1;
     function surface(box) {
       const sheet = node("canvas", box, { position: "absolute", inset: "0", width: "100%", height: "100%" });
       sheet.width = sheet.height = 1;
       return sheet;
+    }
+    function plate(layer, pos) {
+      const sheet = layer.plate, l = pos?.style || layer.l, s = l.surface;
+      if (!pos) {
+        if (sheet.width !== 1 || sheet.height !== 1) sheet.width = sheet.height = 1;
+        return;
+      }
+      if (!s) return;
+      const box = { x: l.w / 2, y: l.h / 2, w: l.w, h: l.h };
+      const b = window.AlertSurface.bounds(s, box);
+      const margin = s.strokeWidth + 2, w = Math.ceil(b.w + 2 * margin), h = Math.ceil(b.h + 2 * margin);
+      const scale = Math.min(resolution, 3840 / w, 2160 / h, Math.sqrt(sheetBudget / (w * h)));
+      const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale));
+      const dirty = sheet.width !== width || sheet.height !== height;
+      if (!dirty && !pos.style && !s.asset) return;
+      if (dirty) {
+        sheet.width = width;
+        sheet.height = height;
+      }
+      const x = b.x - w / 2, y = b.y - h / 2;
+      Object.assign(sheet.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto", width: w + "px", height: h + "px" });
+      const ctx = sheet.getContext("2d");
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.setTransform(width / w, 0, 0, height / h, -x * width / w, -y * height / h);
+      window.AlertSurface.draw(ctx, s, box, surfaces.get(layer.l));
     }
     function paint(layer, pos) {
       const { sheet, rim, clip, image } = layer;
@@ -19960,12 +20794,12 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       ctx.save();
       try {
         const painter = graphics ? window.AlertGraphics : window.AlertEffects;
-        painter.paint(ctx, l, values, pos.elapsed, pos, image);
+        painter.paint(ctx, l, values, pos.elapsed, pos, image, step);
       } finally {
         ctx.restore();
       }
     }
-    let ink, closed = false, draw = window.draw, soundtrack, drawing, portrait = null, nativeDuration;
+    let ink, closed = false, draw = window.draw, soundtrack, drawing, textCode, portrait = null, nativeDuration;
     const onStop = (fn) => cleanup.push(fn);
     const fail = (error) => {
       if (!closed && window.parent !== window) window.parent.postMessage({
@@ -20017,8 +20851,47 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         clearTimeout(timer);
       }
     }
+    async function prepareImages(images, jobs) {
+      const sources = /* @__PURE__ */ new Map();
+      const assets = () => new Set([...flat.keys()].filter((l) => l.type === "image").map((l) => l.asset));
+      const inspect = [...assets()].filter((key) => !key.endsWith(".jpg") && !staticImages.has(key));
+      if (inspect.length) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1800);
+        onStop(() => controller.abort());
+        await Promise.all(inspect.map(async (key) => {
+          try {
+            const response = await fetch(media(key), { signal: controller.signal });
+            if (!response.ok) return;
+            const blob = await response.blob();
+            const single = singleFrame(await blob.slice(0, 65536).arrayBuffer());
+            if (closed) return;
+            if (staticImages.size >= 1024) staticImages.delete(staticImages.keys().next().value);
+            staticImages.set(key, single);
+            if (single) sources.set(key, blob);
+          } catch {
+          }
+        }));
+        clearTimeout(timeout);
+        if (closed) return;
+        flat = window.AlertComposition.flatRuns(design, (key) => key.endsWith(".jpg") || staticImages.get(key) === true);
+      }
+      initial = resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38e6 / Math.max(1, pixelArea())));
+      for (const key of assets()) {
+        const url = sources.has(key) ? URL.createObjectURL(sources.get(key)) : null;
+        jobs.push(mediaReady(new Image(), url || media(key)).then((img) => images.set(key, img)).finally(() => {
+          if (url) URL.revokeObjectURL(url);
+        }));
+      }
+    }
     async function prepare() {
-      const jobs = [];
+      const jobs = [], images = /* @__PURE__ */ new Map();
+      await prepareImages(images, jobs);
+      if (closed) return;
+      function loadText(l) {
+        const ready = F.load(l, values, onStop);
+        jobs.push(Promise.race([ready, new Promise((resolve) => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
+      }
       const { code } = design;
       let mascot;
       if (design.base.visible) {
@@ -20031,9 +20904,24 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       }
       soundtrack = window.AlertComposition.soundtrack({ design, message, defaultSound, media, fail, onStop, still });
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
-      const batches = window.AlertComposition.batches(design);
-      ink = window.AlertBrushRenderer.create({ comp, design, values, world, canvas, media, mediaReady, jobs, still, onStop, lang: message.lang });
+      const batches = window.AlertComposition.batches(design, flat);
+      probe?.attach({ design, values, comp, cues, flat, batches, info, draw: (t) => frame(t, nativeDuration) });
+      const boardScale = mount ? () => Math.min(1, Math.max(0.25, Math.ceil(
+        Math.min(innerWidth / 1920, innerHeight / 1080) * (window.devicePixelRatio || 1) * (Number(mount.dataset.scale) || 1) * 8
+      ) / 8)) : null;
+      ink = window.AlertBrushRenderer.create({ comp, design, values, world, canvas, surfaces, media, mediaReady, jobs, still, onStop, lang: message.lang, boardScale, flat });
+      for (const l of [...comp.list, ...native, design.faceBox]) {
+        if (l.visible && l.surface?.asset) {
+          jobs.push(drawingImage(l.surface.asset, l).then((source) => surfaces.set(l, source)));
+        }
+      }
       for (const l of [...comp.list, ...native]) {
+        if (flat.has(l)) {
+          if (l.type === "text") loadText(l);
+          const group = flat.get(l);
+          if (group) layers.push(window.AlertComposition.composite(group, world, comp, values, ink, still, flatExtents, flat.size, images));
+          continue;
+        }
         if (l.effect === "paint") {
           if (l.fontAsset || l.brush.params.family && (l.systemFont || l.font === l.brush.params.family)) jobs.push(F.load(l, values, onStop));
           const part = ink.make(l);
@@ -20062,6 +20950,12 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         if (piece) box.hidden = true;
         else if (l.behind && (!l.inside || comp.scopes.get(l)?.wrapper.group === l.inside)) box.style.zIndex = "-1";
         layers.push(layer);
+        if (!piece && l.surface) {
+          layer.plate = surface(box);
+          layer.plate.className = "ad-plate-sheet";
+          layer.plate.style.zIndex = "-1";
+          if (l.effect === "shape") continue;
+        }
         if (l.type === "effect") {
           const group = D.isFrame(l) || l.effect === "component";
           if ((!group || l.effect !== "component" && l.shape !== "none") && (l.effect !== "art" || needsGlow(l) && l.icon !== "custom")) layer.sheet = surface(box);
@@ -20072,7 +20966,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
             if (comp.scopes.get(l)?.wrapper === l) layer.light = node("div", box, { position: "absolute", inset: "0", opacity: 0, pointerEvents: "none" });
           }
           if (l.icon && !(l.icon === "ship" && ["fleet", "wave"].includes(l.effect))) {
-            const img = node("img", l.effect === "art" ? box : null, { width: "100%", height: "100%", objectFit: l.lock ? "contain" : "fill" });
+            const img = node("img", l.effect === "art" ? box : null, mediaStyle(l));
             if (layer.sheet && l.effect === "art") img.style.position = "relative";
             const src = l.icon === "custom" ? media(l.asset) : "assets/" + l.icon + ".webp";
             jobs.push(mediaReady(img, src).then((result) => {
@@ -20080,10 +20974,9 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
             }));
           }
         } else if (l.type === "text") {
-          const ready = F.load(l, values, onStop);
-          jobs.push(Promise.race([ready, new Promise((resolve) => setTimeout(resolve, l.fontAsset || l.systemFont ? 1500 : 400))]));
+          loadText(l);
         } else {
-          const visual = node(l.type === "video" ? "video" : "img", box, { width: "100%", height: "100%", objectFit: l.lock ? "contain" : "fill" });
+          const visual = node(l.type === "video" ? "video" : "img", box, mediaStyle(l));
           if (l.type === "video") {
             layer.video = visual;
             visual.muted = true;
@@ -20110,8 +21003,8 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         if (layer.parent) layer.parent.clip.appendChild(layer.el);
       }
       if (code.enabled) {
-        jobs.push(scriptResult(values, code.js, onStop).then((result) => {
-          if (!closed) codeLayer(world, code, { ...values, result });
+        jobs.push(window.AlertDrawing.createText({ world, code, values, onStop, fail }).then((result) => {
+          textCode = result;
         }));
       }
       await Promise.all(jobs.map((job) => job.catch(fail)));
@@ -20119,12 +21012,19 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       if ((portrait || mascot) && !(["sub", "g1"].includes(design.tier) && design.variant === 0)) {
         draw = window.prepareAlertPortrait(portrait, mascot);
       }
-      for (const { el, l, piece } of layers) if (l.type === "text") {
+      for (const { el, l, piece, batch } of layers) if (!batch && l.type === "text") {
         if (piece) pieces.text(l);
         else textLayer(el, l, values);
       }
       for (const layer of layers) {
         const { l, el } = layer;
+        if (layer.batch) {
+          layer.prepare?.();
+          if (layer.emitters) emitters.push(...layer.emitters);
+          continue;
+        }
+        if (l.effect === "particles") emitters.push(l);
+        if (!layer.piece && l.warp) layer.warp = window.AlertDynamics.attach(el, l);
         if (!layer.piece && (l.stack?.length || l.grade)) {
           layer.stack = window.AlertStack.create(el, layer.ink ? { ...l, w: 1920, h: 1080 } : l);
           layer.sample = (time) => comp.local(l, time);
@@ -20141,16 +21041,70 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         }
         if (closed) return;
       }
-      window.alertPortrait = portrait;
-      window.alertCard = {};
-      window.alertCardStyle = design.card;
-      window.alertCaption = D.expand(design.caption, values);
+      if (!mount) {
+        window.alertPortrait = portrait;
+        window.alertCard = {};
+        window.alertCardStyle = design.card;
+        window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || "";
+      }
       world.prepend(canvas);
       Object.assign(canvas.style, { position: "absolute", left: 0, top: 0, width: (ink?.direct ? 1920 : design.base.w) + "px", height: (ink?.direct ? 1080 : design.base.h) + "px", objectFit: "fill" });
     }
+    function update(next) {
+      if (closed) return;
+      project(next);
+      values.generation++;
+      if (!mount) window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || "";
+      if (design.cues.length) cues.splice(0, cues.length, ...D.resolveCues(design, values));
+      for (const scope of new Set(comp.scopes.values())) {
+        if (scope.comp.cues?.length) scope.cues.splice(0, scope.cues.length, ...D.resolveCues(scope.comp, values));
+      }
+      for (const job of [drawing?.update(values), textCode?.update(values)]) job?.catch(fail);
+    }
+    function syncVideo(layer, pos, t, original) {
+      const { video, l } = layer;
+      if (!pos) {
+        layer.started = false;
+        if (!video.paused) video.pause();
+        return;
+      }
+      const duration = video.duration;
+      if (!(duration > 0 && Number.isFinite(duration))) return;
+      const speed = (pos.style || l).speed, seconds = Math.max(0, pos.elapsed * speed);
+      const target = l.loop ? seconds % duration : Math.min(seconds, Math.max(0, duration - 1e-3));
+      const start = !layer.started || layer.restartAt !== pos.restartAt;
+      const step2 = t - layer.videoAt, delta = seconds - layer.videoSeconds;
+      const moving = !still && (l.loop || seconds < duration) && (start || step2 < 0 || delta > 0);
+      layer.started = true;
+      layer.restartAt = pos.restartAt;
+      layer.videoAt = t;
+      layer.videoSeconds = seconds;
+      if (!moving && !video.paused) video.pause();
+      const jump = step2 < 0 || Math.abs(delta - step2 * video.playbackRate) > 0.04;
+      const tolerance = still || start || !delta || jump ? 1e-3 : moving ? 0.12 : 1 / 30;
+      if (Math.abs(video.currentTime - target) > tolerance && (still || start || !video.seeking)) {
+        video.currentTime = target;
+        if (still && layer.piece) video.onseeked = () => {
+          video.onseeked = null;
+          if (!closed && layer.videoAt === t) frame(t, original);
+        };
+      }
+      if (!moving) return;
+      const rate = !start && step2 > 0 ? delta / step2 : speed;
+      const usable = rate >= 0.0625 && rate <= 16 ? rate : speed;
+      if (Math.abs(video.playbackRate - usable) > 1e-3) video.playbackRate = usable;
+      if (video.paused && !layer.blocked) video.play().catch((e) => {
+        if (!closed && e.name !== "AbortError") {
+          layer.blocked = true;
+          fail(e);
+        }
+      });
+    }
     function frame(t, original) {
       if (closed) return;
+      const begin = still ? 0 : performance.now();
       nativeDuration = original;
+      if (cues.context) cues.context.original = original;
       comp.reset();
       const b = design.base, duration = design.duration;
       ink?.reset();
@@ -20182,11 +21136,12 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           resize();
         }
       }
-      if (pose(canvas, b, t, duration)) {
-        for (const animation of animations) animation.tick(t);
+      for (const animation of animations) animation.tick(t);
+      const baseStart = probe && performance.now();
+      if (pose(canvas, b, t, duration, cues)) {
         if ((design.tier === "sub" || design.tier === "g1") && design.variant === 0) {
           for (const key of ["faceBox", "titleBox", "lineBox"]) {
-            const l = design[key], pos = positionAt(l, t, duration);
+            const l = design[key], pos = positionAt(l, t, duration, cues);
             window.alertCard[key] = pos ? {
               x: pos.x,
               y: pos.y,
@@ -20202,69 +21157,100 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         }
         const end = b.end > b.delay ? b.end : duration;
         const phase = clamp((t - b.delay) / Math.max(0.01, end - b.delay));
-        pieces.render(draw, t, phase, original, message.inspectParts);
+        if (probe?.capture) probe.capture(b, canvas.getContext("2d"), () => pieces.render(draw, t, phase, original, message.inspectParts));
+        else pieces.render(draw, t, phase, original, message.inspectParts);
+        probe?.cost(b, performance.now() - baseStart);
       }
       for (const layer of layers) {
+        const start = probe && performance.now();
         if (layer.ink) {
           if (layer.parents.every((p) => comp.sample(p, t))) layer.ink(t);
           else layer.el.style.visibility = "hidden";
-          if (layer.stack) layer.stack.update(comp.sample(layer.l, t), comp.time(layer.l, t), layer.sample);
+          if (layer.stack) {
+            const pos = comp.sample(layer.l, t);
+            layer.stack.update(pos, pos?.sampleTime ?? comp.time(layer.l, t), layer.sample);
+          }
           continue;
         }
         if (layer.batch) {
-          layer.batch(t, resolution);
+          layer.batch(t, resolution, step, overdraw);
+          if (!flat.has(layer.l)) probe?.cost(layer.l, performance.now() - start, "batch");
           continue;
         }
         const { el, l, video } = layer;
         const active = layer.parents.every((p) => comp.sample(p, t));
-        const visible = active && (layer.piece ? positionAt(l, t, duration) : pose(el, l, t, duration, cues, comp.sample(l, t)));
+        const visible = active && (layer.piece ? positionAt(l, t, duration, cues) : pose(el, l, t, duration, cues, comp.sample(l, t)));
         if (layer.light) {
           layer.light.style.opacity = (visible?.flash || 0) / 100;
           if (visible?.flash) layer.light.style.backgroundColor = visible.flashColor;
         }
         if (!active) el.style.visibility = "hidden";
+        if (layer.plate) plate(layer, visible);
         if (layer.sheet) paint(layer, visible);
-        if (layer.stack) layer.stack.update(visible || null, comp.time(l, t), layer.sample);
-        if (video && visible && (!layer.started || layer.restartAt !== visible.restartAt)) {
-          layer.started = true;
-          layer.restartAt = visible.restartAt;
-          if ((still || visible.restartAt != null) && Number.isFinite(video.duration) && video.duration > 0) {
-            video.currentTime = visible.elapsed * l.speed % video.duration;
-            if (layer.piece) video.onseeked = () => {
-              video.onseeked = null;
-              if (!closed) frame(t, original);
-            };
-          }
-          if (!still) video.play().catch(fail);
-        } else if (video && !visible && layer.started) {
-          layer.started = false;
-          if (!video.paused) video.pause();
-        }
+        layer.warp?.draw(visible || null, resolution);
+        if (layer.stack) layer.stack.update(visible || null, visible?.sampleTime ?? comp.time(l, t), layer.sample);
+        if (visible && l.mask) window.AlertMask.apply(el, l.mask, visible.sampleTime ?? comp.time(l, t));
+        if (video) syncVideo(layer, visible, t, original);
+        if (visible) probe?.cost(l, performance.now() - start);
       }
       world.style.visibility = "visible";
       soundtrack(t, original);
       if (!still) {
         const now = performance.now();
-        if (!meterStart) meterStart = now;
-        ticks++;
-        if (now - meterStart >= 1e3) {
-          const fps = Math.round((ticks - 1) * 1e3 / (now - meterStart));
-          if (fps < 24) resolution = Math.max(initial * 0.4, resolution * 0.8);
-          else if (fps >= 48) resolution = Math.min(initial, resolution * 1.04);
+        if (last) {
+          if (begin - last > 45) stalls++;
+          ticks++;
+          workMs += now - begin;
+        } else meterStart = begin;
+        last = begin;
+        const span = begin - meterStart;
+        if (span >= 450 && ticks >= 3) {
+          const fps = Math.round(ticks * 1e3 / span);
+          const slow = fps < 22 || fps < 30 && (stalls >= 2 || workMs / ticks > 22);
+          const cost = workMs / ticks;
+          let count = 0;
+          if (emitters.length > 6) {
+            for (const l of emitters) {
+              const p = comp.sample(l, t);
+              if (p?.alpha > 0) count += (p.style || l).count;
+            }
+          }
+          if (count < 1500) step = 1;
+          if (slow) {
+            fast = 0;
+            if (count >= 1500 && fps < 16) overdraw = true;
+            if (!design.fullParticles && count >= 1500 && (cost > 12 || overdraw) && step < 8) {
+              step = Math.min(8, step * (cost > 34 || fps < 16 ? 4 : 2));
+            } else resolution = Math.max(initial * 0.4, resolution * (fps < 16 ? 0.55 : 0.8));
+          } else if (fps >= 48 && !stalls) {
+            if (++fast >= 4) {
+              if (step > 1 && cost < 8) step /= 2;
+              else resolution = Math.min(initial, resolution * 1.1);
+              fast = 0;
+            }
+          } else fast = 0;
           if (message.meter) window.parent.postMessage({
             source: "alert-show-stage",
             type: "design-meter",
             id: message.id,
             fps,
-            quality: Math.round(resolution * 100)
+            quality: Math.round(resolution * 100),
+            density: Math.round(100 / step)
           }, location.origin);
-          meterStart = now;
-          ticks = 1;
+          meterStart = begin;
+          ticks = 0;
+          workMs = 0;
+          stalls = 0;
         }
       }
       return drawing?.frame(t);
     }
-    function reposition(key, box, t, ref) {
+    function repositionMany(items, t) {
+      if (closed || !still || !nativeDuration || !Number.isFinite(t) || items.length > D.maxLayers) return;
+      for (const item of items) if (Number.isInteger(item?.key) || typeof item?.key === "string") reposition(item.key, item.box, t, item.ref, true);
+      frame(t, nativeDuration);
+    }
+    function reposition(key, box, t, ref, batch = false) {
       if (closed || !still || !nativeDuration || !box) return;
       if (D.pieceKeys.includes(key) && !design.pieces[key] && ref) design.pieces[key] = D.piece(ref, design.duration);
       const item = Number.isInteger(key) ? design.layers[key] : ["base", "faceBox", "titleBox", "lineBox"].includes(key) ? design[key] : D.pieceKeys.includes(key) ? design.pieces[key] : null;
@@ -20283,36 +21269,35 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         const { dx, dy, zoom } = box.frame;
         Object.assign(frameKey, { dx, dy, zoom });
       }
-      if (item.effect === "paint" && Number.isFinite(box.groupScale)) item.groupScale = box.groupScale;
+      for (const k of ["angle", "anchorX", "anchorY", "groupScale"]) if (Number.isFinite(box[k])) item[k] = box[k];
+      if (frameKey && Number.isFinite(box.frame.turn)) frameKey.turn = box.frame.turn;
       if (resized && item.effect !== "paint") {
-        const el = key === "base" ? canvas : layers.find((layer) => layer.l === item)?.el;
+        const el = key === "base" ? canvas : layers.find((layer) => !layer.batch && layer.l === item)?.el;
         if (el) {
           Object.assign(el.style, { width: item.w + "px", height: item.h + "px" });
           if (item.type === "text") {
             if (item.ref || key === "titleBox" || key === "lineBox") pieces.text(item);
-            else {
-              el.replaceChildren();
-              textLayer(el, item, values);
-            }
+            else textLayer(el, item, values);
           }
         }
       }
-      frame(t, nativeDuration);
+      if (!batch) frame(t, nativeDuration);
     }
     function stop() {
       if (closed) return;
       closed = true;
       window.removeEventListener("resize", resize);
       cleanup.forEach((fn) => fn());
-      if (world.contains(canvas)) {
+      if (!mount && world.contains(canvas)) {
         document.body.prepend(canvas);
         canvas.removeAttribute("style");
       }
       world.remove();
-      window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
+      if (!mount) window.alertPortrait = window.alertCard = window.alertCaption = window.alertCardStyle = null;
     }
     function info() {
       const extents = {};
+      for (const [l, size] of flatExtents) extents[design.layers.indexOf(l)] = size;
       for (const [key, l] of Object.entries({ ...design.pieces, titleBox: design.titleBox, lineBox: design.lineBox })) {
         const size = pieces.extent(l);
         if (size) extents[key] = size;
@@ -20323,17 +21308,256 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       }
       return { ...pieces.info(), extents, inkBoxes: ink?.boxes };
     }
-    return { prepare, frame, reposition, stop, info, duration: design.duration, title: D.expand(design.title, values) };
+    return {
+      prepare,
+      frame,
+      update,
+      reposition,
+      repositionMany,
+      stop,
+      info,
+      values,
+      eventCopy,
+      get quantity() {
+        return metric && design.visualEvent ? D.quantity(values[metric]) : null;
+      },
+      duration: design.duration,
+      playback: design.livePlayback,
+      get title() {
+        return D.expand(design.title, values);
+      }
+    };
   }
   window.AlertDesignPlayer = { create };
 })();
 
 ;
-// alert-show/stage.js
+// alert-show/design-live.js
 (function() {
   "use strict";
+  const rows = /* @__PURE__ */ new Map();
+  let timer = 0, last = 0, sequence = 0, playing = false;
+  const send = (entry, value) => entry.frame?.contentWindow?.postMessage(
+    { target: "alert-show-stage", id: entry.id, ...value },
+    location.origin
+  );
+  function timeAt(seconds, duration, playback) {
+    const { mode = "loop", from = 0, to = duration } = playback || {};
+    if (seconds < to) return seconds;
+    if (mode === "hold") return Math.max(0, to - 1e-3);
+    const span = Math.max(0.01, to - from);
+    const cycle = (seconds - from) / span;
+    const f = cycle - Math.floor(cycle);
+    return Math.min(to - 1e-3, from + (mode === "pingpong" && Math.floor(cycle) % 2 ? 1 - f : f) * span);
+  }
+  function dispose(entry) {
+    rows.delete(entry.id);
+    entry.closed = true;
+    entry.player?.stop();
+    entry.host.remove();
+  }
+  function error(entry, e) {
+    if (entry.closed) return;
+    if (window.parent !== window) window.parent.postMessage({
+      source: "alert-show-stage",
+      type: "design-warning",
+      id: entry.id,
+      error: e?.message || "DESIGN"
+    }, location.origin);
+    dispose(entry);
+  }
+  function project(entry, now, time) {
+    const value = entry.payload;
+    const live = { ...value.live };
+    const server = entry.clock + now - entry.received;
+    live.clockOrigin = server - time * 1e3;
+    if (entry.expiresAt > 0 && !["lock", "end"].includes(live.phase)) {
+      live.remaining = Math.max(0, Math.ceil((entry.expiresAt - server) / 1e3));
+      if (live.target === 0 && entry.expiresAt > entry.startedAt && ["poll", "prediction"].includes(value.eventType)) {
+        live.progress = Math.min(100, Math.max(0, Math.round(100 * (server - entry.startedAt) / (entry.expiresAt - entry.startedAt))));
+      }
+    }
+    entry.remaining = live.remaining;
+    return { ...value, live };
+  }
+  function message(entry) {
+    const { design, id, lang } = entry;
+    return {
+      ...project(entry, performance.now(), 0),
+      id,
+      type: "play",
+      design,
+      tier: design.tier,
+      variant: design.variant,
+      lang,
+      muted: true,
+      volume: 0,
+      persistent: true
+    };
+  }
+  function position(entry, p) {
+    const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+    const factor = playing ? (p.during ?? 100) / 100 : 1;
+    entry.obscured = factor === 0 || p.opacity === 0;
+    Object.assign(entry.host.style, {
+      transform: "translate(" + (p.x - 960) * scale + "px," + (p.y - 540) * scale + "px) scale(" + p.scale / 100 + ")",
+      opacity: p.opacity / 100 * factor,
+      zIndex: p.z * 1024 + entry.order,
+      transition: "opacity 120ms linear"
+    });
+    entry.host.dataset.scale = String(p.scale / 100);
+    entry.placement = p;
+  }
+  function legacy(entry) {
+    const frame2 = document.createElement("iframe");
+    Object.assign(frame2.style, { position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, colorScheme: "normal" });
+    frame2.setAttribute("tabindex", "-1");
+    frame2.src = "stage.html?mute=1&boards=child";
+    entry.frame = frame2;
+    entry.host.appendChild(frame2);
+  }
+  async function start(entry) {
+    const design = entry.design;
+    const layers = [...design.layers, ...(design.components || []).flatMap((c) => c.layers)];
+    if (design.base?.visible || layers.some((l) => l.brush?.kind === "motif")) return legacy(entry);
+    const usesEngine = (layer) => layer.type === "effect" && layer.effect !== "art" && !["ink", "data"].includes(window.AlertBrush.tools.get(layer.brush?.kind)?.category);
+    if (window.AlertStageRuntime && layers.some(usesEngine)) {
+      await window.AlertStageRuntime.load();
+      await window.ready;
+      if (entry.closed) return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 1920;
+    canvas.height = 1080;
+    const player = entry.player = window.AlertDesignPlayer.create(message(entry), canvas, "", entry.host);
+    await player.prepare();
+    if (entry.closed) return;
+    entry.ready = true;
+    entry.dirty = true;
+    entry.start = performance.now();
+    request();
+  }
+  function draw(entry, now) {
+    if (!entry.ready || entry.obscured) return;
+    const elapsed = Math.max(0, (now - entry.start) / 1e3);
+    const player = entry.player;
+    const time = timeAt(elapsed, player?.duration || entry.design.duration, player?.playback || entry.design.livePlayback);
+    const seconds = Math.max(0, Math.ceil((entry.expiresAt - entry.clock - (now - entry.received)) / 1e3));
+    const countdown = entry.expiresAt > 0 && !["lock", "end"].includes(entry.payload.live?.phase);
+    const update = entry.dirty || countdown && entry.remaining > 0 && seconds !== entry.remaining || entry.lastTime > time && entry.payload.live?.entries?.length && entry.design.livePlayback?.mode !== "pingpong";
+    if (update) {
+      const data = project(entry, now, time);
+      if (player) player.update(data);
+      else send(entry, { type: "update", payload: data });
+      entry.dirty = false;
+    }
+    if (player && (entry.lastTime !== time || update)) player.frame(time, player.duration);
+    entry.lastTime = time;
+  }
+  function frame(now) {
+    timer = 0;
+    if (now - last >= 32) {
+      last = now;
+      for (const entry of rows.values()) {
+        try {
+          draw(entry, now);
+        } catch (e) {
+          error(entry, e);
+        }
+      }
+    }
+    if (rows.size) request();
+  }
+  function request() {
+    if (!timer) timer = requestAnimationFrame(frame);
+  }
+  function set(data) {
+    playing = data.playing === true;
+    const visible = new Set(data.rows.map((r) => r.id));
+    for (const entry of rows.values()) if (!visible.has(entry.id)) dispose(entry);
+    for (const [order, row] of data.rows.entries()) {
+      let entry = rows.get(row.id);
+      if (entry && (entry.token !== row.token || entry.lang !== data.lang)) {
+        dispose(entry);
+        entry = null;
+      }
+      if (!entry) {
+        if (!row.design) continue;
+        const host = document.createElement("div");
+        Object.assign(host.style, { position: "absolute", inset: 0, pointerEvents: "none" });
+        host.dataset.board = row.id;
+        host.dataset.instance = String(++sequence);
+        document.body.appendChild(host);
+        entry = { id: row.id, token: row.token, design: row.design, lang: data.lang, host };
+        rows.set(row.id, entry);
+      }
+      entry.order = order;
+      position(entry, row.placement);
+      const { clockOrigin, ...live } = row.payload.live || {};
+      const mark = JSON.stringify([{ ...row.payload, live }, row.startedAt, row.expiresAt]);
+      if (entry.mark !== mark) {
+        entry.mark = mark;
+        entry.dirty = true;
+      }
+      entry.received = performance.now();
+      entry.clock = data.serverNow;
+      entry.expiresAt = row.expiresAt;
+      entry.startedAt = row.startedAt;
+      entry.payload = row.payload;
+      if (!entry.started) {
+        entry.started = true;
+        start(entry).catch((e) => error(entry, e));
+      }
+    }
+    if (rows.size) request();
+  }
+  window.addEventListener("resize", () => {
+    for (const row of rows.values()) position(row, row.placement);
+  });
+  window.addEventListener("message", (event) => {
+    if (event.origin !== location.origin) return;
+    const data = event.data;
+    if (!data) return;
+    if (event.source === window.parent && data.target === "alert-show-stage") {
+      if (data.type === "boards" && Array.isArray(data.rows)) set(data);
+      if (data.type === "overlap") {
+        playing = data.playing === true;
+        for (const entry of rows.values()) position(entry, entry.placement);
+      }
+      if (data.type === "place" && data.placement && rows.has(data.id)) position(rows.get(data.id), data.placement);
+    } else if (data.source === "alert-show-stage") {
+      for (const entry of rows.values()) {
+        if (!entry.frame || event.source !== entry.frame.contentWindow) continue;
+        if (data.type === "ready") {
+          send(entry, message(entry));
+          entry.ready = true;
+          entry.start = performance.now();
+        }
+        if (data.type === "error" || data.type === "design-warning") {
+          window.parent.postMessage({ ...data, id: entry.id }, location.origin);
+        }
+      }
+    }
+  });
+  window.AlertLive = { timeAt };
+})();
+
+;
+// alert-show/stage.js
+(function initStage() {
+  "use strict";
+  var runtime = window.AlertStageRuntime;
+  if (runtime && runtime.boards) {
+    post("ready", {});
+    return;
+  }
+  if (runtime && !window.ready) {
+    runtime.load().then(initStage, function() {
+      post("error", { error: "ENGINE" });
+    });
+    return;
+  }
   var canvas = document.getElementById("c");
-  var LANGS = ["zh-TW", "en", "ja", "ko", "zh-CN"];
   var raf = 0;
   var audio = null;
   var current = null;
@@ -20342,6 +21566,8 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   function clearDesign() {
     if (designPlayer) designPlayer.stop();
     designPlayer = null;
+    window.alertConversion = null;
+    window.alertQuantity = null;
     window.alertEvent = "";
   }
   function post(type, extra) {
@@ -20557,9 +21783,13 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (!isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
   }
-  function waitFonts(name) {
+  function waitFonts(name, lang) {
     var jobs = [];
     try {
+      if (lang === "es") {
+        jobs.push(document.fonts.load("900 46px 'Alertas ES'", "¡Gracias! ÁÉÍÓÚÑ"));
+        jobs.push(document.fonts.load("700 46px 'Notas ES'", name));
+      }
       jobs.push(document.fonts.load("900 46px 'Noto Sans TC'", name));
       jobs.push(document.fonts.load("900 46px 'Noto Sans JP'", name));
       jobs.push(document.fonts.load("900 46px 'Noto Sans KR'", name));
@@ -20584,7 +21814,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (!list[variant]) variant = 0;
     var donation = !!(window.DON_TIERS && window.DON_TIERS[tier]);
     var count = tier === "sub" ? 0 : clampInt(message.n, 1, 9999999, 1);
-    var lang = LANGS.indexOf(message.lang) >= 0 ? message.lang : "zh-TW";
+    var lang = typeof window.showLocale === "function" ? window.showLocale(message.lang) : "zh-TW";
     var name = String(message.name == null ? "" : message.name).slice(0, 60);
     var titleOverride = String(message.titleOverride == null ? "" : message.titleOverride).slice(0, 64);
     var don = donation ? {
@@ -20598,11 +21828,29 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (!isFinite(volume)) volume = 0.7;
     stop("replaced");
     var mine = ++token;
-    current = { id: String(message.id || "") };
+    current = { id: String(message.id || ""), persistent: message.persistent === true };
+    var pendingState, acceptingUpdates = false;
+    if (current.persistent) current.update = function(data) {
+      if (!acceptingUpdates || !designPlayer) {
+        pendingState = data;
+        return;
+      }
+      designPlayer.update(data);
+      var view = designPlayer.values;
+      window.alertConversion = designPlayer.eventCopy;
+      window.alertQuantity = designPlayer.quantity;
+      P.n = window.alertQuantity ?? (donation ? 1 : data.n || 0);
+      P.msg = view.message;
+      P.amountText = view.amount;
+      setTitle(designPlayer.title || "");
+      if (don) window.setDonation(Object.assign(don, { name: view.name, amountText: view.amount, message: view.message }));
+      else window.setName(view.name);
+      if (window.alertConversion) Object.assign(CFG, window.alertConversion);
+    };
     window.ready.then(function() {
       return characterJob;
     }).then(function() {
-      return waitFonts(name + (don ? don.message + don.amountText : "") + titleOverride);
+      return waitFonts(name + (don ? don.message + don.amountText : "") + titleOverride, lang);
     }).then(function() {
       if (mine !== token) return;
       window.alertEvent = message.eventType || "";
@@ -20612,18 +21860,37 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
           canvas,
           sfxBase(tier, variant) + ".ogg"
         );
+        if (designPlayer.eventCopy) titleOverride = "";
         if (designPlayer.title) titleOverride = designPlayer.title;
         return designPlayer.prepare();
       }
     }).then(function() {
       if (mine !== token) return;
-      P.n = donation ? 1 : count;
+      var values = designPlayer && designPlayer.values;
+      window.alertConversion = designPlayer && designPlayer.eventCopy;
+      if (values) {
+        name = values.name;
+        if (don) Object.assign(don, { name, amountText: values.amount, message: values.message });
+      }
+      P.dName = "";
+      P.dAnon = false;
+      P.amountText = values ? values.amount : "";
+      P.msg = values ? values.message : "";
+      window.alertQuantity = designPlayer && designPlayer.quantity;
+      P.n = window.alertQuantity ?? (donation ? 1 : count);
       P.bg = "0";
       setTitle(titleOverride);
       window.setTier(tier, variant);
       window.setLang(lang);
       if (don) window.setDonation(don);
       else window.setName(name);
+      if (window.alertConversion) {
+        Object.assign(CFG, window.alertConversion);
+        if (P.titleOverride) CFG.title = P.titleOverride;
+      }
+      acceptingUpdates = true;
+      if (pendingState && current.persistent) current.update(pendingState);
+      pendingState = null;
       var nativeDuration = Number(window.DUR) || 4;
       var duration = designPlayer ? designPlayer.duration : nativeDuration;
       var sound = !designPlayer && volume > 0 && !message.muted;
@@ -20634,6 +21901,9 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
       return buffers.then(function(decoded) {
         if (mine !== token) return;
         var lead = sound && startSound(tier, variant, volume, plan, decoded) === "hold" ? 30 : 0;
+        var partial = designPlayer && !message.persistent && !Number.isFinite(message.frameAt);
+        if (partial && Number.isFinite(message.previewEnd)) duration = Math.min(duration, Math.max(0.01, message.previewEnd));
+        var from = partial && Number.isFinite(message.previewStart) ? Math.min(duration - 0.01, Math.max(0, message.previewStart)) : 0;
         var t0 = performance.now() + lead;
         var frames = 0;
         var slow = 0;
@@ -20641,14 +21911,17 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
         var lastNow = t0;
         post("started", { id: current.id, tier, variant, duration });
         if (designPlayer && Number.isFinite(message.frameAt)) {
-          var drawOnce = designPlayer.frame(Math.max(0, Math.min(duration - 1e-3, message.frameAt)), nativeDuration);
+          current.seek = function(time) {
+            return designPlayer.frame(Math.max(0, Math.min(duration - 1e-3, time)), nativeDuration);
+          };
+          var drawOnce = current.seek(message.frameAt);
           return Promise.resolve(drawOnce).then(function() {
             if (mine === token && designPlayer) post("frame", Object.assign({ id: current.id }, designPlayer.info()));
           });
         }
         var loop = function(now) {
           if (mine !== token) return;
-          var t = Math.max(0, (now - t0) / 1e3);
+          var t = from + Math.max(0, (now - t0) / 1e3);
           var gap = now - lastNow;
           lastNow = now;
           if (frames > 0) {
@@ -20656,6 +21929,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
             if (gap > worst) worst = gap;
           }
           frames += 1;
+          if (message.persistent && designPlayer) t = window.AlertLive.timeAt(t, duration, designPlayer.playback);
           if (t >= duration) {
             raf = 0;
             clearDesign();
@@ -20671,7 +21945,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
             audio = null;
             stopHoldAudio();
             setTitle("");
-            window.__alertStagePerf = { tier, variant, frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / duration) };
+            window.__alertStagePerf = { tier, variant, frames, slowFrames: slow, worstGapMs: Math.round(worst), fps: Math.round(frames / (duration - from)) };
             post("ended", { id: done ? done.id : "", reason: "finished", perf: window.__alertStagePerf });
             return;
           }
@@ -20755,8 +22029,18 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
     if (message.type === "play") {
       applyFace(message.face);
       play(message);
+    } else if (message.type === "update" && current && current.persistent && message.id === current.id && message.payload) current.update(message.payload);
+    else if (message.type === "seek" && designPlayer && current && current.seek && message.id === current.id && Number.isFinite(message.frameAt)) {
+      try {
+        current.seek(message.frameAt);
+        post("frame", Object.assign({ id: current.id }, designPlayer.info()));
+      } catch (_) {
+        post("error", { id: current.id, error: "DESIGN" });
+      }
     } else if (message.type === "layout" && designPlayer && current && message.id === current.id) {
-      designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
+      if (Array.isArray(message.items)) designPlayer.repositionMany(message.items, message.frameAt);
+      else designPlayer.reposition(message.key, message.box, message.frameAt, message.ref);
+      if (message.reportFrame && current.seek) post("frame", Object.assign({ id: current.id }, designPlayer.info()));
     } else if (message.type === "stop") stop("stopped");
     else if (message.type === "face") applyFace(message.face);
     else if (message.type === "character") applyCharacter(message.character);
@@ -20767,7 +22051,7 @@ window.AlertGeometryPrograms = function({ stroke: $stroke, part: $part, group: $
   window.ready.then(function() {
     clearCanvas();
     post("ready", {});
-    setTimeout(function() {
+    if (!new URLSearchParams(location.search).has("boards")) setTimeout(function() {
       if (!current && typeof window.warmDonation === "function") window.warmDonation(function() {
         return !!current;
       });

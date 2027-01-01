@@ -322,7 +322,7 @@
     check(text.length <= limit && encoder.encode(text).length <= limit, LIMIT);
     return text;
   }
-  function cleanItem({ id, name, design } = {}) {
+  function cleanItem({ id, name, design, revision } = {}) {
     const label = typeof name === "string" ? name.replace(/[\0-\x1f\x7f]/g, "").trim() : "";
     check(label && label.length <= 80 && window.AlertDesign.events.includes(design?.event));
     let normalized;
@@ -332,6 +332,10 @@
       throw new StoreError("INVALID_DESIGN");
     }
     const item = { id, name: label, design: normalized };
+    if (revision != null) {
+      check(typeof revision === "string" && /^[a-f0-9-]{36}$/.test(revision));
+      item.revision = revision;
+    }
     json(item, MAX_JSON);
     return item;
   }
@@ -496,9 +500,9 @@
     });
   }
   function restore(raw) {
-    if (raw === void 0) return { version: 1, items: [], active: {} };
+    if (raw === void 0) return { version: 1, items: [], active: {}, rules: [] };
     try {
-      const { version, items, active } = raw;
+      const { version, items, active, rules = [] } = raw;
       check(version === 1 && Array.isArray(items) && items.length <= MAX_ITEMS);
       check(active && typeof active === "object" && !Array.isArray(active));
       const records = items.map(cleanItem);
@@ -509,7 +513,11 @@
       }
       for (const [event, id] of Object.entries(active)) check(ids.get(id) === event);
       const state = { version, items: records, active };
+      const restored = window.AlertRules.normalize(rules, records);
+      if (restored.length) state.rules = restored;
+      window.AlertPublication.validate(state, raw.published, (d) => window.AlertDesign.normalize(d, catalog), check);
       json(state, MAX_LIBRARY);
+      state.rules = restored;
       return state;
     } catch (_) {
       throw new StoreError(UNAVAILABLE);
@@ -538,6 +546,7 @@
           capacity(files);
           value = action(state, files);
           if (!write) return;
+          if (!state.rules.length) delete state.rules;
           json(state, MAX_LIBRARY);
           capacity(files);
           const previous = new Set(rows.result.map((row) => row.asset));
@@ -551,10 +560,11 @@
       };
     });
   }
-  function list({ items, active }, files) {
-    const used = new Set(items.flatMap((item) => refs(item.design)));
+  function list(state, files) {
+    const { items, active, rules } = state;
+    const used = new Set([...items, ...state.published || []].flatMap((item) => refs(item.design)));
     const media = Array.from(files, ([asset, file]) => ({ ...describe(asset, file), used: used.has(asset) }));
-    return { items, active, media };
+    return { items, active, media, rules, ...window.AlertPublication.status(state) };
   }
   function save(state, files, body) {
     const { items, active } = state;
@@ -562,12 +572,17 @@
     const index = items.findIndex((item2) => item2.id === id);
     if (body?.id) check(index >= 0, "NOT_FOUND");
     if (index < 0) check(items.length < MAX_ITEMS, LIMIT);
-    const item = cleanItem({ id, name: body?.name, design: body?.design });
+    const item = cleanItem({ id, name: body?.name, design: body?.design, revision: crypto.randomUUID() });
+    const pub = window.AlertPublication;
+    const live = pub.update(state, item, body, pub.linked(state).has(id), check);
+    if (live.length) state.published = live;
+    else delete state.published;
     requireFiles(item.design, files);
     const old = items[index]?.design.event;
     if (old && old !== item.design.event && active[old] === id) delete active[old];
     items[index < 0 ? items.length : index] = item;
-    if (body.apply === true) active[item.design.event] = id;
+    state.rules = window.AlertRules.prune(state.rules, items);
+    if (body.apply === true && !body.publishOnly) active[item.design.event] = id;
     return { item, ...list(state, files) };
   }
   function edit(path, method, state, files, body) {
@@ -582,6 +597,12 @@
         for (const [asset, file] of body.files) if (!files.has(asset)) files.set(asset, file);
         return save(state, files, body.item);
       }
+      if (path === "/rules") {
+        state.rules = window.AlertRules.replace(state.rules, body.event, body.rules, items);
+        const ids = new Set(state.rules.filter((r) => r.enabled && r.event === body.event).flatMap((r) => r.targets));
+        for (const item of items) if (ids.has(item.id)) requireFiles(item.design, files);
+        return list(state, files);
+      }
       if (path === "/activate") {
         const { event, id } = body;
         check(window.AlertDesign.events.includes(event) && typeof id === "string");
@@ -592,6 +613,7 @@
           check(item.design.event === event);
           requireFiles(item.design, files);
           active[event] = id;
+          if (state.published) state.published = state.published.filter((row) => row.id !== id);
         }
         return list(state, files);
       }
@@ -600,13 +622,15 @@
       if (path.startsWith("/asset/")) {
         const asset = path.slice(7);
         check(files.has(asset), "NOT_FOUND");
-        check(!items.some((item) => refs(item.design).includes(asset)), "ASSET_IN_USE");
+        check(![...items, ...state.published || []].some((item) => refs(item.design).includes(asset)), "ASSET_IN_USE");
         files.delete(asset);
       } else {
         const id = path.slice(1);
         const index = items.findIndex((entry) => entry.id === id);
         check(index >= 0, "NOT_FOUND");
         items.splice(index, 1);
+        if (state.published) state.published = state.published.filter((row) => row.id !== id);
+        state.rules = window.AlertRules.prune(state.rules, items);
         for (const event of Object.keys(active)) if (active[event] === id) delete active[event];
       }
       return list(state, files);

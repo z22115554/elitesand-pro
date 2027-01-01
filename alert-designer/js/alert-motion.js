@@ -39,6 +39,7 @@
   };
   const pct = [0, 100], turn = [-1080, 1080], rgb = "rgb", xy = [-3840, 3840], sec = [0, 300];
   register("", {
+    distance: [-100, 100],
     x: xy,
     y: xy,
     angle: turn,
@@ -80,6 +81,31 @@
     speed: [0.1, 6],
     grow: sec
   });
+  register("surface.", {
+    dx: xy,
+    dy: xy,
+    width: [1, 500],
+    height: [1, 500],
+    diameter: [1, 500],
+    angle: turn,
+    radius: [0, 50],
+    slant: [-90, 90],
+    inner: [1, 99],
+    tail: [0, 100],
+    tailSize: [4, 60],
+    color: rgb,
+    color2: rgb,
+    stroke: rgb,
+    strokeWidth: [0, 120],
+    gradientAngle: turn,
+    fillOpacity: pct,
+    imageOpacity: pct,
+    imageScale: [1, 500],
+    imageX: xy,
+    imageY: xy,
+    imageAngle: turn
+  });
+  register("warp.", { strength: [0, 100], speed: [-12, 12], cycles: [0.1, 10], phase: [-360, 360] });
   register("particles.", {
     originX: pct,
     originY: pct,

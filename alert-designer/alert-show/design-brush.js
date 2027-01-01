@@ -120,11 +120,55 @@
   const groups = { iris, panel, travel: moving, camera, rectangle };
   const metadata = (l) => l.brush?.kind === "beat" || l.brush?.kind === "transition";
   const origin = { x: 0, y: 0, r: 0, k: 0 };
-  function create({ comp, design, values, world, canvas, media, mediaReady, jobs, still, onStop, lang }) {
+  function placeMotif(c, l, pos) {
+    c.translate(pos.x, pos.y);
+    c.rotate(pos.angle * Math.PI / 180);
+    c.scale(pos.scale * (l.flipX ? -1 : 1), pos.scale * (l.flipY ? -1 : 1));
+    if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
+    c.translate(-960, -540);
+  }
+  function create({ comp, design, values, world, canvas, surfaces = /* @__PURE__ */ new Map(), media, mediaReady, jobs, still, onStop, lang, boardScale, flat = /* @__PURE__ */ new Map() }) {
+    const probe = values.__preflight;
     const images = /* @__PURE__ */ new Map(), members = /* @__PURE__ */ new Map(), runs = /* @__PURE__ */ new Map(), roots = [], boxes = {};
     const indices = new Map(design.layers.map((l, i) => [l, i]));
     const brushes = comp.list.filter((l) => l.effect === "paint");
     if (!brushes.length) return null;
+    const plateSets = /* @__PURE__ */ new WeakMap();
+    if (brushes.some((l) => l.visible && l.surface && l.brush.kind === "motif" && ["plate", "in.plate"].includes(l.brush.params.slot))) {
+      const sets = [];
+      for (const l of brushes) {
+        if (l.brush.kind !== "motif") continue;
+        const { pattern, slot } = l.brush.params, scope = comp.scopes.get(l);
+        let set = sets.find((s) => s.pattern === pattern && s.inside === l.inside && s.scope === scope && !s.channels.has(slot));
+        if (!set) {
+          set = { pattern, scope, inside: l.inside, channels: /* @__PURE__ */ new Map() };
+          sets.push(set);
+        }
+        set.channels.set(slot, l);
+        plateSets.set(l, set.channels);
+      }
+    }
+    function platesFor(l, kit, time) {
+      const set = plateSets.get(l);
+      if (!set) return;
+      let owners;
+      for (const slot of ["plate", "in.plate"]) {
+        const plate = set.get(slot);
+        if (!plate?.visible || !plate.surface) continue;
+        const pos = comp.sample(plate, time);
+        if (!pos || pos.alpha <= 0) continue;
+        const active = pos.style || plate;
+        const at = (comp.time(plate, time) - active.brush.origin) * active.speed + active.brush.params.shift;
+        if (at < 0 || at >= kit.duration) continue;
+        const surface = active.surface || plate.surface;
+        const custom = images.get(plate) || pos.caption || active.brush.translations?.[lang]?.text || active.brush.params.text;
+        if (custom || window.AlertSurface.replaces(surface, slot)) {
+          const place = surface.keepDecor ? (c) => placeMotif(c, plate, pos) : null;
+          (owners ||= /* @__PURE__ */ new Map()).set(slot, { surface, place });
+        }
+      }
+      return owners;
+    }
     const signals = /* @__PURE__ */ new Map(), exits = /* @__PURE__ */ new Map(), effects = /* @__PURE__ */ new Map(), scratch = [];
     let depth = 0;
     function filtered(c, l, time, box, pos) {
@@ -179,7 +223,7 @@
     let last;
     for (const l of comp.list) {
       if (!l.visible || metadata(l) || comp.groups.get(l.inside)?.effect === "paint") continue;
-      if (l.effect !== "paint") {
+      if (l.effect !== "paint" || flat.has(l)) {
         last = null;
         continue;
       }
@@ -192,7 +236,7 @@
       runs.get(last).push(l);
       if (isolated) last = null;
     }
-    const direct = !design.base.visible && roots.length === 1 && !roots[0].inside && !design.layers.some((l) => l.visible && l.effect !== "paint");
+    const direct = !flat.size && !design.base.visible && roots.length === 1 && !roots[0].inside && !design.layers.some((l) => l.visible && l.effect !== "paint");
     const expand = (text) => D.expand(text, values);
     let frameTime;
     function clocks(l, t) {
@@ -209,34 +253,131 @@
       return signals.get(scope);
     }
     let motionSheet;
-    function paintList(c, list, time, box) {
+    const maskAreas = /* @__PURE__ */ new WeakMap();
+    let outline;
+    function inkArea(l, skipEmpty = false) {
+      if (!outline) outline = mk(320, 180).getContext("2d", { willReadFrequently: true });
+      outline.clearRect(0, 0, 320, 180);
+      outline.drawImage(motionSheet, 0, 0, 320, 180);
+      const data = outline.getImageData(0, 0, 320, 180).data;
+      let left = 320, right = -1, top = 180, bottom = -1;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 4) continue;
+        const n = i >> 2, x = n % 320, y = Math.floor(n / 320);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+      if (right < left) return skipEmpty ? null : { x: 960, y: 540, w: l.w, h: l.h, matrix: new DOMMatrix() };
+      return {
+        x: (left + right + 1) * 3,
+        y: (top + bottom + 1) * 3,
+        w: (right - left + 1) * 6,
+        h: (bottom - top + 1) * 6,
+        matrix: new DOMMatrix()
+      };
+    }
+    function masked(c, l, time, box) {
+      const pos = comp.sample(l, time);
+      if (!pos || pos.alpha <= 0) return;
+      const surface = scratch[depth] ||= document.createElement("canvas");
+      if (surface.width !== c.canvas.width || surface.height !== c.canvas.height) {
+        surface.width = c.canvas.width;
+        surface.height = c.canvas.height;
+      }
+      const local = surface.getContext("2d");
+      local.resetTransform();
+      local.clearRect(0, 0, surface.width, surface.height);
+      local.setTransform(c.getTransform());
+      maskAreas.delete(l);
+      depth++;
+      try {
+        paintList(local, [l], time, box, true);
+      } finally {
+        depth--;
+      }
+      const area = maskAreas.get(l);
+      if (!area) return;
+      window.AlertMask.paint(local, l.mask, comp.time(l, time), area);
+      c.save();
+      try {
+        c.resetTransform();
+        if (l.blend && l.blend !== "normal") c.globalCompositeOperation = l.blend === "plus-lighter" ? "lighter" : l.blend;
+        c.drawImage(surface, 0, 0);
+      } finally {
+        c.restore();
+      }
+    }
+    function paintList(c, list, time, box, single = false) {
       let batch;
       function flush() {
         if (!batch) return;
-        const { kit, at, items, transform } = batch;
+        const start = probe && performance.now();
+        const { kit, at, items, transform, owners } = batch;
         const separate = transform || list.length !== items.size || c === bctx || members.has(list[0].inside);
-        if (!separate) window.AlertMotifs.render(c, kit, at, items);
+        if (!separate) window.AlertMotifs.render(c, kit, at, items, null, owners);
         else {
           if (!motionSheet) motionSheet = mk();
           const local = motionSheet.getContext("2d");
+          let behind;
           local.setTransform(1, 0, 0, 1, 0, 0);
           local.clearRect(0, 0, 1920, 1080);
-          window.AlertMotifs.render(local, kit, at, items);
+          window.AlertMotifs.render(local, kit, at, items, null, owners);
+          if (transform?.measure) {
+            const { l } = transform;
+            const slot = l.brush.params.slot, item = items.get(slot);
+            if (!item.anchored) {
+              const area = inkArea(l, true);
+              if (!area) {
+                batch = null;
+                return;
+              }
+              const args = [item, area.x, area.y, area.w, area.h, slot, true];
+              if (window.AlertSurface.replaces(item.surface, slot, !!(item.text || item.image))) {
+                local.clearRect(0, 0, 1920, 1080);
+                window.AlertMotifs.replace(local, ...args);
+                maskAreas.set(l, { ...window.AlertSurface.bounds(item.surface, area), matrix: area.matrix });
+              } else {
+                behind = args;
+                maskAreas.set(l, area);
+              }
+            }
+          }
           c.save();
           if (transform) {
             const { pos, l } = transform;
-            c.translate(pos.x, pos.y);
-            c.rotate(pos.angle * Math.PI / 180);
-            c.scale(pos.scale * (l.flipX ? -1 : 1), pos.scale * (l.flipY ? -1 : 1));
-            if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
-            c.translate(-960, -540);
+            placeMotif(c, l, pos);
+            if (behind) window.AlertMotifs.replace(c, ...behind);
+            if (l.mask || transform.measure) {
+              const a = maskAreas.get(l) || inkArea(l);
+              a.matrix = c.getTransform().multiply(a.matrix);
+              maskAreas.set(l, a);
+              if (still && indices.has(l)) {
+                const m = a.matrix, r = Math.hypot(m.a, m.b);
+                boxes[indices.get(l)] = {
+                  x: m.a * a.x + m.c * a.y + m.e,
+                  y: m.b * a.x + m.d * a.y + m.f,
+                  w: r * a.w,
+                  h: r * a.h,
+                  angle: Math.atan2(m.b, m.a) * 180 / Math.PI,
+                  inverse: [1, 0, 0, 1]
+                };
+              }
+            }
           }
           c.drawImage(motionSheet, 0, 0);
           c.restore();
         }
+        probe?.cost(batch.first, performance.now() - start, items.size > 1 ? "batch" : "");
         batch = null;
       }
       for (const l of list) {
+        if (l.mask && !single) {
+          flush();
+          masked(c, l, time, box);
+          continue;
+        }
         if (l.brush.kind !== "motif") {
           flush();
           paint(c, l, time, box);
@@ -246,13 +387,16 @@
         if (!pos || pos.alpha <= 0) continue;
         const active = pos.style || l, b = active.brush;
         const p = pos.style ? B.fields(B.tools.get("motif").params, b.params) : b.params;
-        const at = (comp.time(l, time) - b.origin) * active.speed + p.shift;
+        const at = ((pos.sampleTime ?? comp.time(l, time)) - b.origin) * active.speed + p.shift;
         const kit = window.AlertMotifs.patterns.get(p.pattern);
         if (!kit || at < 0 || at >= kit.duration) continue;
         const rank = kit.slots.indexOf(p.slot);
-        const move = pos.x !== 960 || pos.y !== 540 || pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY;
-        if (batch && (kit !== batch.kit || at !== batch.at || rank <= batch.rank || move)) flush();
-        if (!batch) batch = { kit, at, items: /* @__PURE__ */ new Map(), transform: move ? { pos, l } : null };
+        const surface = active.surface || l.surface;
+        const measure = surface && ["surface", "outline", "letters", "bitmap", "flash"].includes(p.slot.replace(/^in\./, ""));
+        const move = measure || !!l.mask || pos.x !== 960 || pos.y !== 540 || pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY;
+        const set = plateSets.get(l);
+        if (batch && (kit !== batch.kit || at !== batch.at || rank <= batch.rank || move || batch.set !== set)) flush();
+        if (!batch) batch = { kit, at, set, first: l, items: /* @__PURE__ */ new Map(), owners: platesFor(l, kit, time), transform: move ? { pos, l, measure } : null };
         batch.rank = rank;
         const text = expand(pos.caption || b.translations?.[lang]?.text || p.text);
         const item = {
@@ -260,12 +404,18 @@
           index: 0,
           text,
           font: text ? window.AlertFonts.family(l) : "",
+          surface,
+          surfaceImage: surfaces.get(l),
           image: images.get(l),
           alpha: Math.min(pos.alpha, 1),
           filter: window.AlertPieces.filters(active, pos),
-          blend: l.blend === "normal" ? "" : l.blend === "plus-lighter" ? "lighter" : l.blend
+          blend: l.mask || l.blend === "normal" ? "" : l.blend === "plus-lighter" ? "lighter" : l.blend
         };
-        if (still && indices.has(l)) {
+        item.edited = move || item.alpha !== 1 || item.filter || item.blend || p.tint || p.ink !== "allInk" || p.firstInk > 1 || p.lastInk || p.shift || l.stack?.length || l.grade || l.tracks || l.frames?.length || l.delay || l.speed !== 1 || b.origin;
+        if (l.mask || measure) {
+          maskAreas.delete(l);
+          item.bounds = (ctx, x, y, w, h) => maskAreas.set(l, { x, y, w, h, matrix: ctx.getTransform() });
+        } else if (still && indices.has(l)) {
           const i = indices.get(l);
           item.bounds = (ctx, x, y, w, h) => {
             const m = ctx.getTransform(), s = Math.hypot(m.a, m.b) * pos.scale;
@@ -288,11 +438,13 @@
     function paint(c, l, time, box, isolated = false) {
       const pos = comp.sample(l, time);
       if (!pos || pos.alpha <= 0) return;
+      const startCost = probe && performance.now();
+      let nested = 0;
       if (!isolated && comp.groups.get(l.inside)?.effect === "paint" && (l.stack?.length || l.grade))
         return filtered(c, l, time, box, pos);
       const active = pos.style || l;
       const { kind, params, origin: start, beat } = active.brush;
-      const schema = B.tools.get(kind), t = comp.time(l, time), signal = clocks(l, time);
+      const schema = B.tools.get(kind), t = pos.sampleTime ?? comp.time(l, time), signal = clocks(l, time);
       const e = {
         x: pos.x,
         y: pos.y,
@@ -307,10 +459,12 @@
         expand,
         signal,
         pos,
+        lang,
         ...signal(beat)
       };
       const x = pos.x, y = pos.y;
-      const parent = still && indices.has(l) ? c.getTransform() : null;
+      const surface = (kind === "plate" || kind === "rectangle") && (active.surface || l.surface);
+      const parent = surface || l.mask || still && indices.has(l) ? c.getTransform() : null;
       c.save();
       try {
         if (pos.angle || pos.skew || pos.scale !== 1 || l.flipX || l.flipY) {
@@ -320,12 +474,11 @@
           if (pos.skew) c.transform(1, 0, Math.tan(pos.skew * Math.PI / 180), 1, 0, 0);
           c.translate(-x, -y);
         }
-        if (!isolated && l.blend && l.blend !== "normal") c.globalCompositeOperation = l.blend === "plus-lighter" ? "lighter" : l.blend;
+        if (!isolated && !l.mask && l.blend && l.blend !== "normal") c.globalCompositeOperation = l.blend === "plus-lighter" ? "lighter" : l.blend;
         c.globalAlpha *= Math.min(1, pos.alpha);
         const filter = window.AlertPieces.filters(active, pos);
         if (filter) c.filter = filter;
         if (parent) {
-          const matrix = c.getTransform();
           let px = x + (params.relative ? box.x : 0), py = y + (params.relative ? box.y : 0), bw = l.w, bh = l.h;
           if (kind === "iris") bw = bh = params.radius * 2 + params.border;
           if (kind === "rectangle" && params.mode === "aperture") {
@@ -344,6 +497,15 @@
           if (kind === "plate") {
             bw = params.width;
             bh = params.height;
+          }
+          if (schema.category === "data") {
+            const area = window.AlertBrushData.bounds(kind, params);
+            bw = area.w;
+            bh = area.h;
+          }
+          if (schema.category === "ink") {
+            bw = params.areaWidth;
+            bh = params.areaHeight;
           }
           if (kind === "sprite" || kind === "cloud" || kind === "sea") {
             px += (params.driftX || 0) * e.m;
@@ -366,26 +528,61 @@
               }
             }
           }
-          const inv = parent.inverse();
-          const h = Math.hypot(matrix.a, matrix.b);
-          boxes[indices.get(l)] = {
-            x: matrix.a * px + matrix.c * py + matrix.e,
-            y: matrix.b * px + matrix.d * py + matrix.f,
-            w: bw * h,
-            h: bh * h,
-            angle: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,
-            inverse: [inv.a, inv.b, inv.c, inv.d]
-          };
+          if (surface) {
+            const replace = window.AlertSurface.replaces(surface, kind);
+            if (!replace) c.save();
+            try {
+              let sx = px, sy = py;
+              if (kind === "plate") {
+                const a = eo(params.span > 0 ? lin(e.m, 0, params.span) : e.m < 0 ? 0 : 1);
+                if (a <= 0) return;
+                c.globalAlpha *= a;
+                c.translate(x + (1 - a) * params.offsetX, y + (1 - a) * params.offsetY);
+                c.rotate(params.angle * Math.PI / 180);
+                sx = sy = 0;
+              } else c.globalAlpha *= params.alpha * (params.fade ? eo(lin(e.m, 0, params.fade)) : 1);
+              const area = { x: sx, y: sy, w: bw, h: bh };
+              window.AlertSurface.draw(c, surface, area, surfaces.get(l));
+              if (replace) ({ x: px, y: py, w: bw, h: bh } = window.AlertSurface.bounds(surface, area));
+            } finally {
+              if (!replace) c.restore();
+            }
+          }
+          const matrix = c.getTransform();
+          if (l.mask) maskAreas.set(l, { x: px, y: py, w: bw, h: bh, matrix });
+          if (still && indices.has(l)) {
+            const inv = parent.inverse();
+            const h = Math.hypot(matrix.a, matrix.b);
+            boxes[indices.get(l)] = {
+              x: matrix.a * px + matrix.c * py + matrix.e,
+              y: matrix.b * px + matrix.d * py + matrix.f,
+              w: bw * h,
+              h: bh * h,
+              angle: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,
+              inverse: [inv.a, inv.b, inv.c, inv.d]
+            };
+          }
+          if (surface && window.AlertSurface.replaces(surface, kind)) return;
         }
-        const children = (next) => paintList(c, members.get(l.group) || [], time, next);
+        const children = (next) => {
+          if (!probe) return paintList(c, members.get(l.group) || [], time, next);
+          const before = performance.now();
+          try {
+            return paintList(c, members.get(l.group) || [], time, next);
+          } finally {
+            nested += performance.now() - before;
+          }
+        };
         let p = pos.style ? B.fields(schema.params, params) : params;
         if (active.brush.translations?.[lang]) p = { ...p, ...active.brush.translations[lang] };
         if (pos.caption && "text" in p) p = { ...p, text: pos.caption };
         if (pos.face && "finish" in p && ["rainbow", "gold"].includes(pos.face)) p = { ...p, finish: pos.face };
         if (schema.category === "core") groups[kind](c, p, e, children);
+        else if (probe?.capture && schema.category === "type") probe.capture(l, c, () => schema.draw(c, kind, p, e));
         else schema.draw(c, kind, p, e);
       } finally {
         c.restore();
+        probe?.cost(l, performance.now() - startCost - nested);
       }
     }
     function make(l) {
@@ -399,9 +596,13 @@
         if (l.behind && !l.inside) sheet.style.zIndex = "-1";
         world.appendChild(sheet);
       }
-      const resize = Math.min(1, Math.sqrt(8 / Math.max(1, runs.size)));
-      const width = Math.round(1920 * resize), height = Math.round(1080 * resize);
+      const maxScale = Math.min(1, Math.sqrt(8 / Math.max(1, runs.size)));
+      const fixed = !still && !exits.size && !comp.scopes.has(l) && run.every((r) => r.brush.kind === "illustration" && !r.inside && !r.delay && !r.end && !r.shake && !r.frames.length && !r.tracks && !r.drivers && !r.gate && !r.link?.track && !r.brush.params.flicker && !r.glowCycle && r.enter === "none" && r.exit === "none" && r.colorFx === "none");
+      let drawn = false;
       function render(t) {
+        const resize = boardScale && !direct && !exits.size ? Math.min(maxScale, boardScale()) : maxScale;
+        const width = Math.round(1920 * resize), height = Math.round(1080 * resize);
+        if (fixed && drawn && sheet.width === width && sheet.height === height) return;
         if (!direct && !run.some((r) => comp.sample(r, t))) {
           if (sheet.width > 1) sheet.width = sheet.height = 1;
           sheet.style.visibility = "hidden";
@@ -429,13 +630,18 @@
           const k = lin(at, end - p.span, end - Math.min(p.tail, p.span - 1e-3));
           exitV2(ctx, k, Math.floor(at * 60), draw, p.kind);
         } else draw(ctx);
+        drawn = true;
       }
       return { l, el: sheet, ink: render };
     }
     function reset() {
       if (still) for (const key in boxes) delete boxes[key];
     }
-    return { make, boxes, direct, reset };
+    function bounds(l, p) {
+      const b = l.brush.params;
+      boxes[indices.get(l)] = { x: p.x, y: p.y, w: b.areaWidth * p.scale, h: b.areaHeight * p.scale, angle: p.angle, inverse: [1, 0, 0, 1] };
+    }
+    return { make, boxes, direct, reset, bounds, paintOne: (c, l, t) => paint(c, l, t, origin) };
   }
   window.AlertBrushRenderer = { create };
 })();

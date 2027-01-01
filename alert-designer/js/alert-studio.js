@@ -8,7 +8,7 @@
   function locate(l, obj, k) {
     if (obj === l) return k;
     if (l.brush?.params === obj) return "brush.params." + k;
-    for (const name of ["particles", "letters", "field", "grade", "gradient"]) {
+    for (const name of ["particles", "letters", "field", "grade", "gradient", "warp", "surface"]) {
       if (l[name] === obj) return name + "." + k;
     }
     const i = l.stack?.indexOf(obj);
@@ -55,7 +55,22 @@
     };
   }
   function labelOf(l, p) {
-    if (p.startsWith("brush.params.")) return window.AlertBrushControls.label(l.brush.kind, p.slice(13));
+    if (p === "distance" || p === "groupScale") return captions.get(l)?.get(p) || I18n.t("alertDesign.signal." + p);
+    if (p.startsWith("surface.")) {
+      const key2 = "alertDesign.surface." + p.slice(8);
+      return captions.get(l)?.get(p) || (I18n.t(key2) === key2 ? I18n.t("alertDesign." + p.slice(8)) : I18n.t(key2));
+    }
+    if (p.startsWith("warp.")) return ["warp", p.slice(5)].map((k2) => I18n.t("alertDesign.dynamics." + k2)).join(" · ");
+    if (p.startsWith("brush.params.")) {
+      const { kind, params } = l.brush;
+      const { label } = window.AlertBrushControls;
+      let field = p.slice(13);
+      if (kind === "gauge" && ["horizontal", "vertical"].includes(params.shape)) {
+        if (field === "areaWidth") field = "barLength";
+        if (field === "areaHeight") field = "barThickness";
+      }
+      return label(kind) + " · " + label(kind, field);
+    }
     const parts = p.split("."), k = parts.pop();
     const prefix = parts.map((id) => isNaN(+id) ? id : +id + 1).map((id) => {
       if (typeof id === "number") return id;
@@ -94,7 +109,7 @@
       button(nav, "deleteFrame", () => commit(list.filter((f) => f !== k)));
       if (range === "rgb") color("value", k, key("value"));
       else num(k, "value", ...range, range[1] <= 30 ? 0.01 : 0.1, pane, tr("value"));
-      curve(k);
+      curve(k, "curve", "curve", list, range);
     }
     if (list.length > 1) button(pane, "clearKeys", async () => {
       if (await api.ask("clearKeys")) commit([]);
@@ -102,7 +117,7 @@
   }
   function animate(api) {
     const { l, pane, options, row, text, t, changed, selectTrack, num, button, heading, check, design, playhead, note } = api;
-    const names = [...M.fields.keys()].filter((k) => M.get(l, k) != null || k === "anchorX" || k === "anchorY").filter((k) => !l.effect || !["color", "color2", "size", "ink", "edge", "fillOpacity", "slant", "slantRight", "border", "grow", "count", "rate", "intensity", "glow", "glowColor"].includes(k) || l.tracks?.[k] || captions.get(l)?.has(k));
+    const names = [...M.fields.keys()].filter((k) => M.get(l, k) != null || k === "anchorX" || k === "anchorY" || k === "groupScale" || k === "distance" && typeof api.selected === "number").filter((k) => k !== "surface.diameter" || l.surface?.shape === "circle" || l.tracks?.[k]).filter((k) => !l.effect || !["color", "color2", "size", "ink", "edge", "fillOpacity", "slant", "slantRight", "border", "grow", "count", "rate", "intensity", "glow", "glowColor"].includes(k) || l.tracks?.[k] || captions.get(l)?.has(k));
     names.sort((a, b) => Number(!!l.tracks?.[b]) - Number(!!l.tracks?.[a]));
     if (!names.includes(path)) path = names[0];
     const picker = text(row(pane, key("property")), "select", "", "input");
@@ -114,8 +129,10 @@
     };
     const name = path;
     const list = l.tracks?.[name] || [];
-    editor(api, list, M.fields.get(name), M.get(l, name) ?? 50, (next) => {
+    editor(api, list, M.fields.get(name), M.get(l, name) ?? (name === "distance" ? 0 : name === "groupScale" ? 100 : 50), (next) => {
       if (next.length) {
+        if (name === "distance") l.distance ??= 0;
+        if (name === "groupScale") l.groupScale ??= 100;
         l.tracks ||= {};
         if (!list.length && Object.keys(l.tracks).length >= M.limits.tracks) return api.status(tr("limit"), true);
         l.tracks[name] = next;
@@ -256,8 +273,7 @@
       changed(true);
     }).disabled = list.length >= D.limits.audio;
     button(line, "common.delete", () => {
-      if (soundIndex) design.audio.splice(soundIndex - 1, 1);
-      else design.sound = design.audio.shift();
+      window.AlertEdits.removeClip(design, soundIndex);
       soundIndex = Math.max(0, soundIndex - 1);
       changed(true);
     }).disabled = list.length === 1;
@@ -296,6 +312,10 @@
     envelope,
     appearance,
     audio,
+    labelOf,
+    setTrack: (name) => {
+      path = name;
+    },
     track: () => path,
     sound: () => soundIndex,
     setSound: (i) => {
