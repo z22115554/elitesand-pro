@@ -174,7 +174,7 @@ test('tour copy and emergency shortcut guidance stay present across locales', as
     if (await help.getAttribute('aria-expanded') === 'false') await help.click();
     const guidance = page.locator('#hotkeys-card [data-i18n="hotkeys.emergencyTip"]');
     await expect(guidance).toBeVisible();
-    await expect(guidance).toContainText('Ctrl+Shift+H');
+    await expect(guidance).toContainText(value === 'es' ? 'Ctrl+Mayús+H' : 'Ctrl+Shift+H');
     await expect(guidance).toHaveText(await translation(page, 'hotkeys.emergencyTip'));
   }
 });

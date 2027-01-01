@@ -415,6 +415,12 @@ html:not(.electron-shell) .live-side > #live-stage-entry { order: 99; opacity: 0
    看起來像清單裡「還沒好的那幾列」，每列有進度條與取消；已完成的不列（已經在清單裡）。 */
 .live-queue .playlist-card .playlist-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .live-queue .playlist-card .playlist-scroll > .playlist { overflow: visible; flex: none; }
+/* Keep every row addressable by keyboard and drag. On long queues only
+   lay out offscreen details as they approach the window. The cover is 40px. */
+.live-queue .playlist-scroll > .playlist > .playlist-item:nth-child(n+25) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 40px;
+}
 .live-queue .work-center { margin: 4px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--border-strong); }
 .live-queue .work-center-head { margin-bottom: 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.08em; color: var(--text-faint); }
 .live-queue .work-center-list { gap: 4px; }

@@ -50,6 +50,10 @@ test('only visible playlist rows animate and searching updates visibility withou
   await last.scrollIntoViewIfNeeded();
   await expect(last).toHaveClass(/is-overflowing/);
   await expect(first).not.toHaveClass(/is-overflowing/);
+  await expect(rows.last()).toBeInViewport();
+  await last.hover();
+  await expect(last).toHaveClass(/is-overflowing/);
+  await expect(rows.last()).toHaveCSS('content-visibility', 'auto');
 
   for (const i of [399, 0, 117, 213]) {
     await page.locator('#filter').fill('row ' + i + ' end');
@@ -60,4 +64,14 @@ test('only visible playlist rows animate and searching updates visibility withou
   await page.locator('#filter').fill('');
   await expect(page.locator('#playlist .playlist-item:visible')).toHaveCount(400);
   expect(await page.evaluate(() => window.originalFirstTrack === document.querySelector('#playlist > :first-child'))).toBe(true);
+  await page.evaluate(() => {
+    AppShared.state.playlist[399].title = 'Brief';
+    AppShared.renderPlaylist();
+  });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toHaveText('Brief');
+  await expect(last).not.toHaveClass(/is-overflowing/);
+  await page.evaluate(() => { AppShared.state.playlist = []; AppShared.renderPlaylist(); });
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('#playlist .playlist-empty')).toBeVisible();
 });
