@@ -1,16 +1,37 @@
 'use strict';
 
 // 2026-11-13 i18n 稽核的回歸測試：控制面板會直接顯示的訊息（含伺服器回傳的錯誤）
-// 要在五種語言都翻得出來；介面文字改字時，對應的長尾翻譯也要跟著改。
+// 要在六種語言都翻得出來；介面文字改字時，對應的長尾翻譯也要跟著改。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
 const i18n = require('../public/js/i18n');
-const LOCALES = ['en', 'ja', 'ko', 'zh-CN'];
+const LOCALES = ['en', 'ja', 'ko', 'zh-CN', 'es'];
 
-test('混音五語涵蓋動態提示與內建音色，保留相同的插值參數', () => {
+test('西文區分背景音樂與候補名單，提示不誤報已刪除獎勵或匯出授權', () => {
+  const { es } = i18n.catalogs;
+  for (const key of ['backup.bgmSaveFailed', 'backup.playlistReadFailed']) {
+    assert.match(es[key], /música de fondo/);
+    assert.doesNotMatch(es[key], /lista de espera/);
+  }
+  for (const key of ['backup.playerModeReadFailed', 'backup.stateReadFailed', 'backup.songNotesReadFailed']) {
+    assert.match(es[key], /No se pudieron leer/);
+  }
+  assert.match(es['diagnostics.exportAccess'], /autorización para exportar/);
+  const reward = es['practice.cards.shows.createdUnconfirmed'];
+  assert.match(reward, /ya no está en Twitch/);
+  assert.match(reward, /\{count\} canjes/);
+  assert.doesNotMatch(reward, /eliminó/);
+  for (const [key, text] of Object.entries(es)) {
+    if (/^(pin\.|diagnostics\.export|system\.obsLauncherCopy|autoSync\.versionMismatch|announcements\.unavailable)/.test(key)) {
+      assert.doesNotMatch(text, /\b(Ingrese|Revise|Verifique|Utilice|Pulse|Seleccione|Exporte|Intente|usted)\b/i, key);
+    }
+  }
+});
+
+test('混音六語涵蓋動態提示與內建音色，保留相同的插值參數', () => {
   const js = path.join(__dirname, '../public/js');
   const base = i18n.catalogs['zh-TW'];
   const fields = text => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
@@ -19,7 +40,7 @@ test('混音五語涵蓋動態提示與內建音色，保留相同的插值參�
       const text = i18n.catalogs[lang][key];
       assert.ok(text?.trim(), lang + ' ' + key);
       assert.deepEqual(fields(text), fields(base[key]), lang + ' ' + key);
-      if (lang === 'en' || lang === 'ko') assert.doesNotMatch(text, /\p{Script=Han}/u, key);
+      if (lang === 'en' || lang === 'ko' || lang === 'es') assert.doesNotMatch(text, /\p{Script=Han}/u, key);
     }
   }
   for (const file of fs.readdirSync(js).filter(f => /^vocal-.*\.js$/.test(f) || f === 'app-playback.js')) {
@@ -42,7 +63,7 @@ function assertTranslates(text) {
   i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
 }
 
-test('媒體庫歌曲列：五語保留原歌手名，未知歌手仍翻譯', () => {
+test('媒體庫歌曲列：六語保留原歌手名，未知歌手仍翻譯', () => {
   const read = name => fs.readFileSync(path.join(__dirname, '../public/js', name), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   assert.match(html, /<body\b[^>]*\bdata-i18n-auto/);
@@ -145,7 +166,7 @@ test('歌詞拖放提示改字後，翻譯要跟著對得上', () => {
   }
 });
 
-test('伺服器回給面板的常見錯誤訊息五種語言都有翻譯', () => {
+test('伺服器回給面板的常見錯誤訊息六種語言都有翻譯', () => {
   for (const text of [
     '請提供有效的 YouTube 連結',
     '請上傳至少一個音訊檔案',
@@ -159,7 +180,7 @@ test('伺服器回給面板的常見錯誤訊息五種語言都有翻譯', () =>
   ]) assertTranslates(text);
 });
 
-test('播放清單：五語翻譯歌手狀態與翻唱標示，不翻譯原始名稱', () => {
+test('播放清單：六語翻譯歌手狀態與翻唱標示，不翻譯原始名稱', () => {
   const read = name => fs.readFileSync(path.join(__dirname, '../public/js', name), 'utf8');
   const source = read('app-playlist.js'), dict = read('i18n.js');
   const exclude = dict.match(/const AUTO_EXCLUDE = \[([\s\S]*?)\]\.join/);
@@ -208,6 +229,7 @@ test('播放清單：五語翻譯歌手狀態與翻唱標示，不翻譯原始�
     ja: ['原唱歌手を確認中', '不明なアーティスト', 'カバー: '],
     ko: ['원곡 가수 확인 대기', '알 수 없는 아티스트', '커버: '],
     'zh-CN': ['原唱待确认', '未知歌手', '翻唱：'],
+    es: ['Artista original sin confirmar', 'Artista desconocido', 'Versión de '],
   };
   function verify(locale) {
     const [unconfirmed, unknown, cover] = labels[locale];
@@ -249,7 +271,7 @@ test('OBS 背景圖：翻譯上傳文字時，不能用 textContent 取代包含
   }
 });
 
-test('控制面板動態訊息（含變數）五種語言都有翻譯', () => {
+test('控制面板動態訊息（含變數）六種語言都有翻譯', () => {
   for (const text of [
     '「Lemon」分離完成，已改用伴奏軌播放',
     '已加入 BGM 清單：Song A',
@@ -260,7 +282,7 @@ test('控制面板動態訊息（含變數）五種語言都有翻譯', () => {
   ]) assertTranslates(text);
 });
 
-test('功能建議：重現步驟與實際結果有五語填寫提示，預設先隱藏', () => {
+test('功能建議：重現步驟與實際結果有六語填寫提示，預設先隱藏', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const hint = html.match(/<div id="feedback-suggestion-hint"><p id="feedback-suggestion-text" class="field-hint" data-i18n="feedback\.suggestionHint" hidden>([^<]+)<\/p><\/div>/);
   assert.ok(hint, '功能建議需要在原有回報欄位旁顯示填寫提示');
@@ -281,6 +303,7 @@ test('功能建議：重現步驟與實際結果有五語填寫提示，預設�
     ja: [/機能の提案/, /現在の操作の流れ/, /現状の制約や不便な点/],
     ko: [/기능 제안/, /현재 작업 방식/, /제약이나 불편한 점/],
     'zh-CN': [/功能建议/, /目前的操作方式/, /现有的限制或不便/],
+    es: [/sugerencia de función/, /cómo trabajas actualmente/, /limitaciones o dificultades/],
   };
   assert.equal(i18n.catalogs['zh-TW'][key], hint[1]);
   try {
@@ -311,7 +334,8 @@ test('換機備份頁在匯出與還原前以目前語言提示公開點歌網�
     "en": "The public song request URL and pending viewer song requests are not included in the backup. After moving to a new computer, check the share link and QR code before going live.",
     "ja": "公開リクエストページの URL と承認待ちの視聴者リクエストはバックアップに含まれません。新しいパソコンに移行したら、配信前に共有リンクと QR コードを確認してください。",
     "ko": "공개 신청곡 페이지의 URL과 승인 대기 중인 시청자 신청곡은 백업에 포함되지 않습니다. 새 컴퓨터로 옮긴 후 방송을 시작하기 전에 공유 링크와 QR 코드를 확인하세요.",
-    "zh-CN": "公开点歌网址与待确认的观众点歌不包含在备份中。换新电脑后，请在开播前确认分享网址与二维码。"
+    "zh-CN": "公开点歌网址与待确认的观众点歌不包含在备份中。换新电脑后，请在开播前确认分享网址与二维码。",
+    es: "La copia de seguridad no incluye la URL de peticiones públicas ni las peticiones del público pendientes de aprobación. Al cambiar de equipo, comprueba el enlace compartido y el código QR antes de iniciar el directo."
   };
   assert.equal(hint[2], expected['zh-TW']);
   const element = {
@@ -325,14 +349,14 @@ test('換機備份頁在匯出與還原前以目前語言提示公開點歌網�
   const window = {};
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n.js'), 'utf8');
   require('node:vm').runInNewContext(source, { document, window });
-  for (const locale of ['en', 'ja', 'ko', 'zh-CN', 'zh-TW']) {
+  for (const locale of ['en', 'ja', 'ko', 'zh-CN', 'es', 'zh-TW']) {
     assert.equal(window.I18n.catalogs[locale]['backup.publicRequestMoveNote'], expected[locale]);
     window.I18n.setLocale(locale, { persist: false, updateQuery: false });
     assert.equal(element.textContent, expected[locale], locale);
   }
 });
 
-test('媒體庫加入歌單：五語介面保留自訂歌單原名及對應勾選 ID', () => {
+test('媒體庫加入歌單：六語介面保留自訂歌單原名及對應勾選 ID', () => {
   const vm = require('node:vm');
   const read = name => fs.readFileSync(path.join(__dirname, '../public/js', name), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
@@ -392,4 +416,60 @@ test('媒體庫加入歌單：五語介面保留自訂歌單原名及對應勾�
   checks.forEach((cb,i) => { assert.equal(cb.checked,i%2===0); cb.checked=!cb.checked; cb.handlers.change(); assert.equal(cb.disabled,false); });
   assert.deepEqual(calls,names.map((_,i)=>[i%2?'savedPlaylists:addTracks':'savedPlaylists:removeTracks','collection-'+i,['song-1']]));
   assert.deepEqual(playlists.map(p=>p.name),names);
+});
+
+test('介面、長尾提示與版本說明的所有語系均保留相同變數', () => {
+  const auto = require('../public/js/i18n-auto');
+  const news = require('../public/js/whats-new-data');
+  const fields = text => (text.match(/\{\w+\}/g) || []).sort();
+  function check(key, row) {
+    assert.equal(row.length, i18n.LOCALES.length, key);
+    const expected = fields(row[0]);
+    row.forEach((value, i) => {
+      assert.ok(value && value.trim(), key + ' ' + i18n.LOCALES[i]);
+      assert.deepEqual(fields(value), expected, key + ' ' + i18n.LOCALES[i]);
+    });
+  }
+  for (const key of Object.keys(i18n.catalogs['zh-TW'])) {
+    check(key, i18n.LOCALES.map(locale => i18n.catalogs[locale][key]));
+  }
+  for (const [source, row] of Object.entries(auto)) check(source, row);
+  for (const item of [...news.UNRELEASED, ...news.RELEASES.flatMap(release => release.items)]) {
+    for (const field of [item.title, item.desc]) {
+      check(item.title[0], field);
+      assert.equal(news.text(field, 'es'), field[i18n.LOCALES.indexOf('es')]);
+    }
+  }
+});
+
+test('西文面板、遙控器、提詞器與 OBS 使用同一語系，保留原始曲名和語系釘選', () => {
+  const obs = require('../server/utils/obs-locale');
+  const locales = i18n.LOCALES;
+  assert.deepEqual(obs.LOCALES, locales);
+  for (const [page, count] of [['index', 2], ['controller', 1], ['prompter', 1]]) {
+    const html = fs.readFileSync(path.join(__dirname, '../public', page + '.html'), 'utf8');
+    const menus = html.match(/<select\b[^>]*(?:data-i18n-locale|id="obs-locale")[^>]*>[\s\S]*?<\/select>/g);
+    assert.equal(menus?.length, count, page);
+    for (const menu of menus) {
+      assert.equal((menu.match(/<option value="es">Español<\/option>/g) || []).length, 1, page);
+    }
+  }
+  const original = i18n.current();
+  const opts = { persist: false, updateQuery: false };
+  try {
+    for (const input of ['es-MX', 'es_ES', 'es-419', 'ES']) {
+      assert.equal(i18n.setLocale(input, opts), 'es');
+      assert.equal(i18n.t('nav.settingsTop'), 'Ajustes');
+      const song = 'Café · 首頁';
+      assert.ok(i18n.t('controller.nextUp', { title: song }).includes(song));
+      const url = new URL(i18n.localizeUrl('http://localhost:3000/display?layer=back'));
+      assert.equal(url.searchParams.get('lang'), 'es');
+      assert.equal(url.searchParams.get('layer'), 'back');
+    }
+    assert.equal(obs.effectiveLocale('follow', 'es'), 'es');
+    assert.equal(obs.effectiveLocale('es', 'en'), 'es');
+    assert.equal(obs.effectiveLocale('ja', 'es'), 'ja');
+  } finally {
+    i18n.setLocale(original, opts);
+  }
 });

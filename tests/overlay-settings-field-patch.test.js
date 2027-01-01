@@ -153,9 +153,9 @@ test('a persistence warning is nonblocking and does not undo the active settings
   assert.deepEqual(ui.toasts, [['overlayShow.settingsNotPersisted', 'warning']]);
 });
 
-test('the persistence warning is distinct from rejected changes in all five languages', () => {
+test('the persistence warning is distinct from rejected changes in all six languages', () => {
   const { LOCALES, catalogs } = require('../public/js/i18n.js');
-  assert.equal(LOCALES.length, 5);
+  assert.equal(LOCALES.length, 6);
   for (const locale of LOCALES) {
     const warning = catalogs[locale]['overlayShow.settingsNotPersisted'];
     assert.equal(typeof warning, 'string');

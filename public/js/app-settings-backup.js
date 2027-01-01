@@ -79,6 +79,10 @@
   let restoreCompletionBlocked = false;
   let restartInFlight = false;
   let stageRestartCheck = null;
+  let displayedSummary = null;
+  let displayedPending = null;
+  let displayedResult = null;
+  const tr = text => window.I18n?.translate?.(text) || text;
 
   function fetchApi(url, opts) {
     return typeof PinAuth !== 'undefined' ? PinAuth.fetchWithPin(url, opts) : fetch(url, opts);
@@ -86,7 +90,7 @@
 
   function showToast(msg, type) {
     if (window.AppShared && typeof window.AppShared.showToast === 'function') {
-      window.AppShared.showToast(msg, type || 'info');
+      window.AppShared.showToast(window.I18n?.translate?.(msg) || msg, type || 'info');
     }
   }
 
@@ -109,7 +113,7 @@
     try {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return iso;
-      return d.toLocaleString();
+      return d.toLocaleString(window.I18n?.current?.());
     } catch (_) { return iso; }
   }
 
@@ -177,15 +181,19 @@
     return appliedCount > 0;
   }
 
+  function inventoryParts(songs = 0, lyrics = 0, lists = 0, templates = 0) {
+    const parts = [backupStatusText('backup.inventory',
+      `歌曲 ${songs} 首 · 歌詞 ${lyrics} 份 · 收藏歌單 ${lists} 個`, { songs, lyrics, lists })];
+    if (templates > 0) parts.push(backupStatusText('backup.templates', `客製模板 ${templates} 個`, { n: templates }));
+    return parts;
+  }
+
   function renderSummary(summary) {
     if (!summaryEl || !summary) return;
-    const parts = [
-      `歌曲 ${summary.songCount || 0} 首`,
-      `歌詞 ${summary.lyricCount || 0} 份`,
-      `收藏歌單 ${summary.savedPlaylistsCount || 0} 個`,
-    ];
-    if (summary.customTemplatesCount > 0) parts.push(`客製模板 ${summary.customTemplatesCount} 個`);
-    parts.push(`約 ${formatBytes(summary.estimatedBytes)}`);
+    displayedSummary = summary;
+    const parts = inventoryParts(summary.songCount, summary.lyricCount, summary.savedPlaylistsCount, summary.customTemplatesCount);
+    const size = formatBytes(summary.estimatedBytes);
+    parts.push(backupStatusText('backup.approxSize', `約 ${size}`, { size }));
     summaryEl.removeAttribute?.('data-i18n');
     summaryEl.textContent = parts.join(' · ');
   }
@@ -202,17 +210,12 @@
     if (!previewBox || !preview) return;
     const c = preview.counts || {};
     if (previewMeta) {
-      previewMeta.textContent = `來源版本 v${preview.appVersion || '?'} · 建立時間 ${formatTime(preview.createdAt)}`;
+      previewMeta.textContent = tr(`來源版本 v${preview.appVersion || '?'} · 建立時間 ${formatTime(preview.createdAt)}`);
     }
     if (previewCounts) {
-      const items = [
-        `歌曲 ${c.songs || 0} 首`,
-        `歌詞 ${c.lyrics || 0} 份`,
-        `收藏歌單 ${c.savedPlaylists || 0} 個`,
-      ];
-      if (c.customTemplates > 0) items.push(`客製模板 ${c.customTemplates} 個`);
-      if (c.assetFiles > 0) items.push(`圖片素材 ${c.assetFiles} 個`);
-      if (preview.hasClientPrefs) items.push('含介面偏好');
+      const items = inventoryParts(c.songs, c.lyrics, c.savedPlaylists, c.customTemplates);
+      if (c.assetFiles > 0) items.push(backupStatusText('backup.assets', `圖片素材 ${c.assetFiles} 個`, { n:c.assetFiles }));
+      if (preview.hasClientPrefs) items.push(backupStatusText('backup.prefsIncluded', '含介面偏好'));
       previewCounts.textContent = items.join(' · ');
     }
     if (previewWarnings) {
@@ -220,7 +223,12 @@
       const list = Array.isArray(preview.warnings) ? preview.warnings : [];
       list.forEach((w) => {
         const li = document.createElement('li');
-        li.textContent = w.message || '';
+        if (w.code === 'CUSTOM_FONTS' && Array.isArray(w.fonts)) {
+          const fonts = w.fonts.slice(0, 5).join(', ') + (w.fonts.length > 5 ? '…' : '');
+          li.textContent = backupStatusText('backup.fontWarning', w.message || '', { n:w.fonts.length, fonts });
+        } else {
+          li.textContent = tr(w.message || '');
+        }
         previewWarnings.appendChild(li);
       });
       previewWarnings.hidden = list.length === 0;
@@ -238,8 +246,8 @@
     return text && text !== key ? text : '目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。';
   }
 
-  function backupStatusText(key, fallback) {
-    const text = window.I18n?.t?.(key);
+  function backupStatusText(key, fallback, vars) {
+    const text = window.I18n?.t?.(key, vars);
     return text && text !== key ? text : fallback;
   }
 
@@ -250,6 +258,7 @@
 
   function renderPending(pendingRestore) {
     if (!pendingBox) return;
+    displayedPending = pendingRestore;
     // 權限不足也可能讓 status 回傳空排程；等本頁確認取消，或重新排程成功才解除警示。
     if (cancelWarning) {
       if (pendingText) pendingText.textContent = cancelWarningText();
@@ -270,9 +279,10 @@
     const desktopRestart = canDesktopRestart();
     const version = pendingRestore.sourceAppVersion ? `v${pendingRestore.sourceAppVersion}` : '';
     if (pendingText) {
+      const source = version ? backupStatusText('backup.restoreSource', `（來源 ${version}）`, { version }) : '';
       pendingText.textContent = desktopRestart
-        ? `已排程換機還原${version ? `（來源 ${version}）` : ''}。套用前會自動保留目前資料的回滾備份，按下重新啟動即可套用。`
-        : `已排程換機還原${version ? `（來源 ${version}）` : ''}。請關閉並重新啟動 Elitesand Pro，系統會在伺服器載入前自動套用還原。`;
+        ? backupStatusText('backup.pendingDesktop', `已排程換機還原${source}。套用前會自動保留目前資料的回滾備份，按下重新啟動即可套用。`, { source })
+        : backupStatusText('backup.pendingWeb', `已排程換機還原${source}。請關閉並重新啟動 Elitesand Pro，系統會在伺服器載入前自動套用還原。`, { source });
     }
     if (restartBtn) restartBtn.hidden = !desktopRestart;
     pendingBox.hidden = false;
@@ -280,6 +290,7 @@
 
   function renderLastResult(result) {
     if (!lastResultBox) return;
+    displayedResult = result;
     if (!result) {
       lastResultBox.hidden = true;
       return;
@@ -291,12 +302,16 @@
     }
     if (result.ok) {
       const c = result.counts || {};
-      const parts = [`上次換機還原已完成（${formatTime(result.appliedAt)}）：歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份。`];
+      const time = formatTime(result.appliedAt);
+      const parts = [backupStatusText('backup.lastDone',
+        `上次換機還原已完成（${time}）：歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份。`,
+        { time, songs:c.songs || 0, lyrics:c.lyrics || 0 })];
       if (result.localOnlyCount > 0) {
-        parts.push(`另有 ${result.localOnlyCount} 首本機音檔歌曲需重新匯入音檔。`);
+        parts.push(backupStatusText('backup.reimportAudio', `另有 ${result.localOnlyCount} 首本機音檔歌曲需重新匯入音檔。`, { n:result.localOnlyCount }));
       }
       if (Array.isArray(result.fonts) && result.fonts.length > 0) {
-        parts.push(`若畫面字型不同，請確認已安裝：${result.fonts.slice(0, 5).join('、')}。`);
+        const fonts = result.fonts.slice(0, 5).join(', ');
+        parts.push(backupStatusText('backup.checkFonts', `若畫面字型不同，請確認已安裝：${fonts}。`, { fonts }));
       }
       if (lastResultText) lastResultText.textContent = parts.join(' ');
       lastResultBox.classList.remove('is-error');
@@ -312,7 +327,9 @@
         : result.error === 'BACKUP_RESTORE_ROLLBACK_INCOMPLETE'
         ? (window.I18n?.t?.('backup.restoreRollbackIncomplete')
           || '上次換機還原失敗，原本資料未能完整回復。請保留還原前備份，檢查磁碟空間與檔案權限；確認資料前不要再次匯入。')
-        : `上次排程的備份還原未完成${result.rolledBack === true ? '（已自動回復原本資料）' : ''}：${result.error || '未知錯誤'}`;
+        : backupStatusText(result.rolledBack === true ? 'backup.rolledBack' : 'backup.restoreFailed',
+          `上次排程的備份還原未完成${result.rolledBack === true ? '（已自動回復原本資料）' : ''}：${result.error || '未知錯誤'}`,
+          { error: tr(result.error || '未知錯誤') });
       if (lastResultText) lastResultText.textContent = msg;
       lastResultBox.classList.add('is-error');
       lastResultBox.hidden = false;
@@ -325,6 +342,7 @@
 
   function showSummaryUnavailable(request) {
     if (request !== statusRequest || !summaryEl || !summaryIsVisible()) return;
+    displayedSummary = null;
     const key = 'backup.summaryUnavailable';
     summaryEl.setAttribute?.('data-i18n', key);
     summaryEl.textContent = window.I18n?.t?.(key) || '無法讀取備份摘要。請重新開啟此區塊重試。';
@@ -336,6 +354,7 @@
     const settledStage = stageRestartCheck?.settled ? stageRestartCheck : null;
     const includeSummary = summaryIsVisible();
     if (includeSummary && !summaryWasVisible && summaryEl) {
+      displayedSummary = null;
       summaryEl.removeAttribute?.('data-i18n');
       summaryEl.textContent = window.I18n?.translate?.('讀取中…') || '讀取中…';
     }
@@ -378,8 +397,10 @@
   async function handleExport() {
     if (!exportBtn || exportBtn.disabled) return;
     const original = exportBtn.textContent;
+    const originalLocale = window.I18n?.current?.();
     exportBtn.disabled = true;
-    exportBtn.textContent = '正在建立備份檔…';
+    exportBtn.setAttribute?.('data-i18n', 'backup.creating');
+    exportBtn.textContent = window.I18n?.t?.('backup.creating') || '正在建立備份檔…';
     setStatus('', false);
     let url = null;
     let link = null;
@@ -432,7 +453,8 @@
       link?.remove();
       if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
       exportBtn.disabled = false;
-      exportBtn.textContent = original;
+      exportBtn.setAttribute?.('data-i18n', 'backup.export');
+      exportBtn.textContent = originalLocale === window.I18n?.current?.() ? original : window.I18n.t('backup.export');
     }
   }
 
@@ -479,7 +501,7 @@
         title: '確認排程還原換機備份',
         summary: `將排程還原來源 v${candidatePreview.appVersion || '?'} 的備份（歌曲 ${c.songs || 0} 首、歌詞 ${c.lyrics || 0} 份、收藏歌單 ${c.savedPlaylists || 0} 個）。`,
         impact: '下次啟動時會自動備份現有資料並以這份備份覆寫歌單、歌曲庫、歌詞與外觀設定；本機登入狀態、PIN 與音訊裝置設定不會被覆寫。',
-        phrase: '還原',
+        phrase: backupStatusText('backup.restorePhrase', '還原'),
         confirmLabel: '排程還原',
       })
       : false;
@@ -618,6 +640,14 @@
     restartBtn?.addEventListener('click', handleRestartNow);
     dismissResultBtn?.addEventListener('click', handleDismissLastResult);
   }
+
+  // Repaint already loaded data only. A language change must never restage a restore.
+  window.addEventListener?.('i18n:change', () => {
+    if (displayedSummary) renderSummary(displayedSummary);
+    if (stagedCandidatePreview && previewBox && !previewBox.hidden) renderPreview(stagedCandidatePreview);
+    if (pendingBox && !pendingBox.hidden) renderPending(displayedPending);
+    if (lastResultBox && !lastResultBox.hidden) renderLastResult(displayedResult);
+  });
 
   if (canObserveSummary) {
     // Settings categories and search both toggle this card's rendered size.

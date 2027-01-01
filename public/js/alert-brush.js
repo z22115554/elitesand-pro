@@ -65,7 +65,7 @@
     }
     return out;
   }
-  const languages=['zh-TW','en','ja','ko','zh-CN'];
+  const languages=['zh-TW','en','ja','ko','zh-CN','es'];
   const captions=params=>['text','prefix','suffix'].filter(k=>Object.hasOwn(params,k));
   function read(raw,duration){
     check(object(raw) && tools.has(raw.kind));

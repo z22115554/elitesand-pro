@@ -62,6 +62,80 @@ test('chat uses Twitch identity and subscriber badges, ignores shared rooms and 
   assert.deepEqual(submissions, [{ source: 'chat', subscriber: true, channelId: '21', code: 'ABCD2345', userId: '42', displayName: '觀眾' }]);
 });
 
+test('a controller save takes effect in the running Twitch bridge only after persistence succeeds', async t => {
+  const { EventEmitter } = require('node:events');
+  const { createCardShows } = require('../server/services/practice-card-shows');
+  const { registerPracticeCards } = require('../server/routes/practice-cards');
+  const codes = [];
+  let writable = false;
+  const shows = createCardShows({
+    initial: {enabled:true}, save:() => writable, owner:()=>'twitch:21', playing:()=>true, online:()=>true,
+    schedule:()=>null, cancel(){}, stop(){},
+    redeem(code) {
+      codes.push(code);
+      return {spec:{source:'audience',sample:false,mintId:'1'.repeat(32),grade:'SR',song:'Song'}};
+    },
+  });
+  const f = fixture(t,null,shows);
+  t.after(async () => { await f.bridge.shutdown(); await shows.dispose(); });
+  const panel = Object.assign(new EventEmitter(),{clientType:'controller'});
+  registerPracticeCards({},panel,()=>({}),shows);
+  const save = () => new Promise(resolve=>panel.emit('practice-card:show-update',{chatCommand:'!carta'},resolve));
+  const message = {...chat,message:{text:'!CARTA abcd2345'}};
+  assert.equal((await save()).ok,false);
+  assert.equal(await f.twitch.chatInterceptor(message),false);
+  writable = true;
+  assert.equal((await save()).data.settings.chatCommand,'!carta');
+  await f.twitch.handleChatMessage(message);
+  assert.deepEqual(codes,['ABCD2345']);
+  assert.equal(shows.snapshot().queue[0].displayName,'觀眾');
+});
+
+test('a renamed chat command matches one token, keeps the legacy spelling, and never bypasses permissions', async t => {
+  const f = fixture(t);
+  t.after(() => f.bridge.shutdown());
+  const send = (text, patch = {}) => f.twitch.chatInterceptor({ ...chat, message: { text }, ...patch });
+  f.settings.chatCommand = '!Carta';
+  for (const text of ['!cart ABCD2345','!Carta2 ABCD2345','!CartaABCD2345','!Carta: ABCD2345',
+    '!秀卡片 ABCD2345','!challenge ABCD2345','ABCD2345','go !carta ABCD2345']) {
+    assert.equal(await send(text), false, text);
+  }
+  for (const text of ['!carta','!carta ABCD2345 extra','!carta ABC DO123','!carta ABCD2340']) {
+    assert.equal(await send(text), true);
+  }
+  for (const patch of [{channel_points_custom_reward_id:'dedicated'}, {channel_points_animation_id:'1'},
+    {source_broadcaster_user_id:'77'}, {broadcaster_user_id:'22'}, {chatter_user_id:'bad'}]) {
+    await send('!carta ABCD2345', patch);
+  }
+  f.settings.trigger = 'points';
+  await send('!carta ABCD2345');
+  f.settings.trigger = 'chat';
+  f.settings.subOnly = true;
+  await send('!carta ABCD2345');
+  await send('!秀卡 ABCD2345');
+  assert.equal(f.submissions.length, 0);
+  await send('  ！ＣＡＲＴＡ　abcd2345 ', {badges:[{set_id:'subscriber'}]});
+  await send('!秀卡 ABCD2346', {chatter_user_id:'21'});
+  f.settings.chatCommand = '!Álbum-2';
+  assert.equal(await send('!carta ABCD2347'), false);
+  await send('!a\u0301lbum-2\tabcd2347', {badges:[{set_id:'founder'}]});
+  assert.deepEqual(f.submissions.map(s => s.code), ['ABCD2345','ABCD2346','ABCD2347']);
+});
+
+test('points accept a bare code and both command spellings, but refund unrelated prefixes', async t => {
+  const f = fixture(t);
+  t.after(() => f.bridge.shutdown());
+  f.settings.chatCommand = '!carta';
+  assert.equal((await createShowReward(config)).ok, true);
+  for (const [id,user_input] of [['a','ABCD2345'],['b','！Carta abcd2346'],['c','!秀卡 ABCD2347'],
+    ['d','!cartas ABCD2348'],['e','!cartaABCD2349']]) {
+    await f.twitch.handleRewardRedemption({...point,id,user_input});
+  }
+  assert.deepEqual(f.submissions.map(s => s.code), ['ABCD2345','ABCD2346','ABCD2347']);
+  assert.deepEqual(f.decisions,[['d','CANCELED'],['e','CANCELED']]);
+  for (const entry of f.submissions) await entry.settle(true);
+});
+
 test('one dedicated Twitch reward is created disabled and reused after restart, no other reward is touched', async t => {
   const f = fixture(t);
   assert.equal((await createShowReward({ title: '點歌', cost: 1 })).ok, false);

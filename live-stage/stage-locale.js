@@ -2,8 +2,11 @@
 // UI-only language layer. The song, render canvases, preset keys and host
 // messages keep their original values. Only trusted local dictionaries load.
 window.StageLocale = (() => {
-  const codes = ['zh-TW','en','ja','ko','zh-CN'];
-  const requested = new URLSearchParams(location.search).get('lang');
+  const codes = ['zh-TW','en','ja','ko','zh-CN','es'];
+  function normalize(code) {
+    return typeof code==='string' && /^es(?:[-_][a-z0-9]+)*$/i.test(code.trim()) ? 'es' : code;
+  }
+  const requested = normalize(new URLSearchParams(location.search).get('lang'));
   let locale = codes.includes(requested) ? requested : 'zh-TW';
   let index = codes.indexOf(locale) - 1;
   const phrases = new Map(), patterns = new Map(), cache = new Map();
@@ -17,7 +20,7 @@ window.StageLocale = (() => {
   const attrEscape = s => s.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
   function add(table) {
     for (const [source, row] of Object.entries(table)) {
-      if (!Array.isArray(row) || row.length !== 4 || row.some(v=>typeof v!=='string'||!v.trim())) continue;
+      if (!Array.isArray(row) || row.length !== codes.length - 1 || row.some(v=>typeof v!=='string'||!v.trim())) continue;
       const key = source.trim();
       if (!key) continue;
       phrases.set(key,row);
@@ -57,8 +60,8 @@ window.StageLocale = (() => {
     }
     if(!translated) {
       const parts=s.split(/(\s+·\s+|\n+|　+|(?<=。)(?=.)|(?<=！)(?=.)|(?<=？)(?=.))/);
-      // English and Korean separate sentences with a space; the source does not.
-      const gap=locale==='en'||locale==='ko'?' ':'';
+      // English, Spanish and Korean separate sentences with a space; the source does not.
+      const gap=locale==='en'||locale==='ko'||locale==='es'?' ':'';
       translated=parts.length>1?parts.map((part,i)=>i%2?part||gap:lookup(part,depth+1)).join(''):s;
     }
     if(depth===0){
@@ -76,8 +79,8 @@ window.StageLocale = (() => {
     if(!last&&!han.test(source)&&!phrases.has(source.trim()))return;
     const key=source.trim();
     if(!key)return;
-    const close=key==='關閉'&&(attr?node:node.parentElement)?.matches('[data-close],.close,#workFloatClose,.qualityClose,[aria-label="關閉"]');
-    const shown=source.replace(key,()=>close&&index>=0?['Close','閉じる','닫기','关闭'][index]:lookup(key));
+    const close=key==='關閉'&&(attr?node:node.parentElement)?.matches('[data-close],.close,#workFloatClose,.qualityClose,#keyTuneClose,[aria-label="關閉"]');
+    const shown=source.replace(key,()=>close&&index>=0?['Close','閉じる','닫기','关闭','Cerrar'][index]:lookup(key));
     if(shown===value)return;
     if(!map)original.set(node,map=Object.create(null));
     map[attr]={source,shown};
@@ -121,6 +124,7 @@ window.StageLocale = (() => {
     if(index>=0)observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributeFilter:attrs});
   }
   function set(next){
+    next=normalize(next);
     if(!codes.includes(next)||locale===next)return;
     locale=next;index=codes.indexOf(next)-1;cache.clear();
     apply();

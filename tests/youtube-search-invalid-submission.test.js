@@ -487,7 +487,7 @@ test('no Music, interrupted streams and Clear keep distinct fallback behaviour',
   assert.deepEqual(await f.visible(), ['general']);
 });
 
-test('early results and source labels keep all five locales without changing selection', {
+test('early results and source labels keep all six locales without changing selection', {
   skip: process.env.ELITESAND_SKIP_BROWSER_TESTS === '1', timeout: 30_000,
 }, async (t) => {
   const f = await desktopSearchFixture(t);

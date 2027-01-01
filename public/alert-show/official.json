@@ -8235,6 +8235,9 @@
               },
               "zh-CN": {
                 "text": "舰队，全员到齐！"
+              },
+              "es": {
+                "text": "¡LLEGÓ LA FLOTA!"
               }
             }
           },
@@ -8935,6 +8938,10 @@
               },
               "ko": {
                 "suffix": "명"
+              },
+              "es": {
+                "prefix": "×",
+                "suffix": ""
               }
             }
           },
@@ -10193,6 +10200,9 @@
               },
               "zh-CN": {
                 "text": "超大突袭!!"
+              },
+              "es": {
+                "text": "¡RAID MASIVA!"
               }
             }
           },
@@ -10321,6 +10331,9 @@
               },
               "zh-CN": {
                 "text": "{name} 带着"
+              },
+              "es": {
+                "text": "{name} llega con"
               }
             }
           },
@@ -10526,6 +10539,9 @@
               },
               "zh-CN": {
                 "text": "位伙伴来了!"
+              },
+              "es": {
+                "text": "¡PERSONAS!"
               }
             }
           },
@@ -10775,6 +10791,9 @@
               },
               "zh-CN": {
                 "text": "RAID ★ 大舰队来袭 ★"
+              },
+              "es": {
+                "text": "RAID ★ RAID MASIVA ★"
               }
             }
           },
@@ -10840,6 +10859,9 @@
               },
               "zh-CN": {
                 "text": "RAID ★ 大舰队来袭 ★"
+              },
+              "es": {
+                "text": "RAID ★ RAID MASIVA ★"
               }
             }
           },

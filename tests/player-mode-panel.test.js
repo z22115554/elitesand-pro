@@ -1,6 +1,6 @@
 'use strict';
 
-// 播放模式（面板）的守衛測試：受保護路由、五語字串、簡中用語、打包清單、NEW 與更新說明。
+// 播放模式（面板）的守衛測試：受保護路由、六語字串、簡中用語、打包清單、NEW 與更新說明。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -21,7 +21,7 @@ test('不變量 d：新的下載／處理路由都有 requirePin，面板呼叫�
   assert.ok(index.includes("'/api/player/audio'"), '播放模式音檔走跟 /audio 一樣的媒體存取規則');
 });
 
-test('面板用到的播放模式字串五語都有，簡中不混台灣用語', () => {
+test('面板用到的播放模式字串六語都有，簡中不混台灣用語', () => {
   const i18n = require('../public/js/i18n.js');
   const sources = [read('public/js/player-mode.js'), read('public/index.html'), read('public/js/app-youtube-import.js')].join('\n');
   const keys = [...new Set(sources.match(/playerMode\.[A-Za-z.]+[A-Za-z]/g))];
@@ -54,15 +54,15 @@ test('播放模式畫面沒有 inline style、不用原生 alert/confirm/prompt�
   assert.equal(/\b(alert|confirm|prompt)\(/.test(panel.replace(/\/\/.*$/gm, '')), false);
 });
 
-test('NEW 標記與更新說明：player-mode 有登記日期與五語說明', () => {
+test('NEW 標記與更新說明：player-mode 有登記日期與六語說明', () => {
   assert.match(read('public/js/new-badges.js'), /'player-mode': '2026-12-04'/);
   assert.ok(read('public/index.html').includes('data-new-feature="player-mode"'));
   const data = require('../public/js/whats-new-data.js');
   // 發版後說明會從 UNRELEASED 搬進 RELEASES，兩邊都找
   const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((release) => release.items)].find((entry) => entry.feature === 'player-mode');
   assert.ok(item);
-  assert.equal(item.title.length, 5);
-  assert.equal(item.desc.length, 5);
+  assert.equal(item.title.length, 6);
+  assert.equal(item.desc.length, 6);
 });
 
 test('播放模式選模板不觸發「記住每首歌的模板」（那會寫直播清單）', () => {
@@ -238,7 +238,7 @@ test('Phase 2：播放模式頂部的小選單到得了介面語言與說明（�
   assert.ok(panel.includes("window.I18n?.setLocale?.(value)"), '語言用同一個 I18n.setLocale');
   assert.ok(panel.includes("new Event('onboarding:open-full-guide')"), '說明用 nav.js 已經在聽的事件打開同一個視窗');
   assert.ok(read('public/js/nav.js').includes("document.addEventListener('onboarding:open-full-guide', openHelp)"));
-  // 五種語言都列得出來（名稱用各自的語言寫，不翻譯）
+  // 六種語言都列得出來（名稱用各自的語言寫，不翻譯）
   for (const name of ['繁體中文', 'English', '日本語', '한국어', '简体中文']) assert.ok(panel.includes(`'${name}'`));
 });
 

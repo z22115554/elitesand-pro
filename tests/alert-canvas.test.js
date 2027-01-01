@@ -112,8 +112,8 @@ test('a group rotation shifts angle tracks without flattening complete turns',()
   assert.deepEqual(D.layer(layer),layer);
 });
 
-test('canvas commands have five-language labels',()=>{
-  for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+test('canvas commands have labels in all six languages',()=>{
+  for(const locale of ['zh-TW','en','ja','ko','zh-CN','es']){
     for(const id of ['rulers','guideTip','clearGuides','snap','snapTip','resize','rotate','pivot','editText',
       'finish','cancel','menu','align','left','cx','right','top','cy','bottom','spaceX','spaceY','selection',
       'group','hide','pin','front','back','addText','origin']){

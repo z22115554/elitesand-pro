@@ -70,7 +70,7 @@ function languages() {
   const data = {};
   for (const [lang, dict] of Object.entries(catalogs)) {
     data[lang] = Object.fromEntries(Object.entries(dict).filter(([key]) =>
-      /^(?:alertDesign|common|fonts|donation\.v)\.|^alertShow\.(?:sim|v\.|followTitle)/.test(key)));
+      key === 'language.label' || /^(?:alertDesign|common|fonts|donation\.v)\.|^alertShow\.(?:sim|v\.|followTitle)/.test(key)));
   }
   return 'window.AlertDemoCatalogs = ' + JSON.stringify(data, null, 2) + ';\n';
 }
@@ -98,6 +98,7 @@ function build() {
   }
   group('fonts', /^ibm-plex-.*\.woff2$|^OFL-IBM-Plex\.txt$/);
   group('fonts', /^(?:fraunces|jetbrains-mono|manrope)-latin-(?:normal|italic)\.woff2$|^OFL-(?:fraunces|jetbrains-mono|manrope)\.txt$/);
+  group('vendor/practice-cards/fonts', /^(?:noto-sans-tc-latin-(?:700|900)-normal\.woff2|LICENSE-OFL\.txt)$/);
   group('alert-show/fonts', /\.woff2$|^OFL\.txt$/);
   group('alert-show/assets', /\.webp$/);
   group('alert-show/sfx', /\.ogg$/);
@@ -197,6 +198,7 @@ function build() {
     'fflate 0.8.2 · MIT · vendor/licenses/fflate-MIT.txt\nhttps://github.com/101arrowz/fflate',
     clip('JS-Interpreter 6.', 'js-interpreter-acorn-MIT.txt.') + 'js-interpreter-acorn-MIT.txt.',
     clip('IBM Plex Sans and IBM Plex Mono', 'OFL-IBM-Plex.txt.') + 'OFL-IBM-Plex.txt.',
+    'Noto Sans TC (Latin) · SIL OFL 1.1 · vendor/practice-cards/fonts/LICENSE-OFL.txt',
     clip('Subscription / gift / raid shows', 'npm dependencies'),
   ].join('\n\n') + '\n');
   return {dest, files: files.sort()};

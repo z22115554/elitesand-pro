@@ -319,17 +319,17 @@ test('原始碼：setlist.html 不直接載入排版腳本；沒設框時不碰 
   assert.ok(/'setlist-layout-panel': '\d{4}-\d{2}-\d{2}'/.test(read('public/js/new-badges.js')));
 });
 
-test('歌單排版文案五語齊全，更新說明有登記', () => {
+test('歌單排版文案六語齊全，更新說明有登記', () => {
   const source = read('public/js/i18n.js');
   for (const key of ['hint', 'obsHint', 'reset', 'resetTitle', 'readoutFill', 'previewLabel', 'blocksHint', 'blocksLabel', 'blockNow', 'blockList', 'link', 'resetNow', 'resetList']) {
     const match = new RegExp(`'setlistLayout\\.${key}': \\[([^\\n]+)\\],\\n`).exec(source);
     assert.ok(match, `缺少 setlistLayout.${key}`);
     const langs = vm.runInNewContext(`[${match[1]}]`);
-    assert.equal(langs.length, 5);
+    assert.equal(langs.length, 6);
     assert.ok(langs.every((v) => typeof v === 'string' && v.trim()));
   }
   const item = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)].find((i) => i.feature === 'setlist-layout-panel');
-  assert.ok(item && item.title.length === 5 && item.desc.length === 5);
+  assert.ok(item && item.title.length === 6 && item.desc.length === 6);
 });
 
 test('面板框裡的版型修正：signal 窄版看框寬、note 置中縮放、film 有提示；沒有框時規則不變', () => {
@@ -347,7 +347,7 @@ test('面板框裡的版型修正：signal 窄版看框寬、note 置中縮放�
   const html = read('public/index.html');
   assert.ok(html.includes('id="setlist-layout-film-hint"') && html.includes('data-i18n="setlistLayout.filmHint"'));
   const match = /'setlistLayout\.filmHint': \[([^\n]+)\],\n/.exec(read('public/js/i18n.js'));
-  assert.equal(vm.runInNewContext(`[${match[1]}]`).length, 5);
+  assert.equal(vm.runInNewContext(`[${match[1]}]`).length, 6);
 });
 
 test('區塊位移 schema：預設 0／auto，壞值忽略，舊設定（沒有這些欄位）照常；連動預設依版型', () => {

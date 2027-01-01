@@ -179,7 +179,7 @@ test('Twitch 面板：沒授權且之前的登入打不開時顯示提示，否�
 
 // ─── 文字 ───
 
-test('提示文字：五種語言都有、沒有表情符號、語氣跟播放模式的「之前的登入打不開」一致', () => {
+test('提示文字：六種語言都有、沒有表情符號、語氣跟播放模式的「之前的登入打不開」一致', () => {
   const tone = i18n.catalogs['zh-TW']['playerMode.account.msg.storageLocked'];
   assert.match(tone, /之前的登入在這台電腦上打不開了/);
   for (const key of KEYS) {

@@ -11,7 +11,7 @@ const ENGINE = 'elitesand-vocal-engine.exe';
 const BRIDGE = [
   'install-plugin.cmd', 'install-plugin.ps1', 'uninstall-plugin.cmd', 'uninstall-plugin.ps1',
   'obs-plugin/elitesand-vocal-bridge/bin/64bit/elitesand-vocal-bridge.dll',
-  ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN'].map(tag => `obs-plugin/elitesand-vocal-bridge/data/locale/${tag}.ini`),
+  ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN', 'es-ES'].map(tag => `obs-plugin/elitesand-vocal-bridge/data/locale/${tag}.ini`),
   'obs-plugin/elitesand-vocal-bridge/LICENSE.txt',
 ];
 

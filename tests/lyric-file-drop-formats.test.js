@@ -315,7 +315,7 @@ test('visible ownership is plain and unabridged through existing language update
   ui.prepared.title = '很長的〈' + '歌名'.repeat(28) + '〉';
   ui.select(ui.prepared);
   const names = { 'zh-TW':'上傳會覆蓋：', en:'Upload replaces lyrics for: ', ja:'歌詞ファイルで上書きする曲：',
-    ko:'가사를 덮어쓸 곡: ', 'zh-CN':'上传会覆盖：' };
+    ko:'가사를 덮어쓸 곡: ', 'zh-CN':'上传会覆盖：', es:'La carga reemplazará la letra de ' };
   const fixed = new Set();
   for (const [locale, prefix] of Object.entries(names)) {
     ui.language(locale);
@@ -325,7 +325,7 @@ test('visible ownership is plain and unabridged through existing language update
     assert.notEqual(preview, 'livePrep.loadedLyricsPreview');
     fixed.add(preview);
   }
-  assert.equal(fixed.size, 5);
+  assert.equal(fixed.size, 6);
   assert.match(uploadGroup, /<div id="lyrics-upload-target" class="sub m-0">[^<>]+<\/div>\s*<div id="lyrics-drop-zone"/);
   assert.match(uploadGroup, /aria-describedby="lyrics-upload-target"/);
   assert.match(panelCss, /#lyrics-upload-target\s*\{\s*overflow-wrap:\s*anywhere;\s*}/);

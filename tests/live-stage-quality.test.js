@@ -304,7 +304,7 @@ test('quality wording is translated in every language', () => {
     '畫面還是跟不上，目前約 {0} FPS（目標 {1}）。把幀率降到 30 FPS 可再減輕負擔。',
     '「星穹歌劇院」是最精緻的舞台，比其他舞台更吃顯示卡。開播前先播一段副歌，不順就用高效能模式。');
   assert.ok(phrases.length > 15);
-  for (const phrase of phrases) assert.equal(rows[phrase]?.length, 4, phrase);
+  for (const phrase of phrases) assert.equal(rows[phrase]?.length, 5, phrase);
 });
 
 

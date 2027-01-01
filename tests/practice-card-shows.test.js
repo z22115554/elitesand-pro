@@ -32,8 +32,116 @@ function queueFile(t) {
   });
 }
 
-test('an in-flight viewer code survives only presentation settings and uses the latest show at dequeue', async () => {
-  for (const [source,patch] of [['chat',{sound:true}],['points',{mode:'grand'}],['chat',{mode:'light',sound:true}],['points',{sound:false}]]) {
+test('only unsaved card commands and reward suggestions follow the desktop language in all six locales', async t => {
+  const { getDefaults } = require('../public/js/twitch-request-settings');
+  const registerLocales = require('../server/routes/handlers/obs-locale');
+  const { readShowCode } = require('../server/services/practice-card-command');
+  const ctx = { playState: { panelLocale:'zh-TW', obsLocale:'en', twitchRequestSettings:getDefaults() }, persistState(){} };
+  const io = { to: () => ({emit(){}}), emit(){} };
+  let saved = {}, writes = 0;
+  const panel = Object.assign(new EventEmitter(), { clientType:'controller' });
+  const load = () => attachShows(io,ctx,{owner:()=>null},()=>({}),deps=>createCardShows({
+    ...deps, initial:saved, save(next){ saved = next; writes++; }, schedule:()=>null, cancel(){} }));
+  const shows = load();
+  t.after(()=>shows.dispose());
+  registerLocales(io, panel, ctx, shows.refreshDefaults);
+  const locales = { 'zh-TW':'!秀卡', en:'!showcard', ja:'!カード', ko:'!카드', 'zh-CN':'!晒卡', es:'!carta' };
+  const names = new Set();
+  for (const [locale,command] of Object.entries(locales)) {
+    panel.emit('obs-locale:panel',{locale});
+    const state = shows.snapshot();
+    assert.equal(state.customChatCommand, false);
+    assert.equal(state.settings.chatCommand, command);
+    assert.equal(state.defaultChatCommand, command);
+    assert.equal(readShowCode(command+' abcd2345', shows.settings().chatCommand),'ABCD2345');
+    assert.equal(readShowCode('!秀卡 ABCD2345',command),'ABCD2345');
+    names.add(state.settings.rewardTitle);
+  }
+  assert.equal(names.size, 6);
+  assert.equal(writes,0);
+  shows.update({ sound:true });
+  assert.equal(saved.chatCommand,'');
+  assert.equal(saved.rewardTitle,'');
+  shows.update({ chatCommand:'!Álbum', rewardTitle:'My card' });
+  for (const [locale,command] of Object.entries(locales)) {
+    panel.emit('obs-locale:panel',{locale});
+    assert.equal(shows.snapshot().defaultChatCommand, command);
+    assert.equal(shows.settings().chatCommand, '!Álbum');
+    assert.equal(shows.settings().rewardTitle, 'My card');
+    assert.equal(shows.snapshot().customChatCommand,true);
+  }
+  const restored = load();
+  t.after(()=>restored.dispose());
+  assert.equal(restored.settings().chatCommand,'!Álbum');
+  assert.equal(restored.update({chatCommand:''}).settings.chatCommand,'!carta');
+  assert.equal(restored.snapshot().customChatCommand,false);
+  assert.equal(restored.settings().rewardTitle,'My card');
+  ctx.playState.twitchRequestSettings.commands.request.aliases.push('!carta');
+  restored.refreshDefaults();
+  assert.equal(restored.settings().chatCommand,'!秀卡');
+});
+
+test('chat command persists through the controller only, with localized validation and two-way command conflicts', async t => {
+  const requests = require('../public/js/twitch-request-settings');
+  const registerTwitch = require('../server/routes/handlers/twitch');
+  const rules = requests.getDefaults();
+  rules.commands.request.aliases = ['!pedir'];
+  rules.customCommands = [requests.normalizeCustomCommand({ id:'custom', command:'!lista', enabled:false,
+    aliases:['!álbum'], template:'Hola' })];
+  const ctx = { playState: { panelLocale:'es', twitchRequestSettings: rules }, persistState: callback => callback({ok:true}) };
+  const io = { to: () => ({emit(){}}), emit(){} };
+  let saved = { enabled:true, confirm:true }, writes = 0;
+  const install = initial => attachShows(io,ctx,{owner:()=>null},()=>({}),deps=>createCardShows({
+    ...deps, initial, save(next){ saved = next; writes++; }, schedule:()=>null, cancel(){} }));
+  const shows = install(saved);
+  t.after(()=>shows.dispose());
+  function connect(clientType,readOnly=false) {
+    const socket = Object.assign(new EventEmitter(),{clientType,readOnly});
+    registerPracticeCards(io,socket,()=>({}),shows);
+    return socket;
+  }
+  for (const peer of [connect('controller',true), connect('remote'), connect('practice-overlay')])
+    assert.equal(peer.emit('practice-card:show-update',{chatCommand:'!bad'},assert.fail),false);
+  const panel = connect('controller');
+  registerTwitch(io,panel,ctx,{cardShows:shows,getTwitchService:()=>null});
+  const send = (event, payload) => {
+    let reply;
+    panel.emit(event,payload,ack=>{reply=ack});
+    return reply;
+  };
+  const update = chatCommand => send('practice-card:show-update',{chatCommand,confirm:false});
+  assert.equal(shows.settings().chatCommand, '!carta');
+  for (const value of [null,{},42,'   ','!','carta','!tres palabras','!a!','!a\u200bb','!<b>','!'+'a'.repeat(20)])
+    assert.match(update(value).error,/Escribe !/);
+  for (const value of ['!點歌','!PEDIR','！LISTA','!a\u0301lbum','!挑戰','!Challenge'])
+    assert.match(update(value).error,/comando o alias/);
+  assert.equal(writes,0);
+  assert.equal(shows.settings().confirm,true);
+  assert.equal(update('  ！carta  ').data.settings.chatCommand, '!carta');
+  assert.equal(writes,1);
+  const restored = install(saved);
+  t.after(()=>restored.dispose());
+  assert.equal(restored.settings().chatCommand, '!carta');
+  for (const alias of ['!CARta','!秀卡']) {
+    const next = structuredClone(rules);
+    next.commands.request.aliases.push(alias);
+    assert.match(send('twitch:request-settings:update',next).error,/comando o alias/);
+    assert.equal(ctx.playState.twitchRequestSettings,rules);
+  }
+  const next = structuredClone(rules);
+  next.commands.request.aliases.push('!cartas');
+  assert.equal(send('twitch:request-settings:update',next).ok,true);
+  assert.match(update('!CARTAS').error,/comando o alias/);
+  assert.equal(update('!秀卡').data.settings.chatCommand,'!秀卡');
+  for (const chatCommand of ['!no spaces', '!pedir']) {
+    const stale = install({enabled:true, chatCommand});
+    assert.equal(stale.settings().chatCommand,'!carta');
+    await stale.dispose();
+  }
+});
+
+test('renaming chat or changing presentation preserves an in-flight code and uses the latest show at dequeue', async () => {
+  for (const [source,patch] of [['chat',{chatCommand:'!carta'}],['chat',{sound:true}],['points',{mode:'grand'}],['chat',{mode:'light',sound:true}],['points',{sound:false}]]) {
     let release;
     const decisions=[];
     const f=fixture({settings:{trigger:'both'},state:{playing:true},redeem:()=>new Promise(r=>{release=r})});
@@ -247,7 +355,7 @@ test('manual pause, offline, singing, removed cards and restarted channels are n
   }
 });
 
-test('the timeout guidance names the existing resume control in all five languages and logs only its fixed stage',()=>{
+test('the timeout guidance names the existing resume control in all six languages and logs only its fixed stage',()=>{
   const fs=require('node:fs'),path=require('node:path');
   const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
   const lang=read('public/js/i18n.js');
@@ -256,7 +364,7 @@ test('the timeout guidance names the existing resume control in all five languag
     assert.ok(line,key);return JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1));
   };
   const hint=row('loadTimedOut'),buttons=row('resume');
-  assert.equal(hint.length,5); for(let i=0;i<5;i++){
+  assert.equal(hint.length,6); for(let i=0;i<6;i++){
     assert.ok(hint[i].includes('20')); assert.ok(hint[i].includes('OBS')); assert.ok(hint[i].includes(buttons[i]));
   }
   const renderer=read('public/js/app-practice-cards.js');

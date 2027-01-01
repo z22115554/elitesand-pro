@@ -291,7 +291,7 @@ test('顯示端接線：只有後景頁掛上、緊急隱藏會一起藏、時�
   assert.ok(!/position:\s*fixed|background(-color)?\s*[:=]\s*['"]?(#000|black)/i.test(viz), '不可以有蓋住畫面的底色（鐵則 11）');
 });
 
-test('面板：通用設定（不進模板快照）、五語文字、NEW 標記與更新說明都登記了', () => {
+test('面板：通用設定（不進模板快照）、六語文字、NEW 標記與更新說明都登記了', () => {
   const html = read('public/index.html');
   for (const id of ['audio-viz-card', 'audio-viz-on', 'audio-viz-size', 'audio-viz-opacity', 'audio-viz-ring-x', 'audio-viz-ring-y', 'audio-viz-color1', 'audio-viz-color2', 'audio-viz-status']) {
     assert.ok(html.includes(`id="${id}"`), id);
@@ -317,7 +317,7 @@ test('面板：通用設定（不進模板快照）、五語文字、NEW 標記�
   for (const key of keys) {
     const row = new RegExp(`'${key.replace('.', '\\.')}': \\[(.*)\\],`).exec(i18n);
     assert.ok(row, `缺翻譯：${key}`);
-    assert.equal(vm.runInNewContext(`[${row[1]}]`).length, 5, `${key} 要有五個語言`);
+    assert.equal(vm.runInNewContext(`[${row[1]}]`).length, 6, `${key} 要有六個語言`);
   }
 });
 

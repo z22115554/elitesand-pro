@@ -213,7 +213,7 @@ const ENV_ARCH = Object.freeze(['x64', 'arm64']);
 const RAM_BUCKETS = Object.freeze(['lt8g', '8-16g', '16-32g', 'ge32g']);
 const CORE_BUCKETS = Object.freeze(['le4', '5-8', '9-16', 'gt16']);
 /** 介面語言。key 只能小寫，所以 zh-TW／zh-CN 寫成 zh-tw／zh-cn */
-const UI_LANGUAGES = Object.freeze(['zh-tw', 'en', 'ja', 'ko', 'zh-cn']);
+const UI_LANGUAGES = Object.freeze(['zh-tw', 'en', 'ja', 'ko', 'zh-cn', 'es']);
 /** 安裝天數（EULA §7.9(l)）：只送區間，首次使用日期本身留在本機 */
 const INSTALL_AGE_BUCKETS = Object.freeze(['d0', 'd1-6', 'd7-29', 'd30-89', 'ge90']);
 
@@ -345,7 +345,7 @@ function coreBucket(count) {
   return 'gt16';
 }
 
-/** 面板語言代碼（zh-TW 等）→ key 用的小寫代碼；不是五種介面語言之一就不記 */
+/** 面板語言代碼（zh-TW 等）→ key 用的小寫代碼；不屬於支援的介面語言就不記 */
 function uiLanguage(locale) {
   const value = typeof locale === 'string' ? locale.toLowerCase() : '';
   return UI_LANGUAGES.includes(value) ? value : null;

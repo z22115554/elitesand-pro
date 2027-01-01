@@ -92,11 +92,11 @@ test('播放規則：只在視野內＋滑鼠／焦點／選中時播、同時�
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*\.tpl-video \{ display: none; \}/);
 });
 
-test('五語：預覽用到的字串都有翻譯', () => {
+test('六語：預覽用到的字串都有翻譯', () => {
   const i18n = require('../public/js/i18n.js');
   const keys = ['templatePreview.chip.phonetic', 'templatePreview.chip.original', 'templatePreview.chip.vertical', 'templatePreview.chip.settings', 'templatePreview.chip.experimental', 'templatePreview.about'];
   const seen = {};
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     i18n.setLocale(locale, { persist: false, updateQuery: false });
     for (const key of keys) {
       const value = i18n.t(key, { name: 'X' });
@@ -113,8 +113,8 @@ test('NEW 標記與更新說明（UNRELEASED）都有登記', () => {
   const data = require('../public/js/whats-new-data.js');
   const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((r) => r.items)].find((it) => it.feature === 'template-previews');
   assert.ok(item);
-  assert.equal(item.title.length, 5);
-  assert.equal(item.desc.length, 5);
+  assert.equal(item.title.length, 6);
+  assert.equal(item.desc.length, 6);
   assert.match(read('public/js/template-picker-previews.js'), /newFeature = 'template-previews'/);
 });
 

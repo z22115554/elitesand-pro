@@ -201,5 +201,5 @@ test('the stale library removal warning is actionable in all five interface lang
   const key = 'library.removeStale';
   const translations = i18n.LOCALES.map((locale) => i18n.catalogs[locale][key]);
   assert.ok(translations.every(value => typeof value === 'string' && value.length > 20));
-  assert.equal(new Set(translations).size, 5);
+  assert.equal(new Set(translations).size, 6);
 });

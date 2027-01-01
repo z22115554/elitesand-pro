@@ -63,10 +63,10 @@ test('headphone hard-clipping guidance only follows fresh comparable monitor cou
 
 test('headphone overload notice has its own five locale translations',()=>{
   const {catalogs}=require('../public/js/i18n');
-  const locales=['zh-TW','en','ja','ko','zh-CN'];
+  const locales=['zh-TW','en','ja','ko','zh-CN','es'];
   const hints=locales.map(lang=>catalogs[lang]['vocal.mix.monitorOverload']);
   assert.ok(hints.every(t=>typeof t==='string' && t.trim().length>10));
-  assert.equal(new Set(hints).size,5);
+  assert.equal(new Set(hints).size,6);
   assert.match(hints[0],/降低監聽混音音量/);
   assert.match(hints[1],/Lower the headphone mix levels/);
 });

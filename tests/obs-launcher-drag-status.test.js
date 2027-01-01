@@ -115,14 +115,14 @@ test('成功拖曳維持原生檔案，無接受保證；一般瀏覽器仍可�
   assert.equal(web.requests.length, 0);
 });
 
-test('兩項桌面錯誤有五語且可依文案改用 OBS 瀏覽器來源', () => {
+test('兩項桌面錯誤有六語且可依文案改用 OBS 瀏覽器來源', () => {
   const i18n = raw('public/js/i18n.js');
   for (const key of ['obsLauncherFileUnavailable', 'obsLauncherDragFailed']) {
     const prefix = "'system." + key + "': ";
     const line = i18n.split('\n').find(l => l.trim().startsWith(prefix));
     assert.ok(line);
     const messages = JSON.parse(JSON.stringify(vm.runInNewContext(line.trim().slice(prefix.length, -1))));
-    assert.equal(messages.length, 5);
+    assert.equal(messages.length, 6);
     assert.ok(messages.every(message => message.includes('OBS')));
     assert.match(messages[0], /來源網址/);
   }

@@ -1875,7 +1875,7 @@ function vStamp(ctx, t) {
       ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(0, 0, 100, 0, 7); ctx.stroke(); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 78, 0, 7); ctx.stroke();
     });
     ctx.font = "900 34px 'Noto Sans TC'";
-    const title = CFG.title.replace(/!/g, '');
+    const title = CFG.title.replace(/[¡!]/g, '');
     alertPiece(ctx, 'heading', 0, 2, Math.max(1, ctx.measureText(title).width), 34, () => ctx.fillText(title, 0, 2));
     alertPiece(ctx, 'badge', 0, 1, 118, 112, () => {
       ctx.font = "700 17px 'Noto Sans TC'"; ctx.fillText('THANK YOU', 0, -46); const d = new Date(); ctx.fillText(`${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`, 0, 48);
@@ -5734,14 +5734,20 @@ VARS.r2[1] = { name: '吉祥物遊行', fn: vRaid2B, dur: 5.6 };
 VARS.r3[1] = { name: '擠爆滿員', fn: vRaid3B, dur: 7.4 };
 VARS.r4[1] = { name: '傳送門艦隊', fn: vRaid4B, dur: 9.4 };
 
-// ======================= V2 五語（zh-TW／en／ja／ko／zh-CN）=======================
+// ======================= V2 六語（zh-TW／en／ja／ko／zh-CN／es）=======================
 // 用法：網址參數 ?lang=en，或執行期 setLang('ja')。語言代碼跟聲嶼的 i18n.js 一致。
 // 原則：
-//   1. 只翻「觀眾要看懂」的字：標題、名字與份數的句型、少數標籤。柏青哥風的日文效果字（チャンス、激アツ、ゾロ目…）和英文標籤（LOCK ON、RAID…）五個語言都保留原樣，那是風格的一部分。
+//   1. 只翻「觀眾要看懂」的字：標題、名字與份數的句型、少數標籤。柏青哥風的日文效果字（チャンス、激アツ、ゾロ目…）和英文標籤（LOCK ON、RAID…）六個語言都保留原樣，那是風格的一部分。
 //   2. 每個語言各有自己的標題字型，同一行不可以出現兩種字體（見 titleFont 與下面的字型設定）。
 //   3. 語序不同，所以「名字／份數」兩行是各語言各自的句型，不是把中文拆開翻。
-const LANGS = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
-const subsEn = (n) => (Number(n) === 1 ? '1 sub' : `${n} subs`);
+const LANGS = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
+function showLocale(l) {
+  if (typeof l === 'string' && /^es(?:[-_]|$)/i.test(l)) return 'es';
+  return LANGS.includes(l) ? l : 'zh-TW';
+}
+P.lang = showLocale(P.lang);
+const viewersEs = (n) => (Number(n) === 1 ? '1 espectador' : `${n} espectadores`);
+const subCount = (n) => (Number(n) === 1 ? '1 sub' : `${n} subs`);
 const L10N = {
   'zh-TW': {
     title: { sub: '感謝訂閱!', g1: '贈送訂閱!', g5: '贈訂 ×{n}!', g10: '贈訂 ×{n}!!', g25: '大量贈訂!!', g50: '大物降臨!!', g100: '神降臨!!', r1: '揪團來了!', r2: '揪團來襲!', r3: '揪團來襲!!', r4: '大揪團來襲!!' },
@@ -5771,11 +5777,18 @@ const L10N = {
     speechSub: (name) => `${name} 님, 구독 감사합니다!`, speechGift: (name, n) => `${name} 님, 구독 ${n}개 감사합니다!`,
     lblGift: '구독 선물!', lblRaid: '명과 레이드!', lblGift0: '개 선물', unit: '명', ppl: (n) => `${n}명`, medal: (n) => `${n}명`,
     gift: '선물', victory: '대승리!!', extra: '호외!!', ex1: '호', ex2: '외', fleet: '함대, 전원 집합!', pass: ' ・ 승선권', notice1: '구독 1개 선물', tickerR: 'RAID ★ 대함대 습격 ★', viewer: '시청자' },
+  es: {
+    title: { sub: '¡NUEVA SUB!', g1: '¡SUB DE REGALO!', g5: '¡REGALO ×{n}!', g10: '¡REGALO ×{n}!', g25: '¡LLUVIA DE SUBS!', g50: '¡DE LEYENDA!', g100: '¡NIVEL DIOS!', r1: '¡RAID!', r2: '¡LLEGA UNA RAID!', r3: '¡ALERTA DE RAID!', r4: '¡RAID MASIVA!' },
+    sub1Gift: (name) => `${name} regaló`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: '¡Se suscribió!', sub1Raid: (name) => `${name} llega`, sub2Raid: (n) => `con ${viewersEs(n)}`,
+    nameGift: (name, n) => `${name} regaló ${subCount(n)}`, nameSub: (name) => `${name} se suscribió`, raidLine: (name, n) => `${name} llega con ${viewersEs(n)}`,
+    speechSub: (name) => `¡Gracias por suscribirte, ${name}!`, speechGift: (name, n) => `¡Gracias por regalar ${subCount(n)}, ${name}!`,
+    lblGift: () => Number(CFG.n) === 1 ? '¡SUB!' : '¡SUBS!', lblRaid: () => Number(CFG.n) === 1 ? 'PERSONA' : 'PERSONAS', lblGift0: 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
+    gift: 'REGALO', victory: '¡VICTORIA!', extra: '¡EXTRA!', ex1: 'EX', ex2: 'TRA', fleet: '¡LLEGÓ LA FLOTA!', pass: '', notice1: 'regaló 1 sub', tickerR: 'RAID ★ RAID MASIVA ★', viewer: 'Espectador' },
   en: {
     title: { sub: 'NEW SUB!', g1: 'GIFT SUB!', g5: 'GIFT ×{n}!', g10: 'GIFT ×{n}!!', g25: 'MEGA GIFT!!', g50: 'LEGENDARY!!', g100: 'GODLIKE!!', r1: 'RAID!', r2: 'RAID INCOMING!', r3: 'RAID ALERT!!', r4: 'MEGA RAID!!' },
-    sub1Gift: (name) => `${name} gifted`, sub2Gift: (n) => subsEn(n), sub1Sub: (name) => `${name}`, sub2Sub: 'subscribed!', sub1Raid: (name) => `${name} is raiding`, sub2Raid: (n) => `with ${n} viewers`,
-    nameGift: (name, n) => `${name} gifted ${subsEn(n)}`, nameSub: (name) => `${name} subscribed`, raidLine: (name, n) => `${name} raids with ${n}`,
-    speechSub: (name) => `Thanks for the sub, ${name}!`, speechGift: (name, n) => `Thanks for ${subsEn(n)}, ${name}!`,
+    sub1Gift: (name) => `${name} gifted`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: 'subscribed!', sub1Raid: (name) => `${name} is raiding`, sub2Raid: (n) => `with ${n} viewers`,
+    nameGift: (name, n) => `${name} gifted ${subCount(n)}`, nameSub: (name) => `${name} subscribed`, raidLine: (name, n) => `${name} raids with ${n}`,
+    speechSub: (name) => `Thanks for the sub, ${name}!`, speechGift: (name, n) => `Thanks for ${subCount(n)}, ${name}!`,
     lblGift: 'GIFT SUBS!', lblRaid: 'RAIDERS!', lblGift0: 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
     gift: 'GIFT', victory: 'VICTORY!!', extra: 'EXTRA!!', ex1: 'EX', ex2: 'TRA', fleet: 'THE FLEET HAS ARRIVED!', pass: '', notice1: 'gifted 1 sub', tickerR: 'RAID ★ MEGA RAID ★', viewer: 'Viewer' },
 };
@@ -5816,10 +5829,10 @@ window.setTier = function (id, v) {
   if (raid) { CFG.sub1 = LX('sub1Raid', P.name); CFG.sub2 = LX('sub2Raid', CFG.n); CFG.medalText = LX('medal', CFG.n); CFG.ticker = LX('tickerR'); }
   else if (CFG.n) { CFG.sub1 = LX('sub1Gift', P.name); CFG.sub2 = LX('sub2Gift', CFG.n); CFG.medalText = null; }
   else { CFG.sub1 = LX('sub1Sub', P.name); CFG.sub2 = LX('sub2Sub'); }
-  if (id === 'g100') CFG.ticker = `PREMIUM ★ ${CFG.title.replace(/!+$/, '')} ★`;
+  if (id === 'g100') CFG.ticker = `PREMIUM ★ ${CFG.title.replace(/^¡|!+$/g, '')} ★`;
   return d;
 };
-window.setLang = function (l) { P.lang = LANGS.includes(l) ? l : 'zh-TW'; for (const k of Object.keys(_tw)) delete _tw[k]; setTier(CFG.id, CFG.v); fontsForName(); };
+window.setLang = function (l) { P.lang = showLocale(l); for (const k of Object.keys(_tw)) delete _tw[k]; setTier(CFG.id, CFG.v); fontsForName(); };
 window.LANGS = LANGS;
 
 // ---------- 字型 ----------
@@ -5842,7 +5855,11 @@ function canvasFontStack(v) {
   const cache = _fontStack;
   const l = curLang(), key = l + '|' + v; let out = cache.get(key); if (out) return out;
   out = v;
-  if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
+  // Use the bundled Latin subset for the whole Spanish line, including ¡, ñ and stressed vowels.
+  if (l === 'es') {
+    if (out.includes("'LXGW WenKai TC'")) out = out.replace("'LXGW WenKai TC'", "'Notas ES', 'LXGW WenKai TC'");
+    else out = out.replace(/'Dela Gothic One'(?:,\s*'Noto Sans TC')?|'Noto Sans TC'/, "'Alertas ES', 'Noto Sans TC'");
+  } else if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
   else if (l === 'zh-CN') out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
   const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", 'zh-CN': "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
   if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";
@@ -6086,7 +6103,7 @@ window.DON_HELD_THEMES = DON_HELD_THEMES;
 const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 
-// ---------- 五語：只放斗內用到的字 ----------
+// ---------- 六語：只放斗內用到的字 ----------
 const DON_L10N = {
   'zh-TW': { anon: '匿名', sub1Don: (n) => `${n} 斗內了`, from: (n) => `來自 ${n}`, thanks: '謝謝你的斗內！', mkPrize: '頭獎',
     donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
@@ -6108,6 +6125,11 @@ const DON_L10N = {
     nwShow: '후원 뉴스', nwFlash: '속보', nwMsg: '시청자 메시지', nwExtra: '호외', nwIndex: '후원 지수', cyStamp: '감사',
     mgSfx1: '쿠구구', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n} 님의 필살 후원!`, mgCrit: '크리티컬!',
     pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`, pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`, pxRare: '전설', pxItem: '아이템 설명' },
+  es: { anon: 'Anónimo', sub1Don: (n) => `${n} donó`, from: (n) => `De ${n}`, thanks: '¡GRACIAS!', mkPrize: '1.er PREMIO',
+    donTitle: { d1: ['¡GRACIAS POR EL APOYO!', '¡BUEN INTENTO!', '¡GRACIAS POR DONAR!'], d2: ['¡TODOS A ANIMAR!', '¡4.º PREMIO!', '¡QUÉ DONACIÓN!'], d3: ['¡EN PANTALLA GIGANTE!', '¡3.er PREMIO!', '¡QUÉ ACIERTO!'], d4: ['¡OVACIÓN DE PIE!', '¡GRAN PREMIO!', '¡PREMIO MAYOR!', '¡ÚLTIMA HORA!', '¡GRACIAS!', '¡GOLPE FINAL!', '¡FUEGOS ARTIFICIALES!', '¡BOTÍN LEGENDARIO!', '¡ENTREGA NAVIDEÑA!', '¡ENCIENDE EL ÁRBOL!', '¡BOLA DE NIEVE MÁGICA!'] },
+    nwShow: 'DONACIONES AL DÍA', nwFlash: 'URGENTE', nwMsg: 'MENSAJE DEL CHAT', nwExtra: 'EXTRA', nwIndex: 'ÍNDICE DE DONACIONES', cyStamp: 'GRACIAS',
+    mgSfx1: 'GRRR', mgSfx2: '¡ZAS!', mgSfx3: '¡BUM!', mgAtk: (n) => `¡DONACIÓN FINAL DE ${n}!`, mgCrit: '¡GOLPE CRÍTICO!',
+    pxFound: (n) => `¡${n} encontró un cofre legendario!`, pxGot: (n, a) => `¡${n} obtuvo ${a}!`, pxRare: 'LEGENDARIO', pxItem: 'DETALLES' },
   en: { anon: 'Anonymous', sub1Don: (n) => `${n} tipped`, from: (n) => `from ${n}`, thanks: 'THANK YOU!', mkPrize: '1ST PRIZE',
     donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
     nwShow: 'TIP NEWS', nwFlash: 'BREAKING', nwMsg: 'VIEWER MESSAGE', nwExtra: 'EXTRA', nwIndex: 'TIP INDEX', cyStamp: 'THANKS',
@@ -6165,7 +6187,7 @@ window.setTier = function (id, v) {
   if (don) {
     const list = (L10N[curLang()].donTitle || {})[id] || L10N['zh-TW'].donTitle[id] || [];
     CFG.title = list[CFG.v] || list[0] || ''; CFG.n = 0; CFG.pal = (DON_PAL[id] || [])[CFG.v] || CFG.pal;
-    CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/!+$/, '')} ★ ${P.amountText} ★`;
+    CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/^¡|!+$/g, '')} ★ ${P.amountText} ★`;
     const V = (VARS[id] || [])[CFG.v];
     CFG.holdSec = V && V.hold ? donSnapHold(P.holdSec || 0, donHoldStep(V)) : 0;
     if (CFG.holdSec) { CFG.dur += CFG.holdSec; window.DUR = CFG.dur; return window.DUR; }
@@ -6983,8 +7005,12 @@ const NW_T = { snow: 0.42, flips: [0.62, 0.84, 1.06], open: 1.28, wipe0: 2.16, w
   stock: 5.7, roll0: 5.9, roll1: 7.1, boom: 7.5, dur: 13.0 };
 const NW_CARD = { x: 1000, y: 196, w: 860, h: 336 }, NW_STOCK = { x: 1000, y: 556, w: 860, h: 222 };
 function nwFont(px) { const l = curLang(); return `900 ${px}px ${l === 'zh-CN' ? "'Noto Sans SC'" : l === 'ja' ? "'Noto Sans JP'" : l === 'ko' ? "'Noto Sans KR'" : "'Noto Sans TC'"}`; }
-function nwHead() { return LX('sub1Don', P.name) + (curLang() === 'en' ? '!' : '！'); }
-function nwUpCol() { return curLang() === 'en' ? '#33f08a' : '#ff4b5c'; }   // 股價「漲」的顏色：英文用綠，其他語言用紅
+function nwHead() {
+  const head = LX('sub1Don', P.name);
+  if (curLang() === 'es') return '¡' + head + '!';
+  return head + (curLang() === 'en' ? '!' : '！');
+}
+function nwUpCol() { return ['en', 'es'].includes(curLang()) ? '#33f08a' : '#ff4b5c'; }   // 股價「漲」的顏色：en／es 用綠，其他語言用紅
 // 先照全文量好縮放，再畫目前打出來的部分（打字時字不會一直變大變小）
 function nwFitDraw(ctx, full, shown, x, y, maxW, font, fill, align = 'left', box = null) {
   ctx.save(); ctx.font = font; const fw = ctx.measureText(full).width, s = Math.min(1, maxW / Math.max(1, fw)), px = parseFloat(font.match(/(\d+)px/)[1]);
@@ -9618,6 +9644,7 @@ const XS8T_TITLE = {
   'zh-CN': ['心意送到!', '雪夜星光!', '宝物雨!!'],
   ja: ['贈り物到着!', '星降る夜!', '空から贈り物!!'],
   ko: ['선물 도착!', '메리 크리스마스!', '선물 가득!!'],
+  es: ['¡ENTREGA ESPECIAL!', '¡TRINEO BAJO LA LUNA!', '¡LLUVIA DE REGALOS!'],
   en: ['SPECIAL DELIVERY!', 'MOONLIT SLEIGH!', 'GIFT SHOWER!!'],
 };
 for (const [l, list] of Object.entries(XS8T_TITLE)) {
@@ -10979,9 +11006,10 @@ function xt9t_d3Scene(ctx, t) {
 }
 function xt9t_d3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9t_d3Scene }); }
 
-// ---------- registration, titles (five languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
+// ---------- registration, titles (six languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
 const XT9T_TITLES = {
   'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '亮起来!', '星星亮了!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
+  es: ['¡DESTELLOS!', '¡LUCES ENCENDIDAS!', '¡BRILLA EL ÁRBOL!'],
   ko: ['등불 고마워!', '감사의 등불!', '크리스마스 등불!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
 };
 for (const l of Object.keys(XT9T_TITLES)) ['d1', 'd2', 'd3'].forEach((id, i) => { DON_L10N[l].donTitle[id][9] = XT9T_TITLES[l][i]; });
@@ -11005,12 +11033,13 @@ const XG10T_G = { d1: { x: 182, gy: 1042, r: 112 }, d2: { x: 330, gy: 1042, r: 1
 const XG10T_C = { d1: { x: 640, y: 878, w: 640, h: 290 }, d2: { x: 1060, y: 872, w: 1060, h: 290 }, d3: { x: 1350, y: 668, w: 780, h: 400 } };   // 留言卡
 const XG10T_AMT3 = { x: 1350, y: 372, w: 700 }, XG10T_TITLE3 = { x: 1310, y: 168, maxW: 880 };
 
-// ---------- 標題五語與配色（不改 50_donation_core.js，在這裡補上第 10 個主題） ----------
+// ---------- 標題六語與配色（不改 50_donation_core.js，在這裡補上第 10 個主題） ----------
 const XG10T_TITLES = {
   'zh-TW': ['雪花小禮物!', '搖一搖!', '水晶球發光!!'],
   'zh-CN': ['雪花小心意!', '晃一晃!', '水晶球发光!!'],
   ja: ['雪のドーム!', 'シャカシャカ!', '光の雪!!'],
   ko: ['선물이야!', '메리 크리스마스!', '대박 선물!!'],
+  es: ['¡BOLA DE NIEVE!', '¡AGÍTALA!', '¡EXPLOSIÓN DE NIEVE!'],
   en: ['SNOW GLOBE!', 'SHAKE IT UP!', 'SNOW BURST!!'],
 };
 for (const l of Object.keys(XG10T_TITLES)) {
@@ -11430,7 +11459,7 @@ VARS.d3[10] = { name: '水晶球發光', fn: xg10t_d3, dur: XG10T.d3.dur };
 // A donation show draws four things: the name (P.name), a big line (P.amountText), a small line (P.msg) and the title
 // (CFG.title). genRegister() registers a donation theme on the sub / gift / raid tiers; when such an entry plays, the bridge
 //   - picks the donation tier whose show to use (GEN_FROM) and takes that show's draw function, length and sound,
-//   - sets the title for the kind (sub / gift / raid) from the theme's own five-language titles,
+//   - sets the title for the kind (sub / gift / raid) from the theme's own six-language titles,
 //   - swaps P.amountText and P.msg for the kind's text only while the frame is drawn, so the donation state is never touched
 //     and nothing carries over between shows (the next donation still sees its own amount and message).
 // Big / small line:  gift  "x N"            / "<name> gifted N subs"      (LX nameGift)
@@ -11444,6 +11473,7 @@ const GEN_L10N = {
   'zh-CN': { genRaidBig: (n) => `${n} 人` },
   ja: { genRaidBig: (n) => `${n} 人` },
   ko: { genRaidBig: (n) => `${n}명` },
+  es: { genRaidBig: (n) => viewersEs(n).toUpperCase() },
   en: { genRaidBig: (n) => `${n} RAIDERS` },
 };
 const genPick = (byLang) => (byLang ? byLang[curLang()] || byLang['zh-TW'] || '' : '');
@@ -11489,37 +11519,37 @@ window.setTier = function (id, v) {
 };
 // ======================= The three Christmas donation themes, also on sub / gift sub / raid =======================
 // Registered through the generic bridge (66_generic_bridge.js): appended after each tier's own shows, in this order
-// (sleigh, tree, globe), so existing indexes stay as they are. Titles are per kind, in five languages; a sub's small line is
+// (sleigh, tree, globe), so existing indexes stay as they are. Titles are per kind, in six languages; a sub's small line is
 // the same Christmas thank-you for all three.
 const XMAS_SUB_LINE = {
   'zh-TW': '謝謝你的訂閱！聖誕快樂！', 'zh-CN': '谢谢你的订阅！圣诞快乐！', ja: 'サブスクありがとう！メリークリスマス！',
-  ko: '구독 감사합니다! 메리 크리스마스!', en: 'Thanks for subscribing! Merry Christmas!',
+  ko: '구독 감사합니다! 메리 크리스마스!', en: 'Thanks for subscribing! Merry Christmas!', es: '¡Gracias por suscribirte! ¡Feliz Navidad!',
 };
 genRegister(8, {
   name: '聖誕雪橇',
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { 'zh-TW': '禮物雨!!', 'zh-CN': '礼物雨!!', ja: 'プレゼントの雨!!', ko: '선물 비가 내려요!!', en: 'GIFT DROP!!' },
-    raid: { 'zh-TW': '聖誕大揪團!!', 'zh-CN': '圣诞大突袭!!', ja: 'クリスマス大レイド!!', ko: '크리스마스 레이드!!', en: 'CHRISTMAS RAID!!' },
-    sub: { 'zh-TW': '歡迎搭上雪橇!!', 'zh-CN': '欢迎坐上雪橇!!', ja: 'ソリへようこそ!!', ko: '썰매에 탑승!!', en: 'ALL ABOARD!!' },
+    gift: { 'zh-TW': '禮物雨!!', 'zh-CN': '礼物雨!!', ja: 'プレゼントの雨!!', ko: '선물 비가 내려요!!', en: 'GIFT DROP!!', es: '¡LLUVIA DE REGALOS!' },
+    raid: { 'zh-TW': '聖誕大揪團!!', 'zh-CN': '圣诞大突袭!!', ja: 'クリスマス大レイド!!', ko: '크리스마스 레이드!!', en: 'CHRISTMAS RAID!!', es: '¡RAID NAVIDEÑA!' },
+    sub: { 'zh-TW': '歡迎搭上雪橇!!', 'zh-CN': '欢迎坐上雪橇!!', ja: 'ソリへようこそ!!', ko: '썰매에 탑승!!', en: 'ALL ABOARD!!', es: '¡TODOS A BORDO!' },
   },
 });
 genRegister(9, {
   name: '聖誕樹點燈',
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { 'zh-TW': '禮物掛滿樹!!', 'zh-CN': '礼物挂满树!!', ja: 'ツリーにギフト!!', ko: '트리에 선물 가득!!', en: 'GIFTS ON THE TREE!!' },
-    raid: { 'zh-TW': '大家來點燈!!', 'zh-CN': '大家来点灯!!', ja: 'みんなで点灯!!', ko: '다 함께 점등!!', en: 'LIGHT IT UP TOGETHER!!' },
-    sub: { 'zh-TW': '點亮新的星星!!', 'zh-CN': '点亮新的星星!!', ja: '新しい星が灯った!!', ko: '새 별이 빛나요!!', en: 'A NEW STAR!!' },
+    gift: { 'zh-TW': '禮物掛滿樹!!', 'zh-CN': '礼物挂满树!!', ja: 'ツリーにギフト!!', ko: '트리에 선물 가득!!', en: 'GIFTS ON THE TREE!!', es: '¡REGALOS EN EL ÁRBOL!' },
+    raid: { 'zh-TW': '大家來點燈!!', 'zh-CN': '大家来点灯!!', ja: 'みんなで点灯!!', ko: '다 함께 점등!!', en: 'LIGHT IT UP TOGETHER!!', es: '¡ENCENDAMOS LAS LUCES!' },
+    sub: { 'zh-TW': '點亮新的星星!!', 'zh-CN': '点亮新的星星!!', ja: '新しい星が灯った!!', ko: '새 별이 빛나요!!', en: 'A NEW STAR!!', es: '¡UNA ESTRELLA MÁS!' },
   },
 });
 genRegister(10, {
   name: '雪花水晶球',
   subLine: XMAS_SUB_LINE,
   titles: {
-    gift: { 'zh-TW': '禮物滿滿!!', 'zh-CN': '礼物满满!!', ja: 'ギフトがいっぱい!!', ko: '선물이 가득!!', en: 'GIFTS GALORE!!' },
-    raid: { 'zh-TW': '水晶球派對!!', 'zh-CN': '水晶球派对!!', ja: 'スノードームに集合!!', ko: '스노볼 파티!!', en: 'SNOW GLOBE PARTY!!' },
-    sub: { 'zh-TW': '歡迎來到雪花小鎮!!', 'zh-CN': '欢迎来到雪花小镇!!', ja: '雪の街へようこそ!!', ko: '눈의 마을에 어서 와요!!', en: 'WELCOME TO SNOWTOWN!!' },
+    gift: { 'zh-TW': '禮物滿滿!!', 'zh-CN': '礼物满满!!', ja: 'ギフトがいっぱい!!', ko: '선물이 가득!!', en: 'GIFTS GALORE!!', es: '¡MONTONES DE REGALOS!' },
+    raid: { 'zh-TW': '水晶球派對!!', 'zh-CN': '水晶球派对!!', ja: 'スノードームに集合!!', ko: '스노볼 파티!!', en: 'SNOW GLOBE PARTY!!', es: '¡FIESTA EN LA NIEVE!' },
+    sub: { 'zh-TW': '歡迎來到雪花小鎮!!', 'zh-CN': '欢迎来到雪花小镇!!', ja: '雪の街へようこそ!!', ko: '눈의 마을에 어서 와요!!', en: 'WELCOME TO SNOWTOWN!!', es: '¡BIENVENIDOS A VILLA NIEVE!' },
   },
 });
 // ======================= Custom title per theme =======================

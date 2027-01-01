@@ -355,7 +355,7 @@ test('repair target changed status is specific, local-only, and has a translated
   const row = read('public/js/i18n-auto.js').split('\n').find((line) => line.includes(JSON.stringify(details.message)));
   assert.ok(row);
   const translations = JSON.parse(row.slice(row.indexOf('['), row.lastIndexOf(']') + 1));
-  assert.equal(new Set(translations).size, 5);
+  assert.equal(new Set(translations).size, 6);
 });
 
 test('a real ordinary joiner of an obsolete repair gets a truthful manual-retry result; no second download happens automatically', async () => {
@@ -442,5 +442,5 @@ test('shared dependency error is local-only and translated without saying the jo
   const row = read('public/js/i18n-auto.js').split('\n').find((line) => line.includes(JSON.stringify(details.message)));
   assert.ok(row);
   const translations = JSON.parse(row.slice(row.indexOf('['), row.lastIndexOf(']') + 1));
-  assert.equal(new Set(translations).size, 5);
+  assert.equal(new Set(translations).size, 6);
 });

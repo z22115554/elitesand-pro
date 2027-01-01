@@ -118,7 +118,7 @@ test('scanning alone, previewing and unknown native detail do not add extra laun
   assert.deepEqual(ok.log,['vocal_mixer',['mixer',true,undefined]]);
 });
 
-test('device advice is available in all five languages', t => {
+test('device advice is available in all six languages', t => {
   const f = fixture(t);
   for (const reason of ['device_scan','input_open','output_open','bridge_busy','exclusive_unavailable']) {
     const texts = new Set();
@@ -128,6 +128,6 @@ test('device advice is available in all five languages', t => {
       assert.ok(text && !text.includes(privateText));
       texts.add(text);
     }
-    assert.equal(texts.size,5,reason);
+    assert.equal(texts.size,6,reason);
   }
 });

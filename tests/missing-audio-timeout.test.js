@@ -40,7 +40,7 @@ test('audio restoration queue keeps retry and emits the timeout category without
 
 test('all supported languages show a stable recovery code instead of the offline text', () => {
   const snippet = panel.slice(panel.indexOf('  const FAILURE_KEYS ='), panel.indexOf('  function socketRequest'));
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const diction = i18n.catalogs[locale];
     const ctx = { t: key => diction[key] };
     vm.runInNewContext(snippet, ctx);

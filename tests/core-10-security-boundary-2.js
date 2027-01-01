@@ -906,7 +906,7 @@ test('跟唱視圖進度條支援滑鼠／觸控拖曳與鍵盤跳轉', () => {
     '鍵盤必須支援方向鍵與 Home／End：');
 });
 
-test('跟唱視圖可載入使用者電腦字體，並保留五語介面', () => {
+test('跟唱視圖可載入使用者電腦字體，並保留六語介面', () => {
   const promptHtml = fs.readFileSync(path.join(__dirname, '../public/prompter.html'), 'utf8');
   const promptJs = fs.readFileSync(path.join(__dirname, '../public/js/prompter.js'), 'utf8');
   const i18n = require('../public/js/i18n');
@@ -915,7 +915,7 @@ test('跟唱視圖可載入使用者電腦字體，並保留五語介面', () =>
   ok(promptJs.includes("const LOCAL_FONT_PREFIX = 'local:';") && promptJs.includes('option.style.fontFamily = family;'),
     '本機字體選項需要獨立值前綴，並以實際字體預覽名稱：');
   ok(promptHtml.includes('id="pt-font-local"') && promptHtml.includes('data-i18n-locale') && promptHtml.includes('/js/i18n.js'),
-    '跟唱視圖必須有本機字體選單與五語切換入口：');
+    '跟唱視圖必須有本機字體選單與六語切換入口：');
   ['app.prompterTitle', 'prompter.open', 'prompter.progress', 'prompter.fontLoaded', 'prompter.resetAppearance'].forEach((key) => {
     i18n.LOCALES.forEach((locale) => ok(String(i18n.catalogs[locale][key] || '').trim(), `${locale}.${key} 不得為空：`));
   });

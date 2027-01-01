@@ -195,7 +195,7 @@ test('the actual export route and button reject read failures with five localize
       assert.equal(archive.inspectBackupBuffer(retry.response().body, { currentAppVersion: '1.3.4' }).counts.songNotes, 1);
     }
   }
-  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 5);
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 6);
   const save = exportButton(fixture(), null, true);
   await save.click();
   assert.equal(save.response().status, 503);

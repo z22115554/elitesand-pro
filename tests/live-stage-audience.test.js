@@ -222,12 +222,12 @@ test('songs without a section sheet still draw', () => {
   for (const t of [0, 10, 100]) for (const [k, v] of Object.entries(d.sample(t))) if (typeof v === 'number') assert.ok(Number.isFinite(v), k);
 });
 
-test('every new line has four translations', () => {
+test('every new audience line covers all supported locales', () => {
   const lang = {};
   for (const file of ['lang-guide.js', 'lang-stage.js']) vm.runInNewContext(read(file), { window: { StageLocale: { add: data => Object.assign(lang, data) } } });
   const line = read('handbook.js').match(/\['觀眾席','([^']+)'\]/)?.[1];
   for (const key of ['台上看觀眾席', line]) {
-    assert.equal(lang[key]?.length, 4, key);
+    assert.equal(lang[key]?.length, require('../public/js/i18n').LOCALES.length - 1, key);
     assert.ok(lang[key].every(text => text.trim()));
   }
 });

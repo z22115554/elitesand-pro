@@ -88,7 +88,7 @@ for (const [fault, expected, existsReportsMissing] of [
     }
     const panel = desktop(f);
     assert.deepEqual(await panel.handle('use-default'), { ok: false, error: expected });
-    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
       const message = createCatalog(locale).error(expected);
       assert.ok(message && message !== expected && !message.includes(f.dataDir));
     }

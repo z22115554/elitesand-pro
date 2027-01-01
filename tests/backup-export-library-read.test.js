@@ -131,7 +131,7 @@ function exportButton(f) {
 test('export button reports the verified read error without downloading in each locale, then can retry normally', async (t) => {
   const f = fixture(t);
   f.fail('EIO');
-  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 5);
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 6);
   for (const locale of i18n.LOCALES) {
     i18n.setLocale(locale, { persist: false });
     const ui = exportButton(f);
@@ -236,10 +236,10 @@ test('missing, non-regular, symlink and malformed state retain prior export beha
   }
 });
 
-test('state read failure returns no ZIP or download in all five languages and a retry succeeds', async (t) => {
+test('state read failure returns no ZIP or download in all six languages and a retry succeeds', async (t) => {
   const f = stateReadFixture(t);
   f.failState('EIO');
-  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][STATE_READ_KEY])).size, 5);
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][STATE_READ_KEY])).size, 6);
   for (const locale of i18n.LOCALES) {
     i18n.setLocale(locale, { persist: false });
     const ui = exportButton(f);
@@ -328,7 +328,7 @@ test('a not-yet-created, malformed, or non-regular Player Mode file keeps the ex
   assertExcluded(f);
 });
 
-test('Player Mode read failure has no ZIP or download in all five locales, and Export can be retried', async t => {
+test('Player Mode read failure has no ZIP or download in all six locales, and Export can be retried', async t => {
   const f = playerModeReadFixture(t);
   f.failPlayer('EIO');
   const oldLocale = i18n.current();
@@ -354,7 +354,7 @@ test('Player Mode read failure has no ZIP or download in all five locales, and E
     assert.equal(ui.exportBtn.disabled, false);
   }
   const translations = i18n.LOCALES.map(locale => i18n.catalogs[locale][PLAYER_MODE_READ_KEY]);
-  assert.equal(new Set(translations).size, 5);
+  assert.equal(new Set(translations).size, 6);
   f.failPlayer(null);
   const ui = exportButton(f);
   await ui.click();

@@ -1,3 +1,16 @@
 /* 演出舞台：整頁透明，只有一張 16:9 畫布；疊在 OBS 歌詞來源或面板預覽框裡。 */
+/* The alert subsets omit Spanish accents. Reuse the local Latin face for Spanish only. */
+@font-face {
+  font-family: 'Alertas ES';
+  font-weight: 900;
+  font-display: block;
+  src: url('../vendor/practice-cards/fonts/noto-sans-tc-latin-900-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Notas ES';
+  font-weight: 700;
+  font-display: block;
+  src: url('../vendor/practice-cards/fonts/noto-sans-tc-latin-700-normal.woff2') format('woff2');
+}
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
 #c { display: block; width: 100vw; height: 100vh; object-fit: contain; background: transparent; }

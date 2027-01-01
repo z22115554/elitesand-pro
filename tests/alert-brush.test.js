@@ -205,7 +205,7 @@ test('every brush, field, table column and menu option has five non-empty transl
     collect(category, params);
   }
   const missing = [];
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     for (const name of names) {
       const key = 'alertDesign.brush.' + name;
       const value = I18n.catalogs[locale][key];
@@ -253,12 +253,14 @@ test('save, reload, export and restore keep nested brushes, tracks, timing and c
 test('language overrides only affect editable lettering and preserve variables and fallback text', () => {
   const label = paint('label', { text:'Welcome, {name}' }, {}, { translations: {
     ja: { text: '{name}さん', size: 900, color: '#ff0000' },
+    es: { text: '¡Hola, {name}!' },
     xx: { text: 'ignore' },
   } });
   const d = D.normalize(project([label], 'follow'));
-  assert.deepEqual(d.layers[0].brush.translations, { ja: { text:'{name}さん' } });
+  assert.deepEqual(d.layers[0].brush.translations, { ja: { text:'{name}さん' }, es: { text:'¡Hola, {name}!' } });
   const read = lang => preview(d, { name:'Una', lang })(0.5).find(c => c.text).text;
   assert.equal(read('ja'), 'Unaさん');
+  assert.equal(read('es'), '¡Hola, Una!');
   assert.equal(read('en'), 'Welcome, Una');
   const counter = D.layer(paint('counter', { suffix:' 人' }, {}, {
     translations:{ en:{ prefix:'×', suffix:'' } },

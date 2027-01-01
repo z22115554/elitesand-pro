@@ -108,13 +108,13 @@ test('a rejected or malformed OBS reply does not expose raw results', async () =
   assert.deepEqual(h.logs, ['[SessionRefresh] OBS_UNCONFIRMED']);
 });
 
-test('the two parts of the refresh notice are translated in all five languages', () => {
+test('the two parts of the refresh notice are translated in all six languages', () => {
   const i18n = read('i18n.js');
   for (const k of ['refreshSongsReceived', 'refreshSongsNotSent', 'refreshSongsUnconfirmed', 'refreshObsDisconnected', 'refreshObsActive', 'refreshObsInactive', 'refreshObsOffTwitch', 'refreshObsUnconfirmed']) {
     const line = i18n.split('\n').find(entry => entry.includes("'home.session." + k + "':"));
     assert.ok(line);
     const arr = JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
-    assert.equal(arr.length, 5);
+    assert.equal(arr.length, 6);
     assert.ok(arr.every(text => text.trim()));
   }
 });

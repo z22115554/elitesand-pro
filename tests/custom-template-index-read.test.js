@@ -179,11 +179,27 @@ test('a confirmation obtained before an unavailable reinitialization cannot over
   assert.deepEqual(f.writes, []);
 });
 
-test('initial management and import show the actionable unavailable message in all five locales', async () => {
+test('Spanish panel covers all template controls, variables and errors in regional locales', () => {
+  const dict = excerpt(read('public/js/custom-template-panel.js'), "  const L = ['zh-TW'", '  function nameOf(');
+  const ctx = vm.createContext({ window: { I18n: { current: () => 'es-419' } } });
+  vm.runInContext(dict, ctx);
+  assert.deepEqual(Array.from(vm.runInContext('L', ctx)), schema.LOCALES);
+  assert.equal(vm.runInContext("tr('importBtn')", ctx), 'Importar plantilla personalizada…');
+  assert.equal(vm.runInContext("tr('madeFor', { name: '星見' })", ctx), 'Para 星見');
+  const params = s => (s.match(/\{\w+\}/g) || []).sort();
+  for (const [key, row] of Object.entries(vm.runInContext('DICT', ctx))) {
+    assert.equal(row.length, schema.LOCALES.length, key);
+    const es = row[schema.LOCALES.indexOf('es')];
+    assert.ok(es.trim() && !/[\u3400-\u9fff]/.test(es), key);
+    assert.deepEqual(params(es), params(row[1]), key);
+  }
+});
+
+test('initial management and import show the actionable unavailable message in all supported locales', async () => {
   const source = read('public/js/custom-template-panel.js'), f = fixture({ fault: 'EIO' });
   f.clearFault();
   const http = routes(f.store), hints = new Set();
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of schema.LOCALES) {
     const button = { title: '' }, hint = { textContent: '' }, box = { children: [], set textContent(_) { this.children = []; },
       appendChild(el) { this.children.push(el); } }, picker = { querySelectorAll: () => [] }, errors = [], calls = [];
     const dict = excerpt(source, "  const L = ['zh-TW'", '  function nameOf(');
@@ -221,5 +237,5 @@ test('initial management and import show the actionable unavailable message in a
     assert.deepEqual(errors, [message]);
     assert.deepEqual(f.writes, []);
   }
-  assert.equal(hints.size, 5);
+  assert.equal(hints.size, schema.LOCALES.length);
 });

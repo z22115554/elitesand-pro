@@ -621,7 +621,7 @@ test('inline destination description is localized, statically associated and all
     assert.equal(h.requests.length, 1);
     renderings.add(label.textContent);
   }
-  assert.equal(renderings.size, 5);
+  assert.equal(renderings.size, 6);
   h.doc.ids['lyrics-picker-close'].click();
   h.locale('en');
   assert.equal(label.hidden, true);

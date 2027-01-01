@@ -838,7 +838,7 @@ test('本機匯入的歌遺失：徽章與提示說「重新匯入」，不出�
   assert.ok(m.toasts.some((t) => /needsReimportToast/.test(t.message)));
 });
 
-test('新字串五語齊全、變數一致', () => {
+test('新字串六語齊全、變數一致', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'public/js/missing-audio-recovery.js'), 'utf8')
     + fs.readFileSync(path.join(__dirname, '..', 'public/js/media-library.js'), 'utf8');
   const keys = new Set([...src.matchAll(/\b(?:t|tx)\(\s*'(missingAudio\.[A-Za-z.]+)'/g)].map((m) => m[1]));
@@ -846,7 +846,7 @@ test('新字串五語齊全、變數一致', () => {
   const i18n = require('../public/js/i18n');
   assert.ok(keys.size > 30);
   for (const key of keys) {
-    const values = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((locale) => { i18n.setLocale(locale, { persist: false, updateQuery: false }); return i18n.t(key); });
+    const values = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map((locale) => { i18n.setLocale(locale, { persist: false, updateQuery: false }); return i18n.t(key); });
     i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
     assert.ok(values.every((v) => v && v !== key), `${key} 缺翻譯`);
     const vars = values.map((v) => [...v.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join());
@@ -1153,7 +1153,7 @@ test('目錄確實消失仍報遺失，重掛與新排入歌曲仍會得到正�
 
 test('沒有線索的舊歌也會走「重新匯入」：提示不可以斷定「是你自己匯入的」', () => {
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     i18n.setLocale(locale, { persist: false, updateQuery: false });
     for (const key of ['missingAudio.badge.reimportTitle', 'missingAudio.needsReimportToast']) {
       assert.doesNotMatch(i18n.t(key, { title: 'x' }), /自己匯入|自己导入|imported yourself|自分で取り込|직접 가져온/, `${locale} ${key}`);

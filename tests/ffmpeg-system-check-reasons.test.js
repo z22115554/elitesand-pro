@@ -58,7 +58,7 @@ test('FFmpeg and FFprobe return independent sanitized reasons without changing a
 });
 
 test('every locale names the failing executable and does not call a timeout missing', () => {
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const timeout = getLabel({ ffprobeFailureReason: 'timeout' }, locale);
     const missing = getLabel({ failureReason: 'missing' }, locale);
     const cannotRun = getLabel({ ffprobeFailureReason: 'error' }, locale);
@@ -78,7 +78,7 @@ test('yt-dlp 沒通過檢查時，逾時與無法執行不會被說成找不到'
   const end = source.indexOf('    function ffmpegReadinessText(', start);
   assert.ok(start >= 0 && end > start);
   const i18n = require('../public/js/i18n.js');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const ctx = { window: { I18n: { t: (key, vars) => i18n.catalogs[locale][key]?.replace('{tool}', vars.tool) || key } } };
     vm.runInNewContext(source.slice(start, end), ctx);
     const label = (info) => ctx.ytdlpReadinessText(info);

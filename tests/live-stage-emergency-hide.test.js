@@ -116,13 +116,13 @@ test('rare kanji outside the basic plane stay in titles and lyrics, emoji are st
   for (const value of [...long.lines.map(l => l.text), ...long.focal, ...long.words]) assert.doesNotMatch(value || '', lone);
 });
 
-test('every scene bokeh and prop name in the desk has its four translations', () => {
+test('every scene bokeh and prop name in the desk has its five translations', () => {
   const words = read('live-stage/lang-effects.js') + read('live-stage/lang-desk.js');
   for (const name of ['聖誕樹與雪夜露台', '冬宮暖窗與拱架', '階梯燈籠散景', '歌詞已緊急隱藏']) {
     const row = words.match(new RegExp(`"${name}": (\\[.*?\\])`));
     assert.ok(row, name);
     const list = JSON.parse(row[1]);
-    assert.equal(list.length, 4);
+    assert.equal(list.length, 5);
     assert.ok(list.every(Boolean));
   }
 });

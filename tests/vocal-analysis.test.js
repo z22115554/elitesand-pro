@@ -140,7 +140,7 @@ test('mixer meter switches its label only for confirmed exclusive output in ever
     const line=catalog.split('\n').find(v=>v.startsWith("    'vocal."+key+"':"));
     assert.ok(line,key);
     const row=JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1));
-    assert.equal(row.length,5);
+    assert.equal(row.length,6);
     assert.ok(row.every(s=>typeof s==='string' && s.length>0));
     return [key,row];
   }));
@@ -203,7 +203,7 @@ test('live calibration advice cannot silently edit an A/B or trial sound instead
     return nodes.get(k)};
   const catalog=fs.readFileSync(path.join(__dirname,'../public/js/i18n.js'),'utf8');
   const help=JSON.parse(catalog.match(/'vocal\.scene\.gain':\s*(\[[^\n]+?\]),/)[1]);
-  assert.equal(new Set(help).size,5);
+  assert.equal(new Set(help).size,6);
   let lang=0;
   const vx=(k,s,v)=>k==='scene.gain'?help[lang]:s.replace(/\{(\w+)\}/g,(_,i)=>v?.[i]??_);
   const ctx={el,scenes,lib,vx,run:f=>f(),desk:{toggleAttribute:noop},recovery:{kind:''},notice:noop,

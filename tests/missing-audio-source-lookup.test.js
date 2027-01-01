@@ -74,8 +74,8 @@ test('local audio, valid lookup, and already-known URLs still follow their origi
   }
 });
 
-test('all five locales show stage-specific codes without falling back to download failure', () => {
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+test('all six locales show stage-specific codes without falling back to download failure', () => {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const { context } = fixture([], locale);
     for (const [kind, code] of [
       ['source-timeout', 'AUDIO_SOURCE_LOOKUP_TIMEOUT'],
@@ -175,7 +175,7 @@ test('a Library reimport with unreadable storage does not claim the song is miss
 });
 
 test('Library live and BGM actions stay retryable when the disk becomes readable, with the existing five-language guidance', async () => {
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const f = reimportFixture('EIO', { locale });
     await f.bgm();
     assert.deepEqual(f.downloads, []);

@@ -133,10 +133,10 @@ test('the drop guidance is available in the five installed UI languages', () => 
   const context = vm.createContext({ window: {} });
   vm.runInContext(read('i18n.js'), context);
   const i18n = context.window.I18n;
-  const results = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map(locale => {
+  const results = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map(locale => {
     i18n.setLocale(locale, { persist: false, updateQuery: false });
     return i18n.t('missingAudio.dropOneFile');
   });
   assert(results.every(value => value && value !== 'missingAudio.dropOneFile'));
-  assert.equal(new Set(results).size, 5);
+  assert.equal(new Set(results).size, 6);
 });

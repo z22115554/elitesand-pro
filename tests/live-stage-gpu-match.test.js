@@ -233,7 +233,7 @@ test('Every hint is translated, and reports carry the reason without naming hard
   const lang=read('live-stage/lang-live.js'),stopped=read('live-stage/integrations/host/control-main.cjs').match(/outputIssue='(舞台畫面[^']+)'/)[1];
   for(const text of [...hints.map(h=>h[2]),stopped]){
     const line=lang.split('\n').find(l=>l.startsWith('  '+JSON.stringify(text)+': '));
-    assert.ok(line,text);assert.equal(JSON.parse(line.slice(line.indexOf(': ')+2).replace(/,\s*$/,'')).length,4);
+    assert.ok(line,text);assert.equal(JSON.parse(line.slice(line.indexOf(': ')+2).replace(/,\s*$/,'')).length,5);
   }
   for(const [source] of hints.map(h=>[h[1]]))assert.deepEqual(journal.clean('input-source',{source}),{event:'input-source',source});
   assert.deepEqual(journal.clean('gpu-adapter',{matched:true,followed:false,name:'RTX',vendorId:4318,luid:'0:1'}),{event:'gpu-adapter',matched:true,followed:false});

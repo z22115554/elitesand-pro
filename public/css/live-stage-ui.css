@@ -367,3 +367,6 @@
   .stage-monitor-strip { gap: 8px; padding: 8px; }
   .stage-monitor-strip button + button { margin-left: 0; }
 }
+
+/* 為西文舞台全名多留一點寬度，維持既有橫向捲動。 */
+#stage-gallery:lang(es) { grid-auto-columns: max(166px, calc((100% - 24px) / 4)); }

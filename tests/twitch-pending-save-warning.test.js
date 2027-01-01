@@ -179,12 +179,12 @@ test('startup normalization and legacy undefined save do not falsely signal; thr
   assert.ok(!JSON.stringify(f.events).includes('/inert-private'));
 });
 
-test('the Twitch warning is explicitly localized in all five languages and leaves the relay warning distinct', () => {
+test('the Twitch warning is explicitly localized in all six languages and leaves the relay warning distinct', () => {
   for (let lang = 0; lang < 5; lang++) {
     const t = rendererToast({ type: 'warning', code, message: 'private inert details' }, lang);
     const text = t.translations['twitch.pendingSaveFailed'];
-    assert.equal(text.length, 5);
-    assert.equal(new Set(text).size, 5);
+    assert.equal(text.length, 6);
+    assert.equal(new Set(text).size, 6);
     assert.match(text[lang], /Twitch/i);
     assert.deepEqual(t.notices, [[text[lang], 'warning']]);
     const r = rendererToast({ type: 'warning', code: 'PUBLIC_REQUEST_PENDING_SAVE_FAILED' }, lang);

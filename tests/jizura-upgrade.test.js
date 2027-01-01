@@ -183,7 +183,7 @@ test('jizuraParts is a validated, persisted template setting defaulting to stand
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   assert(html.includes('class="style-thumb active" data-jizura-parts="base"') && html.includes('data-jizura-parts="extended"'));
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['partsLabel', 'partsBase', 'partsExtended', 'partsHint']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const k of ['partsLabel', 'partsBase', 'partsExtended', 'partsHint']) {
     assert(i18n.catalogs?.[locale]?.['jizura.' + k], locale + ' jizura.' + k);
   }
 });
@@ -297,7 +297,7 @@ test('optional parts switches are validated, persisted, default off and labelled
   assert(/id="jizura-optin-field"[\s\S]{0,200}data-new-feature="jizura-optin"/.test(html), 'NEW badge');
   assert(fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8').includes("'jizura-optin':"));
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['optinLabel', 'heavyLabel', 'heavyHint', 'largeLabel', 'largeHint', 'horrorLabel', 'horrorHint']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const k of ['optinLabel', 'heavyLabel', 'heavyHint', 'largeLabel', 'largeHint', 'horrorLabel', 'horrorHint']) {
     assert(i18n.catalogs?.[locale]?.['jizura.' + k], locale + ' jizura.' + k);
   }
 });

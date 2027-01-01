@@ -135,7 +135,7 @@ module.exports = function studio(page, scene, mode) {
 
   async function translate(lines) {
     await q('.ad-br-languages summary').click();
-    const tags = ['en', 'ja', 'ko', 'zh-CN'];
+    const tags = ['en', 'ja', 'ko', 'zh-CN', 'es'];
     for (const [i, line] of lines.entries()) {
       await choose('br-language', tags[i]);
       const fields = typeof line === 'string' ? { text: line } : line;

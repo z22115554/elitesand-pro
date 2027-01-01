@@ -616,7 +616,7 @@ test('unsupported component stays honest, and scan success does not erase an unr
   assert.equal(f.check().rows.input.state,'wait');
 });
 
-test('all five languages keep a current scan warning and stable error code without raw diagnostic paths',async()=>{
+test('all six languages keep a current scan warning and stable error code without raw diagnostic paths',async()=>{
   const f=panelScanFixture(),texts=[];
   for (const code of ['hello_timeout','protocol_mismatch','engine_exited','not_running','timeout','device_error','forbidden','cancelled']) {
     f.error('open',code,'raw /private/path.dll');
@@ -629,7 +629,7 @@ test('all five languages keep a current scan warning and stable error code witho
   }
   f.error('open','protocol_mismatch');
   await f.scan();
-  for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+  for(const locale of ['zh-TW','en','ja','ko','zh-CN','es']){
     f.locale(locale);
     const report=f.check(),text=report.rows.input.text;
     assert.equal(report.rows.input.state,'warn',locale);
@@ -638,7 +638,7 @@ test('all five languages keep a current scan warning and stable error code witho
     assert.equal(f.el('notice').textContent,text,locale);
     texts.push(text);
   }
-  assert.equal(new Set(texts).size,5);
+  assert.equal(new Set(texts).size,6);
 });
 
 test('scan diagnostics belong to the latest actual scan, not a late reply',async()=>{
@@ -706,7 +706,7 @@ function upgradeGuideFixture(t, { installedVersion = 'old', unavailable = false,
   const plugin = 'elitesand-vocal-bridge';
   const src = path.join(kit,'obs-plugin',plugin), dst = path.join(root,'obs-studio','plugins',plugin);
   const dll = 'bin/64bit/'+plugin+'.dll';
-  const files = [dll,...['zh-TW','en-US','ja-JP','ko-KR','zh-CN'].map(tag=>'data/locale/'+tag+'.ini')];
+  const files = [dll,...['zh-TW','en-US','ja-JP','ko-KR','zh-CN','es-ES'].map(tag=>'data/locale/'+tag+'.ini')];
   function write(dir,file,content) {
     const p=path.join(dir,file);
     fs.mkdirSync(path.dirname(p),{recursive:true});
@@ -912,7 +912,7 @@ test('a ready OBS with current, portable-only, unverifiable or absent installer 
   }
 });
 
-test('the upgrade advisory identifies the standard Windows files, not the loaded portable module, in all five languages',()=>{
+test('the upgrade advisory identifies the standard Windows files, not the loaded portable module, in all six languages',()=>{
   const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
   const context={window:{}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/js/i18n.js'),'utf8'),context);
@@ -921,8 +921,8 @@ test('the upgrade advisory identifies the standard Windows files, not the loaded
   for (const key of ['different','obsOpen','verifyFailed','installFailed']) {
     const full='vocal.obs.'+key;
     const wording=catalog.LOCALES.map(locale=>catalog.catalogs[locale][full]);
-    assert.equal(wording.length,5);
-    assert.equal(new Set(wording).size,5);
+    assert.equal(wording.length,6);
+    assert.equal(new Set(wording).size,6);
     for (const text of wording) {
       assert.match(text,/OBS/);
       if (key==='different') assert.match(text,/Windows/);

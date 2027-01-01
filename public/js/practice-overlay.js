@@ -43,12 +43,18 @@
     show.timer = setTimeout(clearCards, ms);
   }
   window.PracticeCardSource = {
+    // Each new reveal takes the OBS source's current (possibly pinned) locale.
+    // Never restart a show or replay its sound to change languages mid-animation.
+    language() {
+      const locale = window.I18n?.current?.();
+      return locale ? { locale, catalog: window.I18n.catalogs?.[locale] } : null;
+    },
     async asset(id) {
       const url = new URL('/practice-cards/portrait/' + encodeURIComponent(id), location.origin);
       const source = new URLSearchParams(location.search).get('source');
       if (source) url.searchParams.set('source', source);
       const response = await fetch(url);
-      if (!response.ok) throw Error('無法讀取收藏立繪');
+      if (!response.ok) throw Error(t('practice.cards.reveal.assetError'));
       return response.blob();
     },
     ready() {
@@ -77,7 +83,7 @@
       clearCards();
       const frame = document.createElement('iframe');
       frame.id = 'card-source';
-      frame.title = '演唱收藏卡';
+      frame.title = t('practice.cards.reveal.title');
       frame.src = '/vendor/practice-cards/obs.html';
       show = { audience: message.audience, ack, session: message.session, at: performance.now(), hold: message.holdSeconds, pending: new Map(), frame };
       document.body.append(frame);

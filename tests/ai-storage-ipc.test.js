@@ -73,6 +73,13 @@ test('untrusted callers get nothing, not even status', async t => {
   assert.equal(f.calls.relaunch, 0);
 });
 
+test('the Spanish panel can open the native AI folder picker in Spanish', async t => {
+  const f = await fixture(t);
+  const pick = await f.ipc.handle(f.event, 'pick', { locale: 'es' });
+  assert.equal(pick.parent, f.dest);
+  assert.equal(f.calls.picker[0], 'Elige dónde guardar los componentes de IA');
+});
+
 test('move: folder from the native picker (localized title), queued for later or restart-now with a one-shot token', async t => {
   const f = await fixture(t);
   assert.equal((await f.ipc.handle(f.event, 'move', { choice: 'forged', when: 'later' })).error, 'STALE', 'renderer cannot supply a path or id');

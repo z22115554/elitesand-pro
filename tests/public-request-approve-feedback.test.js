@@ -165,10 +165,10 @@ test('existing immediate audio lookup failures retain the request and allow expl
  assert.deepEqual(m.counts(),[1,4]);
 });
 
-test('known approval notices have all five locales',()=>{
+test('known approval notices have all six locales',()=>{
  const i18n=read('public/js/i18n.js');
  for(const k of ['approveNotSent','approveUnconfirmed','approveNotPending','approveServiceUnavailable','approveTrackMissing','approveAudioMissing']){
   const l=i18n.split('\n').find(s=>s.includes("'publicRequest."+k+"':"));
-  assert.ok(l);assert.equal(JSON.parse(l.slice(l.indexOf('['),l.lastIndexOf(']')+1)).length,5);
+  assert.ok(l);assert.equal(JSON.parse(l.slice(l.indexOf('['),l.lastIndexOf(']')+1)).length,6);
  }
 });

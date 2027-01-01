@@ -3,6 +3,14 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (typeof process !== 'undefined' && process.isMainFrame) {
+  // Read the normalized DOM locale from the main frame. Do not expose a new bridge method.
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.addEventListener('i18n:change', () => {
+      const locale = document.documentElement.lang;
+      if (locale) ipcRenderer.send('elitesand:panel-locale', locale);
+    });
+  }
+
   contextBridge.exposeInMainWorld('electronVocal', Object.freeze({
     invoke(cmd, args = {}) {
       if ((cmd === 'install_obs_plugin' || cmd === 'setup_obs_scene' || cmd === 'restore_obs_scene') && !globalThis.navigator?.userActivation?.isActive)
@@ -101,7 +109,7 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
   // 文字PV 後景（lyrics-back）另帶面板語言，主程序依語言挑檔名（OBS 用檔名當來源名稱）；語言也只認固定值。
   startObsLauncherDrag(kind, locale) {
     if (kind === 'lyrics' || kind === 'setlist') ipcRenderer.send('elitesand:obs-launcher-drag', kind);
-    else if (kind === 'lyrics-back' && ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].includes(locale)) ipcRenderer.send('elitesand:obs-launcher-drag', kind, locale);
+    else if (kind === 'lyrics-back' && ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].includes(locale)) ipcRenderer.send('elitesand:obs-launcher-drag', kind, locale);
   },
   onObsLauncherDragFailed(callback) {
     if (typeof callback !== 'function') return () => {};

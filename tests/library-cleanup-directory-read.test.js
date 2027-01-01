@@ -178,5 +178,5 @@ test('preview and apply both show an actionable localized error, with no confirm
     assert.deepEqual(q.toasts, [[localized, 'error']]);
     assert.deepEqual(failedApply.calls.removed, []);
   }
-  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 5);
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 6);
 });

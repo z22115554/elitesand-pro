@@ -90,13 +90,13 @@ test('successful analysis retains progress, panel refresh and import placement',
   assert.equal(view.updates.at(-1).completedPlacement, 'library');
 });
 
-test('import guidance keys have translations in all five languages', () => {
+test('import guidance keys have translations in all six languages', () => {
   const src = read('i18n.js');
   for (const kind of ['startUnconfirmed', 'statusUnconfirmed', 'cancelled', 'vocals', 'runtime', 'incomplete']) {
     const line = src.split('\n').find(l => l.includes("'import.practice.result." + kind + "'"));
     assert.ok(line, kind);
     const values = JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
-    assert.equal(values.length, 5);
+    assert.equal(values.length, 6);
     assert.ok(values.every(s => typeof s === 'string' && s.trim()));
   }
 });

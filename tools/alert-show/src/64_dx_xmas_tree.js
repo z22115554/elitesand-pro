@@ -559,9 +559,10 @@ function xt9t_d3Scene(ctx, t) {
 }
 function xt9t_d3(ctx, t) { runV2(ctx, t, { T: 1e9, exit: 0.55, exitKind: 'iris', pre: xt9t_d3Scene }); }
 
-// ---------- registration, titles (five languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
+// ---------- registration, titles (six languages; DON_L10N[l].donTitle is the same object as L10N[l].donTitle) ----------
 const XT9T_TITLES = {
   'zh-TW': ['亮晶晶!', '燈串亮起!', '滿樹星光!!'], 'zh-CN': ['亮晶晶!', '亮起来!', '星星亮了!!'], ja: ['ピカッ!', '光をありがとう!', 'ツリーが光った!!'],
+  es: ['¡DESTELLOS!', '¡LUCES ENCENDIDAS!', '¡BRILLA EL ÁRBOL!'],
   ko: ['등불 고마워!', '감사의 등불!', '크리스마스 등불!!'], en: ['TWINKLE!', 'LIGHTS ON!', 'TREE LIGHTS UP!!'],
 };
 for (const l of Object.keys(XT9T_TITLES)) ['d1', 'd2', 'd3'].forEach((id, i) => { DON_L10N[l].donTitle[id][9] = XT9T_TITLES[l][i]; });

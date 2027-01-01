@@ -589,7 +589,7 @@ test('電腦等級的預設值只讀 Node 現成的資訊，不啟動外部程�
 });
 
 test('介面語言：只收五種介面語言，key 一律小寫', async () => {
-  assert.deepStrictEqual(['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map(fields.uiLanguage), ['zh-tw', 'en', 'ja', 'ko', 'zh-cn']);
+  assert.deepStrictEqual(['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map(fields.uiLanguage), ['zh-tw', 'en', 'ja', 'ko', 'zh-cn', 'es']);
   assert.strictEqual(fields.uiLanguage('fr'), null);
   assert.strictEqual(fields.uiLanguage(HOSTILE), null);
   const { LOCALES } = require('../server/utils/obs-locale');
@@ -795,12 +795,12 @@ test('統計開關旁的說明跟著更新，不再宣稱完全不送硬體資�
   assert.ok(!i18n.includes('電腦或硬體資訊、歌名'), '舊說法「不傳送電腦或硬體資訊」已不成立');
   assert.ok(html.includes('data-i18n="system.usageDailyHint"'));
   const row = i18n.split('\n').find((l) => l.startsWith("    'system.usageDailyHint':"));
-  assert.ok(row && (row.match(/', '/g) || []).length === 4, '五種語言都要有');
+  assert.ok(row && (row.match(/', '/g) || []).length === 5, '六種語言都要有');
   const whatsNew = require('../public/js/whats-new-data');
   const entry = [...whatsNew.UNRELEASED, ...whatsNew.RELEASES.flatMap((r) => r.items)].find((item) => item.title[0] === '匿名使用統計多記幾項');
   assert.ok(entry, '尚未發布的更新內容要有這一項');
-  assert.strictEqual(entry.title.length, 5);
-  assert.strictEqual(entry.desc.length, 5);
+  assert.strictEqual(entry.title.length, 6);
+  assert.strictEqual(entry.desc.length, 6);
   assert.ok(entry.desc[0].includes('匿名') && entry.desc[0].includes('關閉'), '要講還是匿名、可以關閉');
 });
 

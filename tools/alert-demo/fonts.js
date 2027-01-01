@@ -30,6 +30,7 @@
       '読み取るのは名前のみです。フォントファイルは端末に残ります。',
       '이름만 불러옵니다. 시스템 글꼴 파일은 기기에 남습니다.',
       '仅读取名称，系统字体文件保留在你的设备上。',
+      'Solo se muestran los nombres. Los archivos de las fuentes del sistema se quedan en este equipo.',
     ],
     unsupported: [
       '此瀏覽器無法列出本機字型。可使用內建字型或選取 TTF、WOFF2 檔。',
@@ -37,6 +38,7 @@
       'このブラウザーでは端末のフォントを一覧表示できません。内蔵フォントか TTF・WOFF2 ファイルを選んでください。',
       '이 브라우저에서는 기기 글꼴을 나열할 수 없습니다. 내장 글꼴이나 TTF, WOFF2 파일을 선택하세요.',
       '此浏览器无法列出本机字体。可使用内置字体或选择 TTF、WOFF2 文件。',
+      'Este navegador no permite listar las fuentes locales. Usa una fuente incluida o elige un archivo TTF o WOFF2.',
     ],
     blocked: [
       '瀏覽器封鎖了本機字型。請在新分頁以 HTTPS 開啟，或直接選取字型檔。',
@@ -44,6 +46,7 @@
       '端末のフォントへのアクセスが制限されています。新しいタブで HTTPS ページを開くか、フォントファイルを選んでください。',
       '기기 글꼴이 차단되었습니다. 새 탭에서 HTTPS로 열거나 글꼴 파일을 선택하세요.',
       '浏览器已阻止读取本机字体。请在新标签页中使用 HTTPS 打开，或直接选择字体文件。',
+      'El acceso a las fuentes locales está bloqueado. Abre esta página en una pestaña HTTPS nueva o elige un archivo de fuente.',
     ],
     denied: [
       '未取得本機字型權限。可在網站設定允許後重試，或直接選取字型檔。',
@@ -51,6 +54,7 @@
       'フォントの読み取りが許可されていません。サイト設定で許可して再試行するか、フォントファイルを選んでください。',
       '글꼴 접근 권한이 없습니다. 사이트 설정에서 허용 후 다시 시도하거나 글꼴 파일을 선택하세요.',
       '未获得本机字体权限。可在网站设置中允许后重试，或直接选择字体文件。',
+      'Acceso a las fuentes denegado. Permite las fuentes locales en la configuración del sitio y vuelve a intentarlo o elige un archivo de fuente.',
     ],
     none: [
       '找不到可用的本機字型。請確認權限，或使用內建字型或字型檔。',
@@ -58,6 +62,7 @@
       '端末に使えるフォントが見つかりません。権限を確認するか、内蔵フォントやファイルを選んでください。',
       '사용 가능한 기기 글꼴이 없습니다. 권한을 확인하거나 내장 글꼴 또는 글꼴 파일을 선택하세요.',
       '找不到可用的本机字体。请确认权限，或使用内置字体或字体文件。',
+      'No se encontraron fuentes locales. Revisa los permisos, usa una fuente incluida o elige un archivo de fuente.',
     ],
     failed: [
       '無法讀取字型清單。請在此分頁重試，或直接選取字型檔。',
@@ -65,11 +70,12 @@
       'フォント一覧を読み取れません。このタブで再試行するか、フォントファイルを選んでください。',
       '글꼴 목록을 불러올 수 없습니다. 이 탭에서 다시 시도하거나 글꼴 파일을 선택하세요.',
       '无法读取字体列表。请在此标签页重试，或直接选择字体文件。',
+      'No se pudo leer la lista de fuentes. Inténtalo de nuevo en esta pestaña o elige un archivo de fuente.',
     ],
   };
   function message(key) {
     const lang = window.I18n?.current() || document.documentElement.lang;
-    const i = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].indexOf(lang);
+    const i = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].indexOf(lang);
     return strings[key][i < 0 ? 0 : i];
   }
 

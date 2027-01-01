@@ -1,12 +1,18 @@
 
-// ======================= V2 五語（zh-TW／en／ja／ko／zh-CN）=======================
+// ======================= V2 六語（zh-TW／en／ja／ko／zh-CN／es）=======================
 // 用法：網址參數 ?lang=en，或執行期 setLang('ja')。語言代碼跟聲嶼的 i18n.js 一致。
 // 原則：
-//   1. 只翻「觀眾要看懂」的字：標題、名字與份數的句型、少數標籤。柏青哥風的日文效果字（チャンス、激アツ、ゾロ目…）和英文標籤（LOCK ON、RAID…）五個語言都保留原樣，那是風格的一部分。
+//   1. 只翻「觀眾要看懂」的字：標題、名字與份數的句型、少數標籤。柏青哥風的日文效果字（チャンス、激アツ、ゾロ目…）和英文標籤（LOCK ON、RAID…）六個語言都保留原樣，那是風格的一部分。
 //   2. 每個語言各有自己的標題字型，同一行不可以出現兩種字體（見 titleFont 與下面的字型設定）。
 //   3. 語序不同，所以「名字／份數」兩行是各語言各自的句型，不是把中文拆開翻。
-const LANGS = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
-const subsEn = (n) => (Number(n) === 1 ? '1 sub' : `${n} subs`);
+const LANGS = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
+function showLocale(l) {
+  if (typeof l === 'string' && /^es(?:[-_]|$)/i.test(l)) return 'es';
+  return LANGS.includes(l) ? l : 'zh-TW';
+}
+P.lang = showLocale(P.lang);
+const viewersEs = (n) => (Number(n) === 1 ? '1 espectador' : `${n} espectadores`);
+const subCount = (n) => (Number(n) === 1 ? '1 sub' : `${n} subs`);
 const L10N = {
   'zh-TW': {
     title: { sub: '感謝訂閱!', g1: '贈送訂閱!', g5: '贈訂 ×{n}!', g10: '贈訂 ×{n}!!', g25: '大量贈訂!!', g50: '大物降臨!!', g100: '神降臨!!', r1: '揪團來了!', r2: '揪團來襲!', r3: '揪團來襲!!', r4: '大揪團來襲!!' },
@@ -36,11 +42,18 @@ const L10N = {
     speechSub: (name) => `${name} 님, 구독 감사합니다!`, speechGift: (name, n) => `${name} 님, 구독 ${n}개 감사합니다!`,
     lblGift: '구독 선물!', lblRaid: '명과 레이드!', lblGift0: '개 선물', unit: '명', ppl: (n) => `${n}명`, medal: (n) => `${n}명`,
     gift: '선물', victory: '대승리!!', extra: '호외!!', ex1: '호', ex2: '외', fleet: '함대, 전원 집합!', pass: ' ・ 승선권', notice1: '구독 1개 선물', tickerR: 'RAID ★ 대함대 습격 ★', viewer: '시청자' },
+  es: {
+    title: { sub: '¡NUEVA SUB!', g1: '¡SUB DE REGALO!', g5: '¡REGALO ×{n}!', g10: '¡REGALO ×{n}!', g25: '¡LLUVIA DE SUBS!', g50: '¡DE LEYENDA!', g100: '¡NIVEL DIOS!', r1: '¡RAID!', r2: '¡LLEGA UNA RAID!', r3: '¡ALERTA DE RAID!', r4: '¡RAID MASIVA!' },
+    sub1Gift: (name) => `${name} regaló`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: '¡Se suscribió!', sub1Raid: (name) => `${name} llega`, sub2Raid: (n) => `con ${viewersEs(n)}`,
+    nameGift: (name, n) => `${name} regaló ${subCount(n)}`, nameSub: (name) => `${name} se suscribió`, raidLine: (name, n) => `${name} llega con ${viewersEs(n)}`,
+    speechSub: (name) => `¡Gracias por suscribirte, ${name}!`, speechGift: (name, n) => `¡Gracias por regalar ${subCount(n)}, ${name}!`,
+    lblGift: () => Number(CFG.n) === 1 ? '¡SUB!' : '¡SUBS!', lblRaid: () => Number(CFG.n) === 1 ? 'PERSONA' : 'PERSONAS', lblGift0: 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
+    gift: 'REGALO', victory: '¡VICTORIA!', extra: '¡EXTRA!', ex1: 'EX', ex2: 'TRA', fleet: '¡LLEGÓ LA FLOTA!', pass: '', notice1: 'regaló 1 sub', tickerR: 'RAID ★ RAID MASIVA ★', viewer: 'Espectador' },
   en: {
     title: { sub: 'NEW SUB!', g1: 'GIFT SUB!', g5: 'GIFT ×{n}!', g10: 'GIFT ×{n}!!', g25: 'MEGA GIFT!!', g50: 'LEGENDARY!!', g100: 'GODLIKE!!', r1: 'RAID!', r2: 'RAID INCOMING!', r3: 'RAID ALERT!!', r4: 'MEGA RAID!!' },
-    sub1Gift: (name) => `${name} gifted`, sub2Gift: (n) => subsEn(n), sub1Sub: (name) => `${name}`, sub2Sub: 'subscribed!', sub1Raid: (name) => `${name} is raiding`, sub2Raid: (n) => `with ${n} viewers`,
-    nameGift: (name, n) => `${name} gifted ${subsEn(n)}`, nameSub: (name) => `${name} subscribed`, raidLine: (name, n) => `${name} raids with ${n}`,
-    speechSub: (name) => `Thanks for the sub, ${name}!`, speechGift: (name, n) => `Thanks for ${subsEn(n)}, ${name}!`,
+    sub1Gift: (name) => `${name} gifted`, sub2Gift: (n) => subCount(n), sub1Sub: (name) => `${name}`, sub2Sub: 'subscribed!', sub1Raid: (name) => `${name} is raiding`, sub2Raid: (n) => `with ${n} viewers`,
+    nameGift: (name, n) => `${name} gifted ${subCount(n)}`, nameSub: (name) => `${name} subscribed`, raidLine: (name, n) => `${name} raids with ${n}`,
+    speechSub: (name) => `Thanks for the sub, ${name}!`, speechGift: (name, n) => `Thanks for ${subCount(n)}, ${name}!`,
     lblGift: 'GIFT SUBS!', lblRaid: 'RAIDERS!', lblGift0: 'SUBS', unit: '', ppl: (n) => `×${n}`, medal: (n) => `×${n}`,
     gift: 'GIFT', victory: 'VICTORY!!', extra: 'EXTRA!!', ex1: 'EX', ex2: 'TRA', fleet: 'THE FLEET HAS ARRIVED!', pass: '', notice1: 'gifted 1 sub', tickerR: 'RAID ★ MEGA RAID ★', viewer: 'Viewer' },
 };
@@ -81,10 +94,10 @@ window.setTier = function (id, v) {
   if (raid) { CFG.sub1 = LX('sub1Raid', P.name); CFG.sub2 = LX('sub2Raid', CFG.n); CFG.medalText = LX('medal', CFG.n); CFG.ticker = LX('tickerR'); }
   else if (CFG.n) { CFG.sub1 = LX('sub1Gift', P.name); CFG.sub2 = LX('sub2Gift', CFG.n); CFG.medalText = null; }
   else { CFG.sub1 = LX('sub1Sub', P.name); CFG.sub2 = LX('sub2Sub'); }
-  if (id === 'g100') CFG.ticker = `PREMIUM ★ ${CFG.title.replace(/!+$/, '')} ★`;
+  if (id === 'g100') CFG.ticker = `PREMIUM ★ ${CFG.title.replace(/^¡|!+$/g, '')} ★`;
   return d;
 };
-window.setLang = function (l) { P.lang = LANGS.includes(l) ? l : 'zh-TW'; for (const k of Object.keys(_tw)) delete _tw[k]; setTier(CFG.id, CFG.v); fontsForName(); };
+window.setLang = function (l) { P.lang = showLocale(l); for (const k of Object.keys(_tw)) delete _tw[k]; setTier(CFG.id, CFG.v); fontsForName(); };
 window.LANGS = LANGS;
 
 // ---------- 字型 ----------
@@ -107,7 +120,11 @@ function canvasFontStack(v) {
   const cache = _fontStack;
   const l = curLang(), key = l + '|' + v; let out = cache.get(key); if (out) return out;
   out = v;
-  if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
+  // Use the bundled Latin subset for the whole Spanish line, including ¡, ñ and stressed vowels.
+  if (l === 'es') {
+    if (out.includes("'LXGW WenKai TC'")) out = out.replace("'LXGW WenKai TC'", "'Notas ES', 'LXGW WenKai TC'");
+    else out = out.replace(/'Dela Gothic One'(?:,\s*'Noto Sans TC')?|'Noto Sans TC'/, "'Alertas ES', 'Noto Sans TC'");
+  } else if (l === 'ko') out = out.replace(/'Dela Gothic One'/, "'Black Han Sans', 'Noto Sans KR'").replace(/'LXGW WenKai TC'/, "'Gaegu', 'LXGW WenKai TC'");
   else if (l === 'zh-CN') out = out.replace(/^(?:(?:\d{3}|bold)\s+)?(\d+(?:\.\d+)?px)\s+'Dela Gothic One'/, "900 $1 'Noto Sans SC'");
   const first = { ja: "'Noto Sans JP', 'Noto Sans TC'", ko: "'Noto Sans KR', 'Noto Sans TC'", 'zh-CN': "'Noto Sans SC', 'Noto Sans TC'" }[l] || "'Noto Sans TC'";
   if (/'Noto Sans TC'/.test(out)) out = out.replace(/'Noto Sans TC'/, first) + ", 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC'";

@@ -67,7 +67,9 @@
       head.className = 'announcement-item-head';
       const level = document.createElement('span');
       level.className = `announcement-level ${item.level}`;
-      level.textContent = item.level;
+      level.textContent = ['critical', 'warning', 'notice', 'info'].includes(item.level)
+        ? t('announcements.level.' + item.level, item.level)
+        : item.level;
       const title = document.createElement('span');
       title.className = 'announcement-item-title';
       title.textContent = item.title;

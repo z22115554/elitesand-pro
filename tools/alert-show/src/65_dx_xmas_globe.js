@@ -14,12 +14,13 @@ const XG10T_G = { d1: { x: 182, gy: 1042, r: 112 }, d2: { x: 330, gy: 1042, r: 1
 const XG10T_C = { d1: { x: 640, y: 878, w: 640, h: 290 }, d2: { x: 1060, y: 872, w: 1060, h: 290 }, d3: { x: 1350, y: 668, w: 780, h: 400 } };   // 留言卡
 const XG10T_AMT3 = { x: 1350, y: 372, w: 700 }, XG10T_TITLE3 = { x: 1310, y: 168, maxW: 880 };
 
-// ---------- 標題五語與配色（不改 50_donation_core.js，在這裡補上第 10 個主題） ----------
+// ---------- 標題六語與配色（不改 50_donation_core.js，在這裡補上第 10 個主題） ----------
 const XG10T_TITLES = {
   'zh-TW': ['雪花小禮物!', '搖一搖!', '水晶球發光!!'],
   'zh-CN': ['雪花小心意!', '晃一晃!', '水晶球发光!!'],
   ja: ['雪のドーム!', 'シャカシャカ!', '光の雪!!'],
   ko: ['선물이야!', '메리 크리스마스!', '대박 선물!!'],
+  es: ['¡BOLA DE NIEVE!', '¡AGÍTALA!', '¡EXPLOSIÓN DE NIEVE!'],
   en: ['SNOW GLOBE!', 'SHAKE IT UP!', 'SNOW BURST!!'],
 };
 for (const l of Object.keys(XG10T_TITLES)) {

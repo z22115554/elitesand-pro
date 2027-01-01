@@ -1,7 +1,7 @@
 // 同一張字卡在不同語言的內容。未填欄位沿用預設。
-function localize(en,ja,ko,cn){
+function localize(en,ja,ko,cn,es){
   project.layers[project.layers.length-1].brush.translations={
-    en:{text:en},ja:{text:ja},ko:{text:ko},"zh-CN":{text:cn}
+    en:{text:en},ja:{text:ja},ko:{text:ko},"zh-CN":{text:cn},es:{text:es}
   };
 }
 // 聲嶼 · 空白畫布用的程式產生器。每一筆都是可編輯圖層。
@@ -68,7 +68,7 @@ paint(5,"rectangle","署名底",1250,830,3.2,4.5,0,0,{fill:"#12084a"},0,1300,460
 paint(5, "speed", "第三格彩色速度線", 1280, 830, 3.2, 4.5, 0, 0, {"frameRate":20,"count":50,"inner":260,"alpha":0.4,"hueRate":300,"lightness":70,"width":1});
 paint(5, "label", "艦隊名稱", 1290, 760, 3.2, 4.5, 3.2, 0, {"text":"{name}","font":"display","size":150,"maxWidth":1000,"color":"#ffffff","stroke":"#1a0838","lineWidth":30});
 paint(5, "label", "全員到齊", 1290, 930, 3.2, 4.5, 3.2, 0, {"text":"艦隊，全員到齊！","font":"heavy","size":96,"maxWidth":1000,"color":"#ffe14a","stroke":"#1a0838","lineWidth":22});
-localize("THE FLEET HAS ARRIVED!", "艦隊、全員集合！", "함대, 전원 집합!", "舰队，全员到齐！");
+localize("THE FLEET HAS ARRIVED!", "艦隊、全員集合！", "함대, 전원 집합!", "舰队，全员到齐！", "¡LLEGÓ LA FLOTA!");
 paint(1, "ring", "第一格衝擊波", 960, 540, 2.6, 2.85, 2.5, 0, {"grow":1400,"life":0.35,"width":20});
 paint(1, "ring", "第二格衝擊波", 960, 540, 2.85, 3.2, 2.85, 0, {"grow":1400,"life":0.35,"width":20});
 paint(1, "ring", "第三格衝擊波", 960, 540, 3.2, 3.55, 3.2, 0, {"grow":1400,"life":0.35,"width":20});
@@ -82,7 +82,7 @@ paint(6, "streaks", "橫掃圓線", 380, 30, 3.7, 4.5, 0, 0, {"relative":true,"c
 paint(6, "bubbles", "浪前氣泡", -40, 0, 3.7, 4.5, 0, 0, {"relative":true,"count":26,"seed":91,"height":1080,"deltaX":-260,"deltaY":0,"rate":2.2,"startRadius":24,"endRadius":4,"color":"#ffffff","alpha":0.9});
 paint(0, "word", "海浪音效字", 960, 540, 3.7, 4.5, 3.7, 0, {"text":"ザッパーン!!","entry":"sweep","span":0.74,"fromPct":28,"toPct":42,"scale":1.5,"big":3,"depth":12,"angle":-3.437746770784939,"swing":0.03,"frequency":30,"color":"#ffffff","stroke":"#0a3a9a"});
 paint(0, "counter", "上升人數", 960, 965, 0.8, 2.6, 0.8, 1, {"target":"{viewers}","suffix":" 人","minimum":1,"span":1.45,"curve":"powerIn","power":1.6,"scale":0.78,"perBeat":0.06,"bounce":0.3,"decay":9,"angle":-1.7188733853924696,"color":"#ffffff","stroke":"#0a0420","steps":[{"color":"#8fe0ff","finish":"solid","stroke":"#0a0420"},{"color":"#7dff9a","finish":"solid","stroke":"#0a0420"},{"color":"#ff5a6a","finish":"solid","stroke":"#0a0420"},{"color":"#ffd21a","finish":"solid","stroke":"#0a0420"},{"color":"#ffd21a","finish":"rainbow","stroke":"#0a0420"}]});
-project.layers[project.layers.length-1].brush.translations={en:{prefix:"×",suffix:""},ko:{suffix:"명"}};
+project.layers[project.layers.length-1].brush.translations={en:{prefix:"×",suffix:""},ko:{suffix:"명"},es:{prefix:"×",suffix:""}};
 paint(0, "word", "升級文字", 960, 110, 0.95, 2.6, 0.95, 1, {"text":"","entry":"onBeat","span":0.12,"scale":0.7,"perBeat":0.09,"angle":-2.291831180523293,"swing":0.02,"frequency":22,"build":true,"steps":[{"color":"#8fe0ff","finish":"solid","stroke":"#0a1450","text":"船影…?"},{"color":"#7dff9a","finish":"solid","stroke":"#0a1450","text":"艦隊!?"},{"color":"#ff5a6a","finish":"solid","stroke":"#3a0010","text":"激アツ!!"},{"color":"#ffd21a","finish":"solid","stroke":"#3a0010","text":"超激アツ!!"},{"color":"#ffd21a","finish":"rainbow","stroke":"#3a0010","text":"大艦隊!!!"}]});
 paint(0, "flash", "升級閃白", 960, 540, 0.95, 2.35, 0, 1, {"onBeat":true,"life":0.1,"alpha":0.22});
 paint(0, "flash", "分鏡閃白", 960, 540, 2.5, 2.64, 2.5, 0, {"life":0.14,"alpha":0.6});
@@ -105,21 +105,21 @@ paint(7, "fountain", "金幣噴泉", 960, 540, 4.5, 9.6, 4.5, 0, {"start":0.2,"s
 paint(7, "sprite", "結尾角色與殘影", 500, 975, 4.5, 9.6, 4.5, 3, {"icon":"actor","size":1650,"tilt":-0.02,"bob":6,"bobRate":2.1,"outline":"neon","enter":"slide","start":0.12,"duration":0.36,"fromX":-1000,"fromY":0,"pulse":0.018,"ghosts":4,"ghostX":-90,"ghostY":0,"hueStep":70,"ghostAlpha":0.35});
 paint(7, "slam", "標題撞擊", 1320, 238.34, 5.12, 9.6, 4.5, 0, {"start":0.62,"count":90});
 paint(7, "headline", "結尾標題", 1320, 238.34, 5.12, 9.6, 5.12, 3, {"text":"大揪團來襲!!","palette":"rainbow","maxWidth":940,"scale":0.6,"depth":12,"big":2.6,"angle":-1.7188733853924696,"pulse":0.06,"span":0.18});
-localize("MEGA RAID!!", "大レイド襲来!!", "초대형 레이드!!", "超大突袭!!");
+localize("MEGA RAID!!", "大レイド襲来!!", "초대형 레이드!!", "超大突袭!!", "¡RAID MASIVA!");
 paint(7, "plate", "姓名底板", 1320, 381.49, 5.4, 9.6, 5.4, 3, {"width":880,"height":104,"color":"#1a0838","accent":"#ffe14a","thickness":6,"span":0.2,"offsetX":60,"angle":-1.7188733853924696});
 paint(7, "label", "姓名", 1320, 381.49, 5.4, 9.6, 5.4, 3, {"text":"{name} 帶著","font":"heavy","size":56,"maxWidth":800,"color":"#ffffff","span":0.2,"offsetX":60,"angle":-1.7188733853924696});
-localize("{name} is raiding", "{name} さんが", "{name} 님이", "{name} 带着");
+localize("{name} is raiding", "{name} さんが", "{name} 님이", "{name} 带着", "{name} llega con");
 paint(7, "ring", "人數衝擊波", 1320, 614.62, 5.62, 6.02, 4.5, 0, {"start":1.12,"grow":1200,"life":0.4});
 paint(7, "counter", "黃金人數", 1320, 614.62, 5.24, 9.6, 5.24, 3, {"target":"{viewers}","minimum":1,"span":0.38,"curve":"powerOut","power":3,"scale":2.241095890410959,"maxWidth":900,"padding":60,"settle":0.28,"decay":9,"pulse":0.03,"countingScale":0.9,"font":"dela","finish":"gold","angle":-2.291831180523293,"depth":14,"stroke":"#3a1400"});
 paint(7, "label", "結尾底標", 1320, 851.84, 5.62, 9.6, 5.62, 3, {"text":"位夥伴來了!","kind":"ink","size":76,"color":"#ffe14a","stroke":"#1a0838","offsetY":30,"span":0.2});
-localize("RAIDERS!", "人でレイド!", "명과 레이드!", "位伙伴来了!");
+localize("RAIDERS!", "人でレイド!", "명과 레이드!", "位伙伴来了!", "¡PERSONAS!");
 paint(7, "seal", "徽章底圈", 300, 836, 5.95, 9.6, 5.95, 3, {"span":0.18,"big":3,"pulse":0.08,"angle":6.875493541569878,"tilt":2.291831180523293,"frequency":4,"part":"rim"});
 paint(7, "seal", "徽章字樣", 300, 836, 5.95, 9.6, 5.95, 3, {"span":0.18,"big":3,"pulse":0.08,"angle":6.875493541569878,"tilt":2.291831180523293,"frequency":4,"part":"letters","text":"RAID","finish":"rainbow","size":70});
 paint(0, "confetti", "結尾紙花", 960, 540, 4.5, 9.6, 4.5, 0, {"start":0.05,"seed":5,"count":220,"colors":"#ffe27a,#fff6c0,#ffffff,#ff5aa5,#ff5a8c"});
 paint(0, "ticker", "上方跑馬燈", 960, 92, 5.32, 9.6, 4.5, 0, {"text":"RAID ★ 大艦隊來襲 ★","reverse":true,"start":0.82,"entryTime":0.25,"fromY":-180});
-localize("RAID ★ MEGA RAID ★", "RAID ★ 大艦隊襲来 ★", "RAID ★ 대함대 습격 ★", "RAID ★ 大舰队来袭 ★");
+localize("RAID ★ MEGA RAID ★", "RAID ★ 大艦隊襲来 ★", "RAID ★ 대함대 습격 ★", "RAID ★ 大舰队来袭 ★", "RAID ★ RAID MASIVA ★");
 paint(0, "ticker", "下方跑馬燈", 960, 988, 5.32, 9.6, 4.5, 0, {"text":"RAID ★ 大艦隊來襲 ★","reverse":false,"start":0.82,"entryTime":0.25,"fromY":180});
-localize("RAID ★ MEGA RAID ★", "RAID ★ 大艦隊襲来 ★", "RAID ★ 대함대 습격 ★", "RAID ★ 大舰队来袭 ★");
+localize("RAID ★ MEGA RAID ★", "RAID ★ 大艦隊襲来 ★", "RAID ★ 대함대 습격 ★", "RAID ★ 大舰队来袭 ★", "RAID ★ RAID MASIVA ★");
 paint(0, "led", "彩色燈框", 960, 540, 4.5, 9.6, 4.5, 0, {"fade":0.25});
 paint(0, "flash", "標題暖色閃光", 960, 540, 5.12, 5.22, 4.5, 0, {"start":0.62,"life":0.1,"alpha":0.32,"color":"#fff6d0"});
 paint(0, "flash", "切幕閃白", 960, 540, 4.5, 4.66, 4.5, 0, {"life":0.16,"alpha":0.8});

@@ -10,6 +10,7 @@
 
   var params = new URLSearchParams(location.search);
   var locale = params.get('locale') || 'zh-TW';
+  if (/^es(?:[-_]|$)/i.test(locale)) locale = 'es';
   var version = params.get('version') || '';
 
   var CATALOG = {
@@ -68,8 +69,21 @@
       failedReassure: '本次更新未完成，程序仍会以当前版本启动。',
       mib: '{a} / {b} MB',
     },
+    'es': {
+      updating: 'Actualizando a la versión {v}',
+      downloading: 'Descargando la actualización',
+      verifying: 'Verificando la actualización',
+      staging: 'Preparando la instalación',
+      restarting: 'Reiniciando en breve',
+      failed: 'Error al actualizar',
+      reassure: 'La aplicación se actualizará y reiniciará automáticamente. No apagues el equipo.',
+      failedReassure: 'No se completó la actualización. La aplicación se abrirá con la versión actual.',
+      mib: '{a} / {b} MB',
+    },
   };
-  var t = CATALOG[locale] || CATALOG['zh-TW'];
+  if (!Object.prototype.hasOwnProperty.call(CATALOG, locale)) locale = 'zh-TW';
+  var t = CATALOG[locale];
+  document.documentElement.lang = locale;
 
   var el = {
     wrap: document.getElementById('wrap'),

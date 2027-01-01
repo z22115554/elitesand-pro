@@ -94,7 +94,7 @@ test('first installation retains the AI storage limit, while a Mac audio-only re
 
 test('all five panel languages explain audio-only repair and show the custom-tool remedy', () => {
   const I18n = require('../public/js/i18n');
-  for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     assert.match(I18n.catalogs[lang]['aiInstall.ffmpegRepairOnly'], /FFmpeg.*FFprobe/, lang);
     assert.match(I18n.catalogs[lang]['aiInstall.ffmpegConfigUnavailable'], /FFmpeg.*FFprobe.*config\.js/, lang);
   }

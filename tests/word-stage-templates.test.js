@@ -125,7 +125,7 @@ for (const id of IDS) {
     assert.equal(s.at(template, 1300).length, 0);
   });
 
-  test(`${id}：選單、遙控器、顯示頁、預覽、統計與五種語言都接上`, () => {
+  test(`${id}：選單、遙控器、顯示頁、預覽、統計與六種語言都接上`, () => {
     const d = defaults.templateDefaults(id), registered = stage([]).env.registry[id];
     assert.equal(d.template, id); assert.equal(d.lyricPosition, 'split');
     assert.ok(defaults.PADDING_LOCKED_TEMPLATES.includes(id));
@@ -138,7 +138,7 @@ for (const id of IDS) {
     for (const file of [item.video, item.poster]) assert.ok(fs.existsSync(path.join(root, 'public/assets/template-previews', file)));
     const { catalogs } = require('../public/js/i18n');
     assert.equal(catalogs['zh-TW'][`template.${id}`], registered.label);
-    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const key of [`template.${id}`, `template.${id}Title`, `template.${id}Desc`]) assert.ok(catalogs[locale]?.[key], `${locale} 缺少 ${key}`);
+    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const key of [`template.${id}`, `template.${id}Title`, `template.${id}Desc`]) assert.ok(catalogs[locale]?.[key], `${locale} 缺少 ${key}`);
     const ui = new RegExp(`${id}: \\{ label: '[^']+', description: '([^']+)', scope: '([^']+)'`).exec(read('public/js/lyric-extras.js')), auto = read('public/js/i18n-auto.js');
     assert.ok(auto.includes(JSON.stringify(ui[1]) + ': [') && auto.includes(JSON.stringify(ui[2]) + ': ['), '說明文字要有翻譯');
   });

@@ -39,7 +39,7 @@
     window.addEventListener('beforeunload', () => stop?.(), { once: true });
   }
 
-  const BACK_LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+  const BACK_LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
   function panelLocale() {
     const current = window.I18n && typeof window.I18n.current === 'function' ? window.I18n.current() : 'zh-TW';
     return BACK_LOCALES.includes(current) ? current : 'zh-TW';

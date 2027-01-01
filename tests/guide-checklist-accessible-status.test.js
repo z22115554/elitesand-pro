@@ -51,13 +51,25 @@ test('regressing a previously complete task restores its visible name for assist
 
 test('completion labels use the real locale catalog and change without reconnecting', () => {
   const ui = setup();
-  const expected = ["已加入第一首歌","The first song has been added","最初の曲が追加されました","첫 번째 노래가 추가되었습니다.","已加入第一首歌"];
+  const expected = ["已加入第一首歌","The first song has been added","最初の曲が追加されました","첫 번째 노래가 추가되었습니다.","已加入第一首歌","Se ha añadido la primera canción"];
   for (const [index, locale] of I18n.LOCALES.entries()) {
     I18n.setLocale(locale, { persist: false, updateQuery: false });
     ui.update();
     assert.equal(ui.task('song').getAttribute('aria-label'), expected[index]);
     assert.equal(ui.task('song').mark.textContent, '✓');
     assert.equal(ui.completeBtn.disabled, false);
+  }
+});
+
+test('optional marks follow the UI language without overwriting a completed check', () => {
+  const ui = setup();
+  ui.checklist.twitch = false;
+  for (const [locale, mark] of [['es-MX', 'Opc'], ['zh-TW', '選'], ['es', 'Opc']]) {
+    I18n.setLocale(locale, { persist: false, updateQuery: false });
+    ui.update();
+    assert.equal(ui.task('twitch').mark.textContent, mark);
+    assert.equal(ui.task('websocket').mark.textContent, '✓');
+    assert.equal(ui.task('twitch').getAttribute('aria-label'), null);
   }
 });
 

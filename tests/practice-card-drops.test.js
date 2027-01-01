@@ -62,6 +62,71 @@ async function session(send, identity = user) {
   return publisher;
 }
 
+test('only bound chat shows sync a public command, never other settings or a second grant', async t => {
+  const { createCardShows } = require('../server/services/practice-card-shows');
+  const { attachShows } = require('../server/routes/practice-cards');
+  const seen = [];
+  const publisher = await session(async req => {
+    seen.push([new URL(req.url).pathname, req.method, req.headers.get('Authorization'), await req.json()]);
+    return Response.json({ok:true});
+  });
+  const io = { to:()=>({emit(){}}) };
+  const shows = attachShows(io,{playState:{}},publisher,()=>({}),deps=>createCardShows({
+    ...deps, initial:{}, schedule:()=>null, cancel(){} }));
+  t.after(()=>shows.dispose());
+  const sync = () => new Promise(resolve=>setImmediate(resolve));
+  shows.tick();
+  shows.update({enabled:true});
+  shows.update({enabled:false,chatCommand:'!Carta'});
+  shows.update({trigger:'points',enabled:true});
+  await sync();
+  assert.deepEqual(seen,[]);
+  shows.update({trigger:'both',rewardTitle:'private',subOnly:false});
+  shows.update({sound:true,confirm:false});
+  await sync();
+  assert.deepEqual(seen,[['/v1/manage/show-command','POST','Bearer private-token',{command:'!Carta'}]]);
+  shows.update({chatCommand:'!nueva'});
+  shows.update({chatCommand:'!álbum'});
+  await sync();
+  shows.update({chatCommand:'!秀卡'});
+  await sync();
+  assert.deepEqual(seen.map(entry=>entry[3]),[{command:'!Carta'},{command:'!álbum'},{command:'!秀卡'}]);
+  shows.update({chatCommand:'!pending'});
+  await publisher.handle('unbind');
+  shows.update({chatCommand:'!local'});
+  await sync();
+  assert.equal(seen.length,3);
+});
+
+test('a fresh session using the original command clears an earlier custom viewer hint only after opting in', async () => {
+  const sent = [];
+  const pub = await session(async req => { sent.push(await req.json()); return Response.json({ok:true}); });
+  await pub.syncShowCommand(null);
+  assert.deepEqual(sent, []);
+  await pub.syncShowCommand('!秀卡');
+  await pub.syncShowCommand('!秀卡');
+  await pub.syncShowCommand('!カード');
+  await pub.syncShowCommand(null);
+  await pub.syncShowCommand(null);
+  assert.deepEqual(sent, [{command:'!秀卡'}, {command:'!カード'}, {command:'!秀卡'}]);
+});
+
+test('an old Worker or a failed command hint cannot break a binding or create a retry loop', async () => {
+  for (const status of [404,401,503,0]) {
+    let calls = 0;
+    const pub = await session(async () => {
+      calls++;
+      if (!status) throw Error('offline');
+      return Response.json({error:'unsupported'}, {status});
+    });
+    await pub.syncShowCommand('!carta');
+    await pub.syncShowCommand('!carta');
+    if (status === 404) await pub.syncShowCommand('!otro');
+    assert.equal(calls,1);
+    assert.equal(pub.status().bound,true);
+  }
+});
+
 test('publishing is opt-in and binding is independent of local performance and Twitch chat', async () => {
   const pub = createPublisher({ endpoint: '', clientId: '', request: assert.fail });
   assert.equal(pub.status().configured, false);
@@ -720,6 +785,10 @@ test('metadata, claims, backup, shows and dashboard each have distinct fixed bud
   assert.equal(groups[0],groups[1]);
   assert.equal(new Set(groups).size,groups.length-1);
   const { createWorker } = await import('../cloudflare/cards-worker/src/index.mjs');
+  const fromBrowser = await createWorker().fetch(new Request(endpoint+'/v1/manage/show-command', {
+    method:'POST',headers:{Origin:endpoint},
+  }),env);
+  assert.equal(fromBrowser.status,403);
   const denied = await createWorker().fetch(new Request(endpoint+'/v1/verify/batch', {method:'POST'}),
     {...env,PER_NETWORK:{limit:()=>({success:false})}});
   assert.equal(denied.status,429);

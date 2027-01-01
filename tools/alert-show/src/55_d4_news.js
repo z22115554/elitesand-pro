@@ -8,8 +8,12 @@ const NW_T = { snow: 0.42, flips: [0.62, 0.84, 1.06], open: 1.28, wipe0: 2.16, w
   stock: 5.7, roll0: 5.9, roll1: 7.1, boom: 7.5, dur: 13.0 };
 const NW_CARD = { x: 1000, y: 196, w: 860, h: 336 }, NW_STOCK = { x: 1000, y: 556, w: 860, h: 222 };
 function nwFont(px) { const l = curLang(); return `900 ${px}px ${l === 'zh-CN' ? "'Noto Sans SC'" : l === 'ja' ? "'Noto Sans JP'" : l === 'ko' ? "'Noto Sans KR'" : "'Noto Sans TC'"}`; }
-function nwHead() { return LX('sub1Don', P.name) + (curLang() === 'en' ? '!' : '！'); }
-function nwUpCol() { return curLang() === 'en' ? '#33f08a' : '#ff4b5c'; }   // 股價「漲」的顏色：英文用綠，其他語言用紅
+function nwHead() {
+  const head = LX('sub1Don', P.name);
+  if (curLang() === 'es') return '¡' + head + '!';
+  return head + (curLang() === 'en' ? '!' : '！');
+}
+function nwUpCol() { return ['en', 'es'].includes(curLang()) ? '#33f08a' : '#ff4b5c'; }   // 股價「漲」的顏色：en／es 用綠，其他語言用紅
 // 先照全文量好縮放，再畫目前打出來的部分（打字時字不會一直變大變小）
 function nwFitDraw(ctx, full, shown, x, y, maxW, font, fill, align = 'left', box = null) {
   ctx.save(); ctx.font = font; const fw = ctx.measureText(full).width, s = Math.min(1, maxW / Math.max(1, fw)), px = parseFloat(font.match(/(\d+)px/)[1]);

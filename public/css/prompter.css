@@ -477,3 +477,15 @@ body.pt-notes-open .pt-notes { display: flex; }
   .pt-line-note { font-size: calc(var(--pt-size) * .5 * .82); }
   .pt-line.pt-line--active .pt-line-note { font-size: calc(var(--pt-size) * .62 * .82); }
 }
+
+/* 西文窄視窗把狀態移到品牌旁，操作列可換行。 */
+@media (max-width: 720px) {
+  .pt-top:lang(es) { position: relative; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .pt-top:lang(es) .pt-top-right { flex: 1 0 100%; flex-wrap: wrap; gap: 6px; }
+  .pt-top:lang(es) .conn { position: absolute; top: 12px; right: 12px; }
+  .pt-top:lang(es) .locale-select { min-width: 96px; }
+  .pt-transport:lang(es) { padding-inline: 12px; gap: 12px; }
+}
+@media (max-width: 350px) {
+  .pt-top:lang(es) .conn { position: static; }
+}

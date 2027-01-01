@@ -109,7 +109,7 @@ test('older open completion does not replace the result of an explicit refresh',
   assert.equal(h.status(), 'en:fonts.refreshFailedCached');
 });
 
-test('the two new notices have distinct translations in all five locales', () => {
+test('the two new notices have distinct translations in all six locales', () => {
   const i18n = require('../public/js/i18n');
   for (const key of ['fonts.refreshFailedCached', 'fonts.loadFailedNoList']) {
     const values = i18n.LOCALES.map((locale) => {
@@ -118,7 +118,7 @@ test('the two new notices have distinct translations in all five locales', () =>
       assert.notEqual(value, key);
       return value;
     });
-    assert.equal(new Set(values).size, 5);
+    assert.equal(new Set(values).size, 6);
   }
 });
 

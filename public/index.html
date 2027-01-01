@@ -461,6 +461,7 @@
             <option value="ja">日本語</option>
             <option value="ko">한국어</option>
             <option value="zh-CN">简体中文</option>
+            <option value="es">Español</option>
           </select>
         </div>
         <button class="theme-toggle topnav-action topnav-action--icon" type="button" title="切換主題" aria-label="切換主題" data-i18n-title="theme.switch" data-i18n-aria-label="theme.switch">
@@ -3451,6 +3452,7 @@
                 <option value="ja">日本語</option>
                 <option value="ko">한국어</option>
                 <option value="zh-CN">简体中文</option>
+                <option value="es">Español</option>
               </select>
               <p class="field-hint" data-i18n="system.obsLocaleHint">歌詞畫面與歌單畫面用哪個語言顯示，直播中途改也會立刻套用，不用重新複製網址。選「跟隨面板語言」時就跟著上方語言切換；想讓面板中文、OBS 英文就在這裡直接指定。（網址若自己帶了 ?lang=，那個網址會釘死語言、不受這裡影響。）</p>
             </div>
@@ -3682,7 +3684,7 @@
                 <div class="sub mono" id="backup-current-summary">讀取中…</div>
               </div>
               <div class="inline-row inline-row--wrap">
-                <button id="backup-export-btn" class="btn btn-sm btn-primary" type="button" aria-describedby="backup-export-privacy-note">匯出備份檔 (.zip)</button>
+                <button id="backup-export-btn" class="btn btn-sm btn-primary" type="button" aria-describedby="backup-export-privacy-note" data-i18n="backup.export">匯出備份檔 (.zip)</button>
                 <button id="backup-restore-pick-btn" class="btn btn-sm" type="button">選擇備份檔還原</button>
                 <input id="backup-restore-input" type="file" accept=".zip,application/zip" hidden>
               </div>
@@ -5200,14 +5202,14 @@
             <button id="guide-task-environment" class="onboard-task pending" type="button" data-guide-nav="general" data-guide-target="ytdlp-card"><span class="onboard-task-mark">1</span><span><strong>環境可用</strong><span>控制連線、yt-dlp 與 FFmpeg 就緒</span></span></button>
             <button id="guide-task-song" class="onboard-task pending" type="button" data-guide-nav="karaoke" data-guide-target="music-source-card"><span class="onboard-task-mark">2</span><span><strong>加入第一首歌</strong><span>上傳本機音檔，或貼 YouTube 連結完成匯入</span></span></button>
             <button id="guide-task-obs" class="onboard-task pending" type="button" data-guide-nav="general" data-guide-target="obs-url-card"><span class="onboard-task-mark">3</span><span><strong>OBS 看見歌詞來源</strong><span><span data-i18n="guide.obsTaskBefore">把</span> <code data-i18n="system.obsLauncherLyrics">歌詞畫面</code> <span data-i18n="guide.obsTaskAfter">方塊拖進 OBS（或貼網址）</span></span></span></button>
-            <button id="guide-task-websocket" class="onboard-task optional" type="button" data-guide-nav="general" data-guide-target="obs-ws-card"><span class="onboard-task-mark">選</span><span><strong>設定 OBS WebSocket（選配）</strong><span>連上後可一鍵建立歌詞與歌單來源</span></span></button>
-            <button id="guide-task-twitch" class="onboard-task optional" type="button" data-guide-nav="general" data-guide-target="twitch-card"><span class="onboard-task-mark">選</span><span><strong>Twitch 連線（選配）</strong><span>需要聊天室點歌或自動開台紀錄時再設定</span></span></button>
+            <button id="guide-task-websocket" class="onboard-task optional" type="button" data-guide-nav="general" data-guide-target="obs-ws-card"><span class="onboard-task-mark" aria-hidden="true">選</span><span><strong>設定 OBS WebSocket（選配）</strong><span>連上後可一鍵建立歌詞與歌單來源</span></span></button>
+            <button id="guide-task-twitch" class="onboard-task optional" type="button" data-guide-nav="general" data-guide-target="twitch-card"><span class="onboard-task-mark" aria-hidden="true">選</span><span><strong>Twitch 連線（選配）</strong><span>需要聊天室點歌或自動開台紀錄時再設定</span></span></button>
           </div>
         </section>
 
         <!--
           2026-10-04 說明頁 v2（面板改版）：原本 15 段、約 19,700 字 → 功能地圖＋情境問答＋進階三段。
-          文字一律走 data-i18n 的 help2.* 鍵（五語正式翻譯，不靠長尾自動表）。搜尋由 help-search.js 處理。
+          文字一律走 data-i18n 的 help2.* 鍵（六語正式翻譯，不靠長尾自動表）。搜尋由 help-search.js 處理。
           #help-ai-instrumental／#help-dual-audio／#help-spout 這三個 id 有程式與測試直接引用，不可改名。
         -->
         <div class="help-search">

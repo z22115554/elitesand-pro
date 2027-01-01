@@ -91,7 +91,7 @@
 #vx-guide p { margin: 4px 0; color: var(--text-dim); }
 #vx-guide #vx-signal { color: var(--accent-ink); margin: 10px 0 0; }
 #vx-guide .vx-check-heading { margin: -4px 0 6px; }
-#vx-guide:is(:lang(en), :lang(ja), :lang(ko)) { --vx-check-width: 116px; }
+#vx-guide:is(:lang(en), :lang(es), :lang(ja), :lang(ko)) { --vx-check-width: 116px; }
 #vx-checks { margin: 0; }
 #vx-checks > div {
   display: grid; grid-template-columns: var(--vx-check-width, 88px) minmax(0,1fr); gap: 12px;
@@ -133,8 +133,8 @@
 #vocal-desk .btn:disabled { color: var(--text-faint); background: var(--bg-raised); border-color: var(--border); cursor: not-allowed; }
 #vocal-desk .btn:disabled:hover { color: var(--text-faint); }
 #vocal-desk .vx-control { grid-template-columns: var(--vx-label-width, 4.4em) minmax(0,1fr) 5em; }
-#vocal-desk:is(:lang(en), :lang(ja), :lang(ko)) { --vx-label-width: 6.4em; }
-#vocal-desk:lang(en) .vx-meter { grid-template-columns: 6.4em minmax(0,1fr) 7em; }
+#vocal-desk:is(:lang(en), :lang(es), :lang(ja), :lang(ko)) { --vx-label-width: 6.4em; }
+#vocal-desk:is(:lang(en), :lang(es)) .vx-meter { grid-template-columns: 6.4em minmax(0,1fr) 7em; }
 
 /* Mixer workbench, shared console tokens for dark and light themes. */
 #vocal-desk[open] { width: 888px; }

@@ -435,7 +435,7 @@ test('a missing bridge cannot falsely close edits; deliberately closing still wo
   assert.deepEqual(h.track.parsedLyrics, h.original);
 });
 
-test('timeline not-sent message is translated in all five locales', () => {
+test('timeline not-sent message is translated in all six locales', () => {
   const i18n = require('../public/js/i18n');
   const key = 'lyrics.timelineNotSent';
   const values = i18n.LOCALES.map((locale) => {
@@ -443,10 +443,10 @@ test('timeline not-sent message is translated in all five locales', () => {
     return i18n.t(key);
   });
   assert.ok(values.every((text) => text !== key));
-  assert.equal(new Set(values).size, 5);
+  assert.equal(new Set(values).size, 6);
 });
 
-test('tap-along track change warning is translated in all five locales', () => {
+test('tap-along track change warning is translated in all six locales', () => {
   const i18n = require('../public/js/i18n');
   const key = 'lyricsTimeline.tapTrackChanged';
   const values = i18n.LOCALES.map((locale) => {
@@ -454,7 +454,7 @@ test('tap-along track change warning is translated in all five locales', () => {
     return i18n.t(key);
   });
   assert.ok(values.every((text) => text !== key));
-  assert.equal(new Set(values).size, 5);
+  assert.equal(new Set(values).size, 6);
 });
 
 // ─── 拆開／跟下一個合併（真的編輯器檔案、假頁面）───

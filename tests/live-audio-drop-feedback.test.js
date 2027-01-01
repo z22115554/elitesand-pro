@@ -99,7 +99,7 @@ function fixture({ holdResponse = false } = {}) {
   };
 }
 
-const languages = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+const languages = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
 for (const locale of languages) {
   test('fully unsupported Live column drop reports count and accepted formats once (' + locale + ')', async (t) => {
     t.after(() => I18n.setLocale('zh-TW', { persist: false, updateQuery: false }));

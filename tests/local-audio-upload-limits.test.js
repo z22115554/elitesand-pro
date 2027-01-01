@@ -257,7 +257,7 @@ for (const locale of require('../public/js/i18n.js').LOCALES) {
   });
 }
 
-test('shared import notices use five locales and fall back on old or unknown responses', () => {
+test('shared import notices use six locales and fall back on old or unknown responses', () => {
   const I18n = require('../public/js/i18n.js');
   const window = { I18n };
   vm.runInNewContext(read('public/js/app-shared.js'), {
@@ -277,7 +277,7 @@ test('shared import notices use five locales and fall back on old or unknown res
     assert.notEqual(restart, 'library.storage.finishRestart');
     results.add(qty+size+restart);
   }
-  assert.equal(results.size,5);
+  assert.equal(results.size,6);
   assert.equal(hint({code:'arbitrary server text',limit:20}), '');
   assert.equal(hint({code:'LOCAL_AUDIO_UPLOAD_TOO_MANY',limit:'bad'}), '');
   assert.match(hint({failedFiles:['fixture.wav']}),/fixture\.wav/);

@@ -174,7 +174,7 @@ test('an image referenced only by a backplate is included in export and import',
   assert.ok(await destination.exportPackage(copy.id));
 });
 
-test('shape names, field labels and editor actions are translated in all five languages',()=>{
+test('shape names, field labels and editor actions are translated in all supported languages',()=>{
   const names=[...S.shapes,...Object.keys(surface({shape:'star'})),
     'slantShape','title','original','tips','point','insert','remove','move','gradient','solid','none',
     'choose','upload','clear','contain','cover','stretch','layout'];

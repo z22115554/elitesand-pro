@@ -168,7 +168,7 @@ test('genuine missing or malformed settings and healthy controls keep the existi
   assert.deepEqual(f.requests, []);
 });
 
-test('settings UI distinguishes unconfigured service from unreadable settings in all five languages', async () => {
+test('settings UI distinguishes unconfigured service from unreadable settings in all six languages', async () => {
   const keys = [
     'system.lyricOffsetSyncSettingsReadFailed',
     'system.lyricOffsetSyncUnavailable',
@@ -179,8 +179,8 @@ test('settings UI distinguishes unconfigured service from unreadable settings in
   assert.equal(lines.length, keys.length);
   const localized = vm.runInNewContext('({' + lines.join('\n') + '})');
   for (const key of keys) {
-    assert.equal(localized[key].length, 5);
-    assert.equal(new Set(localized[key]).size, 5);
+    assert.equal(localized[key].length, 6);
+    assert.equal(new Set(localized[key]).size, 6);
   }
   for (const data of [
     { enabled: false, available: false, eulaAccepted: true, settingsReadFailed: true },
@@ -207,7 +207,7 @@ test('settings UI distinguishes unconfigured service from unreadable settings in
     assert.equal(toggle.checked, data.enabled);
     const key = keys[data.settingsReadFailed ? 0 : data.available ? 2 : 1];
     assert.equal(status.textContent, localized[key][0]);
-    for (lang = 1; lang < 5; lang++) {
+    for (lang = 1; lang < localized[key].length; lang++) {
       handlers['i18n:change']();
       assert.equal(status.textContent, localized[key][lang]);
       if (data.settingsReadFailed) assert.notEqual(status.textContent, localized[keys[1]][lang]);

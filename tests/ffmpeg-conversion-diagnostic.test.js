@@ -33,8 +33,8 @@ function assertDiagnosis(failure, code) {
   assert.equal(decoded.code, code);
   assert.equal(decoded.technical, '');
   assert.match(failure.message, /ffmpeg\/convert\//);
-  assert.equal(locales[decoded.message]?.filter(Boolean).length, 5);
-  assert.equal(locales[decoded.recovery]?.filter(Boolean).length, 5);
+  assert.equal(locales[decoded.message]?.filter(Boolean).length, 6);
+  assert.equal(locales[decoded.recovery]?.filter(Boolean).length, 6);
 }
 
 test('converter distinguishes missing and non-executable FFmpeg without exposing command arguments', async () => {

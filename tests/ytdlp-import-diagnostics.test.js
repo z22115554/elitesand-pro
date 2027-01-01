@@ -22,7 +22,7 @@ test('yt-dlp missing, non-executable and unverified states receive distinct safe
     assert.match(r.recovery, /元件與更新/);
     assert.doesNotMatch(r.message + r.recovery, /ExampleUser|cookie/i);
     const translations = require('../public/js/i18n-auto');
-    for (const string of [r.message, r.recovery]) assert.equal(translations[string]?.filter(Boolean).length, 5);
+    for (const string of [r.message, r.recovery]) assert.equal(translations[string]?.filter(Boolean).length, 6);
   }
   assert.equal(diagnostics.classifyImportError(Object.assign(new Error('missing output'), { code: 'ENOENT', path: '/songs/item.mp3' })).code, 'IMPORT_FAILED');
   assert.equal(diagnostics.classifyImportError(Object.assign(new Error('search timed out'), { code: 'ETIMEDOUT' })).code, 'IMPORT_TIMEOUT');

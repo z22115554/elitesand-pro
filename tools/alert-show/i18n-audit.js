@@ -1,19 +1,19 @@
 'use strict';
 /**
- * 五語檢查：在每種語言下打開觀眾點歌頁的「觀眾演出」卡片與「演出與門檻」視窗的每一個分頁，
+ * 六語檢查：在每種語言下打開觀眾點歌頁的「觀眾演出」卡片與「演出與門檻」視窗的每一個分頁，
  * 把畫面上的字、title、aria-label、placeholder 全部抓下來，找出沒翻到的。
  *
  *   node tools/alert-show/i18n-audit.js http://localhost:3562 輸出資料夾
  *
  * 判斷方式：
- * - en、ko：出現任何漢字（觀眾名字、範例名字除外）就算沒翻。
+ * - en、es、ko：出現任何漢字（觀眾名字、範例名字除外）就算沒翻。
  * - ja、zh-CN：同一個位置的字跟繁中一模一樣、而且含漢字，就列出來給人看（日文漢字或簡繁同形可能是對的）。
  */
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+const LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
 const TABS = ['sub', 'gift', 'raid', 'character', 'timing'];
 const HAN = /[㐀-鿿]/;
 const IGNORE = /^(小螢|小萤|ほたる|星見ほたる)$/; // 預覽用的範例名字是使用者可改的內容
@@ -82,7 +82,7 @@ const IGNORE = /^(小螢|小萤|ほたる|星見ほたる)$/; // 預覽用的範
     rows.forEach((row, i) => {
       const text = row[2];
       if (!HAN.test(text) || IGNORE.test(text)) return;
-      if (locale === 'en' || locale === 'ko') { flagged.push(`  [沒翻] ${row[0]} ${row[1]}: ${text}`); hard += 1; return; }
+      if (locale === 'en' || locale === 'es' || locale === 'ko') { flagged.push(`  [沒翻] ${row[0]} ${row[1]}: ${text}`); hard += 1; return; }
       const same = zh[i] && zh[i][2] === text;
       if (same) flagged.push(`  [跟繁中相同，請看] ${row[0]} ${row[1]}: ${text}`);
     });
@@ -92,6 +92,6 @@ const IGNORE = /^(小螢|小萤|ほたる|星見ほたる)$/; // 預覽用的範
   report.unshift(`各語言抓到的段數：${counts}（數量不同代表某語言少了元素）`);
   fs.writeFileSync(path.join(out, 'i18n-audit.txt'), report.join('\n') + '\n');
   console.log(report.join('\n'));
-  console.log(hard ? `\nen／ko 有 ${hard} 段沒翻` : '\nen／ko 沒有漏翻');
+  console.log(hard ? `\nen／es／ko 有 ${hard} 段沒翻` : '\nen／es／ko 沒有漏翻');
   process.exit(hard ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

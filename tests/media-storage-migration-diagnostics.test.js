@@ -115,7 +115,7 @@ test('the panel reports the stage in every locale and ignores legacy raw errors'
   const src = read('public/js/media-library.js');
   const start = src.indexOf('  function mediaMigrationFailureText(');
   assert.ok(start >= 0);
-  for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const ctx = { tr: s => s, tx: key => dict[lang][key] };
     vm.runInNewContext(src.slice(start, src.indexOf('  async function migrateStorage(', start)), ctx);
     for (const stage of ['SOURCE', 'PREPARE', 'COPY', 'SETTINGS', 'FAILED']) {
@@ -166,7 +166,7 @@ test('storage card explains a failed source read without advertising legacy fall
   const render = src.slice(src.indexOf('  function renderStorage('), src.indexOf('  async function migrateStorage('));
   const start = src.indexOf('  async function promptLegacyMigration(');
   const prompt = src.slice(start, src.indexOf('  function refreshStorage(', start));
-  for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     let prompts = 0;
     const storageStatus = {};
     const storageChoose = {};

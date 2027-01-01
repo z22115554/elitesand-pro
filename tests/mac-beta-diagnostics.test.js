@@ -327,7 +327,7 @@ test('按過第 2 版告知（還沒有精準對時那一項）的人要再看�
   assert.equal(h.diag.getStatus().noticeRequired, true);
   const notice = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n.js'), 'utf8').split('\n').find((l) => l.includes("'macBetaDiag.collects':"));
   const texts = JSON.parse(notice.slice(notice.indexOf('['), notice.lastIndexOf(']') + 1));
-  assert.equal(texts.length, 5);
+  assert.equal(texts.length, 6);
   for (const [i, word] of ['精準對時', 'precise sync', '精密同期', '정밀 싱크', '精准对时'].entries()) assert.ok(texts[i].includes(word), word);
 });
 

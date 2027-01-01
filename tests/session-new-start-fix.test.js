@@ -307,7 +307,7 @@ test('danger-confirm uses native <dialog> showModal/close/cancel with safe fallb
   assert.equal(warning.hidden, true);
 });
 
-test('new home.session i18n keys have all 5 locales and contain no emoji', () => {
+test('new home.session i18n keys have all 6 locales and contain no emoji', () => {
   const i18nSrc = read('public', 'js', 'i18n.js');
   const keys = [
     'home.session.confirmLiveWarning',
@@ -323,7 +323,7 @@ test('new home.session i18n keys have all 5 locales and contain no emoji', () =>
     const match = i18nSrc.match(new RegExp(`'${escaped}':\\s*(\\[[^\\n]+\\])`));
     assert.ok(match, `i18n key ${key} must exist`);
     const values = vm.runInNewContext(match[1]);
-    assert.equal(values.length, 5, `${key} must provide all 5 locales`);
+    assert.equal(values.length, 6, `${key} must provide all 6 locales`);
     for (const text of values) {
       assert.equal(typeof text, 'string');
       assert.ok(text.trim().length > 0, `${key} locale entry must be non-empty`);

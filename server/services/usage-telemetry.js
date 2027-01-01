@@ -749,7 +749,7 @@ function createUsageTelemetry(options = {}) {
     return recorded;
   }
 
-  /** 面板連上時回報的介面語言（zh-TW、en、ja、ko、zh-CN） */
+  /** 面板連上時回報的介面語言（zh-TW、en、ja、ko、zh-CN、es） */
   function recordLanguage(locale) {
     const lang = fields.uiLanguage(locale);
     if (!lang) return false;

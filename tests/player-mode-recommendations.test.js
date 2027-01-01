@@ -407,7 +407,7 @@ test('面板：佇列搜尋框、推薦歌曲區塊、自動播放開關都在�
   assert.ok(!screen.slice(0, screen.indexOf('</section>')).includes('data-new-feature'));
 });
 
-test('面板：新的字串五語都有；佇列搜尋與推薦寫進更新說明', () => {
+test('面板：新的字串六語都有；佇列搜尋與推薦寫進更新說明', () => {
   const i18n = require('../public/js/i18n.js');
   const keys = ['playerMode.queueFilter.placeholder', 'playerMode.queueFilter.clear', 'playerMode.queueFilter.empty', 'playerMode.queueFilter.count',
     'playerMode.recs.title', 'playerMode.recs.hint', 'playerMode.recs.autoplay', 'playerMode.recs.autoplayHint', 'playerMode.recs.loading', 'playerMode.recs.empty'];

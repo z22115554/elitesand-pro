@@ -154,7 +154,7 @@ test('opt-in diagnostics report the classic-script socket status without relying
   assert.equal(Object.hasOwn(await normal.attachSpoutDiagnostics({ type: 'app-error', includeDiagnostics: false }), 'clientDiagnostics'), false);
 });
 
-for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
   for (const failure of ['request rejection', 'HTTP failure', 'unreadable JSON']) {
     test('feedback preview shows its retry message in ' + locale + ' after ' + failure, async () => {
       const fields = new Map(), saved = new Map(), requests = [], copies = [];

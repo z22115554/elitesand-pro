@@ -42,7 +42,7 @@ test('FFmpeg install gives a safe stage, component code and five-language recove
     assert.equal(response.data.code, code);
     assert.equal(response.data.stage, inputStage === privateText ? 'unknown' : inputStage);
     assert.match(response.data.reason, advice);
-    assert.equal(translations[response.data.reason]?.filter(Boolean).length, 5);
+    assert.equal(translations[response.data.reason]?.filter(Boolean).length, 6);
     assert.match(logs[0][0], new RegExp(code));
     // 伺服器日誌保留原始例外（HTTP 狀態、SHA 不符等），由 logger 自行遮蔽本機路徑；畫面回應不可帶出。
     assert.equal(logs[0][1], er);

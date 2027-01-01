@@ -169,12 +169,12 @@ for (const result of ['timeout', 'error']) {
   });
 }
 
-test('the copy-only warning is hidden initially and translated in all five locales', () => {
+test('the copy-only warning is hidden initially and translated in all six locales', () => {
   const html = read('public/prompter.html');
   assert.match(html, /id="pt-notes-unsent"[^>]+role="status"[^>]+hidden[^>]+data-i18n="prompter\.notes\.unsentDraft"/);
   const row = read('public/js/i18n.js').match(/'prompter\.notes\.unsentDraft': (\[.*\]),/);
   assert.ok(row);
   const messages = vm.runInNewContext(row[1]);
-  assert.equal(messages.length, 5);
+  assert.equal(messages.length, 6);
   ['複製', 'copy', 'コピー', '복사', '复制'].forEach((word, i) => assert.ok(messages[i].includes(word)));
 });

@@ -183,7 +183,7 @@ test('new row removal stays behind the existing control-socket gate and all five
   for(const k of ['notSent','unconfirmed','missing','becameCurrent','rejected']){
     const line=i18n.split('\n').find(l=>l.includes("'playlist.removeRow."+k+"':"));
     assert.ok(line);
-    assert.equal(JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1)).length,5);
+    assert.equal(JSON.parse(line.slice(line.indexOf('['),line.lastIndexOf(']')+1)).length,6);
   }
 });
 
@@ -245,7 +245,7 @@ test('legacy rollback only happens on explicit failure and when it still owns th
 test('active rejection carries a concrete five-language playback warning',()=>{
   const l=read('public/js/i18n.js').split('\n').find(l=>l.includes("'playlist.removeRow.activeRejected':"));
   assert.ok(l);
-  assert.equal(JSON.parse(l.slice(l.indexOf('['),l.lastIndexOf(']')+1)).length,5);
+  assert.equal(JSON.parse(l.slice(l.indexOf('['),l.lastIndexOf(']')+1)).length,6);
 });
 
 

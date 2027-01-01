@@ -19,10 +19,13 @@ function createAudienceArt({ designs, getLocale = () => DEFAULT_LOCALE, examples
   function source(id, draft) {
     if (!id) return null;
     if (!id.startsWith('studio:') && !id.startsWith('preset:')) return designs.playbackDesign({ id, draft });
-    if (stock.has(id)) return stock.get(id);
+    const key = id.startsWith('studio:') ? getLocale() + ':' + id : id;
+    if (stock.has(key)) return stock.get(key);
     let raw;
-    if (id.startsWith('studio:')) raw = builtins().find(p => 'studio:' + p.id === id)?.design;
-    else {
+    if (id.startsWith('studio:')) {
+      const item = builtins().find(p => 'studio:' + p.id === id);
+      if (item) raw = D.localizeExample(item, catalogs, getLocale()).design;
+    } else {
       const [, event, tier, index] = id.split(':');
       const match = D.Events.native.includes(event) && D.choices(event, catalog).find(v => v.tier === tier && String(v.index) === index);
       if (match && id === ['preset',event,tier,index].join(':')) {
@@ -31,7 +34,7 @@ function createAudienceArt({ designs, getLocale = () => DEFAULT_LOCALE, examples
     }
     if (!raw) return null;
     const value = D.normalize(raw, catalog);
-    stock.set(id, value);
+    stock.set(key, value);
     return value;
   }
   function check(ids) {

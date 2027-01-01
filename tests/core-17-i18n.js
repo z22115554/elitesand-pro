@@ -17,20 +17,21 @@ console.log('\n🌐 17. M6.1 介面語系層');
   const catalogs = i18n.catalogs;
   const baselineKeys = Object.keys(catalogs['zh-TW']).sort();
 
-  test('五個支援語系都有完整且非空的相同字串鍵', () => {
-    eq(i18n.LOCALES.join('|'), 'zh-TW|en|ja|ko|zh-CN');
+  test('六個支援語系都有完整且非空的相同字串鍵', () => {
+    eq(i18n.LOCALES.join('|'), 'zh-TW|en|ja|ko|zh-CN|es');
     i18n.LOCALES.forEach((locale) => {
       eq(Object.keys(catalogs[locale]).sort().join('|'), baselineKeys.join('|'), `${locale} 字串鍵：`);
       baselineKeys.forEach((key) => ok(String(catalogs[locale][key] || '').trim(), `${locale}.${key} 不得為空：`));
     });
   });
 
-  test('瀏覽器語系別名會正規化到支援的五種語系', () => {
+  test('瀏覽器語系別名會正規化到支援的六種語系', () => {
     eq(i18n.normalizeLocale('zh-Hant-HK'), 'zh-TW');
     eq(i18n.normalizeLocale('zh_Hans_CN'), 'zh-CN');
     eq(i18n.normalizeLocale('en-US'), 'en');
     eq(i18n.normalizeLocale('ja-JP'), 'ja');
     eq(i18n.normalizeLocale('ko-KR'), 'ko');
+    for (const code of ['es', 'ES_es', 'es-MX', 'es-419']) eq(i18n.normalizeLocale(code), 'es');
     eq(i18n.normalizeLocale('fr-FR'), null);
   });
 
@@ -117,7 +118,7 @@ console.log('\n🌐 17. M6.1 介面語系層');
     const displaySource = fs.readFileSync(path.join(__dirname, '../public/js/display.js'), 'utf8');
     ok(displaySource.includes("t('preview.sampleLine1')"), '示範歌詞第一句必須走具名 i18n key: ');
     ok(displaySource.includes("t('preview.sampleLine2')"), '示範歌詞第二句必須走具名 i18n key: ');
-    ['en', 'ja', 'ko', 'zh-CN'].forEach((locale) => {
+    ['en', 'ja', 'ko', 'zh-CN', 'es'].forEach((locale) => {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
       ok(i18n.t('preview.sampleLine1').endsWith('This is an example lyric.'), `${locale} 第一句後面英文不可改：`);
       ok(i18n.t('preview.sampleLine2').endsWith('Font preview sample.'), `${locale} 第二句後面英文不可改：`);
@@ -155,6 +156,7 @@ console.log('\n🌐 17. M6.1 介面語系層');
       ja: 'Twitch の認証情報を現在更新できません。',
       ko: '현재 Twitch 인증을 갱신할 수 없습니다.',
       'zh-CN': '暂时无法更新 Twitch 授权。',
+      es: 'No se puede renovar la autorización de Twitch en este momento.',
     };
     Object.entries(expected).forEach(([locale, value]) => {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
@@ -172,6 +174,7 @@ console.log('\n🌐 17. M6.1 介面語系層');
       ja: 'OBS 配信中 · 42:16 · 歌唱済み 8 曲',
       ko: 'OBS 송출 중 · 42:16 · 부른 곡 8개',
       'zh-CN': 'OBS 推流中 · 42:16 · 已唱 8 首',
+      es: 'OBS en directo · 42:16 · 8 canciones interpretadas',
     };
     Object.entries(samples).forEach(([locale, expected]) => {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
@@ -182,7 +185,7 @@ console.log('\n🌐 17. M6.1 介面語系層');
     i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
   });
 
-  test('本場直播與設定工作台的五語字串完整且變數一致', () => {
+  test('本場直播與設定工作台的六語字串完整且變數一致', () => {
     const reviewedKeys = baselineKeys.filter((key) => (
       key.startsWith('home.session.')
       || key.startsWith('settings.workspace.')
@@ -216,7 +219,7 @@ console.log('\n🌐 17. M6.1 介面語系層');
     eq(offenders.length, 0, `新增簡中仍含台灣用語或繁體字（${offenders[0] || ''}）：`);
   });
 
-  test('示範資料功能在五語中使用同一組 sample 術語', () => {
+  test('示範資料功能在六語中使用同一組 sample 術語', () => {
     const autoRows = require('../public/js/i18n-auto');
     const related = Object.entries(autoRows).filter(([source]) => source.includes('示範資料'));
     ok(related.length >= 5, '示範資料相關操作、提示與教學必須一起受守衛：');
@@ -260,13 +263,13 @@ console.log('\n🌐 17. M6.1 介面語系層');
     });
   });
 
-  test('M6.1 長尾字串表涵蓋完整控制面板且五語非空', () => {
+  test('M6.1 長尾字串表涵蓋完整控制面板且六語非空', () => {
     const autoRows = require('../public/js/i18n-auto');
     const entries = Object.entries(autoRows);
     ok(entries.length >= 1800, '完整控制面板長尾至少應有 1,800 個來源片段：');
     entries.forEach(([source, values]) => {
       ok(source.trim(), '長尾來源不得為空：');
-      eq(values.length, 5, `${source} 必須同時提供五語：`);
+      eq(values.length, i18n.LOCALES.length, `${source} 必須同時提供六語：`);
       values.forEach((value, index) => ok(String(value || '').trim(), `${source} 第 ${index + 1} 語不得為空：`));
     });
     ['en', 'ja', 'ko'].forEach((locale, localeOffset) => {

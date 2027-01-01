@@ -2,6 +2,12 @@
 (() => {
   const bridge = parent !== window && parent.PracticeCardSource;
   if (!bridge || !window.PracticeCardEngine) return;
+  const language = bridge.language?.();
+  if (language?.catalog) {
+    const { locale, catalog } = language;
+    window.I18n = { current: () => locale, catalogs: { [locale]: catalog } };
+    document.documentElement.lang = locale;
+  }
   const $ = id => document.getElementById(id);
   const engine = window.PracticeCardEngine;
   engine.mountTheatre({

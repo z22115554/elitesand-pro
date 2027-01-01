@@ -112,7 +112,7 @@ test('every new diagnostic has five translations', () => {
       assert.notEqual(value, key);
       return value;
     });
-    assert.equal(new Set(values).size, 5);
+    assert.equal(new Set(values).size, 6);
   }
 });
 

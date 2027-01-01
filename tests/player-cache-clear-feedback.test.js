@@ -115,5 +115,5 @@ test('清除播放暫存：等待時不重送，依收到的結果回報，未�
   assert.ok(!warnings.some(s => s.includes('private server detail')));
   const i18n = await page.evaluate(() => Object.values(window.I18n.catalogs)
     .map(c => ['playerMode.toast.cacheClearAccess', 'playerMode.toast.cacheClearUnconfirmed', 'playerMode.toast.cacheClearIncomplete'].every(k => c[k])));
-  assert.deepEqual(i18n, Array(5).fill(true));
+  assert.deepEqual(i18n, Array(6).fill(true));
 });

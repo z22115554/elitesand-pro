@@ -125,14 +125,14 @@ test('服務沒起來和試播未被接受各有提示；斷線／逾時不重�
     ['alertShow.obsTestNotAccepted', 'warning']]);
 });
 
-test('試播接受狀態和排隊提示為五語，文案不聲稱已送達 OBS', () => {
+test('試播接受狀態和排隊提示為六語，文案不聲稱已送達 OBS', () => {
   for (const key of ['obsTestSent', 'obsTestQueued', 'obsTestUnavailable', 'obsTestNotAccepted']) {
     const label = "'alertShow." + key + "': ";
     const line = i18n.split('\n').find(l => l.includes(label));
     assert.ok(line);
     const messages = vm.runInNewContext(line.trim().slice(label.length, -1));
-    assert.equal(messages.length, 5);
-    assert.doesNotMatch(messages.join(' '), /已送到 OBS|Sent to OBS/);
+    assert.equal(messages.length, 6);
+    assert.doesNotMatch(messages.join(' '), /已送到 OBS|Sent to OBS|Enviado a OBS/i);
   }
 });
 

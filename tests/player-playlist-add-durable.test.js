@@ -197,7 +197,7 @@ test('one failed read completion does not replace an independently persisted lin
   assert.deepEqual(f.published, [[savedId, anotherId]]);
 });
 
-test('write failure is distinct in all five languages and a late reply does not redraw a different view', async (t) => {
+test('write failure is distinct in all six languages and a late reply does not redraw a different view', async (t) => {
   for (const locale of i18n.LOCALES) {
     const f = fixture(t, locale);
     f.enter(url(addedId));

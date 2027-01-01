@@ -213,21 +213,21 @@ test('面板的方向鍵只在排版模式且焦點在預覽時攔，並早於 a
   assert.ok(read('public/js/app-hotkeys.js').includes('if (recording || event.defaultPrevented || event.isComposing) return;'), 'app-hotkeys 會略過已處理的按鍵');
 });
 
-test('文案五語齊全，更新說明與 NEW 標記有登記', () => {
+test('文案六語齊全，更新說明與 NEW 標記有登記', () => {
   const keys = ['toggle', 'on', 'off', 'hint', 'toolsLabel', 'undo', 'redo', 'reset', 'undoTitle', 'redoTitle', 'resetTitle', 'dragHint', 'approxHint', 'previewLabel'];
   const source = read('public/js/i18n.js');
   for (const key of keys) {
     const match = new RegExp(`'previewLayout\\.${key}': \\[([^\\n]+)\\],\\n`).exec(source);
     assert.ok(match, `缺少 previewLayout.${key}`);
     const langs = vm.runInNewContext(`[${match[1]}]`);
-    assert.equal(langs.length, 5, `previewLayout.${key} 要有五語`);
+    assert.equal(langs.length, 6, `previewLayout.${key} 要有六語`);
     assert.ok(langs.every((v) => typeof v === 'string' && v.trim()), `previewLayout.${key} 不可有空字串`);
   }
   assert.ok(I18n, 'i18n.js 可以在 Node 載入');
   const item = [...WhatsNew.UNRELEASED, ...WhatsNew.RELEASES.flatMap((r) => r.items)].find((i) => i.feature === 'preview-layout-drag');
   assert.ok(item, '更新說明要有排版模式');
-  assert.equal(item.title.length, 5);
-  assert.equal(item.desc.length, 5);
+  assert.equal(item.title.length, 6);
+  assert.equal(item.desc.length, 6);
   assert.ok(/'preview-layout-drag': '\d{4}-\d{2}-\d{2}'/.test(read('public/js/new-badges.js')));
   assert.ok(read('public/index.html').includes('data-new-feature="preview-layout-drag"'));
 });
@@ -294,6 +294,6 @@ test('其他預覽：開關與工具列從主預覽複製（同一份狀態與�
   for (const key of ['liveWarning', 'goto']) {
     const m = new RegExp(`'previewLayout\\.${key}': \\[([^\\n]+)\\],\\n`).exec(src);
     assert.ok(m, key);
-    assert.equal(vm.runInNewContext(`[${m[1]}]`).length, 5);
+    assert.equal(vm.runInNewContext(`[${m[1]}]`).length, 6);
   }
 });

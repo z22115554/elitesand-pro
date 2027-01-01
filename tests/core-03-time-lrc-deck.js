@@ -60,7 +60,7 @@ test('歌詞上傳：原文已有 U+FFFD 的合法 UTF-8 不誤判成舊編碼',
   eq(decodeUploadedText(bytes, 'zh-TW'), big5);
 });
 
-test('歌詞上傳猜編碼：五語常見編碼都要正確還原（issue #9 回歸測試）', () => {
+test('歌詞上傳猜編碼：六語常見編碼都要正確還原（issue #9 回歸測試）', () => {
   const { decodeUploadedText } = require('../server/utils/decode-text');
   const iconv = require('iconv-lite');
 
@@ -68,6 +68,12 @@ test('歌詞上傳猜編碼：五語常見編碼都要正確還原（issue #9 �
   // 是什麼編碼，一路被強制級聯改判、最後蓋成 gbk——連正常的 UTF-8 上傳都會變亂碼。
   const utf8Text = '[00:01.00]測試歌詞 test lyric';
   eq(decodeUploadedText(Buffer.from(utf8Text, 'utf8')), utf8Text);
+
+  const spanishText = '[ti:Canción de prueba]\r\n[00:01.00]¿Español? ¡Sí! ÁÉÍÓÚ, Ñ, ü.';
+  for (const locale of ['es', 'es-419', 'es-ES', 'zh-TW']) {
+    eq(decodeUploadedText(Buffer.from(spanishText, 'utf8'), locale), spanishText);
+    eq(decodeUploadedText(Buffer.from('\uFEFF' + spanishText, 'utf16le'), locale), spanishText);
+  }
 
   // 使用者實際回報的情境：kugeci.com 這類華語歌詞站常見輸出 GBK 編碼的 .lrc。
   const gbkText = '[00:01.00]傘下 這一刻最好能更緩慢';

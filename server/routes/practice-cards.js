@@ -188,11 +188,17 @@ function attachShows(io, ctx, drops = publisher, store = getPracticeCards, insta
   const controlState = state => state.active && rendering && !rendering.visible
     ? { ...state, active: { ...state.active, awaitingObs: true } } : state;
   const announce = state => {
+    if (state.bound) {
+      const { enabled, trigger, chatCommand } = state.settings;
+      drops.syncShowCommand?.(enabled && trigger !== 'points' ? chatCommand : null);
+    }
     const display = controlState(state);
     if (display.active?.awaitingObs) rendering.announcedLoading = true;
     io.to?.(CONTROL_ROOM).emit('practice-card:shows', display);
   };
   const shows = install({
+    requestSettings: () => ctx.playState?.twitchRequestSettings,
+    panelLocale: () => ctx.playState?.panelLocale,
     owner: () => drops.owner(),
     redeem: async (code, grade) => store().showCard(await drops.redeem(code, grade)),
     feedback: (...args) => drops.feedback?.(...args),

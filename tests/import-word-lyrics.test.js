@@ -108,7 +108,7 @@ test('uploading an encrypted Kugou .krc file works, and a damaged one gives a re
   }
 });
 
-test('.krc is accepted by the upload filter, the file pickers and the panel validation, in five languages', () => {
+test('.krc is accepted by the upload filter, the file pickers and the panel validation, in six languages', () => {
   const root = path.join(__dirname, '..');
   const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
   assert.ok(read('server/routes/api.js').includes("const allowed = ['.lrc', '.srt', '.vtt', '.txt', '.krc'];"));
@@ -120,7 +120,7 @@ test('.krc is accepted by the upload filter, the file pickers and the panel vali
   for (const message of ['這個 .krc 檔無法解密，可能已損壞，或不是酷狗的歌詞檔', '不支援的歌詞格式: {0}，僅支援 .lrc / .srt / .vtt / .txt / .krc']) {
     const row = auto.match(new RegExp(`"${message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}": (\\[[^\\n]+\\]),`));
     assert.ok(row, `i18n-auto 缺少：${message}`);
-    assert.equal(JSON.parse(row[1]).length, 5);
+    assert.equal(JSON.parse(row[1]).length, 6);
   }
 });
 

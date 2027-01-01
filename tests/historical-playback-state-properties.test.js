@@ -1048,6 +1048,7 @@ test('desktop restart only accepts the still-owned server after its health reply
   const source = read('electron/shell');
   const childExitListener = section(source, "    child.on('exit', (code) => {", '\n    // 反應式 WebGPU 引擎');
   const lifecycle = [
+    section(source, '  function shellText(', '  function getNativeUpdateCatalog('),
     section(source, '  async function waitForHealthyServer()', '  function mediaConfigReadHint('),
     section(source, '  async function handleUnexpectedServerExit(code)', '  function startServer()'),
     'function startServer() { const child = fakeFork(); serverProcess = child;',
@@ -1055,11 +1056,12 @@ test('desktop restart only accepts the still-owned server after its health reply
     'this.handleCrash = handleUnexpectedServerExit;',
   ].join('\n');
   const healthy = { state: 'healthy', payload: { status: 'ok' } };
-  for (const kind of ['healthy', 'exited-healthy', 'unhealthy', 'declined', 'quit-healthy', 'quit-unhealthy',
+  for (const locale of ['zh-TW', 'es-MX']) for (const kind of ['healthy', 'exited-healthy', 'unhealthy', 'declined', 'quit-healthy', 'quit-unhealthy',
     'replaced-healthy', 'replaced-unhealthy']) {
     const children = [], dialogs = [];
     let finishProbe, focused = 0, quitCalls = 0;
     const env = {
+      nativeLocale: () => locale, resolveUpdateLocale: require('../electron/startup-update-i18n').resolveLocale,
       serverReady: true, isQuitting: false, serverRestartAttempted: false,
       startupExitCode: 9, serverProcess: null, serverListeningHint: null,
       performance: { now: () => 0 }, startTimeoutMs: 10, port: 1234, serverHealthKey: 'inert fixture',
@@ -1090,7 +1092,7 @@ test('desktop restart only accepts the still-owned server after its health reply
     assert.equal(focused, succeeded ? 1 : 0, kind);
     assert.equal(quitCalls, failed || kind === 'declined' ? 1 : 0, kind);
     assert.equal(dialogs.length, failed ? 2 : 1, kind);
-    if (failed) assert.deepEqual(Array.from(dialogs[1].buttons), ['結束']);
+    if (failed) assert.deepEqual(Array.from(dialogs[1].buttons), [locale === 'es-MX' ? 'Salir' : '結束']);
     if (kind === 'exited-healthy') assert.match(dialogs[1].message, /52/);
     if (succeeded) assert.equal(env.serverRestartAttempted, false);
   }

@@ -12,7 +12,7 @@ const MESSAGES = {
   MANIFEST_FIELD_MISSING: 'manifest 缺少欄位 {field}。',
   MANIFEST_FIELD_INVALID: 'manifest 欄位 {field} 的值不合規則（看 CUSTOM-TEMPLATE-API.txt 的欄位說明）。',
   MANIFEST_FIELD_UNKNOWN: 'manifest 有不認得的欄位 {field}（拼錯了嗎？）。',
-  MANIFEST_LOCALE_UNKNOWN: '{field} 用了不支援的語言代碼 {locale}；只能用 zh-TW、en、ja、ko、zh-CN。',
+  MANIFEST_LOCALE_UNKNOWN: '{field} 用了不支援的語言代碼 {locale}；只能用 zh-TW、en、ja、ko、zh-CN、es。',
   MANIFEST_INHERIT_UNKNOWN: 'inherits 裡的「{group}」不是可沿用的設定群組，或重複了。',
   MANIFEST_DEFAULT_NOT_INHERITED: 'defaults.{key} 不屬於 inherits 宣告的群組：要先沿用那個群組才能給預設值。',
   MANIFEST_DEFAULT_INVALID: 'defaults.{key} 的值超出範圍或型別不對。',

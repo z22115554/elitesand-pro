@@ -87,12 +87,12 @@ test('explicit write or PIN rejection keeps its reason, confirmation still gates
   assert.deepEqual(done.lists, [[template]]);
 });
 
-test('new import errors have five localized messages and guide the user to a safe next action', () => {
+test('new import errors have messages in all supported languages and guide the user to a safe next action', () => {
   for (const key of ['PACKAGE_EMPTY', 'PACKAGE_CORRUPT', 'INSPECT_UNAVAILABLE', 'INSTALL_WRITE_FAILED', 'INSTALL_TARGET_CHANGED', 'INSTALL_UNCONFIRMED', 'REPLACEMENT_NEEDS_APP_UPDATE', 'REPLACEMENT_NEEDS_TEMPLATE_UPDATE']) {
     const prefix = 'e_' + key + ': ';
     const line = source.split('\n').find(value => value.trim().startsWith(prefix));
     assert.ok(line);
     const choices = vm.runInNewContext(line.trim().slice(prefix.length, -1));
-    assert.equal(choices.length, 5);
+    assert.equal(choices.length, require('../public/js/custom-template-schema').LOCALES.length);
   }
 });

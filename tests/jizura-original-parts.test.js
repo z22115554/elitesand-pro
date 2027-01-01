@@ -300,7 +300,7 @@ test('original-parts switch is declared, validated, persisted with defaults, lab
   assert(at('/vendor/jizura/jizura-engine.js') < at('/js/jizura-pack-elitesand.js') && at('/js/jizura-pack-elitesand.js') < at('/js/lyric-template-jizura-original.js')
     && at('/js/lyric-template-jizura-original.js') < at('/js/lyric-template-jizura.js'), '載入順序：引擎 → 部件包 → 搭配政策 → 轉接層');
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     for (const k of ['originalSection', 'originalLabel', 'originalHint', 'interludeBeats', 'interludeBeatsTitle', 'interludeHint']) assert(i18n.catalogs?.[locale]?.['jizura.' + k], locale + ' jizura.' + k);
   }
 });

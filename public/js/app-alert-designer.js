@@ -2850,6 +2850,7 @@
     work(async () => {
       [data, catalog, official] = await Promise.all([request(''), ...['catalog','official'].map(id=>fetch('/alert-show/'+id+'.json').then(r=>r.json()))]);
       if (!data.studio) throw new Error('UPDATE_SERVER');
+      official = official.map(item => D.localizeExample(item, window.I18n.catalogs, window.I18n.current()));
       openDocument(host.initial());
     });
   });

@@ -28,6 +28,7 @@ const XS8T_TITLE = {
   'zh-CN': ['心意送到!', '雪夜星光!', '宝物雨!!'],
   ja: ['贈り物到着!', '星降る夜!', '空から贈り物!!'],
   ko: ['선물 도착!', '메리 크리스마스!', '선물 가득!!'],
+  es: ['¡ENTREGA ESPECIAL!', '¡TRINEO BAJO LA LUNA!', '¡LLUVIA DE REGALOS!'],
   en: ['SPECIAL DELIVERY!', 'MOONLIT SLEIGH!', 'GIFT SHOWER!!'],
 };
 for (const [l, list] of Object.entries(XS8T_TITLE)) {

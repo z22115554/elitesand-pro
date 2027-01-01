@@ -114,11 +114,11 @@ test('a confirmed disconnect clears the old connection even without a push', asy
   assert.equal(f.ui.nekoNote.textContent, '');
 });
 
-test('new notices are available in five languages', () => {
+test('new notices are available in six languages', () => {
   const i18n = require('../public/js/i18n');
   for (const key of ['nekoConnectUnconfirmed','nekoDisconnectUnconfirmed','nekoActionDenied','nekoPortNotRegistered']) {
-    const labels=['zh-TW','en','ja','ko','zh-CN'].map(lang=>{ i18n.setLocale(lang); return i18n.t('donation.'+key); });
+    const labels=['zh-TW','en','ja','ko','zh-CN','es'].map(lang=>{ i18n.setLocale(lang); return i18n.t('donation.'+key); });
     assert.ok(labels.every(x=>x && x!=='donation.'+key));
-    assert.equal(new Set(labels).size,5);
+    assert.equal(new Set(labels).size,6);
   }
 });

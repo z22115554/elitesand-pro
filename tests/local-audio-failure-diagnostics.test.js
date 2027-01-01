@@ -97,7 +97,7 @@ function browser() {
   return { I18n, format: window.AppShared.getAudioUploadFailure };
 }
 
-test('shared UI renders the three stages in all five locales and groups repeated reasons', () => {
+test('shared UI renders the three stages in all six locales and groups repeated reasons', () => {
   const { I18n, format } = browser();
   const failedFiles = ['one.wav', 'two.wav', 'three.wav', 'four.wav'];
   const fileFailures = failedFiles.map((name, i) => ({ name, code: codes[i % 3] }));
@@ -110,7 +110,7 @@ test('shared UI renders the three stages in all five locales and groups repeated
     assert.doesNotMatch(value, /import\.audioFailure|\{files\}/);
     results.add(value);
   }
-  assert.equal(results.size, 5);
+  assert.equal(results.size, 6);
 });
 
 test('legacy, unknown, and mismatched responses keep generic messages without relaying arbitrary code', () => {

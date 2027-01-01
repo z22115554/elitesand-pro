@@ -150,16 +150,16 @@ test('a local cache without current authority does not introduce a new block', a
   assert.equal(await pending, 'New before initial state');
 });
 
-test('the in-dialog actionable warning resolves in all five locales and is associated with the input', () => {
+test('the in-dialog actionable warning resolves in all six locales and is associated with the input', () => {
   assert.ok(/id="lyric-preset-name-input"[^>]+aria-describedby="lyric-preset-name-error"/.test(page));
   assert.ok(/id="lyric-preset-name-error"[^>]+role="alert"/.test(page));
   const labels = new Set();
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     i18n.setLocale(locale, { persist: false, updateQuery: false });
     const msg = i18n.t('lyricStyle.presetLimit', { max: 24 });
     assert.match(msg, /24/, locale);
     labels.add(msg);
   }
-  assert.equal(labels.size, 5);
+  assert.equal(labels.size, 6);
   i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
 });

@@ -178,7 +178,7 @@ test('playlist errors show the exact five locale messages and leave the download
     assert.deepEqual(r.toasts, [[msg, 'error']]);
     assert.deepEqual(r.statuses.at(-1), [msg, true]);
   }
-  assert.equal(values.size, 5);
+  assert.equal(values.size, 6);
 });
 
 test('library and lyric errors still pick their own translations', async () => {

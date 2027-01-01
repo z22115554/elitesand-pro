@@ -93,6 +93,7 @@ test('the unavailable message does not claim deletion in any shipped language', 
     ja: /現在利用できません.*変更されていません/,
     ko: /현재 사용할 수 없습니다.*변경되지 않았습니다/,
     'zh-CN': /暂不可用.*未更改/,
+    es: /no está disponible.*Se conserva la apariencia actual/,
   };
   assert.deepEqual(i18n.LOCALES, Object.keys(meaning));
   for (const locale of i18n.LOCALES) {
@@ -174,7 +175,7 @@ test('mobile takes the existing installed custom, explicit built-in and legacy p
   }
 });
 
-test('a blocked mobile Apply shows the same available warning in all five locales, without a success message', () => {
+test('a blocked mobile Apply shows the same available warning in all six locales, without a success message', () => {
   const i18n = require('../public/js/i18n');
   for (const locale of i18n.LOCALES) {
     i18n.setLocale(locale, { persist: false, updateQuery: false });

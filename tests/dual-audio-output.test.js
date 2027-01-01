@@ -472,7 +472,7 @@ test('雙路測試的兩個原因在五個語系都能讀到不同提示', () =>
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   assert.match(html, /id="dual-audio-click-status"[^>]*role="status"[^>]*aria-atomic="true"/);
   const { catalogs } = require('../public/js/i18n.js');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const choose = catalogs[locale]['dualAudio.clickTestChooseOutputs'];
     const wait = catalogs[locale]['dualAudio.clickTestWaitForOutputs'];
     assert.ok(typeof choose === 'string' && choose.length > 0, locale + ': choose');
@@ -1090,6 +1090,7 @@ function enableRoutingFixture({ desktop = true, enabled = false, monitor = 'a', 
   const headphone = node('dual-audio-headphone-device'), stream = node('dual-audio-stream-device');
   return {
     toggle, changes, toasts, headphone, stream, enumerations: () => enumerations,
+    refreshButton: node('dual-audio-refresh-devices'),
     readDevices(fn) { readDevices = fn; },
     changeSaved(fields) { saved = { ...saved, ...fields }; },
     refresh: () => node('dual-audio-refresh-devices').fire('click'),
@@ -1100,6 +1101,22 @@ function enableRoutingFixture({ desktop = true, enabled = false, monitor = 'a', 
     },
   };
 }
+
+test('裝置偵測期間與完成後均使用當前語言的按鈕文字，列舉失敗也會復原', async () => {
+  const f = enableRoutingFixture();
+  for (const fail of [false, true]) {
+    f.readDevices(async () => {
+      if (fail) throw new Error('unavailable');
+      return [];
+    });
+    const refreshing = f.refresh();
+    assert.equal(f.refreshButton.textContent, 'dualAudio.detecting');
+    await refreshing;
+    assert.equal(f.refreshButton.textContent, 'dualAudio.refreshDevices');
+    assert.equal(f.refreshButton.disabled, false);
+    assert.equal(f.stream.children[0].textContent, 'dualAudio.chooseOutput');
+  }
+});
 
 test('桌面從關閉開啟雙路時，已確認同裝置會保留原本路由並顯示原警告', async () => {
   const f = enableRoutingFixture();
@@ -1177,9 +1194,9 @@ test('重新列舉失敗或仍在等待時不以舊清單攔截', async () => {
   assert.equal(pending.enumerations(), 2);
 });
 
-test('既有同裝置提示在五語明確保留所選裝置名稱', () => {
+test('既有同裝置提示在六語明確保留所選裝置名稱', () => {
   const { catalogs } = require('../public/js/i18n.js');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const label = catalogs[locale]['dualAudio.issue.same'];
     assert.ok(label.includes('{name}'), locale);
   }

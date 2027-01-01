@@ -224,7 +224,7 @@ test('換一組演出：伺服器每首記一個號碼（1–999），回寫播�
   assert(!readOnly.includes('track-jizura-salt:set'), 'OBS／唯讀端不可改');
 });
 
-test('換一組演出：面板選項列（文字PV 才顯示、五種語言、按鈕跟既有選項同一套樣式、不用原生確認框）', () => {
+test('換一組演出：面板選項列（文字PV 才顯示、六種語言、按鈕跟既有選項同一套樣式、不用原生確認框）', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   assert.match(html, /<div class="field" id="jizura-variation-field" hidden>/);
   assert.match(html, /id="jizura-variation-next" class="btn btn-sm" type="button" data-i18n="jizura.variationNext"/);
@@ -235,12 +235,12 @@ test('換一組演出：面板選項列（文字PV 才顯示、五種語言、�
   const I18n = require('../public/js/i18n.js');
   for (const key of ['jizura.variationLabel', 'jizura.variationOriginal', 'jizura.variationNth', 'jizura.variationNoTrack', 'jizura.variationNext', 'jizura.variationNextTitle', 'jizura.variationReset', 'jizura.variationHint']) {
     const values = I18n.LOCALES.map((lang) => I18n.catalogs[lang][key]);
-    assert.equal(values.length, 5);
+    assert.equal(values.length, 6);
     values.forEach((v, i) => assert(typeof v === 'string' && v.trim() && !/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(v), key + ' ' + I18n.LOCALES[i]));
     if (key !== 'jizura.variationLabel') assert.equal(new Set(values).size >= 4, true, key + ' 要真的翻譯');
   }
   const src = fs.readFileSync(path.join(ROOT, 'public/js/i18n.js'), 'utf8');
-  assert.match(src, /'jizura\.variationNth': \['這首歌：第 \{n\} 組', 'This song: set \{n\}', '[^']+\{n\}[^']*', '[^']+\{n\}[^']*', '这首歌：第 \{n\} 组'\]/);
+  assert.match(src, /'jizura\.variationNth': \['這首歌：第 \{n\} 組', 'This song: set \{n\}', '[^']+\{n\}[^']*', '[^']+\{n\}[^']*', '这首歌：第 \{n\} 组', 'Esta canción: variante \{n\}'\]/);
   const panel = fs.readFileSync(path.join(ROOT, 'public/js/jizura-variation.js'), 'utf8');
   assert.doesNotMatch(panel, /confirm\(|alert\(/);
   assert.match(panel, /'track-jizura-salt:set', \{ trackId: id, salt: value \}/);

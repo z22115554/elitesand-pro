@@ -802,10 +802,10 @@ test('status confirms a cancellation even if its response was lost; no false unc
   assert.equal(await original, false);
 });
 
-test('AI install unconfirmed cancellation message is present in all five locale catalogs', () => {
+test('AI install unconfirmed cancellation message is present in all six locale catalogs', () => {
   const i18n = require('../public/js/i18n');
   for (const key of ['aiInstall.cancelUnconfirmed', 'aiInstall.cancelAwaiting', 'aiInstall.cancelCompleted']) {
-    const messages = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map(locale => {
+    const messages = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map(locale => {
       const message = i18n.catalogs[locale][key];
       assert.equal(typeof message, 'string', locale);
       assert.ok(message.length > 20 && !message.includes(key), locale);
@@ -816,7 +816,7 @@ test('AI install unconfirmed cancellation message is present in all five locale 
       }
       return message;
     });
-    assert.equal(new Set(messages).size, 5);
+    assert.equal(new Set(messages).size, 6);
   }
 });
 

@@ -926,8 +926,8 @@ module.exports = function socketHandler(io, {
       });
       registerSongNotesHandlers(io, socket);
       registerSetlistHandlers(io, socket, ctx);
-      registerObsLocaleHandlers(io, socket, ctx);
-      registerTwitchHandlers(io, socket, ctx, { getTwitchService: () => twitchService });
+      registerObsLocaleHandlers(io, socket, ctx, cardShows.refreshDefaults);
+      registerTwitchHandlers(io, socket, ctx, { getTwitchService: () => twitchService, cardShows });
       registerPublicRequestHandlers(io, socket, ctx, { getRelayService: () => songRequestRelayService });
       registerBgmHandlers(io, socket, ctx, {
         onMembershipChanged: () => songRequestRelayService?.notifyCatalogMayHaveChanged(),

@@ -53,7 +53,7 @@ test('entries use session time, anonymize names and filter before counting a pag
   ],message:'hidden'};
   const p=items({limit:2,text:'{rank}. {name} {type} {value}'});
   assert.deepEqual(texts(render('collection',p,env(values,0))),['1. Alpha sub 3']);
-  for(const [lang,label] of Object.entries({'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名'})){
+  for(const [lang,label] of Object.entries({'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名',es:'Anónimo'})){
     const e={...env(values),lang};
     const result=texts(render('collection',p,e));
     assert.deepEqual(result,['2. '+label+' chat 5','3. {message} bits 8']);
@@ -172,7 +172,7 @@ test('packages retain data brushes and media, discard runtime lists and reject o
   }
 });
 
-test('data sections and special editor labels are available in all five locales',()=>{
+test('data sections and special editor labels are available in all supported locales',()=>{
   for(const messages of Object.values(I18n.catalogs)){
     for(const k of ['selection','arrangement','style','caption','animation','geometry','barLength',
       'barThickness','variableHint','index','name','rank','percent','value','type']){

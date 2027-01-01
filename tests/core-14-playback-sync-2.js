@@ -228,7 +228,7 @@ test('萬聖咒字：七種逐字效果一個模板、時間驅動、吃通用�
   const keys = ['template.spellbook', 'template.spellbookTitle', 'template.spellbookDesc', 'spellbook.effectLabel', 'spellbook.positionLabel',
     'spellbook.effectCount', 'spellbook.effectGuide', 'spellbook.effect.cycleShort', 'spellbook.replayDemo']
     .concat(effects.map((e) => `spellbook.effect.${e}`), effects.map((e) => `spellbook.hint.${e}`));
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     keys.forEach((k) => ok(i18n.catalogs?.[locale]?.[k], `${locale} 缺少 ${k}: `));
   }
 });
@@ -279,7 +279,7 @@ test('燈牌：以 registry 時間驅動並完整接入設定與伺服器白名�
   ok(templateDefaults('lightboard').template === 'lightboard', 'server 預設 lyricTemplateSettings 必須包含 lightboard: ');
   ok(panelHtml.includes('data-template="lightboard"') && controllerHtml.includes('data-template="lightboard"'),
     '桌面與手機模板選擇器都要有 lightboard: ');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     ok(i18n.catalogs?.[locale]?.['template.lightboard'], locale + ' 缺少 template.lightboard: ');
   }
 
@@ -407,7 +407,7 @@ test('直書句流「漂字」進場：四相漂入 + 動畫強度（取代原�
   ok(panelHtml.includes('data-columnflow-entrance="drift"') && controllerHtml.includes('data-columnflow-entrance="drift"')
     && !panelHtml.includes('data-columnflow-variant="drift"') && !controllerHtml.includes('data-columnflow-variant="drift"'),
     '桌面與手機都要有「逐字進場：四相漂字」選擇器，且不可再有 columnflowVariant="drift"（外觀只剩 sen／fuda）: ');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     ok(i18n.catalogs?.[locale]?.['template.columnEntranceDrift'], locale + ' 缺少 template.columnEntranceDrift: ');
   }
   ok(/function templateSupportsIntensity[\s\S]{0,160}'columnflow'/.test(controllerJs)

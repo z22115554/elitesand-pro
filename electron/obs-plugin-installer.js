@@ -9,7 +9,7 @@ const { promisify } = require('node:util');
 const plugin = 'elitesand-vocal-bridge';
 const files = Object.freeze([
   'bin/64bit/' + plugin + '.dll',
-  ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN'].map(locale => 'data/locale/' + locale + '.ini'),
+  ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN', 'es-ES'].map(locale => 'data/locale/' + locale + '.ini'),
 ]);
 
 // Require the same files before offering installation and when checking the manifest.

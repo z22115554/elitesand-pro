@@ -47,8 +47,20 @@ test('兩個範例模板用打包工具打包後都能通過安裝驗證', () =>
     const result = read(zip);
     assert.equal(result.ok, true, `${name}: ${result.code}`);
     assert.equal(result.manifest.id, manifest.id);
+    for (const label of [manifest.name, manifest.description, ...(manifest.options || []).map(option => option.label)]) {
+      assert.ok(label.es);
+      assert.equal(schema.pickLocalized(label, 'es-MX'), label.es);
+    }
     assert.equal(result.keyId, H.TEST_KEY_ID);
   }
+});
+
+test('Spanish custom labels work without rewriting single-language templates or user input', () => {
+  const title = 'Lucía・小屋';
+  assert.equal(schema.pickLocalized(title, 'es'), title);
+  assert.equal(schema.pickLocalized({ 'zh-TW': '舊版', en: 'Legacy' }, 'es'), '舊版');
+  assert.equal(schema.pickLocalized({ es: 'Línea', en: 'Line' }, 'es_ES'), 'Línea');
+  assert.equal(schema.pickLocalized({ es: 'Línea', en: 'Line' }, 'en'), 'Line');
 });
 
 test('沒有簽章、簽章金鑰不受信任、簽章不符都會被拒絕', () => {

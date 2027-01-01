@@ -54,7 +54,7 @@ test('switching mixer languages preserves A/B, professional controls and OBS wir
   const before=await saved();
   expect(before.every(Boolean)).toBe(true);
 
-  for(const [locale,title] of Object.entries({en:'Vocal mixer',ja:'ボーカルミキサー',ko:'보컬 믹서','zh-CN':'人声混音','zh-TW':'人聲混音'})){
+  for(const [locale,title] of Object.entries({en:'Vocal mixer',es:'Mezclador vocal',ja:'ボーカルミキサー',ko:'보컬 믹서','zh-CN':'人声混音','zh-TW':'人聲混音'})){
     // The modal covers the toolbar. Dispatch its real change event without closing
     // either dialog to exercise live refresh of the dynamic fields.
     const label=await page.evaluate(locale=>{

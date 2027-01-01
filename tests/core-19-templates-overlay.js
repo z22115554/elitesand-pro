@@ -424,7 +424,7 @@ test('藏在收合區／選單／分頁／設定分類／其他頁面裡的新�
   ok(slim.includes('btn.dataset.sslimCat = cat.key') && slim.includes('card.dataset.sslimCategory = cat.key'), '設定分類按鈕要認得自己的卡片');
 });
 
-test('更新後跳出這版新功能：版本挑選、五語內容、已讀紀錄存伺服器、POST 要 PIN', () => {
+test('更新後跳出這版新功能：版本挑選、六語內容、已讀紀錄存伺服器、POST 要 PIN', () => {
   const data = require('../public/js/whats-new-data');
   const appVersion = require('../package.json').version;
   ok(data.RELEASES.some((r) => r.version === appVersion), `package.json 版本 ${appVersion} 要在 whats-new-data.js 有對應內容（發版時把 UNRELEASED 搬過去）`);
@@ -434,11 +434,11 @@ test('更新後跳出這版新功能：版本挑選、五語內容、已讀紀�
   eq(data.releasesToShow(null, '1.3.0').map((r) => r.version).join(), '1.3.0', '老使用者第一次遇到：只給目前這版');
   eq(data.releasesToShow('1.2.0', '1.3.0').map((r) => r.version).join(), '1.3.0', '只給比上次看過新、且不超過目前版本的');
   eq(data.compareVersions('1.10.0', '1.9.3'), 1);
-  // 內容：五語、功能代號都在 NEW 清單登記過
+  // 內容：六語、功能代號都在 NEW 清單登記過
   const badges = fs.readFileSync(path.join(__dirname, '../public/js/new-badges.js'), 'utf8');
   for (const item of [...data.RELEASES.flatMap((r) => r.items), ...data.UNRELEASED]) {
-    ok(Array.isArray(item.title) && item.title.length === 5 && item.title.every(Boolean), `標題要五語：${item.title}`);
-    ok(Array.isArray(item.desc) && item.desc.length === 5 && item.desc.every(Boolean), `說明要五語：${item.title[0]}`);
+    ok(Array.isArray(item.title) && item.title.length === 6 && item.title.every(Boolean), `標題要六語：${item.title}`);
+    ok(Array.isArray(item.desc) && item.desc.length === 6 && item.desc.every(Boolean), `說明要六語：${item.title[0]}`);
     if (item.feature) ok(badges.includes(`'${item.feature}':`), `功能代號要在 new-badges.js 登記：${item.feature}`);
   }
   eq(data.text(['繁', 'en', 'ja', 'ko', '简'], 'ja'), 'ja');
@@ -909,9 +909,9 @@ test('OBS 單曲看板：三份版型清單、填滿白名單、設定 schema、
   const i18n = read('../public/js/i18n.js');
   ['idleDefault', 'nowSkinLabel', 'nowSkinPlate', 'nowSkinNeon', 'nowSkinTape', 'nowSkinBar', 'nowSkinTicket', 'nowSkinCassette', 'nowSkinLed', 'nowSkinPlayer', 'nowSkinWindow', 'nowSkinSticker', 'nowAlignLabel', 'nowAlignAuto',
     'nowAlignLeft', 'nowAlignCenter', 'nowAlignRight', 'nowIdleShowLabel', 'nowIdleTextLabel', 'nowIdlePlaceholder', 'nowHint']
-    .forEach((k) => ok(new RegExp(`'setlist\\.${k}': \\[('(?:[^'\\\\]|\\\\.)*', ){4}'(?:[^'\\\\]|\\\\.)*'\\],`).test(i18n), `setlist.${k} 要有五種語言`));
+    .forEach((k) => ok(new RegExp(`'setlist\\.${k}': \\[('(?:[^'\\\\]|\\\\.)*', ){5}'(?:[^'\\\\]|\\\\.)*'\\],`).test(i18n), `setlist.${k} 要有六種語言`));
   const auto = require('../public/js/i18n-auto');
-  ['單曲看板', '只顯示正在唱的歌，沒歌時顯示待機文字'].forEach((k) => ok(Array.isArray(auto[k]) && auto[k].length === 5, `${k} 要有五種語言`));
+  ['單曲看板', '只顯示正在唱的歌，沒歌時顯示待機文字'].forEach((k) => ok(Array.isArray(auto[k]) && auto[k].length === 6, `${k} 要有六種語言`));
 
   const css = read('../public/css/setlist.css');
   const np = css.slice(css.indexOf('/* ══ 單曲看板（now-playing）══'));

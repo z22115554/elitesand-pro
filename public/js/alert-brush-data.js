@@ -52,7 +52,7 @@
   const rad=Math.PI/180, tau=2*Math.PI;
   const cap=(n,lo=0,hi=1)=>Math.max(lo,Math.min(n,hi));
   const wrap=n=>n-Math.floor(n);
-  const names={'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名'};
+  const names={'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名',es:'Anónimo'};
   function metric(values,key,fallback=0) {
     const id=key.trim().replace(/^\{([^{}]+)\}$/,'$1');
     if(!id || !Object.hasOwn(values,id))return fallback;

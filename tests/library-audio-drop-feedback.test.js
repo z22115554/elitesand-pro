@@ -158,7 +158,7 @@ test('Songs Library unsupported type notice has five labels and a count/format w
   const match = i18n.split('\n').find(line => line.trim().startsWith("'import.audioDropUnsupported':"));
   assert.ok(match);
   const labels = [...match.matchAll(/'([^']*)'/g)].slice(1).map(entry => entry[1]);
-  assert.equal(labels.length, 5);
+  assert.equal(labels.length, 6);
   labels.forEach(label => {
     assert.match(label, /\{count\}/);
     assert.match(label, /\{formats\}/);

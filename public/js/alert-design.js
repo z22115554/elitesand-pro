@@ -718,7 +718,38 @@
   function expand(text, values) {
     return text.replace(/\{([a-zA-Z]+)\}/g, (all, key) => Object.hasOwn(values, key) && ['string','number'].includes(typeof values[key]) ? String(values[key]) : all);
   }
-  return { Events, normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, weights, fonts, vars,
+  // Only apply the bundled dictionary when opening stock artwork. Saved
+  // projects keep their editable strings, even if they match an example.
+  const exampleDictionaries = new WeakMap();
+  function localizeExample(item, catalogs, locale) {
+    const source = catalogs?.['zh-TW'], target = catalogs?.[locale];
+    if (!source || !target || source === target) return item;
+    const name = target['alertDesign.example.name.' + item.id] || item.name;
+    if (!item.design) return { ...item, name };
+    let dict = exampleDictionaries.get(target);
+    if (!dict) {
+      dict = { layer: new Map(), copy: new Map() };
+      for (const key of Object.keys(source)) {
+        const group = /^alertDesign\.example\.(layer|copy)\./.exec(key)?.[1];
+        if (group && target[key]) dict[group].set(source[key], target[key]);
+      }
+      exampleDictionaries.set(target, dict);
+    }
+    const design = JSON.parse(JSON.stringify(item.design));
+    const copy = value => dict.copy.get(value) || value;
+    for (const scope of [design, ...(design.components || [])]) {
+      for (const cue of scope.cues || []) cue.caption = copy(cue.caption);
+      for (const layer of scope.layers || []) {
+        if (layer.label) layer.label = dict.layer.get(layer.label) || layer.label;
+        const params = layer.brush?.params;
+        if (layer.text && !layer.brush?.translations?.[locale]?.text) layer.text = copy(layer.text);
+        if (params?.text && !layer.brush.translations?.[locale]?.text) params.text = copy(params.text);
+        for (const step of params?.steps || []) if (step.text) step.text = copy(step.text);
+      }
+    }
+    return { ...item, name, design };
+  }
+  return { Events, localizeExample, normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, weights, fonts, vars,
     curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
     limits, keyframe, presetFrames, motionPresets, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

@@ -9,7 +9,7 @@
 
 **最新版本 / Latest：`v1.4.1`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
-繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文)
+繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文) · [Español](#español)
 
 </div>
 
@@ -99,6 +99,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 文字PV 新增「自選部件」：高耗能、大面積、恐怖風三個開關（預設關），讓你自己評估要不要用。
 - 排版模式：在預覽裡直接拖歌詞、拖歌單、拉大小，OBS 會跟著動，拖錯可以復原；模板挑選時有動態預覽。
 - 可以匯入作者簽章過的客製歌詞模板（`.estemplate`），模板可帶整套中文字型、靜態 SVG 與無聲 WebM 短動畫。
+  如果你是模板作者，可以在 `name` 和 `description` 的多語物件加入 `es`。介面選擇 Español 時，`ctx.locale()` 會回傳 `es`。
 - 音波背景：在「歌詞後景」來源畫跟著歌曲起伏的音波，放在角色後面，三種樣式。
 - 文字PV 新增華麗度（內斂／華麗／全開）、間奏畫面選項、聲嶼原創部件、濃厚恐怖與閃爍類效果開關；可多開一個「歌詞後景」來源放在角色下面。
 - 文字PV 版位：兩側／置中／下半（下半只避開頭臉框）。後景層可選「背後大字」或「置中PV」（角色後面畫一份置中的完整文字PV，間奏畫面可另外設定）；Spout 可同時輸出後景，前後景各一個 Sender。
@@ -167,7 +168,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 
 #### 多語言介面
 
-繁體中文、English、日本語、한국어、简体中文。桌面操作、Twitch 狀態、錯誤訊息、授權流程與數字格式皆已本地化，缺字串時回退繁體中文。
+繁體中文、English、日本語、한국어、简体中文、Español。桌面操作、Twitch 狀態、錯誤訊息、授權流程與數字格式皆已本地化，缺字串時回退繁體中文。
 
 ### 安裝
 
@@ -311,6 +312,7 @@ Fourteen performance templates, each with independent style settings (font, size
 - Lyric PV gains optional parts: heavy, large-area, and horror switches (all off by default) so you can decide for yourself.
 - Layout mode: drag lyrics and the setlist right in the preview and resize them, and OBS follows; mistakes can be undone. Templates show an animated preview when you pick one.
 - Import custom lyric templates (`.estemplate`) signed by their author; templates can carry full CJK fonts, static SVG, and silent WebM clips.
+  Template authors can add `es` to the localized `name` and `description` objects. When the interface is set to Español, `ctx.locale()` returns `es`.
 - Audio visualizer: draws a visualizer that moves with the song on the "Lyrics back" source, behind your avatar, in three styles.
 - Lyric PV adds flair levels (restrained / ornate / full), interlude display options, Elitesand original parts, and switches for dense horror and flashing effects; an extra "lyrics back layer" source can sit below your avatar.
 - Lyric PV placement: Sides / Centre / Bottom (Bottom only avoids the face box). The back layer can draw a big word behind you or a full centred Lyric PV (with its own interlude display); Spout can also output the back layer as a second sender.
@@ -379,7 +381,7 @@ Fourteen performance templates, each with independent style settings (font, size
 
 #### Multi-language UI
 
-Traditional Chinese, English, Japanese, Korean, Simplified Chinese. Desktop actions, Twitch status, error messages, licensing flow, and number formatting are all localized, falling back to Traditional Chinese for any missing string.
+Traditional Chinese, English, Japanese, Korean, Simplified Chinese, and Spanish. Desktop actions, Twitch status, error messages, licensing flow, and number formatting are all localized, falling back to Traditional Chinese for any missing string.
 
 ### Installation
 
@@ -591,7 +593,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 #### 多言語 UI
 
-繁体字中国語・英語・日本語・韓国語・簡体字中国語。主要操作、Twitch 状態、エラー、ライセンス手続き、数値書式を localize 済み。文字列が無い場合は繁体字中国語にフォールバック。
+繁体字中国語・英語・日本語・韓国語・簡体字中国語・スペイン語。主要操作、Twitch 状態、エラー、ライセンス手続き、数値書式を localize 済み。文字列が無い場合は繁体字中国語にフォールバック。
 
 ### インストール
 
@@ -803,7 +805,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 
 #### 다국어 UI
 
-번체 중국어, 영어, 일본어, 한국어, 간체 중국어. 주요 조작, Twitch 상태, 오류 메시지, 라이선스 절차, 숫자 형식이 현지화되어 있으며 문자열이 없으면 번체 중국어로 폴백합니다.
+번체 중국어, 영어, 일본어, 한국어, 간체 중국어, 스페인어. 주요 조작, Twitch 상태, 오류 메시지, 라이선스 절차, 숫자 형식이 현지화되어 있으며 문자열이 없으면 번체 중국어로 폴백합니다.
 
 ### 설치
 
@@ -1015,7 +1017,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 
 #### 多语言界面
 
-繁体中文、English、日本語、한국어、简体中文。桌面操作、Twitch 状态、错误消息、授权流程与数字格式皆已本地化，缺字符串时回退繁体中文。
+繁体中文、English、日本語、한국어、简体中文、Español。桌面操作、Twitch 状态、错误消息、授权流程与数字格式皆已本地化，缺字符串时回退繁体中文。
 
 ### 安装
 
@@ -1072,3 +1074,218 @@ Elitesand Pro 是开源软件，采用 **[Mozilla Public License 2.0](LICENSE)**
 Copyright (c) 2026 Elitesand Pro。[EULA](EULA.txt) 另外规范使用风险、第三方服务与数据处理，与本授权并行。
 
 第三方组件（含 SoundTouch 等 LGPL 组件）依其原授权使用，详见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。**歌曲、歌词、封面及其他媒体的权利不包含在本授权内**——你要为自己导入、下载与播出的内容负责。
+
+---
+
+## Español
+
+### Qué es Elitesand Pro
+
+Elitesand Pro reúne en una aplicación de escritorio para Windows la **importación de canciones, la búsqueda de letras, la reproducción sincronizada, las letras animadas para OBS, el repertorio en directo y las peticiones de Twitch**.
+
+El sistema funciona en tu equipo. OBS muestra las letras y el repertorio sobre un fondo transparente mediante fuentes de navegador. El panel de escritorio, el control remoto del móvil y las fuentes de OBS se sincronizan en tiempo real. Cuando cambias un ajuste, los tres se actualizan sin que tengas que volver a pegar las URL.
+
+### Primeros pasos
+
+1. Descarga el instalador para Windows desde [GitHub Releases](../../releases/latest). Cierra la versión anterior si la tienes abierta y ejecuta el instalador.
+2. Abre la aplicación y acepta las condiciones de uso. Elitesand Pro comprueba las herramientas de audio automáticamente. Si falta FFmpeg o ffprobe, pulsa «Descargar e instalar». También puedes dejarlo para después. Al importar desde YouTube, la aplicación volverá a ofrecerte la instalación y continuará con la importación cuando termine.
+3. Pega un enlace a un video o a una lista de reproducción de YouTube, o arrastra un archivo de audio local. Confirma el título, el artista y la fuente de la letra.
+4. Elige una plantilla de letras y ajusta la tipografía, los colores, la posición, las animaciones y los preajustes.
+5. Copia la **URL de letras** y la **URL del repertorio**. Pega cada una en una fuente de navegador distinta en OBS.
+6. Para aceptar peticiones del público, conecta Twitch y configura los comandos del chat o las recompensas de puntos del canal y sus límites.
+7. Durante el directo, controla la reproducción, salta canciones, ajusta la sincronización u oculta los elementos en pantalla desde el escritorio, el móvil o Stream Deck.
+8. Al terminar, guarda la sesión, exporta el repertorio y copia con un clic todas las marcas de tiempo para los capítulos de YouTube.
+
+> Antes de tu primer directo, haz una prueba de principio a fin. Importa una canción, sincroniza la letra, comprueba cómo se ve en OBS y prueba una petición de Twitch.
+
+### Funciones
+
+#### Importación y reproducción
+
+- Importa videos sueltos o listas de YouTube. La aplicación descarga el audio, identifica el título y el artista, busca la letra y obtiene la portada.
+- La búsqueda integrada da prioridad a las canciones de YouTube Music y muestra los títulos mientras se cargan los detalles. Puedes pasar a otras versiones de YouTube en cualquier momento. Cada búsqueda dura como máximo 30 segundos. Los resultados parciales siguen disponibles y puedes cargar más.
+- La creación de pistas instrumentales con IA ajusta la carga de trabajo a la memoria disponible en la GPU para reducir el impacto en el directo.
+- Arrastra archivos de audio locales en formato MP3, FLAC, WAV, M4A u OGG.
+- Antes de importar, la aplicación comprueba la duración, el tipo de archivo y los posibles duplicados.
+- Gestiona las descargas en una sola cola. Puedes procesar lotes, consultar el progreso, cancelar tareas y reintentarlas.
+- Ajusta la tonalidad hasta 12 semitonos en ambas direcciones, la velocidad entre 0,5× y 1,5× y el desfase de cada canción con SoundTouch/WSOLA.
+- Junto al control de transposición aparece la tonalidad de la canción. Con un clic puedes pasar a un registro habitual de voz masculina o femenina, o elegir «Mi tono» según tu historial de práctica.
+- En el modo «Reproductor» puedes escuchar música entre actuaciones. Busca en YouTube o YouTube Music, pega una lista o inicia sesión en YouTube Music para acceder a tus listas. Las letras de OBS y las peticiones del público siguen disponibles.
+- Reordena las canciones arrastrándolas, edita sus datos e importa o exporta listas de reproducción.
+- La biblioteca multimedia conserva las canciones usadas, el número de reproducciones, las letras, la sincronización y los ajustes de reproducción.
+- Agrupa tus canciones habituales en colecciones. Una canción puede pertenecer a varias colecciones y puedes cargarlas directamente desde el móvil.
+- La normalización opcional de volumen evita saltos de nivel entre canciones en las dos rutas de reproducción.
+- Si ajustas el volumen durante una canción, la aplicación lo recordará para la próxima vez. El resto de las canciones usa el volumen predeterminado.
+- Si pausas después del último verso, puedes dar la canción por terminada automáticamente al cabo de 3 a 30 segundos. La espera predeterminada es de 8 segundos y se puede desactivar. Al terminar, desaparece la letra de OBS y el repertorio deja de marcar la canción como activa.
+- Edita títulos y artistas en la biblioteca. Las letras elegidas a mano y las que podrían pertenecer a otra canción se señalan por separado. Puedes actualizar varias letras sincronizadas por verso para que se sincronicen palabra por palabra.
+- Si falta el audio de una canción importada de YouTube, al pulsar reproducir se vuelve a descargar desde la URL original sin perder la letra ni los ajustes. Para los archivos locales, vuelve a seleccionar o arrastrar el archivo.
+
+#### Letras
+
+- Busca en paralelo en BetterLyrics, Apple Music, Kugou, QQ Music, LRCLIB, NetEase, lrc.red y otras fuentes. Puedes usar la mejor coincidencia automática o elegir a mano.
+- Admite sincronización por palabra o verso, LRC, KRC, TTML, SRT, WebVTT y texto sin formato. Al subir o pegar archivos `.krc` de Kugou o LRC con tiempos por palabra, se conservan esos tiempos.
+- QQ Music, NetEase y la biblioteca comunitaria AMLL también ofrecen letras sincronizadas por palabra. En las letras bilingües, la traducción se conserva por separado junto al verso original.
+- El editor de la línea de tiempo permite corregir erratas, añadir o quitar versos y ajustar cada palabra a mano o marcando el ritmo mientras escuchas. Puedes alinear toda la letra con un clic a partir del primer verso.
+- El modo karaoke reconoce las partes de cada voz en las canciones a dúo y las colorea por separado.
+- Cada fuente recuerda su propio desfase al cambiar de letra.
+- Puedes mostrar la romanización del japonés y el coreano, el pinyin del chino mandarín y algunas ayudas de pronunciación. La transcripción coreana refleja fenómenos como el enlace de sonidos y la nasalización.
+- La conversión visual del chino simplificado al tradicional conserva el pinyin y los tiempos originales.
+- La aplicación limpia automáticamente los créditos, nombres de estudios y etiquetas de versión, y corrige títulos intercambiados en los datos de origen.
+
+#### Letras animadas para OBS
+
+Cada una de las catorce plantillas guarda sus propios ajustes de fuente, tamaño, color, contorno, opacidad, posición, espaciado, alineación, área visible e intensidad de la animación. También puedes guardar preajustes con nombre.
+
+| Plantilla | Cómo se ve |
+|---|---|
+| Superposición clásica | Vista completa de la letra con versos anteriores, pinyin y ayudas de pronunciación |
+| Pulso estelar / Escalera de prismas / Marea interior | Tres formas de destacar un solo verso, cada una con su propio ritmo y ambiente |
+| Karaoke de neón | Dos líneas fijas de karaoke con texto personalizable en los interludios y al final |
+| Versos verticales | Columnas verticales escalonadas. Los versos cantados dejan una estela que se desvanece |
+| Cinta de papel | Una tira de papel se despliega en horizontal o vertical y se llena letra por letra |
+| Espejo | Texto original a la izquierda y reflejo de contorno a la derecha, con el centro libre |
+| Burbujas de diálogo | Los versos se escriben en globos de chat y aparecen pegatinas durante los interludios largos |
+| Letrero LED | Letrero de puntos LED que se iluminan a medida que cantas |
+| Letras al viento | Las partículas se dispersan con el viento y vuelven a reunirse para formar el verso. Admite subtítulos, columnas verticales o ambos lados |
+| PV de letras | Estilo de los videos de letras japoneses, con movimientos y composición para cada sección de la canción. Por defecto ocupa una columna lateral. Función experimental basada en [JIZURA](https://github.com/852wa/JIZURA), con licencia MIT |
+| Gotas de rocío | Cada palabra cae como una gota de agua y se une a las demás para formar el verso |
+| Bloques al ritmo | Las palabras entran al ritmo de la música y encajan en un solo bloque |
+
+- Las fuentes de navegador tienen fondo transparente y reflejan los cambios de ajustes al instante.
+- Las letras incluyen resaltado por palabra, transiciones entre versos, cuenta atrás en los interludios y sincronización del reloj.
+- «Ocultar todo» solo oculta los elementos de Elitesand Pro. El resto de la escena de OBS sigue visible.
+- Carga fuentes tipográficas locales, incluidas las colecciones `.ttc`.
+- En el teleprónter puedes mostrar furigana sobre la letra japonesa.
+- Guarda de 5 a 20 plantillas de acceso rápido. Cambia de plantilla con un clic en «En directo» o con Ctrl+Alt+número. También puedes recordar la plantilla elegida para cada canción.
+- El teleprónter puede mantenerse encima de las demás ventanas y mostrar la traducción de las letras bilingües. Puedes añadir notas privadas para toda la canción o para cada verso.
+- En PV de letras puedes activar efectos de mayor carga gráfica, de gran tamaño o de terror. Todos vienen desactivados.
+- En el modo de diseño, arrastra las letras y el repertorio en la vista previa para moverlos o cambiar su tamaño. OBS se actualiza al instante y puedes deshacer los cambios. Al elegir una plantilla verás una muestra animada.
+- Importa plantillas personalizadas `.estemplate` firmadas por su autor. Pueden incluir fuentes completas para chino, japonés y coreano, imágenes SVG estáticas y clips WebM sin audio.
+  Si creas plantillas, puedes añadir `es` a los objetos de traducción de `name` y `description`. Al elegir Español en la interfaz, `ctx.locale()` devuelve `es`.
+- El visualizador de audio sigue la música en la capa trasera de letras, detrás de tu avatar. Puedes elegir entre tres estilos.
+- PV de letras ofrece tres niveles de intensidad visual, opciones para los interludios, efectos originales de Elitesand Pro y controles para los efectos de terror más intensos y los destellos. Puedes colocar una fuente adicional de letras detrás del avatar.
+- Sitúa PV de letras a los lados, en el centro o abajo. La opción inferior solo evita la zona del rostro. La capa trasera puede mostrar una palabra grande o una composición completa centrada con sus propios interludios. Spout también puede enviarla por una segunda salida.
+- Cuando conectas OBS, la vista previa muestra tu escena en directo bajo las letras. Los ajustes se organizan en pestañas con buscador.
+
+#### Repertorio en directo
+
+- Consulta de un vistazo lo que ya cantaste, la canción actual y las que vienen después.
+- La aplicación registra las sesiones con marcas de tiempo que puedes exportar como capítulos de YouTube.
+- Más de una docena de diseños se ajustan automáticamente al tamaño de la fuente de navegador de OBS. Entre ellos están Información clásica, Panel de salidas, Agenda, Tira de película y Neón nocturno.
+- Los títulos y nombres de artistas largos tienen su propio espacio para mantener visibles los datos importantes.
+- Crea y guarda sesiones de directo y cambia entre ellas.
+- El repertorio minimalista destaca la canción actual en grande y desplaza los títulos ya cantados por una franja. Incluye cuatro estilos, una animación suave en reposo y una onda que sigue la reproducción.
+- El panel de canción actual muestra solo la canción que suena. Elige entre diez estilos y escribe el texto que quieras mostrar entre canciones.
+- Todos los diseños de repertorio permiten mostrar un texto cuando no suena ninguna canción.
+- Puedes mostrar la tonalidad de la canción actual en el repertorio. Esta opción viene desactivada.
+- Los 16 diseños generales admiten el modo de una sola canción, con transiciones, una vista en reposo y miniaturas estáticas en el selector. Las galerías de letras y repertorios se muestran desplegadas y recuerdan qué secciones plegaste.
+
+#### Peticiones de canciones en Twitch
+
+- Inicia sesión mediante un código de dispositivo sin necesidad de configurar un secreto de cliente.
+- Cada sesión se crea automáticamente a partir de la hora real de inicio del directo en Twitch.
+- Elitesand Pro reconoce comandos del chat y enlaces de YouTube. Las peticiones entran en una cola de revisión y la descarga empieza cuando las apruebas.
+- Los espectadores pueden escribir `!點歌 título de la canción` en el chat para buscar automáticamente la mejor versión oficial del audio. El comando `!調性` muestra la tonalidad de la canción actual.
+- Las peticiones con puntos del canal requieren que el espectador escriba su petición. El sistema gestiona la confirmación del canje, el rechazo, el vencimiento del plazo y la devolución automática de puntos.
+- Limita el número de peticiones, la duración de las canciones y el cupo por espectador. También puedes definir dónde buscar duplicados y cómo repartir los turnos durante el directo.
+- Los espectadores pueden consultar y cancelar sus propias peticiones. Los moderadores pueden gestionarlas desde el chat.
+- Personaliza las respuestas para las peticiones aceptadas, fallidas, pendientes o rechazadas.
+- Al recuperar la conexión o reiniciar la aplicación, puedes retomar las peticiones pendientes.
+- Las alertas de la audiencia incluyen postales de peticiones y agradecimientos por las raids. Al aprobar una petición pública, marca la opción de mostrar la nota del espectador en OBS cuando empiece la canción. Cada tipo de alerta tiene cinco estilos y una posición independiente. Se muestran de una en una.
+- Hay 43 animaciones a pantalla completa para suscripciones, suscripciones de regalo y raids. Configura los umbrales, activa o desactiva cada nivel y elige sus animaciones. Puedes usar imágenes propias del personaje y la mascota, que se guardan en tu equipo. Las alertas esperan a que termine la canción y, al aparecer, bajan el volumen de la música de fondo. Simula eventos de Twitch desde el panel para probarlas.
+- En «En pantalla › Alertas de la audiencia» también puedes configurar las alertas por nivel de donación, sincronizadas con NekoLive o registradas a mano. El evento navideño por tiempo limitado incluye un árbol con adornos, postales firmadas con vista previa en directo y un mural de postales para la despedida.
+
+#### Live Stage, mezclador de voz y cartas de actuación
+
+- **Live Stage** lleva tu avatar de VTube Studio a 15 escenarios 3D. Las cámaras, las luces y las letras siguen la música. Desde la mesa de control puedes cambiar de cámara y escenario, enviar la imagen directamente a OBS y usar transiciones animadas entre tu escena de OBS y el escenario. Todos los escenarios ofrecen un modo de alto rendimiento y una opción de 30 FPS. Incluye una guía paso a paso.
+- **El mezclador de voz** aplica efectos al micrófono en Elitesand Pro y envía la mezcla a OBS. Ajusta los 12 timbres incluidos y elige uno para hablar y otro para cantar. Con el cambio automático, el timbre cambia al empezar o terminar la canción. Graba cinco segundos para comparar timbres sin alterar el sonido del directo. Requiere el complemento de OBS y solo está disponible en Windows. La guía inicial consta de cuatro pasos. En «Rápido» puedes probar timbres y corrección de tono, añadir la mezcla a varias escenas de OBS a la vez y recibir un aviso si cambias a una escena sin la mezcla.
+- **La corrección de tono en directo** ofrece tres opciones. Puedes desactivarla o elegir entre una corrección suave y una intensa. Sigue la melodía de la canción y corrige la voz que oye el público. Tú sigues oyendo la señal original en los auriculares y el acompañamiento se alinea automáticamente. Primero debes generar la melodía de la canción. Solo está disponible en Windows.
+- **Las cartas de actuación** se consiguen al terminar de cantar una canción con el micrófono y obtener una puntuación. Abre el sobre y, si quieres, personaliza las cartas con tus propias ilustraciones. Puedes compartirlas para que el público las guarde en su álbum y las muestre en directo a través del chat o de los puntos del canal.
+
+#### Separación de voz con IA (experimental, desactivada de forma predeterminada)
+
+- Separa el audio en una pista instrumental y otra de voz sin conexión a internet. La primera vez se descarga el modelo.
+- Con una tarjeta NVIDIA, la inferencia se realiza en la GPU. Con otras tarjetas se usa WebGPU. Si ninguna opción está disponible, se usa la CPU y la aplicación avisa de que el proceso será más lento.
+- En Inicio, la pestaña «Instrumental con IA» permite procesar un repertorio completo de una sola vez.
+- Las dos rutas de audio permiten enviar la instrumental a OBS y la voz a los auriculares, o hacerlo al revés.
+- La sincronización automática compara la voz separada con la letra y calcula el desfase de toda la canción con un clic. También puede ejecutarse al terminar la importación.
+- En canciones en chino, la sincronización precisa reconoce las palabras cantadas para calcular el desfase general y corregir versos concretos cuando las versiones difieren. Se instala junto con el componente de instrumentales con IA. Si ya tienes instalada la separación de voz, se añade en segundo plano la primera vez que sincronizas una canción en chino.
+- **Práctica** (beta) analiza la afinación de la voz original y te muestra tu tono y la valoración de cada verso mientras cantas. Puedes cambiar la tonalidad, repetir un fragmento en bucle A–B, saltar a la siguiente sección y elegir entre puntuación flexible y estricta. Al terminar una toma, verás los versos que conviene practicar y una comparación con tu toma anterior y tu mejor puntuación. También puedes aceptar retos del público, una opción desactivada de forma predeterminada. Hay una fuente de práctica para OBS en `/practice-overlay`. Desde la biblioteca puedes generar pistas de práctica por lotes.
+- Si instalas Elitesand Pro en una unidad distinta de C, los componentes de IA se descargarán en esa misma unidad. En «Ajustes › Componentes y actualizaciones» puedes consultar su ubicación, moverlos o eliminarlos.
+- La instalación de los componentes de IA puede continuar en segundo plano mientras usas la aplicación.
+
+> Esta función es experimental. Pruébala con tiempo antes de usarla en un directo.
+
+#### Control, seguridad y datos
+
+- Desde el móvil puedes controlar la reproducción, saltar canciones, avanzar o retroceder, cambiar la tonalidad y elegir la fuente de la letra, la plantilla y los preajustes.
+- Stream Deck puede enviar órdenes a la API HTTP en `/api/deck/:action`.
+- Puedes activar un PIN para controlar el acceso desde otros dispositivos de la red local. Las fuentes de visualización de OBS están exentas.
+- Hay permisos de solo lectura y de lectura y escritura, además de límites de tamaño para las solicitudes.
+- Windows protege los datos de conexión de Twitch y de otros servicios con su sistema de cifrado integrado.
+- La aplicación conserva versiones del estado, guarda una copia de los datos dañados y permite recuperar, migrar o revertir los datos.
+- Desde Ajustes puedes exportar una copia de seguridad local en formato `.zip` sin credenciales ni contraseñas. La restauración se realiza antes del siguiente inicio. Si falla, se recupera automáticamente el estado anterior.
+- Los archivos multimedia se guardan en la carpeta `Elitesand Pro Media` junto a la instalación. El desinstalador conserva tus datos de forma predeterminada y ofrece la opción de eliminarlos por completo.
+- Puedes consultar registros detallados, indicaciones sobre errores y comprobaciones de yt-dlp y FFmpeg.
+
+#### Idiomas de la interfaz
+
+Puedes elegir entre chino tradicional, inglés, japonés, coreano, chino simplificado y español. La traducción abarca el panel de escritorio, el estado de Twitch, los mensajes de error, el proceso de autorización y el formato de los números. Si falta una traducción, se muestra el texto en chino tradicional.
+
+Selecciona **Español** en la esquina superior derecha del panel. En OBS puedes seguir el idioma del panel o elegir un idioma fijo. Los títulos de las canciones, las letras y los comandos del chat se conservan tal como están.
+
+### Instalación
+
+Descarga el instalador para Windows desde [GitHub Releases](../../releases/latest), cierra Elitesand Pro y sigue los pasos del asistente. La aplicación se instala solo para tu cuenta de usuario y no requiere permisos de administrador.
+
+El instalador **aún no tiene firma digital**. Al ejecutarlo por primera vez, Windows SmartScreen puede mostrar una advertencia azul. Descárgalo únicamente desde la página oficial de GitHub Releases y comprueba que el resultado de este comando coincida con el archivo `.sha256` adjunto.
+
+```powershell
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+```
+
+Si ya comprobaste el archivo y aparece el aviso de SmartScreen, sigue estos pasos.
+
+1. Pulsa **Más información**.
+2. Pulsa **Ejecutar de todas formas**.
+
+### Configuración de OBS
+
+1. Copia la URL de letras o la URL del repertorio desde Elitesand Pro.
+2. En OBS, añade una fuente de tipo **Navegador**.
+3. Pega la URL y ajusta el tamaño. Para las letras suele funcionar bien el tamaño del lienzo, por ejemplo, 1920×1080.
+4. Los cambios se sincronizan de inmediato. Si OBS sigue mostrando la versión anterior, haz clic derecho en la fuente y actualiza la caché.
+
+| URL | Función |
+|---|---|
+| `/` | Panel de escritorio. Los navegadores móviles se redirigen a `/controller` |
+| `/controller` | Control remoto para el móvil |
+| `/display` | Letras animadas |
+| `/setlist` | Repertorio en directo |
+
+### Actualizaciones
+
+Elitesand Pro **busca actualizaciones al iniciarse**. También puedes pulsar **Buscar actualizaciones** en los ajustes de conexión y sistema. Si tu versión es compatible, la aplicación instala una actualización incremental y muestra el progreso de la descarga y la instalación. En los demás casos, te dirige al instalador completo en GitHub Releases. Cierra Elitesand Pro antes de ejecutar el instalador completo.
+
+Al abrir el panel por primera vez tras una actualización, verás las novedades de la versión y podrás ir directamente a los ajustes correspondientes. Puedes volver a consultar la lista desde la ventana de ayuda.
+
+**Al actualizar se conservan tu biblioteca de canciones, los cambios en las letras y tus ajustes.** Te recomendamos hacer una copia de seguridad de los datos importantes antes de actualizar.
+
+### Privacidad
+
+Elitesand Pro da prioridad al procesamiento local. Hay dos aportaciones anónimas activadas de forma predeterminada que puedes desactivar en Ajustes. Una permite **compartir los desfases de las letras con la comunidad** para que otras personas tengan que sincronizarlas menos veces. La otra envía **estadísticas diarias de uso agregadas**. Ninguna incluye repertorios, archivos multimedia ni identificadores personales. Ambas se describen en el [acuerdo de licencia de usuario final](EULA.txt). Cualquier otro envío de datos requiere tu consentimiento expreso.
+
+Práctica analiza en tiempo real el tono de la voz captada por el micrófono en tu equipo. No graba el audio ni lo sube a ningún servidor.
+
+### Licencia
+
+Elitesand Pro es software de código abierto bajo la **[Mozilla Public License 2.0](LICENSE)**. La licencia se aplica a todos los archivos de este repositorio salvo que un archivo indique lo contrario.
+
+- Puedes usarlo **gratis** en directos y actuaciones personales o comerciales.
+- Puedes usarlo, modificarlo y distribuirlo, incluso en productos comerciales y servicios alojados.
+- **Debes poner a disposición el código fuente de los archivos bajo la MPL que modifiques, con la misma licencia**, y conservar los avisos de licencia y derechos de autor. El copyleft de la MPL se aplica por archivo y no se extiende a los archivos nuevos que añadas por tu cuenta.
+- La MPL 2.0 no tiene una cláusula de copyleft de red. Prestar un servicio en línea con el programa no te obliga a publicar el código de tu servidor.
+
+Copyright (c) 2026 Elitesand Pro. El [acuerdo de licencia de usuario final](EULA.txt) regula por separado los riesgos de uso, los servicios de terceros y el tratamiento de datos. Se aplica junto con esta licencia.
+
+Los componentes de terceros, incluidos los que usan la LGPL, como SoundTouch, conservan sus propias licencias. Consulta [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). **Esta licencia no cubre los derechos de las canciones, las letras, las portadas ni otros archivos multimedia.** Eres responsable del contenido que importas, descargas y transmites.

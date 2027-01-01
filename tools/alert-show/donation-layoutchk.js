@@ -24,7 +24,7 @@ const CASES = [
 
 (async () => {
   const [base = 'http://localhost:3574', ...langs] = process.argv.slice(2);
-  const LANGS = langs.length ? langs : ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+  const LANGS = langs.length ? langs : ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));

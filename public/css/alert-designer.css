@@ -133,7 +133,7 @@
 #ad-props .ad-font-picker .font-picker-trigger { text-align:left; padding-right:26px; }
 #ad-props .ad-font-picker .font-picker-option { width:100%; text-align:left; }
 #ad-tabs { display:flex; flex-shrink:0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
-#alert-designer #ad-tabs button { flex:1; padding:10px 4px; border-radius:0; border:none; border-bottom:2px solid transparent; background:transparent; color:var(--text-dim); }
+#alert-designer #ad-tabs button { flex:1 1 auto; padding:10px 4px; border-radius:0; border:none; border-bottom:2px solid transparent; background:transparent; color:var(--text-dim); }
 #alert-designer #ad-tabs button.active { border-color:var(--accent); color:var(--accent-ink); background:var(--accent-soft); }
 #ad-props .ad-row, #ad-props h4,.ad-media { margin-bottom:11px; }
 #ad-props h4 { padding-top:13px; border-top:1px solid var(--border); margin-top:14px; }
@@ -204,7 +204,7 @@
   #ad-tabs { position:sticky; top:0; background:var(--bg-surface); z-index:2; }
 }
 
-#alert-designer #ad-tabs button { font-size:12px; padding:9px 3px; min-width:0; overflow-wrap:anywhere; }
+#alert-designer #ad-tabs button { font-size:12px; padding:9px 3px; min-width:min-content; white-space:normal; overflow-wrap:normal; }
 #alert-designer #ad-layers .ad-child .ad-layer-label { padding-left:calc(10px + var(--ad-depth,1)*8px); }
 #ad-props .ad-actions.ad-motion-mode { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .ad-graph { display:block; width:100%; height:auto; margin-bottom:12px; background:var(--bg-base); border-radius:4px; cursor:crosshair; touch-action:none; }

@@ -160,7 +160,7 @@ test('retired live-safety record: start-up questions always use the normal wordi
   assert.ok(!/require\(/.test(source));
 });
 
-test('startup texts: five languages, the approved zh-TW wording, no product names', () => {
+test('startup texts: six languages, the approved zh-TW wording, no product names', () => {
   const c = createCatalog('zh-TW');
   const q = c.question({ action: 'move', parent: 'D:\\AI' });
   assert.equal(q.title, '搬移 AI 元件');
@@ -179,6 +179,15 @@ test('startup texts: five languages, the approved zh-TW wording, no product name
   assert.equal(createCatalog('ja-JP').t('later'), '後で');
   assert.equal(createCatalog('zh-Hans-CN').t('later'), '稍后再说');
   assert.equal(createCatalog('fr').t('later'), 'Later');
+  assert.equal(createCatalog('es-MX').t('later'), 'Más tarde');
+  const spanish = createCatalog('es_419');
+  const spanishQuestion = spanish.question({ action: 'move' }, { live: true });
+  assert.deepEqual(spanishQuestion.buttons, ['Más tarde', 'Mover ahora']);
+  assert.match(spanishQuestion.detail, /antes de mover los componentes\./);
+  assert.match(spanishQuestion.detail, /Mover los componentes lleva unos minutos/);
+  const failure = spanish.failure({ action: 'move', code: 'DISK_FULL', items: ['ai-runtime', 'ai-models/primary'] });
+  assert.match(failure.detail, /espacio en la unidad de destino/);
+  assert.match(failure.detail, /IA, Modelo principal/);
   assert.equal(createCatalog('en').question({ action: 'remove', group: 'section' }).message, 'Remove the "Song section analysis (retired)" components now?');
 });
 

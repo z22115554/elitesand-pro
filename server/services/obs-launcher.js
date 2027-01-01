@@ -37,6 +37,7 @@ const BACK_LAUNCHERS = Object.freeze({
   ja: Object.freeze({ name: 'Elitesand Pro 歌詞の背景（キャラクターの下に配置）' }),
   ko: Object.freeze({ name: 'Elitesand Pro 가사 뒷배경 (캐릭터 아래에 배치)' }),
   'zh-CN': Object.freeze({ name: 'Elitesand Pro 歌词后景（放在角色下方）' }),
+  es: Object.freeze({ name: 'Elitesand Pro Fondo de letras (colocar debajo del avatar)' }),
 });
 const BACK_TARGET = '/display';
 const BACK_QUERY = 'layer=back';

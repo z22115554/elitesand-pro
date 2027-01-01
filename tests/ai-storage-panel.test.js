@@ -8,20 +8,20 @@ const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 global.window = global.window || {};
 const I18n = require('../public/js/i18n.js');
-const { ERRORS } = require('../electron/ai-storage-i18n');
+const { ERRORS, LOCALES } = require('../electron/ai-storage-i18n');
 
 function catalog() {
   const entries = I18n.catalogs || {};
   return entries;
 }
 
-test('every aiStorage string exists in all five languages, plain words, no emoji or product names', () => {
+test('every aiStorage string exists in all six languages, plain words, no emoji or product names', () => {
   const source = read('public/js/i18n.js');
   const keys = [...source.matchAll(/'(aiStorage\.[A-Za-z0-9_.-]+)':/g)].map((m) => m[1]);
   assert.ok(keys.length > 100, 'strings found');
   assert.equal(new Set(keys).size, keys.length, 'no duplicate keys');
   for (const key of keys) {
-    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    for (const locale of LOCALES) {
       I18n.setLocale?.(locale, { persist: false, updateQuery: false });
       const text = I18n.t(key);
       assert.ok(text && text !== key, `${key} ${locale}`);
@@ -36,8 +36,9 @@ test('every aiStorage string exists in all five languages, plain words, no emoji
 });
 
 test('panel error texts are the same as the native dialog texts', () => {
+  assert.deepEqual(I18n.LOCALES, LOCALES);
   for (const [code, values] of Object.entries(ERRORS)) {
-    ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].forEach((locale, i) => {
+    LOCALES.forEach((locale, i) => {
       I18n.setLocale?.(locale, { persist: false, updateQuery: false });
       assert.equal(I18n.t(`aiStorage.error.${code}`), values[i], `${code} ${locale}`);
     });
@@ -129,7 +130,7 @@ test('three-choice confirm resolves primary, alternate or nothing and shows the 
 test('whats-new and NEW badge entries exist for the card', () => {
   const data = require('../public/js/whats-new-data.js');
   const item = [...data.UNRELEASED, ...data.RELEASES.flatMap((r) => r.items)].find((entry) => entry.feature === 'ai-storage');
-  assert.ok(item && item.title.length === 5 && item.desc.length === 5);
+  assert.ok(item && item.title.length === LOCALES.length && item.desc.length === LOCALES.length);
   assert.ok(item.desc.every((text) => !/OBS|Streamlabs|\p{Extended_Pictographic}/u.test(text)));
   assert.ok(/'ai-storage': '\d{4}-\d{2}-\d{2}', \/\/ /.test(read('public/js/new-badges.js')));
   assert.ok(read('public/index.html').includes('data-new-feature="ai-storage"'));

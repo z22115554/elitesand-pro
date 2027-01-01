@@ -242,6 +242,11 @@ test('event wording suggestions are optional, localized and confined to display 
   assert.equal(C.wording('大レイド!', 'raid', 'gift', 'ギフト'), 'ギフト');
   assert.equal(C.wording('{name} is raiding', 'raid', 'sub', 'New subscriber'), '{name}');
   assert.equal(C.wording('Starry night', 'raid', 'gift', 'Gift'), 'Starry night');
+  for (const [event, line] of [['follow','¡Nuevo seguidor!'],['gift','Suscripción de regalo'],
+    ['sub','¡Nueva suscripción!'],['resub','Renovación'],['donation','¡Gracias por tu donación!']]) {
+    assert.equal(C.wording(line, event, 'raid', '¡Llega una raid!'), '¡Llega una raid!');
+  }
+  assert.equal(C.wording('Cielo estrellado', 'follow', 'raid', '¡Raid!'), 'Cielo estrellado');
   const copy = C.convert(design, 'follow', { viewers: { value: '0' } });
   assert.equal(copy.layers[0].text, 'RAID');
   assert.equal(copy.code.js, raw.code.js);

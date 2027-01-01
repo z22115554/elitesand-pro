@@ -110,7 +110,7 @@ test('invalid input is rejected or clamped and package round-trip preserves draw
   assert.deepEqual(halfway,draw(at(1)));
 });
 
-test('drawing controls are translated in all five locales',()=>{
+test('drawing controls are translated in all supported locales',()=>{
   for(const lang of B.languages){
     for(const k of ['canvas','style','texture','editor','pencil','redraw','insert','delete','undo',
       'apply','cancel','nodeHint','penHint','full']){

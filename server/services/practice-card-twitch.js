@@ -3,11 +3,11 @@
 const path = require('path');
 const { dataDir } = require('../utils/app-paths');
 const { createJsonStore } = require('./json-store');
+const { readShowCode } = require('./practice-card-command');
 const log = require('../utils/logger').createLogger('CardTwitch');
 
 const validId = id => typeof id === 'string' && /^[1-9]\d*$/.test(id);
 const validCode = code => /^[A-HJ-NP-Z2-9]{8}$/.test(code);
-const normalize = value => String(value || '').normalize('NFKC').trim().toUpperCase();
 const fail = reason => ({ ok: false, reason });
 const pointMode = s => s.enabled && !s.subOnly && ['both', 'points'].includes(s.trigger);
 const name = value => String(value || '觀眾').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 64);
@@ -85,15 +85,14 @@ function install(twitch, {
     };
   }
   async function chat(event) {
-    const text = normalize(event?.message?.text);
-    if (!/^!秀卡(?:\s|$)/.test(text)) return false;
     const settings = shows.settings();
+    const code = readShowCode(event?.message?.text, settings.chatCommand);
+    if (code === null) return false;
 
     // Twitch mirrors reward text in channel.chat.message. Never treat it as a
     // second free request. A shared-chat neighbour cannot redeem here either.
     const channelId = event.broadcaster_user_id;
     const userId = event.chatter_user_id;
-    const code = text.slice(3).trim();
     if (stopped || event.channel_points_custom_reward_id || event.channel_points_animation_id ||
         (event.source_broadcaster_user_id && event.source_broadcaster_user_id !== channelId) ||
         !validId(channelId) ||
@@ -120,7 +119,7 @@ function install(twitch, {
     twitch.seenRedemptions.set(id, Date.now());
     const request = new AbortController();
     const settle = settlement(id, reward.id, request.signal);
-    const code = normalize(event.user_input).replace(/^!秀卡\s+/, '');
+    const code = readShowCode(event.user_input, shows.settings().chatCommand, true);
     const userId = event.user_id;
     // Point events have no subscriber badge. Sub-only mode accepts chat only.
     if (canOpen() && event.reward.title === reward.title && validCode(code) && validId(userId)) {

@@ -96,11 +96,11 @@
   // template, tier, layer name or order. Keep the original language variant.
   const terms={
     raid:/raid(?:ers?|ing)?|揪團|揪团|突[襲袭]|空降|レイド|레이드|[夥伙]伴|帶著|带着/i,
-    follow:/follow(?:ers?|ing|ed)?|追[隨随]|[關关]注|フォロー|팔로우/i,
-    gift:/gift(?:ed|s|ing)?|[贈赠][訂订]|[送份].*[訂订][閱阅]|サブギフト|구독선물/i,
-    donation:/donat(?:ion|ed?)|tips?|斗[內内]|[贊赞]助|打[賞赏]|投げ銭|후원/i,
-    sub:/subs?(?:cri(?:bed?|ption|ber))?|[訂订][閱阅]|サブスク|구독/i,
-    resub:/resub(?:scribe)?|[續续][訂订]|継続|재구독/i,
+    follow:/follow(?:ers?|ing|ed)?|seguidor(?:es|as|a)?|seguir|sigue|追[隨随]|[關关]注|フォロー|팔로우/i,
+    gift:/gift(?:ed|s|ing)?|regal(?:os?|ad[oa]s?|ar|ó)|[贈赠][訂订]|[送份].*[訂订][閱阅]|サブギフト|구독선물/i,
+    donation:/donat(?:ion|ed?)|donaci(?:ón|ones)|donativ[oa]s?|donar|aportaci(?:ón|ones)|tips?|斗[內内]|[贊赞]助|打[賞赏]|投げ銭|후원/i,
+    sub:/subs?(?:cri(?:bed?|ption|ber))?|suscrip(?:ci(?:ón|ones)|tor(?:es|as|a)?)|suscrib(?:ió|ir)|[訂订][閱阅]|サブスク|구독/i,
+    resub:/resub(?:scribe)?|renov(?:aci(?:ón|ones)|ó|ar)|resuscripci(?:ón|ones)|[續续][訂订]|継続|재구독/i,
   };
   const tags={...Object.fromEntries(E.events.map(id=>[id,id.toUpperCase()])),sub:'SUB',resub:'RESUB',gift:'GIFT',follow:'FOLLOW',raid:'RAID',donation:'TIP'};
   function wording(value,from,to,title,tag){

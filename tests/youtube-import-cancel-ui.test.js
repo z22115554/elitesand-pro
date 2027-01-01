@@ -110,14 +110,14 @@ test('changing language redraws the separate cancellation count without rerunnin
   const h = playlistHarness([true, 'IMPORT_CANCELLED']);
   await h.start();
   const messages = new Set();
-  for (const [locale, suffix] of [['en', '1 cancelled'], ['zh-TW', '取消 1 首'], ['ja', '1 曲をキャンセル'], ['ko', '1곡 취소'], ['zh-CN', '取消 1 首']]) {
+  for (const [locale, suffix] of [['en', '1 cancelled'], ['zh-TW', '取消 1 首'], ['ja', '1 曲をキャンセル'], ['ko', '1곡 취소'], ['zh-CN', '取消 1 首'], ['es', 'canceladas: 1']]) {
     h.locale(locale);
     h.render();
     messages.add(h.progress.textContent);
     assert.ok(h.progress.textContent.includes(suffix), h.progress.textContent);
     assert.doesNotMatch(h.progress.textContent, /\{\w+\}/);
   }
-  assert.equal(messages.size, 5);
+  assert.equal(messages.size, 6);
   assert.equal(h.queued.length, 2);
 });
 
@@ -261,7 +261,7 @@ test('Twitch requests cannot be retried outside their request panel; ordinary im
   job.errorMessage = 'fixture failure';
   for (const status of ['failed', 'cancelled']) {
     job.status = status;
-    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
       workCenterList.children.length = 0;
       context.renderWorkCenter();

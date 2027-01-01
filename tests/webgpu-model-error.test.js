@@ -51,7 +51,7 @@ test('model download, space and integrity faults have different report codes and
     const status = f.getDownloadStatus();
     assert.match(status.error, reason);
     const catalog = require('../public/js/i18n-auto');
-    assert.equal(catalog[status.error]?.filter(Boolean).length, 5);
+    assert.equal(catalog[status.error]?.filter(Boolean).length, 6);
     assert.doesNotMatch(JSON.stringify([status, f.entries]), /fake-user|NOT_REAL/);
   }
 });

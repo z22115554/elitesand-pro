@@ -203,7 +203,7 @@ test('實際執行含中文與空格的路徑，並區分缺少直譯器與檔�
   assert.equal((await updater.probeDependency(f.command)).failureReason, 'missing');
 });
 
-test('設定頁區分準備中、逾時、缺檔與可修復的失敗，五種語言均有提示', () => {
+test('設定頁區分準備中、逾時、缺檔與可修復的失敗，六種語言均有提示', () => {
   const source = fs.readFileSync(path.join(__dirname, '../public/js/app-style-sync.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('    let repairMode =');
   const end = source.indexOf('    const checkVersion', start);

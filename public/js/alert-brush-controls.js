@@ -605,7 +605,7 @@
     if(strings.length){
       const translations=text(pane,'details','','ad-members ad-br-languages');
       text(translations,'summary',t(core('languages'))+' · '+Object.keys(b.translations||{}).length);
-      const tags={'zh-TW':'繁體中文',en:'English',ja:'日本語',ko:'한국어','zh-CN':'简体中文'};
+      const tags={'zh-TW':'繁體中文',en:'English',ja:'日本語',ko:'한국어','zh-CN':'简体中文',es:'Español'};
       const pick=text(translations,'select','','input');
       pick.id='ad-br-language';pick.setAttribute('aria-label',t(core('languages')));
       api.options(pick,B.languages.map(tag=>[tag,tags[tag]]),I18n.current());

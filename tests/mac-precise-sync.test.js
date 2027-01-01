@@ -276,7 +276,7 @@ test('精準對時結果的分類：整首看信心門檻、逐句看有沒有�
   assert.equal(alignJobs._verdictOf('global', null), 'none');
 });
 
-test('路由、打包與介面：Mac 依支援條件開放下載，align_worker.py 打包進 Resources/tools/ai，五語文字齊全', () => {
+test('路由、打包與介面：Mac 依支援條件開放下載，align_worker.py 打包進 Resources/tools/ai，六語文字齊全', () => {
   const routes = read('server', 'routes', 'api', 'separation.js');
   assert.ok(routes.includes('alignRuntimeProvider.getStatusInfo()'));
   assert.ok(routes.includes('alignRuntimeProvider.platformSupport()'));
@@ -288,7 +288,7 @@ test('路由、打包與介面：Mac 依支援條件開放下載，align_worker.
     const line = i18nSource.split('\n').find((l) => l.includes(`'${key}':`));
     assert.ok(line, key);
     const values = JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
-    assert.equal(values.length, 5, key);
+    assert.equal(values.length, 6, key);
     for (const value of values) assert.ok(value.trim(), key);
   }
   assert.match(i18nSource, /'alignModel\.unsupportedOs': \["[^"]*macOS 14/, '提示的最低版本要跟預檢（Darwin 23＝macOS 14）一致');

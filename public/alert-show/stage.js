@@ -19,7 +19,6 @@
     return;
   }
   var canvas = document.getElementById('c');
-  var LANGS = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
   var raf = 0;
   var audio = null;
   var current = null; // { id, token }
@@ -230,10 +229,14 @@
     return Math.max(min, Math.min(max, n));
   }
 
-  function waitFonts(name) {
+  function waitFonts(name, lang) {
     // 名字可能是任何語言：給字型分片一點時間，但不讓演出卡住。
     var jobs = [];
     try {
+      if (lang === 'es') {
+        jobs.push(document.fonts.load("900 46px 'Alertas ES'", "¡Gracias! ÁÉÍÓÚÑ"));
+        jobs.push(document.fonts.load("700 46px 'Notas ES'", name));
+      }
       jobs.push(document.fonts.load("900 46px 'Noto Sans TC'", name));
       jobs.push(document.fonts.load("900 46px 'Noto Sans JP'", name));
       jobs.push(document.fonts.load("900 46px 'Noto Sans KR'", name));
@@ -252,7 +255,7 @@
     if (!list[variant]) variant = 0;
     var donation = !!(window.DON_TIERS && window.DON_TIERS[tier]);
     var count = tier === 'sub' ? 0 : clampInt(message.n, 1, 9999999, 1);
-    var lang = LANGS.indexOf(message.lang) >= 0 ? message.lang : 'zh-TW';
+    var lang = typeof window.showLocale === 'function' ? window.showLocale(message.lang) : 'zh-TW';
     var name = String(message.name == null ? '' : message.name).slice(0, 60);
     // 主題的自訂標題：伺服器只在該主題有填時才帶；每一場都重設（沒帶就清掉），引擎會再清一次長度與控制字元
     var titleOverride = String(message.titleOverride == null ? '' : message.titleOverride).slice(0, 64);
@@ -287,7 +290,7 @@
     };
 
     // 換角色圖是非同步的：等最近一次換圖完成再開演，不會演到一半才換臉。
-    window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '') + titleOverride); }).then(function () {
+    window.ready.then(function () { return characterJob; }).then(function () { return waitFonts(name + (don ? don.message + don.amountText : '') + titleOverride, lang); }).then(function () {
       if (mine !== token) return;
       window.alertEvent = message.eventType || '';
       if (message.design && window.AlertDesignPlayer) {

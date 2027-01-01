@@ -92,3 +92,47 @@ test('nested vector channels remain independent of their parents, original rende
   assert.equal(env.CFG,old);
   assert.equal(env.alertCard,card);
 });
+
+test('bundled project names, layer labels and editable copy follow the six locales without changing source data', () => {
+  const examples = require('../public/alert-show/official.json');
+  const before = JSON.stringify(examples);
+  const sources = new Set(Object.entries(translations['zh-TW'])
+    .filter(([key]) => key.startsWith('alertDesign.example.layer.')).map(([,text]) => text));
+  assert.deepEqual(B.languages, require('../public/js/i18n').LOCALES);
+  for (const item of examples) {
+    for (const layer of item.design.layers) {
+      if (layer.label && /[\u4e00-\u9fff]/.test(layer.label)) assert.ok(sources.has(layer.label), layer.label);
+    }
+    for (const locale of B.languages) {
+      const example = D.localizeExample(item, translations, locale);
+      assert.equal(example.name, translations[locale]['alertDesign.example.name.' + item.id]);
+      assert.equal(D.normalize(example.design).layers.length, item.design.layers.length);
+      if (locale === 'es') {
+        for (const layer of example.design.layers) {
+          assert.doesNotMatch(layer.label || '', /[\u4e00-\u9fff]/);
+          assert.doesNotMatch(layer.brush?.translations?.es?.text || layer.text || '', /[\u4e00-\u9fff]/);
+        }
+      }
+    }
+  }
+  assert.equal(JSON.stringify(examples), before);
+});
+
+test('switching the broadcast language refreshes stock artwork only, with stable scene references per locale', () => {
+  let locale = 'zh-TW';
+  const mine = { event: 'follow', layers: [{ text: '歡迎登上星際列車' }] };
+  const art = require('../server/services/audience-art').createAudienceArt({
+    getLocale: () => locale, designs: { playbackDesign: () => mine },
+  });
+  const stock = () => art.resolve('studio:post', 'follow');
+  const first = stock();
+  locale = 'es';
+  const second = stock();
+  assert.notEqual(second, first);
+  assert.equal(stock(), second);
+  assert.ok(second.layers.some(l => l.text === translations.es['alertDesign.example.copy.train']));
+  assert.equal(art.resolve('my-project', 'follow'), mine);
+  assert.equal(mine.layers[0].text, '歡迎登上星際列車');
+  locale = 'zh-TW';
+  assert.equal(stock(), first);
+});

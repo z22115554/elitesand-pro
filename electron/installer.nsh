@@ -98,6 +98,18 @@ LangString EsDataForeignKept 2052 "你自己选的歌曲文件夹里还有其他
 LangString EsDataSomeSkipped 2052 "有些文件正在使用中或无法删除，已跳过。详细清单："
 LangString EsDataNoRuntime 2052 "找不到删除数据需要的组件，没有删除任何数据。数据在："
 LangString EsDataMediaMissing 2052 "歌曲文件夹所在的硬盘没有接上，那里的歌曲没有删除："
+LangString EsDataTitle 3082 "¿Qué datos quieres conservar?"
+LangString EsDataSubtitle 3082 "Al desinstalar Elitesand Pro, también puedes eliminar tus datos."
+LangString EsDataKeep 3082 "Conservar todos los datos"
+LangString EsDataAi 3082 "Eliminar solo los componentes de IA (puedes volver a descargarlos)"
+LangString EsDataAll 3082 "Eliminar todos los datos (canciones, letras y ajustes)"
+LangString EsDataAllConfirm 3082 "¿Quieres eliminar todas las canciones, letras y ajustes? No podrás deshacer esta acción. Si vas a reinstalar la aplicación para solucionar un problema, conserva tus datos."
+LangString EsDataKeptAt 3082 "Tus datos se conservaron en:"
+LangString EsDataSongsAt 3082 "Carpeta de canciones:"
+LangString EsDataForeignKept 3082 "No se eliminaron los demás archivos de la carpeta de canciones que elegiste:"
+LangString EsDataSomeSkipped 3082 "Se omitieron algunos archivos en uso o que no se pudieron eliminar. Consulta la lista en:"
+LangString EsDataNoRuntime 3082 "Falta el componente necesario para eliminar los datos. No se eliminó nada. Tus datos están en:"
+LangString EsDataMediaMissing 3082 "La unidad que contiene la carpeta de canciones no está conectada. No se eliminaron las canciones de:"
 
 LangString EsShortcutIntro 1033 "Choose the shortcuts you want to create. You can remove them later."
 LangString EsShortcutDesktop 1033 "Create an Elitesand Pro shortcut on the desktop"
@@ -128,11 +140,18 @@ LangString EsShortcutDesktop 2052 "在桌面创建 Elitesand Pro 快捷方式"
 LangString EsShortcutStartMenu 2052 "在开始菜单创建 Elitesand Pro 快捷方式"
 LangString EsMediaPreserveFailed 2052 "为保护已下载歌曲，安装已停止。Elitesand Pro 无法建立并验证旧安装目录中媒体文件的安全副本。请先关闭 Elitesand Pro，再重新运行安装程序。本次检查没有删除任何源媒体文件。"
 
+LangString EsCloseBeforeSetup 3082 "Cierra Elitesand Pro desde la bandeja del sistema antes de volver a ejecutar el instalador."
+LangString EsShortcutIntro 3082 "Elige los accesos directos que quieres crear. Puedes eliminarlos después."
+LangString EsShortcutDesktop 3082 "Crear un acceso directo a Elitesand Pro en el escritorio"
+LangString EsShortcutStartMenu 3082 "Crear un acceso directo a Elitesand Pro en el menú Inicio"
+LangString EsMediaPreserveFailed 3082 "Se detuvo la instalación para proteger las canciones descargadas. Elitesand Pro no pudo crear y verificar una copia de seguridad de los archivos multimedia de la carpeta de instalación anterior. Cierra Elitesand Pro y vuelve a ejecutar el instalador. Esta comprobación no eliminó ningún archivo original."
+
 LangString EsInstallGenerationFailed 1033 "Could not write the installation marker. Use the full Installer for the next update."
 LangString EsInstallGenerationFailed 1028 "無法寫入安裝識別。下次更新請使用完整安裝程式。"
 LangString EsInstallGenerationFailed 1041 "インストール識別情報を書き込めませんでした。次回の更新は完全版インストーラーを使用してください。"
 LangString EsInstallGenerationFailed 1042 "설치 식별 정보를 기록하지 못했습니다. 다음 업데이트에는 전체 설치 프로그램을 사용하세요."
 LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更新请使用完整安装程序。"
+LangString EsInstallGenerationFailed 3082 "No se pudo guardar el identificador de la instalación. Usa el instalador completo en la próxima actualización."
 
 !ifndef BUILD_UNINSTALLER
   Var EsCreateDesktopShortcut
@@ -558,6 +577,9 @@ LangString EsInstallGenerationFailed 2052 "无法写入安装标识。下次更�
     StrCpy $0 "ko"
   ${ElseIf} $LANGUAGE == 2052
     StrCpy $0 "zh-CN"
+    ; electron-builder maps es_ES to SpanishInternational.
+  ${ElseIf} $LANGUAGE == 3082
+    StrCpy $0 "es"
   ${Else}
     StrCpy $0 "zh-TW"
   ${EndIf}

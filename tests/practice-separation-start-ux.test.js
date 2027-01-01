@@ -142,12 +142,12 @@ test('same-song double click and A→B→A turn do not change the pending POST o
   assert.deepEqual(f.warns, []);
 });
 
-test('new separation notices use all five supported languages', () => {
+test('new separation notices use all six supported languages', () => {
   const src = readFileSync(join(__dirname, '../public/js/i18n.js'), 'utf8');
   for (const key of ['separationCheckSetup', 'separationFailedSafe', 'separationNoAudio', 'separationUnconfirmed']) {
     const line = src.split('\n').find(line => line.includes("'practice." + key + "'"));
     assert.ok(line, key);
     assert.ok(JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1)).every(s => s.trim()));
-    assert.equal(JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1)).length, 5);
+    assert.equal(JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1)).length, 6);
   }
 });

@@ -269,14 +269,14 @@ test('selecting no folder does not write or look up a signature, and releases th
   assert.equal(f.isBusy(), false);
 });
 
-test('reporting skipped signatures provides readable counts in all five languages', () => {
+test('reporting skipped signatures provides readable counts in all six languages', () => {
   const i18n = readFileSync(join(__dirname, '../public/js/i18n.js'), 'utf8');
   for (const key of ['exportSkippedMissingSignature', 'exportInterruptedMissingSignature']) {
     const prefix = `'christmas.cards.${key}': `;
     const line = i18n.split('\n').find(entry => entry.includes(prefix));
     assert.ok(line, key);
     const strings = JSON.parse(line.slice(line.indexOf(prefix) + prefix.length).replace(/,$/, ''));
-    assert.equal(strings.length, 5);
+    assert.equal(strings.length, 6);
     for (const value of strings) assert.deepEqual(value.match(/\{\w+\}/g).sort(), ['{n}', '{skipped}', '{total}']);
   }
 });

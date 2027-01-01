@@ -6521,7 +6521,7 @@ function vStamp(ctx, t) {
       ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(0, 0, 100, 0, 7); $stroke(ctx,"stroke"); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 78, 0, 7); $stroke(ctx,"stroke");
     });
     ctx.font = "900 34px 'Noto Sans TC'";
-    const title = CFG.title.replace(/!/g, '');
+    const title = CFG.title.replace(/[¡!]/g, '');
     $part(ctx, 'heading', 0, 2, Math.max(1, ctx.measureText(title).width), 34, () => $stroke(ctx,"fillText",title, 0, 2));
     $part(ctx, 'badge', 0, 1, 118, 112, () => {
       ctx.font = "700 17px 'Noto Sans TC'"; $stroke(ctx,"fillText",'THANK YOU', 0, -46); const d = new Date(); $stroke(ctx,"fillText",`${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`, 0, 48);

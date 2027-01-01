@@ -5,10 +5,11 @@ const path = require('node:path');
 const { createJsonStore } = require('./json-store');
 const { dataDir } = require('../utils/app-paths');
 const { createLogger } = require('../utils/logger');
+const { DEFAULT_COMMAND, normalizeCommand, commandTaken, commandError, localizedDefaults } = require('./practice-card-command');
 const log = createLogger('CardShows');
 const grades = ['N', 'R', 'SR', 'SSR', 'UR', 'LR'];
 const defaults = Object.freeze({
-  enabled: false, trigger: 'chat', rewardTitle: '觀眾秀卡', rewardCost: 100, subOnly: false,
+  enabled: false, trigger: 'chat', chatCommand: '', rewardTitle: '', rewardCost: 100, subOnly: false,
   confirm: true, personalSeconds: 300, globalSeconds: 15, maxQueue: 5, once: true,
   mode: 'normal', sound: false, minGrade: 'N',
 });
@@ -38,6 +39,7 @@ const viewerKey = ({channelId, userId}) => createHash('sha256').update(channelId
 // The controller only decides admission. All scheduling, preemption and timekeeping
 // belong here. An OBS acknowledgement means the card has actually finished loading.
 function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedule = setTimeout, cancel = clearTimeout,
+  requestSettings = () => undefined, panelLocale = () => undefined,
   feedback = () => {}, history, journal, reload = ({spec}) => ({spec}),
   owner, redeem, playing, present, stop, online, stream = () => null, readyToShow = () => {}, changed = () => {} }) {
   // Only completed presentations count. Retain a bounded local ledger,
@@ -48,6 +50,23 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     try { Promise.resolve(feedback(item.code,state,position,seconds,item.channel)).catch(() => {}); } catch {}
   }
   let settings = sanitize(defaults, initial);
+  // Store only overrides. Saving another field must not turn a translated
+  // suggestion into a permanent command, or rename an existing Twitch reward.
+  let suggested = localizedDefaults(panelLocale(), requestSettings());
+  const savedCommand = normalizeCommand(initial.chatCommand);
+  if (savedCommand && !commandTaken(savedCommand, requestSettings())) settings.chatCommand = savedCommand;
+  function effectiveSettings() {
+    return {
+      ...settings,
+      chatCommand: settings.chatCommand || suggested.chatCommand,
+      rewardTitle: settings.rewardTitle || suggested.rewardTitle,
+    };
+  }
+  function refreshDefaults() {
+    if (disposed) return;
+    suggested = localizedDefaults(panelLocale(), requestSettings());
+    notify();
+  }
   let paused = false, active = null, wake, revision = 0, lastOwner = owner();
   let loadTimeoutId = ''; // Transient diagnostic only; the queued request and scheduling rules stay unchanged.
   let after = 0, cooldown = 0, lastBlocked = false;
@@ -120,7 +139,8 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     return 'ready';
   }
   function snapshot() {
-    return { settings: { ...settings }, paused, recovered, reason: reason(), bound: !!owner(),
+    return { settings: effectiveSettings(), defaultChatCommand: suggested.chatCommand,
+      customChatCommand: !!settings.chatCommand, paused, recovered, reason: reason(), bound: !!owner(),
       ...(paused && loadTimeoutId && queue.some(item => item.id === loadTimeoutId) ? { loadTimedOut: true } : {}),
       queue: queue.map(view), active: active && view(active.item) };
   }
@@ -227,7 +247,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
         const item = queue.splice(i,1)[0];
         const session = randomUUID();
         active = { session, item, visible: false, duration: duration(settings), until: now() + 20000 };
-        present({ session, card: item.card, displayName: item.displayName, duration: duration(settings), settings: { ...settings } }, () => ready(session));
+        present({ session, card: item.card, displayName: item.displayName, duration: duration(settings), settings: effectiveSettings() }, () => ready(session));
       }
     }
     notify();
@@ -239,6 +259,13 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
   }
   function update(patch) {
     const next = sanitize(settings, patch);
+    if (Object.hasOwn(patch, 'chatCommand')) {
+      const command = normalizeCommand(patch.chatCommand);
+      if (!command && patch.chatCommand !== '') throw Error(commandError('commandInvalid', panelLocale()));
+      if (command && command !== DEFAULT_COMMAND && commandTaken(command, requestSettings()))
+        throw Error(commandError('commandConflict', panelLocale()));
+      next.chatCommand = command;
+    }
     if (save(next) === false) throw Error('秀卡設定無法儲存。');
     if (patch.confirm === true && !settings.confirm) {
       // An audience prepare has not been presented until the source ACK is
@@ -256,10 +283,10 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
       }
     }
     settings = next;
-    // Mode and sound are read on presentation. Do not discard a one-use code
-    // already redeemed while the streamer was changing just those controls.
+    // Presentation settings and command spelling never change admission.
+    // Don't discard a one-use code already redeemed during such an edit.
     const keys = Object.keys(patch);
-    if (!keys.length || keys.some(k => k !== 'mode' && k !== 'sound')) revision++;
+    if (!keys.length || keys.some(k => !['mode', 'sound', 'chatCommand'].includes(k))) revision++;
     if (!settings.enabled) { clear(); paused = false; }
     tick();
     return snapshot();
@@ -352,7 +379,7 @@ function createCardShows({ initial = {}, save = () => {}, now = Date.now, schedu
     countShows: (from,to) => completed.filter(e => e.channel === owner() && e.at >= from && e.at < to).length,
     sessionStart: () => stream() || null,
     matchesChannel: id => owner() === 'twitch:' + id,
-    settings: () => ({ ...settings }), snapshot, update, action, submit, tick,
+    settings: effectiveSettings, refreshDefaults, snapshot, update, action, submit, tick,
     cancelUnshown(signal) {
       if (!signal?.aborted) return;
       if (active?.item.signal === signal) {

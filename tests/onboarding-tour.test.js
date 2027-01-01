@@ -120,7 +120,7 @@ test('malformed saved progress cannot crash tour initialization', () => {
   `], { stdio: 'pipe' });
 });
 
-test('all advanced copy resolves in all five locales', () => {
+test('all advanced copy resolves in all six locales', () => {
   const keys = new Set([
     'tour.complete.advanced',
     'tour.advanced.entry.kicker',
@@ -271,7 +271,7 @@ test('tour assets load after base panel CSS and after i18n', () => {
   ok(navIndex > tourIndex, 'Tour JS must be available when nav initializes first-run flow');
 });
 
-test('all explicit tour i18n keys resolve in all five locales', () => {
+test('all explicit tour i18n keys resolve in all six locales', () => {
   const keys = new Set([
     ...attrKeys('data-i18n'),
     ...attrKeys('data-i18n-title'),
@@ -291,7 +291,7 @@ test('all explicit tour i18n keys resolve in all five locales', () => {
   }
 });
 
-test('FFmpeg readiness flow is fully localized in all five locales', () => {
+test('FFmpeg readiness flow is fully localized in all six locales', () => {
   const keys = [
     'guide.ffmpegDownload',
     'guide.ffmpegRecheck',

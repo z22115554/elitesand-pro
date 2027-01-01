@@ -135,6 +135,8 @@ test('Preview strips private fields, images are opt-in and stop at close', async
   assert.equal(wire.length, 0);
   desk.forward({ type: 'preview', visible: true, locale: 'ko', extra: 1 });
   assert.deepEqual(wire.at(-1), { type: 'preview', visible: true, locale: 'ko' });
+  desk.forward({ type: 'preview', visible: true, locale: 'es', extra: 1 });
+  assert.deepEqual(wire.at(-1), { type: 'preview', visible: true, locale: 'es' });
   desk.forward({ type: 'preview', visible: true, extra: 1 });
   assert.deepEqual(wire.at(-1), { type: 'preview', visible: true });
   report();

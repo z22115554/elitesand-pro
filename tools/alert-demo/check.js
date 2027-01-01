@@ -48,7 +48,24 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
       await click(key);
       await (await request).setFiles(file);
     }
+    // The demo uses the shipped dictionaries, including regional Spanish.
+    const { catalogs, LOCALES } = require('../../public/js/i18n');
     const sample = templates.find(x => x.design.layers.length > 12);
+    for (const locale of LOCALES) {
+      const query = locale === 'es' ? 'es-MX' : locale;
+      await page.goto(url + '?template=' + sample.id + '&lang=' + query);
+      await view(page);
+      await expect(q('html')).toHaveAttribute('lang', locale);
+      await expect(q('#demo-language option')).toHaveCount(LOCALES.length);
+      await expect(q('#demo-language')).toHaveValue(locale);
+      await expect(q('#ad-name')).toHaveValue(catalogs[locale]['alertDesign.example.name.' + sample.id]);
+      await page.setViewportSize({ width: 1024, height: 720 });
+      await page.evaluate(() => document.fonts.ready);
+      const clipped = await q('#ad-tabs button').evaluateAll(nodes =>
+        nodes.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent));
+      assert.deepEqual(clipped, [], locale);
+      await page.setViewportSize({ width: 1366, height: 768 });
+    }
     await page.goto(url + '?template=' + sample.id);
     await view(page);
     await expect(q('#ad-event option')).toHaveCount(D.events.length);
@@ -83,7 +100,7 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
     const player = await popup;
     await view(player);
     await player.close();
-    await page.goto(url + '?lang=en&event=' + item.design.event);
+    await page.goto(url + '?lang=es&event=' + item.design.event);
     await expect(q('#ad-name')).toHaveValue('Web test');
     await view(page);
     await upload('import', { name: 'test.esalert', mimeType: 'application/zip', buffer: await desktop.exportPackage(item.id) });

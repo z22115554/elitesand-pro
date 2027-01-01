@@ -2,6 +2,7 @@
 
 const QRCode = require('qrcode');
 const { audienceSeries } = require('./practice-card-audience-series');
+const { DEFAULT_COMMAND, normalizeCommand } = require('./practice-card-command');
 const durations = [5, 15, 30, 60, 1440];
 
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
@@ -285,6 +286,39 @@ function createPublisher({
     return () => !!current && status().bound && session === current;
   }
   function owner() { return status().bound ? session.issuer : null; }
+  // Only a bound issuer opening chat shows has a public command. Don't send
+  // the settings object, probe on startup, or invalidate the grant if a legacy
+  // Worker doesn't support this optional hint. Serialize rapid renames per grant.
+  function syncShowCommand(value) {
+    if (!status().bound) return;
+    const current = session;
+    if (current.legacy || (value === null && !current.commandSent)) {
+      if (value === null) current.showCommand = null;
+      return;
+    }
+    // An explicit default clears an older grant's custom hint. When chat is
+    // disabled, clear only hints we tried to publish during this binding.
+    const command = value === null ? DEFAULT_COMMAND : normalizeCommand(value);
+    if (!command) return;
+    if (current.showCommand === command && now() < current.nextCommandSync) return current.commandTask;
+    current.showCommand = command;
+    current.nextCommandSync = now() + 60000;
+    current.commandTask = Promise.resolve(current.commandTask).then(async () => {
+      if (!status().bound || session !== current || current.showCommand !== command || current.legacy) return;
+      current.commandSent = true;
+      const response = await request(endpoint + '/v1/manage/show-command', {
+        method: 'POST', body: JSON.stringify({ command }),
+        headers: { Authorization: 'Bearer ' + current.token, 'Content-Type': 'application/json' },
+        redirect: 'error', signal: AbortSignal.timeout(10000),
+      });
+      if (response.status === 404) current.legacy = true;
+      if (response.ok && current.showCommand === command) {
+        current.commandSent = command !== DEFAULT_COMMAND;
+        current.nextCommandSync = now() + 12 * 60 * 60 * 1000;
+      }
+    }).catch(() => {}); // Local chat and the legacy alias are independent of the viewer.
+    return current.commandTask;
+  }
   async function redeem(code, minGrade = 'N') {
     const issuer = owner();
     if (!issuer) reject(401, '請先綁定發卡帳號。');
@@ -319,6 +353,6 @@ function createPublisher({
     tails.set(code, task);
     return task;
   }
-  return { handle, status, owner, redeem, feedback, captureBinding };
+  return { handle, status, owner, redeem, feedback, captureBinding, syncShowCommand };
 }
 module.exports = { createPublisher, editions };

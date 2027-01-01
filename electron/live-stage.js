@@ -15,7 +15,7 @@ function validPacket(packet) {
     && ['select', 'play', 'pause', 'seek'].includes(packet.action) && typeof packet.ok === 'boolean'
     && typeof packet.error === 'string' && packet.error.length <= 160;
   if (packet.type === 'preview') return typeof packet.visible === 'boolean' &&
-    (packet.locale === undefined || ['zh-TW','en','ja','ko','zh-CN'].includes(packet.locale));
+    (packet.locale === undefined || ['zh-TW','en','ja','ko','zh-CN','es'].includes(packet.locale));
   if (packet.type === 'lyrics') return typeof packet.hidden === 'boolean';
   if (packet.type === 'wait') return typeof packet.idle === 'boolean';
   if (typeof packet.version !== 'string' || packet.version.length > 64) return false;

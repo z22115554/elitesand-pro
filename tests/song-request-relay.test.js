@@ -785,7 +785,7 @@ test('the live public queue reports a pending save failure once, and a confirmed
   assert.deepEqual(normalUpdates.filter(x => typeof x === 'string'), ids);
 });
 
-test('the public pending-save warning uses the existing desktop toast and five locales', () => {
+test('the public pending-save warning uses the existing desktop toast and six locales', () => {
   const vm = require('node:vm');
   const i18n = require('../public/js/i18n');
   const source = fs.readFileSync(path.join(__dirname, '../public/js/app-toast-utils.js'), 'utf8');
@@ -807,7 +807,7 @@ test('the public pending-save warning uses the existing desktop toast and five l
     callbacks.get('server:alert')({ code: 'PUBLIC_REQUEST_PENDING_SAVE_FAILED' });
     assert.deepEqual(toasts.at(-1), [text, 'warning']);
   }
-  assert.equal(translated.size, 5);
+  assert.equal(translated.size, 6);
   callbacks.get('server:alert')({ area: 'existing area', message: 'existing message' });
   assert.deepEqual(toasts.at(-1), ['existing area失敗：existing message', 'error']);
 });

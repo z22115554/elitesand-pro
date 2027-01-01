@@ -8,9 +8,9 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const defaultMaintenance = require('./ai-storage-maintenance');
 const storage = require('./ai-storage');
-const { createCatalog } = require('./ai-storage-i18n');
+const { createCatalog, LOCALES } = require('./ai-storage-i18n');
 
-const PANEL_LOCALES = new Set(['zh-TW', 'zh-CN', 'en', 'ja', 'ko']);
+const PANEL_LOCALES = new Set(LOCALES);
 const QUEUE_ACTIONS = new Set(['move', 'restore', 'cleanup', 'discard', 'remove', 'purge']);
 const RECOVERY_ACTIONS = new Set(['status', 'refresh', 'recheck', 'use-default', 'choose', 'cancel', 'dismiss', 'restart', 'retry-auto']);
 

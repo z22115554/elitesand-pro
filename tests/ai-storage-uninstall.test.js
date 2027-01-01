@@ -64,9 +64,9 @@ test('purge is launched only from the real-uninstall, non-silent branch, with a 
   assert.ok(executable.includes('UninstPage custom un.EsDataChoicePre un.EsDataChoiceLeave'));
 });
 
-test('five languages for the page and both confirmations', () => {
+test('six languages for the page and both confirmations', () => {
   for (const key of ['EsDataTitle', 'EsDataSubtitle', 'EsDataKeep', 'EsDataAi', 'EsDataAll', 'EsDataAllConfirm', 'EsDataKeptAt', 'EsDataSongsAt', 'EsDataForeignKept', 'EsDataSomeSkipped', 'EsDataNoRuntime', 'EsDataMediaMissing']) {
-    for (const lang of ['1033', '1028', '1041', '1042', '2052']) assert.match(nsh, new RegExp(`LangString ${key} ${lang} "[^"]+"`), `${key} ${lang}`);
+    for (const lang of ['1033', '1028', '1041', '1042', '2052', '3082']) assert.match(nsh, new RegExp(`LangString ${key} ${lang} "[^"]+"`), `${key} ${lang}`);
   }
   assert.ok(nsh.includes('LangString EsDataAllConfirm 1028 "確定要刪除所有歌曲、歌詞和設定嗎？刪除後無法復原。如果只是要重新安裝來排除問題，建議保留資料。"'));
   assert.ok(nsh.includes('LangString EsDataKeep 1028 "保留所有資料"') && nsh.includes('LangString EsDataAll 1028 "刪除所有資料（歌曲、歌詞、設定）"'));

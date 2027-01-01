@@ -43,7 +43,7 @@ test('A next-bar auto return and the desk tally follow the same explicit triple 
   const lang={},guide={StageLocale:{add(data){Object.assign(lang,data);}}};
   vm.runInNewContext(read('live-stage/lang-guide.js'),{window:guide});
   const key=Object.keys(lang).find(k=>k.includes('3/4')&&k.includes('立即交還'));
-  assert.ok(key&&read('live-stage/handbook.js').includes(key));assert.equal(lang[key].length,4);
+  assert.ok(key&&read('live-stage/handbook.js').includes(key));assert.equal(lang[key].length,5);
   assert.ok(lang[key].every(line=>line.includes('3/4')));
 });
 
@@ -487,7 +487,7 @@ test('Camera editor can return only bokeh to Auto after reopening a saved rig; z
     document:{documentElement:{},body:{nodeType:0},querySelector:()=>null,addEventListener:noop},MutationObserver:class{disconnect(){}observe(){}}};
   for(const file of ['stage-locale','lang-desk','lang-live'])vm.runInNewContext(read('live-stage/'+file+'.js'),locale);
   const dict=locale.window.StageLocale;
-  for(const code of ['zh-TW','en','ja','ko','zh-CN']){
+  for(const code of ['zh-TW','en','ja','ko','zh-CN','es']){
     dict.set(code);assert.equal(dict.t(label),dict.t('散景強度')+' · '+dict.t('恢復自動'));
     if(code!=='zh-TW'){assert.notEqual(dict.t(label),label);assert.notEqual(dict.t(short),short)}
   }
@@ -1352,7 +1352,7 @@ test('Only confirmed loss of the native output renderer vetoes OBS entry, includ
 
 test('A lost Stage output has actionable translated guidance without sending a new scene or hiding Return',()=>{
   const hint='舞台輸出視窗已中斷。請先保留原場景，在不影響直播時重開導播台。',copies=new Set(),labels=new Set();
-  for(const locale of [-1,0,1,2,3]){
+  for(const locale of [-1,0,1,2,3,4]){
     const nodes=new Map(),phrases={},actions=[];let update;
     const state={native:true,vts:{},obs:{connected:true,exists:true,stage:'stage',scene:'chat',canReturn:true}};
     const el=id=>{
@@ -1373,7 +1373,7 @@ test('A lost Stage output has actionable translated guidance without sending a n
     assert.equal(el('obsEnter').disabled,true);assert.equal(el('obsReturn').disabled,false);assert.deepEqual(actions,[]);
     copies.add(t(hint));labels.add(el('obsOutput').textContent);
   }
-  assert.equal(copies.size,5);assert.equal(labels.size,5);
+  assert.equal(copies.size,6);assert.equal(labels.size,6);
 });
 
 test('Desktop KEY 4 refuses an unsupported external page before replacing its live or pending media',async()=>{
@@ -1426,7 +1426,7 @@ test('Desktop KEY 4 refuses an unsupported external page before replacing its li
   }
   await run(true);await run(true,true);await run(false);await run(true,false,true);
   const lang={};vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:x=>Object.assign(lang,x)}}});
-  for(const msg of [hint,warning])assert.equal(new Set([msg,...lang[msg]]).size,5);
+  for(const msg of [hint,warning])assert.equal(new Set([msg,...lang[msg]]).size,6);
 });
 
 test('host offset at an exact lyric boundary keeps the real opening cue ahead of clipped earlier rows',async()=>{
@@ -2098,7 +2098,7 @@ test('Factory style durations remain visible in the ordinary pro preference sele
  };
  // Normal manual choices retain their original values and identity, while
  // the reported nonmanual setting is selected but not an added manual stop.
- const locales=[['en',v=>v+' s'],['ja',v=>v+' 秒'],['ko',v=>v+'초'],['zh-CN',v=>v+' 秒'],['zh-TW',v=>v+' 秒']];
+ const locales=[['en',v=>v+' s'],['es',v=>v+' s'],['ja',v=>v+' 秒'],['ko',v=>v+'초'],['zh-CN',v=>v+' 秒'],['zh-TW',v=>v+' 秒']];
  const before=current(1.4);
  for(const [lang,label] of locales){
    window.StageLocale.set(lang);flush();
@@ -2281,12 +2281,12 @@ test('A failed detached Multiview canvas rebuild cannot stop the director progra
     assert.equal(f.lastFault(),'fixture primary rendering failure')
   }
   const hint='獨立監看無法更新，請重新開啟監看視窗。',copies=new Set();
-  for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+  for(const locale of ['zh-TW','en','ja','ko','zh-CN','es']){
     const window={},ctx={window,URLSearchParams,location:{search:'?lang='+locale},document:{documentElement:{},addEventListener:noop},MutationObserver:class{}};
     vm.runInNewContext(read('live-stage/stage-locale.js'),ctx);vm.runInNewContext(read('live-stage/lang-desk.js'),ctx);
     copies.add(window.StageLocale.t(hint))
   }
-  assert.equal(copies.size,5);
+  assert.equal(copies.size,6);
 });
 
 test('Detached monitor diagnostics carry only a known monitor target and failure reason through the desk bridge',()=>{
@@ -2507,32 +2507,32 @@ test('New stage light formations keep their IDs and localized labels in the ordi
    '\nwindow.ShowConsole.init();changeView("pro");',ctx);
  const P=window.ProShow,consoleUI=window.ShowConsole;
  const rows=[
-  ["crownFan","皇冠展扇","Crown fan","王冠ファン","왕관 부채꼴","皇冠展扇"],
-  ["crossSlash","雙側光刃","Cross blades","交差ブレード","교차 광선","双侧光刃"],
-  ["skySearch","巨蛋掃天","Dome scan","ドームスキャン","돔 스캔","巨蛋扫天"],
-  ["heartbeatPulse","心跳脈動","Heartbeat","ハートビート","심장 박동","心跳脉动"],
-  ["prismWave","極光掃色","Aurora wave","オーロラウェーブ","오로라 물결","极光扫色"],
-  ["ballyhoo","軌道狂歡","Ballyhoo","旋回スイープ","궤도 회전","轨道狂欢"],
-  ["strobeCascade","流星瀑布","Meteor cascade","流星カスケード","유성 폭포","流星瀑布"],
-  ["cathedralBeams","聖殿光柱","Cathedral beams","聖堂の光柱","성당 빛기둥","圣殿光柱"],
-  ["budokanHalo","武道館聖環","Budokan halo","武道館の光輪","부도칸 빛고리","武道馆圣环"],
-  ["scissorSweep","雙翼剪刀斬","Scissor sweep","シザースイープ","가위 스윕","双翼剪刀斩"],
-  ["dominoDrop","骨牌連落","Domino cascade","ドミノ連鎖","도미노 연쇄","骨牌连落"],
-  ["helixTwirl","雙螺旋光柱","Double helix","二重らせん","이중 나선","双螺旋光柱"],
-  ["horizonBurst","地平線爆裂","Horizon burst","地平線バースト","수평선 버스트","地平线爆裂"],
-  ["vortexSpin","漩渦星雲","Nebula vortex","星雲の渦","성운 소용돌이","漩涡星云"],
-  ["lightningSplit","雷霆裂空","Lightning split","稲妻スプリット","번개 분열","雷霆裂空"],
-  ["pendulumSwing","巨擺鐘擺","Pendulum swing","大振り子","큰 진자","巨摆钟摆"],
-  ["starburstBloom","星爆放射","Starburst","スターバースト","별빛 방사","星爆放射"],
-  ["laserCage","立體光牢","Laser cage","レーザーケージ","레이저 케이지","立体光牢"],
-  ["tidalSwell","潮汐湧浪","Tidal swell","潮のうねり","조수 물결","潮汐涌浪"],
-  ["mirrorPulse","鏡像爆衝","Mirror pulse","ミラーパルス","미러 펄스","镜像爆冲"],
-  ["phoenixRise","鳳凰展翼","Phoenix wings","鳳凰の翼","봉황의 날개","凤凰展翼"],
-  ["cyberGrid","賽博光網","Cyber grid","サイバーグリッド","사이버 격자","赛博光网"],
-  ["spotlightDuel","雙光對決","Spot duel","スポット対決","스폿라이트 대결","双光对决"],
-  ["fireflyDrift","星火漫舞","Firefly drift","蛍の舞","반딧불 춤","星火漫舞"],
-  ["thunderStomp","重鼓踏擊","Thunder stomp","雷鳴ストンプ","천둥 스톰프","重鼓踏击"],
-  ["grandFinale","武道館終章","Budokan finale","武道館フィナーレ","부도칸 피날레","武道馆终章"]
+  ["crownFan","皇冠展扇","Crown fan","王冠ファン","왕관 부채꼴","皇冠展扇","Abanico de corona"],
+  ["crossSlash","雙側光刃","Cross blades","交差ブレード","교차 광선","双侧光刃","Cuchillas cruzadas"],
+  ["skySearch","巨蛋掃天","Dome scan","ドームスキャン","돔 스캔","巨蛋扫天","Barrido de cúpula"],
+  ["heartbeatPulse","心跳脈動","Heartbeat","ハートビート","심장 박동","心跳脉动","Latido"],
+  ["prismWave","極光掃色","Aurora wave","オーロラウェーブ","오로라 물결","极光扫色","Ola de aurora"],
+  ["ballyhoo","軌道狂歡","Ballyhoo","旋回スイープ","궤도 회전","轨道狂欢","Fiesta orbital"],
+  ["strobeCascade","流星瀑布","Meteor cascade","流星カスケード","유성 폭포","流星瀑布","Cascada de meteoros"],
+  ["cathedralBeams","聖殿光柱","Cathedral beams","聖堂の光柱","성당 빛기둥","圣殿光柱","Haces de catedral"],
+  ["budokanHalo","武道館聖環","Budokan halo","武道館の光輪","부도칸 빛고리","武道馆圣环","Halo del Budokan"],
+  ["scissorSweep","雙翼剪刀斬","Scissor sweep","シザースイープ","가위 스윕","双翼剪刀斩","Barrido de tijera"],
+  ["dominoDrop","骨牌連落","Domino cascade","ドミノ連鎖","도미노 연쇄","骨牌连落","Cascada de dominó"],
+  ["helixTwirl","雙螺旋光柱","Double helix","二重らせん","이중 나선","双螺旋光柱","Doble hélice"],
+  ["horizonBurst","地平線爆裂","Horizon burst","地平線バースト","수평선 버스트","地平线爆裂","Destello del horizonte"],
+  ["vortexSpin","漩渦星雲","Nebula vortex","星雲の渦","성운 소용돌이","漩涡星云","Remolino de nebulosa"],
+  ["lightningSplit","雷霆裂空","Lightning split","稲妻スプリット","번개 분열","雷霆裂空","Relámpago dividido"],
+  ["pendulumSwing","巨擺鐘擺","Pendulum swing","大振り子","큰 진자","巨摆钟摆","Vaivén de péndulo"],
+  ["starburstBloom","星爆放射","Starburst","スターバースト","별빛 방사","星爆放射","Estallido estelar"],
+  ["laserCage","立體光牢","Laser cage","レーザーケージ","레이저 케이지","立体光牢","Jaula láser"],
+  ["tidalSwell","潮汐湧浪","Tidal swell","潮のうねり","조수 물결","潮汐涌浪","Oleaje de marea"],
+  ["mirrorPulse","鏡像爆衝","Mirror pulse","ミラーパルス","미러 펄스","镜像爆冲","Pulso de espejo"],
+  ["phoenixRise","鳳凰展翼","Phoenix wings","鳳凰の翼","봉황의 날개","凤凰展翼","Alas de fénix"],
+  ["cyberGrid","賽博光網","Cyber grid","サイバーグリッド","사이버 격자","赛博光网","Red digital"],
+  ["spotlightDuel","雙光對決","Spot duel","スポット対決","스폿라이트 대결","双光对决","Duelo de focos"],
+  ["fireflyDrift","星火漫舞","Firefly drift","蛍の舞","반딧불 춤","星火漫舞","Vuelo de luciérnagas"],
+  ["thunderStomp","重鼓踏擊","Thunder stomp","雷鳴ストンプ","천둥 스톰프","重鼓踏击","Pisotón de trueno"],
+  ["grandFinale","武道館終章","Budokan finale","武道館フィナーレ","부도칸 피날레","武道馆终章","Final del Budokan"]
  ];
  const expectedIds=Array.from(P.catalog.ld,x=>x[0]);
  const newIds=rows.map(row=>row[0]);
@@ -2545,7 +2545,7 @@ test('New stage light formations keep their IDs and localized labels in the ordi
    assert.equal(cards().length,48);
    assert.equal(cards().filter(b=>newIds.includes(b.dataset.value)&&!b.disabled).length,26);
  }
- const codes=['zh-TW','en','ja','ko','zh-CN'];
+ const codes=['zh-TW','en','ja','ko','zh-CN','es'];
  window.StageLocale.set('zh-TW');flush();open();
  const original=cards(),problems=[];
  for(let i=0;i<codes.length;i++){
@@ -2556,7 +2556,7 @@ test('New stage light formations keep their IDs and localized labels in the ordi
      const card=catalog.get(id);
      if(card.textContent!==labels[i])problems.push({locale,id,shown:card.textContent});
    }
-   assert.equal(catalog.get('whiteMatrix').textContent,['白光矩陣','White matrix','白光マトリクス','백색 매트릭스','白光矩阵'][i]);
+   assert.equal(catalog.get('whiteMatrix').textContent,['白光矩陣','White matrix','白光マトリクス','백색 매트릭스','白光矩阵','Matriz blanca'][i]);
    assert.equal(catalog.get('off').textContent,window.StageLocale.t('略過陣型'));
    // Pure display of an already-known formation, not issuing lighting commands.
    singerLighting.cue.ld={effect:'crownFan'};consoleUI.refresh(0);flush();
@@ -2913,7 +2913,7 @@ test('The timeline does not release a hosted live bus for a shot loop it cannot 
       assert.equal(button.textContent,'循環試播（主控同步時不可用）');
       assert.equal(button.title,button.textContent);
       let table;vm.runInNewContext(dictionary,{window:{StageLocale:{add:s=>{table=s}}}});
-      const row=table[button.textContent];assert.equal(row.length,4);
+      const row=table[button.textContent];assert.equal(row.length,5);
       for(const text of row)assert.ok(text.trim()&&text!==button.textContent);
       assert.equal(ctx.loop,false);assert.deepEqual(bus,busBefore);assert.deepEqual(reset,[]);
       assert.equal(api.audio.currentTime,30);assert.equal(api.audio.paused,true);
@@ -3012,7 +3012,7 @@ test('Hosted lyric editing stays on the chosen line while the text preview follo
   assert.equal(b.api.at(),12.4);assert.equal(b.$('lineEditHint').hidden,true);b.api.tick();assert.equal(b.api.line(),1);
   const html=read('live-stage/index.html'),key=html.match(/<small id="lineEditHint"[^>]*>([^<]+)<\/small>/)[1];
   const book={};vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:v=>Object.assign(book,v)}}});
-  assert.ok(key.includes('主控台'));assert.equal(book[key].length,4);assert.ok(book[key].every(s=>s&&s!==key));
+  assert.ok(key.includes('主控台'));assert.equal(book[key].length,5);assert.ok(book[key].every(s=>s&&s!==key));
 });
 
 test('The hosted lyric audition shortcut gives a visible main-player instruction without local or host playback',async()=>{
@@ -3069,11 +3069,11 @@ test('The hosted lyric audition shortcut gives a visible main-player instruction
   const expected=html.match(/<small id="lineAuditionHint"[^>]*>([^<]+)<\/small>/)?.[1];
   assert.equal(expected,hint);
   const copies=new Set();
-  for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+  for(const locale of ['zh-TW','en','ja','ko','zh-CN','es']){
     const window={},ctx={window,URLSearchParams,location:{search:'?lang='+locale},document:{documentElement:{},addEventListener:noop},MutationObserver:class{}};
     vm.runInNewContext(read('live-stage/stage-locale.js'),ctx);vm.runInNewContext(read('live-stage/lang-desk.js'),ctx);copies.add(window.StageLocale.t(hint))
   }
-  assert.equal(copies.size,5);
+  assert.equal(copies.size,6);
 });
 
 test('A pinned hosted lyric edit refreshes one paused current artwork frame, bypassing the same-time template cache without transport',()=>{
@@ -3271,7 +3271,7 @@ test('KEY 4 on-air web layers explain the foreground lyric limit only for stage 
   strength=1;draw();assert.equal(hint.hidden,false);
   media.clear(3);assert.equal(hint.hidden,true);draw();assert.equal(readouts.pop(),'pg');
   vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:table=>Object.assign(bucket,table)}}});
-  assert.equal(bucket[key].length,4);assert.equal(new Set([key,...bucket[key]]).size,5);
+  assert.equal(bucket[key].length,5);assert.equal(new Set([key,...bucket[key]]).size,6);
   for(const text of [key,...bucket[key]])assert.ok(text.includes('OBS')&&text.includes('KEY 4'));
 });
 
@@ -3466,7 +3466,7 @@ test('Basic quick tempo accurately reflects an active manual song BPM across pro
  // Older/temporarily incomplete audio metadata keeps the existing null/auto fallback.
  const pulse=reopened.track.audio.pulse;delete reopened.track.audio.pulse;reopened.ctx.window.syncBasicOneClick();assert.deepEqual(reopened.pressed(),['auto']);assert.equal(reopened.label(),'拍速感覺');reopened.track.audio.pulse=pulse;
  assert.deepEqual(reopened.audio,{currentTime:0,paused:true,playbackRate:1});
- for(const [lang,label] of [['zh-TW','手動 BPM'],['en','Manual BPM'],['ja','手動 BPM'],['ko','수동 BPM'],['zh-CN','手动 BPM']]){
+ for(const [lang,label] of [['zh-TW','手動 BPM'],['en','Manual BPM'],['ja','手動 BPM'],['ko','수동 BPM'],['zh-CN','手动 BPM'],['es','BPM manuales']]){
    const win={};const loc=vm.createContext({window:win,location:{search:'?lang='+lang},URLSearchParams,document:{documentElement:{},addEventListener:noop},MutationObserver:class{}});
    for(const f of ['stage-locale','lang-desk','lang-guide'])vm.runInContext(read('live-stage/'+f+'.js'),loc);
    assert.equal(win.StageLocale.t('手動 BPM · 96.25'),label+' · 96.25');
@@ -3609,7 +3609,7 @@ test('Applying a style during shot replay cannot erase saved camera cues from th
     open();await apply();assert.equal(api.count(),6);assert.equal($('packs').open,false);assert.deepEqual(writes,['song']);
     assert.equal(stored.get('song'),JSON.stringify([[2,{lockedOriginal:{}}]]));assert.deepEqual(notices,['已套用風格']);
   }
-  assert.equal(dictionary[label]?.filter(s=>s.trim()).length,4);
+  assert.equal(dictionary[label]?.filter(s=>s.trim()).length,5);
 });
 
 test('Camera operations keep the selected physical camera after an earlier slot is removed',()=>{
@@ -3982,7 +3982,7 @@ test('Double Exposure never reveals an armed external KEY 1 file in place of the
   }
   const hint="KEY 1 已選用外部來源。若要疊上半身機位，請先在 KEY 1 移除該來源。",locales={};assert.deepEqual(notices,[hint,hint]);
   vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:dict=>Object.assign(locales,dict)}}});
-  assert.equal(new Set([hint,...locales[hint]]).size,5);
+  assert.equal(new Set([hint,...locales[hint]]).size,6);
   enter.setLayer(0,1);enter.paintCustom();assert.deepEqual(frames,['file-0']); // deliberate external ON
   nodes.macro();enter.paintCustom();assert.equal(bus.key,false);assert.deepEqual(frames,['file-0']); // original OFF
   assets.delete(0);nodes.deskmediachange({detail:{index:0,ready:false}});
@@ -4896,7 +4896,7 @@ test('Shortcut settings search matches its displayed localized action names and 
  const rows=()=> $('bindings').children.filter(n=>n.dataset.action);
  const search=value=>{const field=$('hkFind');field.value=value;field.oninput();flush();return rows().map(n=>n.dataset.action)};
  const observed=[];
- for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+ for(const locale of ['zh-TW','en','ja','ko','zh-CN','es']){
    window.StageLocale.set(locale);flush();open();
    const edit=rows().find(n=>n.dataset.action==='edit');assert.ok(edit);
    const shown=edit.children[0].textContent,all=rows().length,groups=$('hkSections').children;
@@ -4947,7 +4947,7 @@ test('Shortcut settings search matches its displayed localized action names and 
 
 });
 
-test('Local visual layout picker distinguishes the key-word insertion from the geometric wedge in five languages',()=>{
+test('Local visual layout picker distinguishes the key-word insertion from the geometric wedge in six languages',()=>{
   function dom(){
     const ids=new Map(), handlers=new Map();
     class Text{
@@ -5057,7 +5057,7 @@ test('Local visual layout picker distinguishes the key-word insertion from the g
   assert.ok(option('kzWedge')&&option('xbWedge'));
   const errors=[];
   const choose=id=>{assert.ok(option(id));picker.value=id;picker.onchange();assert.equal(picker.value,id);assert.equal(api.cut(0).layout,id);assert.equal(api.patch(0).layout,id)};
-  for(const lang of ['zh-TW','en','ja','ko','zh-CN','zh-TW']){
+  for(const lang of ['zh-TW','en','ja','ko','zh-CN','es','zh-TW']){
     locale.set(lang);
     const a=option('kzWedge').textContent,b=option('xbWedge').textContent;
     if(a!==locale.t(api.labels.kzWedge)||b!==locale.t(api.labels.xbWedge)||a===b)errors.push(lang+': '+a+' / '+b);
@@ -5743,7 +5743,7 @@ test('Recheck the live native output before entering OBS, without blocking a ret
   }
 });
 
-test('Live Stage gallery and actual venue menu use the same built-in names in all five languages',()=>{
+test('Live Stage gallery and actual venue menu use the same built-in names in all six languages',()=>{
   // A closed-stage gallery with no application bridge. Image URLs are inert
   // strings in this DOM fixture, and no scene change or playback is possible.
   function dom(){
@@ -5831,7 +5831,7 @@ test('Live Stage gallery and actual venue menu use the same built-in names in al
   assert.equal(venue.options.length,ids.length+1);
   const select=()=>rail.children.findIndex(b=>b.getAttribute('aria-pressed')==='true');
   const errors=[];
-  for(const language of ['zh-TW','en','ja','ko','zh-CN','zh-TW']){
+  for(const language of ['zh-TW','en','ja','ko','zh-CN','es','zh-TW']){
     const previous=select();
     locale.set(language);
     i18n.setLocale(language,{persist:false,updateQuery:false});
@@ -6053,7 +6053,7 @@ test('opening lights from a hosted score cannot silently target a different on-a
   assert.equal(standalone.effects.pauses,1);assert.equal(standalone.effects.seeks,1);
   assert.equal(standalone.effects.closes,1);assert.equal(standalone.marks.get(10).show.haze,1.25);
   const table={};vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:x=>Object.assign(table,x)}}});
-  assert.equal(table[warning].length,4);
+  assert.equal(table[warning].length,5);
   for(const translated of table[warning]) assert.ok(translated.trim() && translated!==warning);
 });
 
@@ -6103,7 +6103,7 @@ test('Camera denial explains the desktop restriction only for the hosted desk; t
   assert.equal(await simulate(true,true,'NotReadableError'),'攝影機無法連接，請檢查裝置');
   const dict={};
   vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:table=>Object.assign(dict,table)}}});
-  assert.equal(dict[desktop].length,4);
+  assert.equal(dict[desktop].length,5);
   assert.ok(dict[desktop].every(s=>typeof s==='string'&&s.trim()&&s!==desktop));
 });
 
@@ -6622,12 +6622,12 @@ test('Hosted shortcut rows and blocked key presses explain their restriction wit
  assert.ok(!localRow.children[0].textContent.includes(unavailable));local.$('hkDone').click();
  local.pressKey('KeyO');assert.deepEqual(local.calls,['record-button']);assert.deepEqual(local.notices,[]);
  const labels=new Set(),hints=new Set();
- for(const locale of ['zh-TW','en','ja','ko','zh-CN']){
+ for(const locale of ['zh-TW','en','ja','ko','zh-CN','es']){
    const window={},ctx={window,URLSearchParams,location:{search:'?lang='+locale},document:{documentElement:{},addEventListener:noop},MutationObserver:class{}};
    vm.runInNewContext(read('live-stage/stage-locale.js'),ctx);vm.runInNewContext(read('live-stage/lang-desk.js'),ctx);
    labels.add(window.StageLocale.t(unavailable));hints.add(window.StageLocale.t(hint))
  }
- assert.equal(labels.size,5);assert.equal(hints.size,5);
+ assert.equal(labels.size,6);assert.equal(hints.size,6);
 });
 
 function stageLayoutReuseFixture(){
@@ -6907,7 +6907,7 @@ test('Removing a source of the program M/E mix names its CAM 1 replacement witho
     const f=fixture();f.bus[side]=6;
     assert.ok(f.remove(true).startsWith(direct));assert.equal(f.bus.level,0);assert.equal(f.bus.run,null);
   }
-  assert.equal(new Set([warning,...table[warning]]).size,5);
+  assert.equal(new Set([warning,...table[warning]]).size,6);
 });
 
 test('Only the chosen performer file replaces the stage source and clears hosted input',async()=>{
@@ -7177,7 +7177,7 @@ test('PGM still recapture updates the live still and warns only if this take alr
   await api.play();assert.deepEqual(decoded,['A']);assert.equal(stillBus.canvas.frame,'A');
   pg.canvas.frame='C';api.stillStore();assert.equal(stillBus.canvas.frame,'C');assert.equal(messages.at(-1),plain);
   let localized;vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:m=>localized=m[warning]}}});
-  assert.equal(localized?.length,4);assert.ok(localized.every(s=>typeof s==='string'&&s.trim()));
+  assert.equal(localized?.length,5);assert.ok(localized.every(s=>typeof s==='string'&&s.trim()));
 });
 
 test('a zero-energy VJ feed stays opaque black without repainting on each advancing clock',()=>{
@@ -7349,7 +7349,7 @@ test('a delayed replay still only applies to the current take, song and operator
   const bad=desk(),broken=bad.api.playPass();bad.pending[0].fail(Error('fixture bad image'));await broken;
   assert.equal(bad.notices.length,1);assert.deepEqual(bad.paint,[]);assert.deepEqual(bad.starts,[]);
   const labels={};vm.runInNewContext(read('live-stage/lang-desk.js'),{window:{StageLocale:{add:o=>Object.assign(labels,o)}}});
-  for(const k of [bad.notices[0],'取消載入重播']){assert.equal(labels[k].length,4);assert.ok(labels[k].every(Boolean))}
+  for(const k of [bad.notices[0],'取消載入重播']){assert.equal(labels[k].length,5);assert.ok(labels[k].every(Boolean))}
   const retry=bad.api.playPass();bad.pending[1].ok();await retry;assert.deepEqual(bad.paint,['image-A']);
   assert.deepEqual(bad.starts,['A']);assert.equal(bad.ctx.audio.currentTime,2);
   for(const action of ['cancel','stop','record','pickAwayBack','songKey','ended','pagehide','ftb','deskRescue','resume','seek','wait','reload']){
@@ -7919,7 +7919,7 @@ test('Personal directing style never releases the recorded camera or freeze mid-
     session.capture={};handlers[id]();assert.equal(signature.selected,macro);assert.equal(writes.length,2);
   }
   vm.runInNewContext(src('lang-desk'),{window:{StageLocale:{add:rows=>Object.assign(copies,rows)}}});
-  assert.equal(new Set([message,...copies[message]]).size,5);
+  assert.equal(new Set([message,...copies[message]]).size,6);
 });
 
 test('operator FTB reports when recovery holds the last program, without changing it or its return path',()=>{
@@ -7976,7 +7976,7 @@ test('operator FTB reports when recovery holds the last program, without changin
   const table={};vm.runInNewContext(file('lang-desk.js'),{window:{StageLocale:{add:v=>Object.assign(table,v)}},StageLocale:{add:v=>Object.assign(table,v)}});
   for(const fast of [false,true]){
     run('healthy',fast);
-    for(const reason of ['lost','actor'])assert.ok(table[run(reason,fast)]?.length===4);
+    for(const reason of ['lost','actor'])assert.ok(table[run(reason,fast)]?.length===5);
   }
 });
 
@@ -8239,7 +8239,7 @@ test('Hosted recorded-shot replay cannot silently release the live switches when
   assert.equal(independent.ctx.bus.pg,0);assert.equal(independent.seekCalls,1);assert.equal(independent.playCalls,1);
   const copies={};
   vm.runInNewContext(src('lang-desk'),{window:{StageLocale:{add:rows=>Object.assign(copies,rows)}}});
-  assert.equal(new Set([message,...copies[message]]).size,5);
+  assert.equal(new Set([message,...copies[message]]).size,6);
 });
 
 function stageBackdropPreferenceFixture(){

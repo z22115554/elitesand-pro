@@ -375,13 +375,13 @@ test('confirmed playback retains a completed result and does not change explicit
   assert.equal(p.timerCount, 0);
 });
 
-test('the interrupted-calibration reason is translated into all five languages', () => {
+test('the interrupted-calibration reason is translated into all six languages', () => {
   const source = fs.readFileSync(path.join(__dirname, '../public/js/i18n.js'), 'utf8');
   const m = source.match(/'practice\.calibrationInterruptedByPlayback': (\[[^\n]+\]),/);
   assert.ok(m);
   const messages = vm.runInNewContext(m[1]);
-  assert.equal(messages.length, 5);
-  assert.equal(new Set(messages).size, 5);
+  assert.equal(messages.length, 6);
+  assert.equal(new Set(messages).size, 6);
   assert.ok(messages.every(s => typeof s === 'string' && s.length > 15));
 });
 
@@ -470,7 +470,7 @@ test('latency notice follows source, slider and device changes, and its button r
   assert.equal(notice(), true);
 });
 
-test('latency notice has accessible markup and strings in all five languages', () => {
+test('latency notice has accessible markup and strings in all six languages', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   assert.match(html, /<div id="practice-latency-notice"[^>]*role="status"[^>]*hidden>/);
   assert.match(html, /<button id="practice-latency-notice-go"[^>]*type="button"/);

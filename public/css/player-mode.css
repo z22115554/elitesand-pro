@@ -371,6 +371,7 @@ body.pm-instant .pm-wash-tone, body.pm-instant .pm-cover-layer { transition: non
 .pm-field:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px var(--pm-accent-soft); }
 .pm-cache { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--pm-faint); }
 .pm-cache > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-cache:lang(es) { flex-wrap: wrap; row-gap: 0; }
 .pm-link-btn {
   flex: none; min-height: 32px; padding: 0 6px; border: 0; border-radius: 999px; background: none;
   font-size: 12px; font-weight: 600; color: var(--pm-dim); transition: background-color .16s ease, color .16s ease;

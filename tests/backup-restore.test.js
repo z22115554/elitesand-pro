@@ -565,8 +565,15 @@ test('取消排程後只剩計畫檔或備份檔，確認缺少另一項即可�
   }
 });
 
+function backupPanelLocale(locale) {
+  const catalog = require('../public/js/i18n').catalogs[locale];
+  return {
+    current: () => locale,
+    t: (key, vars) => (catalog[key] || key).replace(/\{(\w+)\}/g, (token, field) => vars?.[field] ?? token),
+  };
+}
+
 async function backupRestoreResultPanel(base, locale = 'zh-TW', legacyResult = undefined) {
-  const i18n = require('../public/js/i18n');
   const nodes = new Map();
   const toasts = [];
   const document = {
@@ -584,7 +591,7 @@ async function backupRestoreResultPanel(base, locale = 'zh-TW', legacyResult = u
   require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/app-settings-backup.js'), 'utf8'), {
     document,
     window: {
-      I18n: { t: (key) => i18n.catalogs[locale][key] || key },
+      I18n: backupPanelLocale(locale),
       AppShared: { showToast: (text) => toasts.push(text) },
     },
     fetch: (route, options) => legacyResult === undefined
@@ -898,15 +905,15 @@ test('HTTP API：播放中封鎖 stage-restore (409 stop_playback_first)、停�
   }
 });
 
-test('匯出前在換機卡上提醒 ZIP 未加密、含筆記且不宜附在回報，並提供五語', () => {
+test('匯出前在換機卡上提醒 ZIP 未加密、含筆記且不宜附在回報，並提供六語', () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   const card = indexHtml.match(/<section class="card" id="machine-backup-card"[\s\S]*?<\/section>/)?.[0];
   assert.ok(card);
   assert.match(card, /id="backup-export-privacy-note" data-i18n="backup\.exportPrivacy">[^<]*未加密[^<]*歌曲筆記[^<]*問題回報附件/);
   assert.match(card, /id="backup-export-btn"[^>]*aria-describedby="backup-export-privacy-note"/);
   const i18n = require('../public/js/i18n');
-  const texts = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((locale) => i18n.catalogs[locale]?.['backup.exportPrivacy']);
-  assert.equal(new Set(texts).size, 5);
+  const texts = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map((locale) => i18n.catalogs[locale]?.['backup.exportPrivacy']);
+  assert.equal(new Set(texts).size, 6);
   assert.ok(texts.every((text) => typeof text === 'string' && text !== 'backup.exportPrivacy'));
 });
 
@@ -1096,17 +1103,43 @@ function createBackupStatusPanel({ writes = new Map(), quickTemplates = false, b
     pending.splice(i, 1)[0].respond(body);
   }
   const tick = () => new Promise(setImmediate);
-  return { node: mockNode, pending, reauth: onAuth, respond, tick, toasts, writes, templates: bus.QuickTemplates };
+  function language(locale) {
+    bus.I18n = backupPanelLocale(locale);
+    bus.dispatchEvent(new Event('i18n:change'));
+  }
+  return { node: mockNode, language, pending, reauth: onAuth, respond, tick, toasts, writes, templates: bus.QuickTemplates };
 }
+
+test('換機備份切換語言重繪清單和排程，不重送請求也不重複通知', async () => {
+  const f = createBackupStatusPanel();
+  f.language('es');
+  f.respond('status', {
+    summary: { songCount: 12, lyricCount: 8, savedPlaylistsCount: 3, customTemplatesCount: 2, estimatedBytes: 2048 },
+    pendingRestore: { sourceAppVersion: '1.4.1' },
+  });
+  await f.tick();
+  const inventory = f.node('backup-current-summary');
+  const plan = f.node('backup-pending-text');
+  assert.match(inventory.textContent, /^Canciones: 12 · Letras: 8 · Listas guardadas: 3 · Plantillas personalizadas: 2 · Aprox\. 2/);
+  assert.match(plan.textContent, /^Restauración programada \(de v1\.4\.1\)/);
+  const before = [inventory.textContent, plan.textContent];
+  f.language('zh-TW');
+  assert.match(inventory.textContent, /^歌曲 12 首 · 歌詞 8 份 · 收藏歌單 3 個 · 客製模板 2 個/);
+  assert.match(plan.textContent, /^已排程換機還原（來源 v1\.4\.1）/);
+  f.language('es');
+  assert.deepEqual([inventory.textContent, plan.textContent], before);
+  assert.equal(f.pending.length, 0);
+  assert.deepEqual(f.toasts, []);
+});
 
 test('取消未確認時保留同頁重試：晚到的舊排程或無權讀取時的空快照都不提示重啟', async () => {
   const f = createBackupStatusPanel();
   const plan = { sourceAppVersion: '1.3.3' };
   const warning = '目前無法確認已取消。重新啟動前，請先排除檔案占用或權限問題，再按一次取消。';
   const catalogs = require('../public/js/i18n').catalogs;
-  const texts = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((locale) => catalogs[locale]['backup.cancelUnconfirmed']);
+  const texts = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map((locale) => catalogs[locale]['backup.cancelUnconfirmed']);
   assert.equal(texts[0], warning);
-  assert.equal(new Set(texts).size, 5);
+  assert.equal(new Set(texts).size, 6);
   assert.ok(texts.every((text) => typeof text === 'string' && text.trim()));
   const restart = f.node('backup-restart-btn');
   const cancel = f.node('backup-cancel-pending-btn');
@@ -1405,8 +1438,8 @@ test('uncertain restore status has a visible warning and no automatic restart ac
   assert.equal(f.node('backup-pending-box').hidden, true);
   const translations = require('../public/js/i18n').catalogs;
   for (const key of ['backup.restoreCompletionUnverified', 'backup.restoreDismissUnconfirmed']) {
-    assert.equal(new Set(['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((lang) => translations[lang][key])).size, 5);
-    assert.ok(['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].every((lang) => translations[lang][key]?.trim()));
+    assert.equal(new Set(['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map((lang) => translations[lang][key])).size, 6);
+    assert.ok(['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].every((lang) => translations[lang][key]?.trim()));
   }
 });
 

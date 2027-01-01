@@ -33,15 +33,19 @@ function fixture(t) {
   return { root, userData, executablePath, resourcesPath, oldMedia, oldTrack, config, reference };
 }
 
-for (const [platform, failedRead, fault, locale, hint] of [
+for (const [platform, failedRead, fault, locale, hint, wizard] of [
   ['win32', 1, 'EIO', 'zh-TW', '暫時無法讀取歌曲儲存位置'],
   ['win32', 2, 'EACCES', 'en-US', 'could not read the song storage setting'],
   ['darwin', 1, 'EBUSY', 'ja-JP', '曲の保存場所の設定を読み込めません'],
   ['darwin', 2, 'EIO', 'ko-KR', '곡 저장 위치 설정을 읽지 못했습니다'],
   ['win32', 1, 'EACCES', 'zh-CN', '暂时无法读取歌曲存储位置'],
+  ['win32', 2, 'EIO', 'es-MX', 'no pudo leer la ubicación de las canciones'],
+  ['win32', 1, 'EIO', 'en-US', 'no pudo leer la ubicación de las canciones', 'es'],
 ]) {
   test('packaged startup preserves the selected location on read ' + failedRead + ' / ' + locale, async (t) => {
     const f = fixture(t);
+    const wizardMarker = path.join(f.userData, 'installer-locale.txt');
+    if (wizard) fs.writeFileSync(wizardMarker, wizard);
     const expectedConfig = fs.readFileSync(f.config);
     const expectedReference = fs.readFileSync(f.reference);
     const rawMarker = 'fixture private I/O detail';
@@ -99,6 +103,7 @@ for (const [platform, failedRead, fault, locale, hint] of [
 
     // Check the actual durable references first: against unmodified main the
     // initial read retargets the JSON, and the later read retargets the INI.
+    if (wizard) assert.equal(fs.readFileSync(wizardMarker, 'utf8'), wizard, 'only opening the panel consumes the marker');
     assert.deepEqual(fs.readFileSync(f.config), expectedConfig, 'must not retarget the startup reference');
     assert.deepEqual(fs.readFileSync(f.reference), expectedReference, 'must not retarget the installer reference');
     assert.equal(fs.readFileSync(f.oldTrack, 'utf8'), 'fixture audio only');

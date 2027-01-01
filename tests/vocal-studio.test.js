@@ -463,7 +463,7 @@ test('the read-only mixer setting warning remains visible beside the live tone a
   const start=desk.indexOf('  function paintScene()'),end=desk.indexOf('    paintSong(s);',start);
   assert.ok(start>=0&&end>start);
   const catalog='vocal.scene.readOnly',labels=i18n.LOCALES.map(k=>i18n.catalogs[k][catalog]);
-  assert.ok(labels.every(v=>typeof v==='string'&&v.trim()));assert.equal(new Set(labels).size,5);
+  assert.ok(labels.every(v=>typeof v==='string'&&v.trim()));assert.equal(new Set(labels).size,6);
   const fields=new Map(),el=id=>{if(!fields.has(id))fields.set(id,{parentElement:{toggleAttribute(){}}});return fields.get(id)};
   let note='';
   const paint=vm.runInNewContext(desk.slice(start,end)+'\n} paintScene',{
@@ -1400,7 +1400,7 @@ test('close of a shared or exclusive looping take keeps manual stop and clear un
   const locale={window:{}};
   require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../public/js/i18n.js'),'utf8'),locale);
   const i18n=locale.window.I18n, labels=i18n.LOCALES.map(k=>i18n.catalogs[k]['vocal.mix.closeUnconfirmed']);
-  assert.ok(labels.every(v=>typeof v==='string'&&v.trim()));assert.equal(new Set(labels).size,5);
+  assert.ok(labels.every(v=>typeof v==='string'&&v.trim()));assert.equal(new Set(labels).size,6);
 });
 
 test('an Escape clear whose acknowledgement was lost can be reconciled by the ordinary poll',async()=>{

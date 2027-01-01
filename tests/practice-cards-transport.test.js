@@ -75,8 +75,8 @@ test('recap projection distinguishes emergency hide only when it is the remainin
   actions.present({session:'sample',card:{},settings:{},duration:50},()=>{});
   await assert.rejects(project(),/請在演唱與秀卡結束/);actions.stop('sample');
   await assert.rejects(project(),e=>e.message.includes('緊急隱藏'));
-  assert.equal(labels.length,5);assert.equal(new Set(labels).size,5);
-  for(lang=0;lang<5;lang++)await assert.rejects(project(),e=>e.message===labels[lang]);
+  assert.equal(labels.length,6);assert.equal(new Set(labels).size,6);
+  for(lang=0;lang<6;lang++)await assert.rejects(project(),e=>e.message===labels[lang]);
   assert.deepEqual(delivered,[]);assert.equal(ctx.playState.emergencyHide,true);
   ctx.playState.emergencyHide=false;assert.deepEqual(delivered,[]);
   assert.equal(await project(),true);
@@ -427,14 +427,14 @@ test('buffer recovery, manual opens and already mounted cards keep their existin
   m.events.emit('playing');assert.equal(m.root.hidden,false);
 });
 
-function cardSourcePage() {
+function cardSourcePage(I18n) {
   const fs = require('node:fs'), vm = require('node:vm');
   const read = p => fs.readFileSync(require.resolve(p), 'utf8');
   const overlay = read('../public/js/practice-overlay.js'), studio = read('../public/vendor/practice-cards/obs.js');
   const events = new EventEmitter(), frames = [], active = new Set(), timers = new Map();
   let nextTimer = 0, reports = 0, reportVisible = false, sourceClock = 0;
   const root = {classList:{add(){},remove(){},toggle(){}},querySelector:()=>null};
-  const window = {PracticeCardReport:{clear(){reportVisible=false;},present(){reports++;reportVisible=true;}}};
+  const window = {I18n,PracticeCardReport:{clear(){reportVisible=false;},present(){reports++;reportVisible=true;}}};
   const timer = (fn, ms) => {timers.set(++nextTimer, {fn,ms,at:sourceClock+ms}); return nextTimer;};
   function newFrame() {
     const calls = [], raf = new Map(), init = Promise.withResolvers();
@@ -448,7 +448,7 @@ function cardSourcePage() {
       ready: async () => { init.resolve(); await init.promise; }, loaded: () => load?.(),
       step: p => { tick = p; const queue = [...raf.values()]; raf.clear(); for (const cb of queue) cb(p); }};
     frames.push(frame);
-    vm.runInNewContext(studio,{window:child,parent:window,document:{getElementById:el,createElement:el},
+    vm.runInNewContext(studio,{window:child,parent:window,document:{documentElement:{},getElementById:el,createElement:el},
       requestAnimationFrame:fn=>{raf.set(++n,fn);return n;},cancelAnimationFrame:id=>raf.delete(id),
       performance:{now:()=>tick}, console});
     return frame;
@@ -466,6 +466,32 @@ function cardSourcePage() {
     },
     flushFades:()=>{for(const [id,t] of timers)if(t.ms===130){timers.delete(id);t.fn();}}};
 }
+
+test('card frames follow all six OBS locales on the next show without replaying the current cue', async t => {
+  const I18n = require('../public/js/i18n');
+  const change = locale => I18n.setLocale(locale, { persist: false, updateQuery: false });
+  const original = I18n.current();
+  t.after(() => change(original));
+  const source = cardSourcePage(I18n);
+  change(I18n.LOCALES[0]);
+  for (const [i, locale] of I18n.LOCALES.entries()) {
+    const session = 'locale-' + i;
+    source.send(source.start(session, true, 'standard', '深海回聲'));
+    const frame = source.frames.at(-1);
+    await frame.ready();
+    frame.loaded();
+    source.send({ kind: 'present', session });
+    assert.equal(frame.title, I18n.t('practice.cards.reveal.title'));
+    change(I18n.LOCALES[(i + 1) % I18n.LOCALES.length]);
+    const snapshot = frame.contentWindow.I18n;
+    assert.equal(snapshot.current(), locale);
+    assert.equal(snapshot.catalogs[locale]['practice.cards.print.score'], I18n.catalogs[locale]['practice.cards.print.score']);
+    assert.equal(source.frames.length, i + 1);
+    assert.equal(frame.calls.filter(call => call === 'enter').length, 1);
+    source.send({ kind: 'stop', session });
+    source.flushFades();
+  }
+});
 
 test('each real OBS card start makes a fresh iframe; repeated card art still flips and cues on a later show', async () => {
   for (const secondSource of [false,true]) {
@@ -574,7 +600,7 @@ function theatreFixture(source) {
     if (end < 0) throw Error(name);
     return source.slice(match.index, end + match[1].length + 2);
   }
-  const code = [fn('unmountTheatre'),fn('openInTheatre'),fn('finishTheatre')].join('\n');
+  const code = ['unmountTheatre', 'openInTheatre', 'cardText', 'theatreStamp', 'finishTheatre'].map(fn).join('\n');
   const pending = new Map(), builds = [], placed = [], disposed = [], revealed = [];
   const model = record => {
     builds.push(record.id);

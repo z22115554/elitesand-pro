@@ -33,14 +33,14 @@ function fixture(overrides, devices = { inputs: ['mic'], outputs: ['phones'] }) 
   return { host, instances };
 }
 
-const bridgeLocales = ['zh-TW','en-US','ja-JP','ko-KR','zh-CN'];
+const bridgeLocales = ['zh-TW','en-US','ja-JP','ko-KR','zh-CN','es-ES'];
 const kitFiles = ['bin/64bit/elitesand-vocal-bridge.dll',...bridgeLocales.map(tag=>'data/locale/'+tag+'.ini')];
 const engineResource = 'tools/vocal/elitesand-vocal-engine.exe';
 const kitResources = ['tools/vocal/obs/install-plugin.cmd','tools/vocal/obs/install-plugin.ps1',
   ...kitFiles.map(f=>'tools/vocal/obs/obs-plugin/elitesand-vocal-bridge/'+f)];
 const bundledManifest = files => ({schemaVersion:1,files:Object.fromEntries(files.map(f=>[f,'a'.repeat(64)]))});
 
-test('OBS bridge ships five complete translations with matching printf arguments', () => {
+test('OBS bridge ships six complete translations with matching printf arguments', () => {
   const dir = path.join(__dirname, '../native/audio-engine/obs-bridge/plugin/data/locale');
   const build = fs.readFileSync(path.join(__dirname, '../tools/build-installer.ps1'),'utf8');
   const read = tag => {

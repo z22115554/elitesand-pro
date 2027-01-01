@@ -384,7 +384,12 @@
         if (!task) return;
         task.classList.toggle('done', checklist[key]);
         const mark = task.querySelector('.onboard-task-mark');
-        if (mark) mark.textContent = checklist[key] ? '✓' : ((key === 'twitch' || key === 'websocket') ? '選' : String(['environment', 'song', 'obs'].indexOf(key) + 1));
+        if (mark) {
+          const optional = key === 'twitch' || key === 'websocket';
+          mark.textContent = checklist[key] ? '✓' : optional
+            ? window.I18n?.translate?.('選') || '選'
+            : String(['environment', 'song', 'obs'].indexOf(key) + 1);
+        }
         if (checklist[key]) {
           const label = window.I18n?.translate(doneText) || doneText;
           if (task.getAttribute('aria-label') !== label) task.setAttribute('aria-label', label);
@@ -693,10 +698,12 @@
         const entry = (value, label) => {
           const option = document.createElement('option');
           option.value = value;
+          if (!value) option.setAttribute?.('data-i18n', 'dualAudio.chooseOutput');
+          else option.setAttribute?.('data-i18n-skip', '');
           option.textContent = label;
           sel.appendChild(option);
         };
-        entry('', window.I18n.t('dualAudio.selectPlaceholder'));
+        entry('', window.I18n.t('dualAudio.chooseOutput'));
         for (const device of devices) entry(device.deviceId, device.label || device.deviceId);
         sel.value = devices.some((device) => device.deviceId === savedId) ? savedId : '';
       }
@@ -724,7 +731,8 @@
         pendingOutputLists++;
         outputListConfirmed = false;
         refreshBtn.disabled = true;
-        refreshBtn.textContent = '偵測中…';
+        refreshBtn.setAttribute?.('data-i18n', 'dualAudio.detecting');
+        refreshBtn.textContent = window.I18n.t('dualAudio.detecting');
         try {
           // 裝置 label 要先取得任一個媒體權限才拿得到；用完立刻停止，不留下常駐的麥克風佔用。
           if (!silent) try {
@@ -757,7 +765,8 @@
           pendingOutputLists--;
           if (ownsRefreshUi()) {
             refreshBtn.disabled = false;
-            refreshBtn.textContent = '重新整理裝置清單';
+            refreshBtn.setAttribute?.('data-i18n', 'dualAudio.refreshDevices');
+            refreshBtn.textContent = window.I18n.t('dualAudio.refreshDevices');
           }
         }
       }

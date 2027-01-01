@@ -88,7 +88,7 @@ test('手機遙控：碰到畫面更新時不會把手指原本按的歌換成�
   assert.deepEqual(await calls(), ['entry-b', 'entry-a-repeat', 'entry-a-repeat']);
   const messages = await page.evaluate(() => window.I18n.LOCALES.map(locale =>
     window.I18n.catalogs[locale]['controller.playlistTapChanged']));
-  assert.equal(messages.filter(Boolean).length, 5);
-  assert.equal(new Set(messages).size, 5);
+  assert.equal(messages.filter(Boolean).length, 6);
+  assert.equal(new Set(messages).size, 6);
   assert.deepEqual(errors, []);
 });

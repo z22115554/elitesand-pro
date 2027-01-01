@@ -801,7 +801,7 @@ test('手機遙控器收藏歌單：兩段式點擊載入、走伺服器端 save
     ok(!js.includes(needle), `遙控器不可有 ${needle}: `));
 });
 
-test('儲存歌單 UI：面板有 chip／建立／載入入口，載入走既有逐首還原佇列，且五語翻譯鍵齊全', () => {
+test('儲存歌單 UI：面板有 chip／建立／載入入口，載入走既有逐首還原佇列，且六語翻譯鍵齊全', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'media-library.js'), 'utf8');
   const i18n = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n.js'), 'utf8');
@@ -1180,7 +1180,7 @@ test('文字PV（JIZURA）：統一感／文字整列吃真實段落，兩側模
   ok(require('../server/state/app-state').createAppState({ emit() {} }).playState.lyricSettings.lyricTemplateSettings.jizura.jizuraPlacement === 'sides', '伺服器預設要是兩側: ');
   ok(panel.includes('class="style-thumb active" data-jizura-placement="sides"'), '面板預設要亮「兩側」按鈕: ');
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     ok(i18n.catalogs?.[locale]?.['jizura.placementSides'] && i18n.catalogs?.[locale]?.['jizura.placementSidesTitle'], `${locale} 缺少「兩側」文案: `);
   }
 });

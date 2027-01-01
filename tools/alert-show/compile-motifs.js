@@ -9,7 +9,7 @@ const { buildEngine, loadEngine, readCatalog } = require('./build');
 const root = path.resolve(__dirname,'../../public');
 const geometry = path.join(root,'alert-show/motif-geometry.js');
 const catalogFile = path.join(root,'js/alert-motif-data.js');
-const locales = ['zh-TW','zh-CN','en','ja','ko'];
+const locales = ['zh-TW','zh-CN','en','ja','ko','es'];
 const strings = { name:'AkiQ', n:13793, amount:'A$ 7531' };
 const parse = source => acorn.parse(source,{ecmaVersion:'latest'});
 function walk(node, fn) {

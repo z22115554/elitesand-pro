@@ -180,7 +180,7 @@ test('initial confirmed missing/ready and active progress with queued jobs retai
 
 test('both status-recovery messages have five existing translations', () => {
   const I18n = require('../public/js/i18n');
-  assert.equal(I18n.LOCALES.length, 5);
+  assert.equal(I18n.LOCALES.length, 6);
   for (const key of ['aiInstall.statusFailed', 'guide.ffmpegRecheck']) {
     const values = I18n.LOCALES.map(locale => {
       I18n.setLocale(locale, { persist:false, reload:false });
@@ -188,6 +188,6 @@ test('both status-recovery messages have five existing translations', () => {
       assert.ok(value && value !== key);
       return value;
     });
-    assert.equal(new Set(values).size, 5);
+    assert.equal(new Set(values).size, 6);
   }
 });

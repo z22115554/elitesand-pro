@@ -133,13 +133,13 @@ test('known job failures, active polling, stale guides and missing vocals keep t
   }
 });
 
-test('lookup statuses have localized text for all five supported languages', () => {
+test('lookup statuses have localized text for all six supported languages', () => {
   const src = readFileSync(join(__dirname, '../public/js/i18n.js'), 'utf8');
   for (const key of ['guideLookupUnconfirmed', 'guideLookupUsingLoaded', 'guideLookupRetry']) {
     const line = src.split('\n').find(line => line.includes("'practice." + key + "'"));
     assert.ok(line, key);
     const values = JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
-    assert.equal(values.length, 5);
+    assert.equal(values.length, 6);
     assert.ok(values.every(s => typeof s === 'string' && s.trim()));
   }
 });

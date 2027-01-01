@@ -14,7 +14,7 @@
  */
 
 const FOLLOW = 'follow';
-const LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
+const LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
 const DEFAULT_LOCALE = 'zh-TW';
 
 /** 使用者選的模式；認不得的一律退回 follow（不是退回中文——退回中文會蓋掉面板語言）。 */

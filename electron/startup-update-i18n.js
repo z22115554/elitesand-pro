@@ -181,6 +181,42 @@ const CATALOGS = Object.freeze({
     restart: '重新启动并更新',
     cancel: '取消',
   }),
+  es: Object.freeze({
+    recoveryRepairRequired: 'Elitesand Pro no pudo recuperar la actualización interrumpida. Cierra este mensaje y vuelve a instalar la aplicación con el instalador oficial de Windows.',
+    recoveryNeedsSignIn: 'Se interrumpió una actualización. Cierra la sesión de Windows y vuelve a iniciarla para recuperar la instalación. Si la aplicación sigue sin abrirse, usa el instalador oficial de Windows.',
+    liveSafetyTitle: 'Bloqueo de seguridad en directo',
+    liveSafetyUnavailable: 'No se pudo consultar el estado del bloqueo. Revisa el servidor de la aplicación y vuelve a intentarlo.',
+    liveSafetyActive: 'Hay una transmisión en curso. Detenla en OBS o Twitch, o finaliza la sesión manual. Después, vuelve a comprobar el estado.',
+    liveSafetyNewerRecord: 'Una versión más reciente activó el bloqueo. Abre esa versión para gestionarlo.',
+    liveSafetyConfirmDetail: 'No se pudo confirmar el estado de la transmisión o el bloqueo sigue activo. Si ya terminaste o no estás en directo, puedes desbloquear las actualizaciones aquí.',
+    liveSafetyUnlock: 'No estoy en directo · Desbloquear',
+    liveSafetyKeepLocked: 'Mantener el bloqueo',
+    liveSafetyClose: 'Cerrar',
+    liveSafetyStillLocked: 'El bloqueo de seguridad en directo sigue activo',
+    liveSafetySaveFailed: 'No se pudo guardar el cambio. Comprueba los permisos del perfil y el espacio en disco. Luego vuelve a intentarlo.',
+    panelRecoveryTitle: 'El panel de control de Elitesand Pro dejó de funcionar',
+    panelRecoveryDetail: 'No se pudo recuperar el panel de forma segura. La reproducción seguirá en pausa. Deja OBS abierto, cierra Elitesand Pro desde la bandeja del sistema y vuelve a abrirlo.',
+    fullInstallerRequired: 'Esta actualización requiere el instalador oficial completo. Descárgalo de la página de versiones de Elitesand Pro.',
+    requiredSafetyHold: 'La protección del directo pausó la actualización obligatoria a la versión {version}',
+    requiredSafetyHoldDetail: 'Elitesand Pro se cerrará. Al terminar la transmisión, vuelve a abrirlo y elige «No estoy en directo · Desbloquear» para continuar con la actualización.',
+    installerRunning: 'El instalador sigue abierto o no se pudo quitar el bloqueo de instalación. Termina la instalación y vuelve a intentarlo.',
+    title: 'Actualización de Elitesand Pro',
+    optionalMessage: 'Está disponible la versión {version}',
+    optionalDetail: 'La aplicación se reiniciará al actualizarse. Si eliges «Más tarde», volveremos a avisarte la próxima vez que la abras. También puedes posponer el aviso tres días.',
+    updateNow: 'Actualizar ahora',
+    defer: 'Más tarde',
+    remindThreeDays: 'Recordármelo en 3 días',
+    requiredMessage: 'Debes actualizar Elitesand Pro para continuar.',
+    requiredDetail: 'La actualización solo se realiza al iniciar la aplicación. Nunca interrumpe una sesión en curso de forma remota.',
+    requiredInstallerOpenFailed: 'No se pudo abrir el instalador. Comprueba tu conexión y vuelve a intentarlo o sal de la aplicación.',
+    requiredDownloadFailed: 'No se pudo preparar la actualización obligatoria. Vuelve a instalar la aplicación desde la página oficial de descargas antes de abrirla de nuevo.',
+    openInstaller: 'Abrir el instalador',
+    exit: 'Salir',
+    restartMessage: '¿Quieres reiniciar la aplicación y actualizarla ahora?',
+    restartDetail: 'Primero se detendrá el servicio local de forma segura. Tras el reinicio, se descargará e instalará la actualización.',
+    restart: 'Reiniciar y actualizar',
+    cancel: 'Cancelar',
+  }),
 });
 
 function resolveLocale(value) {
@@ -190,6 +226,7 @@ function resolveLocale(value) {
   if (/^zh/i.test(raw)) return 'zh-CN';
   if (/^ja/i.test(raw)) return 'ja';
   if (/^ko/i.test(raw)) return 'ko';
+  if (/^es(?:-|$)/i.test(raw)) return 'es';
   return 'en';
 }
 

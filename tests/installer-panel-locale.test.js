@@ -55,6 +55,26 @@ async function desktopLaunch(locale, storage) {
   return { get state() { return state; }, reload: recovery.reloadPanel };
 }
 
+test('SpanishInternational installer supplies all custom strings and seeds the first panel once', async () => {
+  assert.ok(JSON.parse(read('package.json')).build.nsis.installerLanguages.includes('es_ES'));
+  const nsh = read('electron/installer.nsh');
+  const fields = (id) => Array.from(nsh.matchAll(new RegExp('^LangString (\\w+) ' + id + ' "[^"]+"$', 'gm')), m => m[1]).sort();
+  assert.ok(fields(1033).length > 10);
+  assert.deepEqual(fields(3082), fields(1033));
+  assert.match(nsh, /\$LANGUAGE == 3082\s+StrCpy \$0 "es"/);
+  let marker = 'es\n';
+  const consume = () => require('../electron/shell').consumeInstallerLocale('/fixture', {
+    readFileSync: () => marker, unlinkSync() { marker = ''; },
+  });
+  const storage = new Map();
+  const first = await desktopLaunch(consume(), storage);
+  assert.equal(first.state.I18n.current(), 'es');
+  assert.equal(storage.get(key), 'es');
+  assert.equal(first.state.location.href, panel);
+  assert.equal(consume(), null);
+  assert.equal((await desktopLaunch(null, storage)).state.I18n.current(), 'es');
+});
+
 test('Japanese chosen at installation seeds the same panel origin on the next launch', async () => {
   const storage = new Map();
   const first = await desktopLaunch('ja', storage);
@@ -230,7 +250,7 @@ function closePanel(initial, { useI18n = true } = {}) {
 }
 
 for (const [initial, chosen] of [
-  ['en', 'ja'], ['en', 'ko'], ['en', 'zh-CN'], ['en', 'zh-TW'],
+  ['en', 'es'], ['es', 'en'], ['en', 'ja'], ['en', 'ko'], ['en', 'zh-CN'], ['en', 'zh-TW'],
   ['ja', 'en'], ['ko', 'en'], ['zh-CN', 'en'], ['zh-TW', 'en'], ['en', 'en'],
 ]) {
   test('closing prompt uses the current locale: ' + initial + ' → ' + chosen, () => {

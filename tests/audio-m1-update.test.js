@@ -79,7 +79,7 @@ test('an external installer only checks for a currently running app', () => {
   const guard = nsh.match(/Function EsGuardRunningApp([\s\S]+?)FunctionEnd/)[1];
   assert.match(guard, /nsProcess::_FindProcess "Elitesand Pro\.exe"/);
   assert.doesNotMatch(guard, /FileRead|FileOpen|held-v1|offline-v1/);
-  assert.equal((nsh.match(/LangString EsCloseBeforeSetup [0-9]+/g) || []).length, 5);
+  assert.equal((nsh.match(/LangString EsCloseBeforeSetup [0-9]+/g) || []).length, 6);
 });
 
 test('a safety lock engaged while accepting a required update still shows the reason before exit', async () => {

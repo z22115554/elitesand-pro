@@ -354,6 +354,13 @@
       });
     }
   }
+  function localizeExamples(){
+    for(const example of model.library.examples){
+      const key='alertDesign.example.name.'+example.id.slice('studio:'.length);
+      const label=tr(key);
+      if(label && label!==key)example.name=label;
+    }
+  }
   async function load(force=false){
     if(!active())return;
     const my=++job;
@@ -371,6 +378,7 @@
         view.tab==='goals' && Object.keys(model?.revisions.goals||{}).join()!==Object.keys(result.revisions.goals).join() ||
         view.tab==='alerts' && !view.id && JSON.stringify(model?.revisions.channels)!==JSON.stringify(result.revisions.channels);
       model={...result,catalog};
+      localizeExamples();
       if(different)window.AlertEditorHost.bindings(model.library);
       shortcuts=result.settings.shortcuts;
       if(!active())return;
@@ -407,7 +415,7 @@
     e.preventDefault();
     trigger(row);
   });
-  window.addEventListener('i18n:change',()=>{if(active()&&model){showShortcuts();sources();render();}});
+  window.addEventListener('i18n:change',()=>{if(active()&&model){localizeExamples();showShortcuts();sources();render();}});
   window.addEventListener('alert-library-change',refresh);
   SocketClient.on('audience:changed',event=>{
     if(Array.isArray(event?.shortcuts)){shortcuts=event.shortcuts;if(active())showShortcuts();}

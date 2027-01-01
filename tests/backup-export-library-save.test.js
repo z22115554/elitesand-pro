@@ -252,7 +252,7 @@ test('an existing song notes flush refusal keeps its established response', () =
 test('the scoped export error is rendered in each existing UI language without creating a download', async () => {
   const panel = read('public/js/app-settings-backup.js');
   const i18n = require('../public/js/i18n.js');
-  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale]['backup.librarySaveFailed'])).size, 5);
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale]['backup.librarySaveFailed'])).size, 6);
   for (const locale of i18n.LOCALES) {
     const progress = [], notices = [];
     const expected = i18n.catalogs[locale]['backup.librarySaveFailed'];

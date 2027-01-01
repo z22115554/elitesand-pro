@@ -193,6 +193,26 @@ body.is-player-mode .whats-new-chip { display: none !important; }
 .topnav-actions .theme-toggle.topnav-action:hover { background: var(--bg-surface); }
 .topnav-action .locale-select { height: 28px; }
 
+/* 西文頁籤較長。保留小視窗原有的橫向捲動，先收窄間距。 */
+@media (max-width: 1650px) {
+  .topnav-brand:lang(es) { padding-inline: 10px; }
+  .pm-mode-switch:lang(es) { margin-inline: 6px; }
+  .pm-mode-switch:lang(es) button { padding-inline: 8px; }
+  .nav-group--primary:lang(es) > .nav-item { padding-inline: 12px; }
+  .topnav-actions:lang(es) .topnav-action { padding-inline: 7px; }
+  .topnav-action:lang(es) .topnav-cta { padding-inline: 7px; }
+  .topnav-action:lang(es) .locale-select { min-width: 108px; }
+}
+@media (max-width: 1400px) {
+  .nav-group--primary:lang(es) .nav-label { font-size: 13px; }
+}
+@media (max-width: 1320px) {
+  .topnav-brand:lang(es) { padding-inline: 6px; }
+  .nav-group--primary:lang(es) > .nav-item { padding-inline: 9px; }
+  .pm-mode-switch:lang(es) button { padding-inline: 5px; }
+  .topnav-actions:lang(es) .topnav-action { padding-inline: 5px; }
+}
+
 /* ═══ 主內容區 ═══ */
 .main { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; background: transparent; }
 .topbar {
@@ -2304,7 +2324,7 @@ a.candidate-source { color: var(--text); }
 .library-list.is-grid .lib-stats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .library-list.is-grid .lib-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; margin-top: auto; padding: 0 8px 8px; }
 .library-list.is-grid .lib-actions .btn { height: 28px; padding: 0 8px; font-size: 12px; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-/* 五語寬度不同：加入清單吃剩下的寬度、伴奏鈕最多 40%，超出一律省略號，按鈕不會疊在一起 */
+/* 各語言寬度不同：加入清單吃剩下的寬度、伴奏鈕最多 40%，超出一律省略號，按鈕不會疊在一起 */
 .library-list.is-grid .lib-actions .lib-reimport { flex: 0 0 auto; min-width: 52px; text-align: center; }
 .library-list.is-grid .lib-actions .lib-separate,
 .library-list.is-grid .lib-actions .lib-separate-preview { flex: 1 1 0; max-width: none; text-align: center; }

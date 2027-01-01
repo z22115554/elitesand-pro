@@ -404,7 +404,7 @@ test('recovery strings are translated in every language', () => {
     assert.ok(ui.includes(`'twitch.request.${key}'`), key);
     const row = i18n.match(new RegExp(`'twitch\\.request\\.${key}': \\[(.*)\\],`));
     assert.ok(row, key);
-    assert.equal(row[1].split(/', '/).length, 5, key);
+    assert.equal(row[1].split(/', '/).length, 6, key);
   }
   assert.doesNotMatch(ui, /本機移除|點數結算|未確認退款/);
 });

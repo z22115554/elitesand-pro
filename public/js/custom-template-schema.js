@@ -29,7 +29,7 @@
   const ID_RE = /^x-[a-z0-9]{2,20}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
   const ID_MAX = 48;
   const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
-  const LOCALES = Object.freeze(['zh-TW', 'en', 'ja', 'ko', 'zh-CN']);
+  const LOCALES = Object.freeze(['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']);
 
   // 「沿用現有歌詞設定」的群組。這張表就是模板 API v1 對現有設定的承諾：
   // 群組名稱與裡面的鍵名之後不會改（內部改名時由 custom-template-host.js 轉接）。
@@ -117,7 +117,8 @@
   function pickLocalized(value, locale) {
     if (typeof value === 'string') return value;
     if (!isPlainObject(value)) return '';
-    return value[locale] || value['zh-TW'] || value.en || value[Object.keys(value)[0]] || '';
+    const lang = /^es(?:[-_]|$)/i.test(locale) ? 'es' : locale;
+    return value[locale] || value[lang] || value['zh-TW'] || value.en || value[Object.keys(value)[0]] || '';
   }
 
   function validateOption(opt, index) {

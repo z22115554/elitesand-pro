@@ -102,7 +102,7 @@ test('changing locale during a request updates loading and error text without se
   assert.equal(f.actions.length, 0);
 });
 
-test('announcement status and read labels are available in all five locales', () => {
+test('announcement status and read labels are available in all six locales', () => {
   const { LOCALES, catalogs } = require('../public/js/i18n');
   for (const locale of LOCALES) {
     const catalog = catalogs[locale];

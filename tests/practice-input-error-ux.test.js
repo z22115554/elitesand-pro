@@ -94,13 +94,13 @@ test('demo tap failure never prompts the user to grant microphone permission', a
   assert.equal(f.ui.deviceField.hidden, true);
 });
 
-test('new notices use all five supported languages', () => {
+test('new notices use all six supported languages', () => {
   const text = readFileSync(join(__dirname, '../public/js/i18n.js'), 'utf8');
   for (const key of ['micChooseDevice', 'micOpenFailed', 'micInputFailed', 'demoInputFailed']) {
     const line = text.split('\n').find(s => s.includes("'practice." + key + "'"));
     assert.ok(line, key);
     const values = JSON.parse(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
-    assert.equal(values.length, 5);
+    assert.equal(values.length, 6);
     assert.ok(values.every(v => typeof v === 'string' && v.trim()));
   }
 });

@@ -140,7 +140,7 @@ test('換歌取消舊調性重試；目前元件仍失敗時可再按，不會�
   assert.equal(p.button.disabled, false);
 });
 
-test('the five locales distinguish missing FFmpeg and audio from an inconclusive result', async () => {
+test('the six locales distinguish missing FFmpeg and audio from an inconclusive result', async () => {
   const messages = new Set();
   for (const locale of i18n.LOCALES) {
     for (const [code, key, hint] of [
@@ -158,7 +158,7 @@ test('the five locales distinguish missing FFmpeg and audio from an inconclusive
       messages.add(p.note.textContent);
     }
   }
-  assert.equal(messages.size, 10);
+  assert.equal(messages.size, i18n.LOCALES.length * 2);
 });
 
 test('unrecognized failures do not expose internal error text, and don’t invent a missing component', async () => {

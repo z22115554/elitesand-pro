@@ -374,7 +374,26 @@ const ObsWs = (() => {
     if (saved.host) savedOptions = saved;
   } catch (e) { /* 靜默 */ }
 
-  const showMsg = (t) => { msgEl.textContent = t || ''; msgEl.hidden = !t; };
+  // Keep the original names and results so changing language never re-runs an OBS request.
+  let formatMessage = null;
+  const showMsg = (value) => {
+    formatMessage = typeof value === 'function' ? value : null;
+    msgEl.toggleAttribute?.('data-i18n-skip', !!formatMessage);
+    msgEl.textContent = formatMessage ? formatMessage() : value || '';
+    msgEl.hidden = !value;
+  };
+  window.addEventListener?.('i18n:change', () => {
+    if (formatMessage) msgEl.textContent = formatMessage();
+  });
+  function showAuthFailure(reason, saved) {
+    showMsg(() => window.I18n.t(saved ? 'obs.savedAuthFailed' : 'obs.authFailed', {
+      reason: window.I18n.translate(reason).replace(/[。.]$/, ''),
+    }));
+  }
+  function sourceWarning(key, vars, fallback) {
+    const text = window.I18n?.t?.(key, vars);
+    return text && text !== key ? text : fallback;
+  }
   function setConnectedUI(state = {}) {
     statusEl.classList.toggle('is-connected', !!state.connected);
     if (state.connected) {
@@ -457,9 +476,8 @@ const ObsWs = (() => {
       try { localStorage.setItem('vk-obs-ws', JSON.stringify(opts)); } catch (e) { /* 靜默 */ }
       AppShared.showToast('已連上 OBS', 'success');
     }).catch((err) => {
-      showMsg(err && err.authFailed
-        ? `${err.message}；已停止自動重試，改好密碼後再按「連線」。`
-        : `${err.message || '連線失敗'}；會持續自動重試，按「停止重連」可取消。`);
+      if (err?.authFailed) showAuthFailure(err.message, false);
+      else showMsg(`${err.message || '連線失敗'}；會持續自動重試，按「停止重連」可取消。`);
     }).finally(() => { if (!ObsWs.isReconnecting()) connectBtn.disabled = false; });
   });
 
@@ -467,9 +485,8 @@ const ObsWs = (() => {
   if (savedOptions) {
     setTimeout(() => {
       ObsWs.connect(savedOptions).catch((err) => {
-        showMsg(err && err.authFailed
-          ? `${err.message}（OBS 的 WebSocket 密碼可能改過了）；已停止自動重試。`
-          : '正在恢復 OBS 連線；會持續自動重試。');
+        if (err?.authFailed) showAuthFailure(err.message, true);
+        else showMsg('正在恢復 OBS 連線；會持續自動重試。');
       });
     }, 100);
   }
@@ -483,52 +500,56 @@ const ObsWs = (() => {
     const backField = document.getElementById('jizura-backlayer-field');
     const backBox = document.getElementById('ls-jizura-back-layer');
     if (backField && !backField.hidden && backBox && backBox.checked && window.ObsLauncherUrls) {
-      const allNames = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].map((l) => window.I18n && window.I18n.catalogs?.[l]?.['system.obsLauncherBackSourceName']).filter(Boolean);
+      const allNames = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].map((l) => window.I18n && window.I18n.catalogs?.[l]?.['system.obsLauncherBackSourceName']).filter(Boolean);
       urls.back = { url: window.ObsLauncherUrls.backUrl(), name: window.ObsLauncherUrls.backSourceName(), allNames };
     }
     createBtn.disabled = true;
     showMsg('建立中…');
     const result = ObsWs.createBrowserSources(urls).catch((error) => {
       if (error?.code === 'OBS_BACK_SOURCE_LIST_UNCONFIRMED') {
-        const key = 'system.obsBackSourceListUnconfirmed';
-        const translated = window.I18n?.t?.(key);
-        const message = translated && translated !== key ? translated
-          : '歌詞與歌單來源已設定。無法確認後景來源清單，這次未變更後景。請再按一次「一鍵建立歌詞＋歌單來源」。';
-        showMsg(message);
-        AppShared.showToast(message, 'warning');
+        showMsg(() => sourceWarning('system.obsBackSourceListUnconfirmed', null,
+          '歌詞與歌單來源已設定。無法確認後景來源清單，這次未變更後景。請再按一次「一鍵建立歌詞＋歌單來源」。'));
+        AppShared.showToast(msgEl.textContent, 'warning');
         return null;
       }
       if (error?.code !== 'OBS_SOURCE_GROUP_MEMBERSHIP_UNCONFIRMED') throw error;
       const name = error.sourceName;
-      const key = 'system.obsSourceGroupUnconfirmed';
-      const translated = window.I18n?.t?.(key, { name });
-      const message = translated && translated !== key ? translated
-        : `OBS 已接受「${name}」的來源設定更新，但無法確認目前場景的群組內已有同名瀏覽器來源。未新增該場景項目，請先在 OBS 檢查來源清單。`;
-      showMsg(message + ' (' + error.code + ')');
+      const message = () => sourceWarning('system.obsSourceGroupUnconfirmed', { name },
+        `OBS 已接受「${name}」的來源設定更新，但無法確認目前場景的群組內已有同名瀏覽器來源。未新增該場景項目，請先在 OBS 檢查來源清單。`);
+      showMsg(() => message() + ' (' + error.code + ')');
       console.warn('[OBS] ' + error.code);
-      AppShared.showToast(message, 'warning');
+      AppShared.showToast(message(), 'warning');
       return null;
     });
     result.then((r) => {
       if (!r) return;
-      const verb = (v) => (v === 'created' ? '已建立' : (v === 'added' ? '已加入這個場景' : '已更新'));
-      showMsg(`場景「${r.scene}」（${r.width}×${r.height}）：\n歌詞來源${verb(r.display)}、歌單來源${verb(r.setlist)}。\n若沒看到，檢查該來源是否被其他來源蓋住。`);
-      if (r.back) {
-        // 另起一段，翻譯（i18n-auto）才對得上原本那段
-        const line = r.back.bottom
-          ? `歌詞後景來源「${r.back.name}」${verb(r.back.result)}，已放到場景最底層。請在 OBS 來源清單把它拉到角色來源的正下方（背景圖之上），歌詞來源留在角色上面。`
-          : `歌詞後景來源「${r.back.name}」${verb(r.back.result)}（位置沒有變）。請確認它在角色來源的下面、背景圖之上，歌詞來源在角色上面。`;
-        msgEl.append('\n', line);
-      }
+      showMsg(() => {
+        const verb = (result) => window.I18n.t('obs.source.' + result);
+        const summary = window.I18n.t('obs.sourcesReady', {
+          scene: r.scene, width: r.width, height: r.height,
+          lyrics: verb(r.display), setlist: verb(r.setlist),
+        });
+        if (!r.back) return summary;
+        return summary + '\n' + window.I18n.t(r.back.bottom ? 'obs.backBottom' : 'obs.backKept', {
+          name: r.back.name, action: verb(r.back.result),
+        });
+      });
       AppShared.showToast('OBS 來源已就緒', 'success');
     }).catch((err) => {
       if (err.unverifiedSource) {
         const name = err.unverifiedSource;
-        const key = 'system.obsSourceUnverified';
-        const message = window.I18n?.t?.(key, { name });
-        showMsg(message && message !== key ? message : `無法確認「${name}」是瀏覽器來源，未變更這個來源。請先在 OBS 檢查來源名稱與類型。`);
+        showMsg(() => sourceWarning('system.obsSourceUnverified', { name },
+          `無法確認「${name}」是瀏覽器來源，未變更這個來源。請先在 OBS 檢查來源名稱與類型。`));
       } else {
-        showMsg(`${tr('建立失敗：')} ${err.message || tr('未知錯誤')}`);
+        showMsg(() => {
+          // OBS comments are external diagnostics, not UI strings.
+          let reason = err.message || '未知錯誤';
+          if (reason === '連線已由使用者中斷') reason = window.I18n.t('obs.disconnected');
+          else if (['OBS 請求失敗', '連線已關閉', '尚未連線', 'OBS 回應逾時', '未知錯誤'].includes(reason)) {
+            reason = window.I18n.translate(reason);
+          }
+          return window.I18n.t('obs.sourceFailed', { reason });
+        });
       }
       AppShared.showToast('建立來源失敗', 'warning');
     }).finally(() => { createBtn.disabled = !ObsWs.isConnected(); });

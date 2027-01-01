@@ -75,7 +75,7 @@ test('installation responses and logs identify known stages without exposing raw
   });
 });
 
-test('the panel explains confirmed failures in five languages using safe support codes', async () => {
+test('the panel explains confirmed failures in six languages using safe support codes', async () => {
   const i18n = require('../public/js/i18n');
   for (const [code, expected] of [
     ['AI_RUNTIME_REQUIRED', 'AI_RUNTIME_REQUIRED'],
@@ -95,7 +95,7 @@ test('the panel explains confirmed failures in five languages using safe support
       assert.doesNotMatch(message, /stderr|private-extra-code/);
       messages.add(message);
     }
-    assert.equal(messages.size, 5);
+    assert.equal(messages.size, 6);
   }
 });
 

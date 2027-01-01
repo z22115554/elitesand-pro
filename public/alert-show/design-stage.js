@@ -87,8 +87,8 @@
       const raw = D.values({ ...input, design:null, eventType:design.event });
       if ((!raw.name || input.anonymous) && (!message.persistent || D.Events.inputs.includes(design.event))) {
         raw.name = design.event === 'donation'
-          ? ({ 'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名' }[message.lang] || 'Anonymous')
-          : ({ 'zh-TW':'觀眾',en:'Viewer',ja:'視聴者',ko:'시청자','zh-CN':'观众' }[message.lang] || 'Viewer');
+          ? ({ 'zh-TW':'匿名',en:'Anonymous',ja:'匿名',ko:'익명','zh-CN':'匿名',es:'Anónimo' }[message.lang] || 'Anonymous')
+          : ({ 'zh-TW':'觀眾',en:'Viewer',ja:'視聴者',ko:'시청자','zh-CN':'观众',es:'Espectador' }[message.lang] || 'Viewer');
       }
       Object.assign(values,D.mapped(design,raw));
       if (copy) for (const [key,template] of Object.entries({

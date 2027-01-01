@@ -2,6 +2,7 @@ const TwitchReplySettings = require('../../../public/js/twitch-reply-settings');
 const TwitchRequestSettings = require('../../../public/js/twitch-request-settings');
 const TwitchRewardSettings = require('../../../public/js/twitch-reward-settings');
 const { createLogger } = require('../../utils/logger');
+const { DEFAULT_COMMAND, commandTaken, commandError } = require('../../services/practice-card-command');
 
 const log = createLogger('TwitchSocket');
 
@@ -9,7 +10,7 @@ const log = createLogger('TwitchSocket');
  * Twitch 控制事件只掛給桌面 controller。手機遙控器與 OBS 客戶端都不能修改回覆設定，
  * 也不能替桌面面板回報下載結果。
  */
-function registerTwitchHandlers(io, socket, ctx, { getTwitchService }) {
+function registerTwitchHandlers(io, socket, ctx, { getTwitchService, cardShows }) {
   if (socket.clientType !== 'controller') return;
 
   socket.on('twitch:song-request:result', async (result, ack) => {
@@ -85,7 +86,14 @@ function registerTwitchHandlers(io, socket, ctx, { getTwitchService }) {
       if (typeof ack === 'function') ack({ ok: false, error: validation.errors[0]?.message || 'Twitch 點歌設定格式無效' });
       return;
     }
+    const showCommand = cardShows?.settings().chatCommand;
+    if (showCommand && [DEFAULT_COMMAND, showCommand].some(command =>
+      commandTaken(command, validation.settings) && !commandTaken(command, ctx.playState.twitchRequestSettings))) {
+      if (typeof ack === 'function') ack({ ok: false, error: commandError('commandConflict', ctx.playState.panelLocale) });
+      return;
+    }
     ctx.playState.twitchRequestSettings = validation.settings;
+    cardShows?.refreshDefaults?.();
     const twitchService = getTwitchService();
     if (twitchService) twitchService.setRequestSettings(validation.settings);
     io.emit('twitch:request-settings:update', validation.settings);

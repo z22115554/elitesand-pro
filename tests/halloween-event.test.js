@@ -212,7 +212,7 @@ test('the panel tab has every element the controller needs and every string it s
     'halloween.endNotice', 'halloween.empty', 'halloween.toast.ended', 'halloween.style.fallback']) used.add(key);
   for (const key of used) assert.ok(i18n.includes(`'${key}':`), `i18n.js 缺少 ${key}`);
   const row = i18n.match(/'halloween\.overlay\.thanks': (\[[^\n]+\]),/);
-  assert.equal(JSON.parse(row[1]).length, 5, '每個字串都要有五種語言');
+  assert.equal(JSON.parse(row[1]).length, 6, '每個字串都要有六種語言');
 });
 
 test('every art slot the code uses is documented, and missing art is skipped through the manifest instead of 404-probing', () => {

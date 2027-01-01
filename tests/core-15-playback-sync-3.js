@@ -274,10 +274,12 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
   const closeDialogs = [];
   let closeDecisionHandler;
   let windowControlHandler;
+  let panelLocaleHandler;
   const ipcMain = {
     on: (channel, handler) => {
       if (channel === 'elitesand:close-decision') closeDecisionHandler = handler;
       if (channel === 'elitesand:window-control') windowControlHandler = handler;
+      if (channel === 'elitesand:panel-locale') panelLocaleHandler = handler;
     },
   };
   class FakeWindow extends EventEmitter {
@@ -333,6 +335,17 @@ testAsync('Electron P1：關窗可明確選擇結束或收到系統匣，四項�
   });
 
   await shell.start();
+  const contents = windowInstance.webContents;
+  contents.mainFrame = { url: windowInstance.loadedUrl };
+  const localeEvent = { sender: contents, senderFrame: contents.mainFrame };
+  panelLocaleHandler({ ...localeEvent, senderFrame: { url: windowInstance.loadedUrl } }, 'es');
+  eq(trayInstance.menu.template[0].label, '顯示面板', '子框架不能切換系統匣語言：');
+  panelLocaleHandler(localeEvent, 'es');
+  eq(trayInstance.menu.template[0].label, 'Mostrar el panel');
+  panelLocaleHandler(localeEvent, 'xx');
+  eq(trayInstance.menu.template[0].label, 'Mostrar el panel', '忽略未知語言：');
+  panelLocaleHandler(localeEvent, 'zh-TW');
+  eq(trayInstance.menu.template[0].label, '顯示面板');
   eq(windowInstance.options.frame, false, '桌面殼必須由 Elitesand Pro 面板繪製視窗頂欄：');
   ok(!('titleBarOverlay' in windowInstance.options), 'Elitesand 自有的視窗按鈕不可再被 Windows caption overlay 蓋住：');
   ok(windowInstance.loadedUrl.endsWith('/panel?electronShell=1'), '僅 Electron 面板可啟用自訂視窗頂欄：');

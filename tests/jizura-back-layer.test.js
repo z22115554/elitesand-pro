@@ -5,7 +5,7 @@
 //   後景裝飾 watermarkKanji；轉接層 BACK_TEXT_ALLOW，2026-11-28 業主核准）畫。這裡這首歌沒排到清單裡的部件、也沒有 depth 部件＝一個歌詞字都沒有；
 //   有 depth 部件的情形在 tests/jizura-depth-layer.test.js，清單部件在 tests/jizura-hero-bg.test.js；防呆：後景來源連上才切、斷線就退回，plan 不重排
 // - 背景候選照稽核結果與開關（恐怖背景只在恐怖風開著時、濃厚以恐怖為主、安靜段只用安靜的、不收的永遠抽不到）
-// - 拖放 kind 白名單、OBS 來源名稱、伺服器的後景連線狀態、設定管線與五語
+// - 拖放 kind 白名單、OBS 來源名稱、伺服器的後景連線狀態、設定管線與六語
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -283,7 +283,7 @@ test('back interlude: 置中PV follows the front by default and can pick its own
   assert(html.includes('id="jizura-backinterlude-buttons"') && html.includes('data-new-feature="jizura-back-interlude"'));
   assert(fs.readFileSync(path.join(ROOT, 'public/js/new-badges.js'), 'utf8').includes("'jizura-back-interlude':"));
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['jizura.backInterludeLabel', 'jizura.backInterludeFollow', 'jizura.backInterludeFollowTitle']) assert(i18n.catalogs[locale][k], locale + ' ' + k);
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const k of ['jizura.backInterludeLabel', 'jizura.backInterludeFollow', 'jizura.backInterludeFollowTitle']) assert(i18n.catalogs[locale][k], locale + ' ' + k);
 });
 
 test('back mode switch while paused: the lyrics source returns to single-layer immediately, the back page replans as centered', () => {
@@ -395,7 +395,7 @@ test('horror backgrounds only with horror parts on; dense is mostly horror; quie
   }
 });
 
-test('drag into OBS: fixed kinds only, the back source names say "below the avatar" in five languages with OS-safe file names', () => {
+test('drag into OBS: fixed kinds only, the back source names say "below the avatar" in six languages with OS-safe file names', () => {
   const launcher = require('../server/services/obs-launcher');
   const shell = fs.readFileSync(path.join(ROOT, 'electron/shell.js'), 'utf8');
   const preload = fs.readFileSync(path.join(ROOT, 'electron/preload.js'), 'utf8');
@@ -403,8 +403,8 @@ test('drag into OBS: fixed kinds only, the back source names say "below the avat
   // 既有兩個來源的檔名不變
   assert.equal(launcher.LAUNCHERS.lyrics.file, 'Elitesand-Pro-Lyrics.html');
   assert.equal(launcher.LAUNCHERS.setlist.file, 'Elitesand-Pro-Setlist.html');
-  const marker = { 'zh-TW': '角色下方', en: 'below avatar', ja: 'キャラクターの下', ko: '캐릭터 아래', 'zh-CN': '角色下方' };
-  assert.deepEqual(Object.keys(launcher.BACK_LAUNCHERS), ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']);
+  const marker = { 'zh-TW': '角色下方', en: 'below avatar', ja: 'キャラクターの下', ko: '캐릭터 아래', 'zh-CN': '角色下方', es: 'debajo del avatar' };
+  assert.deepEqual(Object.keys(launcher.BACK_LAUNCHERS), ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']);
   const i18n = require('../public/js/i18n');
   for (const [locale, spec] of Object.entries(launcher.BACK_LAUNCHERS)) {
     const file = launcher.backFileName(locale);
@@ -423,7 +423,7 @@ test('drag into OBS: fixed kinds only, the back source names say "below the avat
   assert(!launcher.buildLauncherHtml({ kind: 'lyrics', port: 3456 }).includes('QUERY'), '既有歌詞啟動頁內容不變');
   assert.throws(() => launcher.backFileName('fr'));
   // 白名單：preload 與主程序只認固定 kind／語言，路徑由主程序決定
-  assert(preload.includes("else if (kind === 'lyrics-back' && ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].includes(locale)) ipcRenderer.send('elitesand:obs-launcher-drag', kind, locale);"));
+  assert(preload.includes("else if (kind === 'lyrics-back' && ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].includes(locale)) ipcRenderer.send('elitesand:obs-launcher-drag', kind, locale);"));
   assert(preload.includes("if (kind === 'lyrics' || kind === 'setlist') ipcRenderer.send('elitesand:obs-launcher-drag', kind);"));
   const handler = shell.slice(shell.indexOf("ipcMain.on('elitesand:obs-launcher-drag'"));
   assert(handler.includes("kind === 'lyrics-back' && Object.prototype.hasOwnProperty.call(OBS_BACK_LAUNCHER_FILES, locale) ? OBS_BACK_LAUNCHER_FILES[locale] : null"));
@@ -434,7 +434,7 @@ test('drag into OBS: fixed kinds only, the back source names say "below the avat
   assert(index.includes('data-launcher="lyrics-back"') && index.includes('data-launcher-copy="lyrics-back"') && index.includes('id="lyrics-back-url-general"'));
   const written = launcher.writeLaunchers({ port: 3456, fsImpl: { mkdirSync() {}, readFileSync() { throw new Error('ENOENT'); }, writeFileSync() {}, renameSync() {} } });
   assert.equal(Object.keys(written.files).length, 2, '既有兩個不變');
-  assert.equal(Object.keys(written.backFiles).length, 5);
+  assert.equal(Object.keys(written.backFiles).length, 6);
 });
 
 test('server: back sources are counted separately, only they can report ready, and leaving drops the count', () => {
@@ -450,7 +450,7 @@ test('server: back sources are counted separately, only they can report ready, a
   }
 });
 
-test('settings pipeline: declared, validated, persisted with defaults, panel controls, NEW badge, release notes and five languages', () => {
+test('settings pipeline: declared, validated, persisted with defaults, panel controls, NEW badge, release notes and six languages', () => {
   const tpl = fs.readFileSync(path.join(ROOT, 'public/js/lyric-template-jizura.js'), 'utf8');
   assert(tpl.includes("{ type: 'bool01', key: 'jizuraBackLayer', target: 'data:jizuraBackLayer', default: false }"));
   assert(tpl.includes("{ type: 'int', key: 'jizuraBackOpacity', target: 'data:jizuraBackOpacity', min: 20, max: 100, default: 100 }"));
@@ -496,7 +496,7 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
     assert(badges.includes("'" + f + "':"), f);
     assert(((w) => [...w.UNRELEASED, ...w.RELEASES.flatMap((r) => r.items)])(require('../public/js/whats-new-data')).some((item) => item.feature === f), f);
   }
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['jizura.placementBottom', 'jizura.placementBottomTitle', 'jizura.backSeedLabel', 'jizura.backSeedSame', 'jizura.backSeedDifferent', 'jizura.backSeedSameTitle', 'jizura.backSeedDifferentTitle']) assert(require('../public/js/i18n').catalogs[locale][k], locale + ' ' + k);
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const k of ['jizura.placementBottom', 'jizura.placementBottomTitle', 'jizura.backSeedLabel', 'jizura.backSeedSame', 'jizura.backSeedDifferent', 'jizura.backSeedSameTitle', 'jizura.backSeedDifferentTitle']) assert(require('../public/js/i18n').catalogs[locale][k], locale + ' ' + k);
   // 一次性修正：存成偏左／偏右的設定改成兩側（新的一項，不改已發行的 jizuraSidesDefault）
   const { applyOneTimeFixes } = require('../server/services/state-migrations');
   const st = { lyricSettings: { jizuraPlacement: 'left', lyricTemplateSettings: { jizura: { jizuraPlacement: 'right' } }, lyricPresets: [{ settings: { jizuraPlacement: 'full' } }] }, oneTimeFixes: { jizuraSidesDefault: true, debugIndicatorsOff: true } };
@@ -510,9 +510,9 @@ test('settings pipeline: declared, validated, persisted with defaults, panel con
   const keys = ['jizura.backLayerTitle', 'jizura.backModeLabel', 'jizura.backModeDepth', 'jizura.backModeCenter', 'jizura.backModeDepthTitle', 'jizura.backModeCenterTitle', 'jizura.backModeHint', 'jizura.backLayerStatusSpout', 'jizura.backLayerLabel', 'jizura.backLayerHint', 'jizura.backLayerStatusNone', 'jizura.backLayerStatusConnected',
     'jizura.backLayerStatusReady', 'jizura.backLayerOrder', 'jizura.backOpacityLabel', 'jizura.backOpacityHint',
     'system.lyricsBackDisplay', 'system.obsLauncherLyricsBack', 'system.obsLauncherCopyLyricsBack', 'system.obsLauncherBackHint', 'system.obsLauncherBackSourceName'];
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of keys) assert(i18n.catalogs?.[locale]?.[k], locale + ' ' + k);
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const k of keys) assert(i18n.catalogs?.[locale]?.[k], locale + ' ' + k);
   // 說明要講清楚擺放順序：後景在角色下面、歌詞在角色上面
-  const order = { 'zh-TW': ['下面', '上面'], en: ['below', 'above'], ja: ['下', '上'], ko: ['아래', '위'], 'zh-CN': ['下面', '上面'] };
+  const order = { 'zh-TW': ['下面', '上面'], en: ['below', 'above'], ja: ['下', '上'], ko: ['아래', '위'], 'zh-CN': ['下面', '上面'], es: ['debajo', 'encima'] };
   for (const [locale, [below, above]] of Object.entries(order)) {
     for (const k of ['jizura.backLayerOrder', 'system.obsLauncherBackHint']) {
       const s = i18n.catalogs[locale][k];

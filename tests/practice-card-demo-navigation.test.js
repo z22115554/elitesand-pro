@@ -100,7 +100,7 @@ function fixture({ portrait = true, withSidebar = false, rejectChange = false, s
   const flip = theatre.appendChild(new Element('button'));
   const enabled = new Element('input');
   enabled.type = 'checkbox';
-  const tab = Object.fromEntries(['collection', 'demo', 'profiles'].map(page => {
+  const tab = Object.fromEntries(['collection', 'catalog', 'demo', 'profiles'].map(page => {
     const b = tabs.appendChild(new Element('button'));
     b.dataset.pcPage = page;
     return [page, b];
@@ -161,11 +161,12 @@ function fixture({ portrait = true, withSidebar = false, rejectChange = false, s
     state.profiles = [{ id: 'a', name: 'A', assetId: 'old-A' }, { id: 'b', name: 'B', assetId: 'old-B' }];
     state.settings.profileId = 'a';
   }
+  const windowEvents = new Map();
   const window = {
     PracticeCardEngine: engine,
     I18n: { t: key => key.split('.').pop() },
     AppShared: { showToast: (...args) => unexpected.push(args) },
-    addEventListener() {},
+    addEventListener(type, fn) { windowEvents.set(type, fn); },
   };
   const events = new Map();
   const SocketClient = {
@@ -215,6 +216,11 @@ function fixture({ portrait = true, withSidebar = false, rejectChange = false, s
       await settle();
     },
     poolFixture: { window, state, meta, engine, roll },
+    async changeLocale(locale) {
+      window.I18n.setLocale(locale, { persist: false, updateQuery: false });
+      windowEvents.get('i18n:change')({ detail: { locale } });
+      await settle();
+    },
     async click(page) {
       tab[page].focus();
       tabs.fire('click', {}, tab[page]);
@@ -229,6 +235,82 @@ function fixture({ portrait = true, withSidebar = false, rejectChange = false, s
     assetReader(id) { return window.PracticeCards.asset(id); },
   };
 }
+
+test('built-in series, designs and sample faces follow the panel locale without renaming saved or edited songs', async (t) => {
+  const I18n = require('../public/js/i18n');
+  const { SERIES } = require('../server/services/practice-cards-data.gen');
+  const original = I18n.current();
+  t.after(() => I18n.setLocale(original, { persist: false, updateQuery: false }));
+  // Read the shipped renderer's metadata and build its actual preview specs.
+  // Only canvas painting and loading a saved record are simulated.
+  const context = {
+    I18n, matchMedia: () => ({ matches: false }), addEventListener() {},
+    document: { createElement() { return { getContext() { return { canvas: this }; } }; } },
+  };
+  context.window = context.self = context;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/vendor/practice-cards/card-engine.js'), 'utf8'), context);
+  const engine = context.PracticeCardEngine;
+  const f = fixture({ portrait: false });
+  f.poolFixture.window.I18n = I18n;
+  f.state.settings.singer = '';
+  Object.assign(f.engine, {
+    getMeta: engine.getMeta, gradeFor: engine.gradeFor, buildPreviewRecord: engine.buildPreviewRecord,
+    detailsFromTotal: engine.detailsFromTotal, totalFromDetails: engine.totalFromDetails,
+    async unpackCard(record) { return record; },
+    async renderThumb(canvas, record) { canvas.drawn = record.spec; },
+  });
+  const title = item => item.children[0];
+  const text = key => I18n.t('practice.cards.' + key);
+  await f.navigate('practice-cards');
+  await f.click('catalog');
+  for (const locale of I18n.LOCALES) {
+    await f.changeLocale(locale);
+    const meta = engine.getMeta();
+    const families = Array.from(meta.series, x => x.title);
+    assert.deepEqual(f.body.querySelectorAll('.pc-series-btn').map(title), [text('allSeries'), ...families]);
+    assert.deepEqual(f.body.querySelectorAll('.pc-group-head').map(h => title(h.children[0])), families);
+    assert.equal(families.length, 4);
+    assert.deepEqual(Array.from(meta.catalogue, d => d.code), SERIES.map(s => s.id));
+    const names = f.body.querySelectorAll('.pc-card-song').map(title);
+    assert.deepEqual(names, SERIES.map(s => text('design.' + s.id)), locale);
+    const faces = f.body.querySelectorAll('.pc-card-media').map(n => n.children[0].drawn);
+    assert.deepEqual(faces.map(spec => spec.seriesId), SERIES.map(s => s.id));
+    for (const d of meta.catalogue) {
+      assert.equal(faces[d.idx].song, text(d.b === 3 ? 'sampleSong' : 'sampleSong.' + d.code));
+      assert.equal(faces[d.idx].singer, d.voice || text('sampleVoice.neon'));
+      assert.equal(I18n.catalogs['zh-TW']['practice.cards.design.' + d.code], SERIES[d.idx].name);
+    }
+    if (locale === 'es') {
+      assert.deepEqual(families, ['Colección prismática', 'Cántico de cristal', 'Gira de neón', 'Clásicos reeditados']);
+      assert.equal(names[0], 'Acuario de medianoche');
+      assert.equal(faces[0].song, 'Eco del abismo');
+      assert.doesNotMatch([...names, ...faces.flatMap(s => [s.song, s.singer]), ...meta.detailLabels,
+        ...meta.grades.flatMap(g => [g.label, g.material]), ...meta.editions.map(e => e.name)].join(' '), /[\u3400-\u9fff]/);
+    }
+  }
+  const saved = engine.buildPreviewRecord({ designIdx: 0, song: '深海回聲', singer: '聲嶼', signature: '簽名', sample: false });
+  const frozen = JSON.stringify(saved.spec);
+  f.state.records.push({ ...saved, opened: true, grade: saved.spec.grade, score: saved.spec.score });
+  await f.changeLocale('zh-TW');
+  await f.changeLocale('es');
+  assert.equal(JSON.stringify(f.body.querySelector('.pc-card-media').children[0].drawn), frozen);
+  assert.equal(JSON.stringify(saved.spec), frozen);
+  await f.click('demo');
+  await f.flushPreview();
+  assert.equal(f.painted.at(-1).record.spec.song, 'Frecuencia nocturna');
+  await f.changeLocale('zh-TW');
+  await f.flushPreview();
+  const [song, singer] = f.body.querySelectorAll('input').filter(n => n.type === 'text');
+  assert.equal(song.value, '夜行頻率');
+  assert.equal(singer.value, '演唱者');
+  song.fire('input');
+  singer.fire('input');
+  await f.changeLocale('es');
+  await f.flushPreview();
+  assert.equal(f.painted.at(-1).record.spec.song, '夜行頻率');
+  assert.equal(f.painted.at(-1).record.spec.singer, '演唱者');
+  assert.deepEqual(f.unexpected, []);
+});
 
 async function profileUpload(id = 'b') {
   const uploads = [], decodes = [], calls = [];
@@ -807,10 +889,11 @@ test('a missing autograph can be retried or explicitly detached without losing i
   for(const locale of LOCALES)for(const k of ['inkReadFailed','inkStartBlank','retry'])assert.ok(catalogs[locale]['practice.cards.'+k]);
 });
 
-test('closing the host theatre releases its full-size effects canvases; reopening rebuilds both at the current scale', async () => {
+function canvasEngine(I18n) {
   // Execute the shipped engine. The 2D backend records draw calls and dimensions,
   // not real pixel data, GPU allocations or operating-system memory.
   const shipped = fs.readFileSync(path.join(__dirname, '../public/vendor/practice-cards/card-engine.js'), 'utf8');
+  const printed = [];
   let onFrame, time = 0;
   class Node {
     width = 300; height = 150; children = []; dataset = {};
@@ -830,6 +913,7 @@ test('closing the host theatre releases its full-size effects canvases; reopenin
         getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
         createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
         measureText: s => ({ width: String(s).length * 9 }),
+        fillText: value => printed.push(String(value)),
         createLinearGradient: gradient, createRadialGradient: gradient, createConicGradient: gradient,
         createPattern: () => ({ setTransform() {} }),
       }, { get: (target, key) => key in target ? target[key] : () => {} });
@@ -838,7 +922,7 @@ test('closing the host theatre releases its full-size effects canvases; reopenin
   const create = () => new Node();
   const document = { createElement: create, createElementNS: create, documentElement: create(), body: create(),
     fonts: { load: async () => [], ready: Promise.resolve() }, addEventListener() {}, removeEventListener() {} };
-  const context = { document, Blob, URL, performance: { now: () => time }, crypto, devicePixelRatio: 1,
+  const context = { I18n, document, Blob, URL, performance: { now: () => time }, crypto, devicePixelRatio: 1,
     innerWidth: 1920, innerHeight: 1080, navigator: { userAgent: 'test' }, setTimeout, clearTimeout,
     requestAnimationFrame(cb) { onFrame = cb; return 1; }, cancelAnimationFrame() {},
     addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }),
@@ -851,11 +935,59 @@ test('closing the host theatre releases its full-size effects canvases; reopenin
   };
   context.window = context.self = context;
   vm.runInNewContext(shipped, context, { filename: 'card-engine.js' });
-  const engine = context.PracticeCardEngine;
+  return { context, engine: context.PracticeCardEngine, create, printed, frame: () => onFrame(time += 45) };
+}
+
+test('shipped card canvases print localized labels and issuer achievements while preserving signed and custom fields', async t => {
+  const I18n = require('../public/js/i18n');
+  const original = I18n.current();
+  t.after(() => I18n.setLocale(original, { persist: false, updateQuery: false }));
+  const { engine, context, create, printed } = canvasEngine(I18n);
+  const text = (key, vars) => I18n.t('practice.cards.' + key, vars);
+  const sample = engine.buildPreviewRecord({ designIdx: 9, score: 97 });
+  const issued = engine.buildPreviewRecord({
+    designIdx: 0, sample: false, song: '深海回聲', singer: '聲嶼', signature: '演唱完成',
+    achievements: ['', '首次演唱此曲'],
+  });
+  const spec = issued.spec;
+  Object.assign(spec, { source: 'practice', badges: ['vibrato', 'longtone', 'slide'], maxCombo: 17, mintId: '0123456789ab' });
+  spec.achievements[0] = '首次入藏「' + I18n.catalogs['zh-TW']['practice.cards.design.' + spec.seriesId] + '」';
+  const frozen = JSON.stringify(spec);
+  for (const locale of I18n.LOCALES) {
+    I18n.setLocale(locale, { persist: false, updateQuery: false });
+    printed.length = 0;
+    await engine.renderThumb(create(), issued, true);
+    const design = text('design.' + spec.seriesId);
+    for (const label of [spec.song, spec.signature, text('print.score'), text('print.achievements'),
+      text('print.firstDesign', { design }), text('print.firstSong'), text('print.summary'), text('print.hint.2'),
+      text('print.rate.1'), text('print.badge.vibrato'), text('print.performance'), text('print.local')]) {
+      assert.ok(printed.includes(label), locale + ' missing ' + label);
+    }
+    assert.ok(printed.some(s => s.includes(text('print.maxCombo', { count: 17 }))));
+    assert.ok(printed.some(s => s.includes('0123456789AB')));
+    assert.ok(printed.some(s => s.includes(spec.singer)));
+    assert.equal(JSON.stringify(spec), frozen);
+    printed.length = 0;
+    await engine.renderThumb(create(), sample, true);
+    assert.ok(printed.includes(text('print.sampleSerial')));
+    assert.ok(printed.includes(text('detail.0')));
+    assert.ok(printed.includes(text('print.noAchievement')));
+    assert.ok(printed.includes(text('print.sampleShort')));
+    printed.length = 0;
+    await engine.renderThumb(create(), sample);
+    assert.ok(printed.includes(text('print.sampleShort')));
+    printed.length = 0;
+    await context.Archive.composeBack({ ...spec, source: 'external', detailLabels: ['音準', 'Mi nota', 'A'],
+      achievements: ['首次演唱此曲', 'Custom'] }, {}, 0.1);
+    for (const label of ['音準', 'Mi nota', '首次演唱此曲', 'Custom']) assert.ok(printed.includes(label));
+  }
+});
+
+test('closing the host theatre releases its full-size effects canvases; reopening rebuilds both at the current scale', async () => {
+  const { context, create, frame, engine } = canvasEngine();
   const refs = Object.fromEntries(['root', 'stage', 'envCanvas', 'sparkCanvas', 'mount', 'stamp', 'case'].map(key => [key, create()]));
   const buffers = [refs.envCanvas, refs.sparkCanvas];
   const sizes = () => buffers.map(canvas => [canvas.width, canvas.height]);
-  const frame = () => onFrame(time += 45);
   const record = engine.buildPreviewRecord({ designIdx: 9, score: 72 });
   for (const [w, h, scale] of [[1920, 1080, 1], [1920, 1080, 1], [960, 540, 1.5]]) {
     context.devicePixelRatio = scale;
@@ -1411,15 +1543,16 @@ test('saved-card inspection: shared in-flight thumbnail reads retain generic fai
   }
 });
 
-test('saved-card inspection: recovery guidance names the existing backup screen in all five languages', () => {
+test('saved-card inspection: recovery guidance names the existing backup screen in all six languages', () => {
   const {catalogs,LOCALES}=require('../public/js/i18n');
-  const titles=['卡冊備份與空間','Album backup & storage','カードのバックアップと容量','앨범 백업 및 저장소','卡册备份与空间'];
+  const titles=['卡冊備份與空間','Album backup & storage','カードのバックアップと容量','앨범 백업 및 저장소','卡册备份与空间','Copias y almacenamiento del álbum'];
   const checks=[
     ['目前找不到','磁碟可讀取後重試','若素材確已遺失且有包含素材的備份'],
     ['cannot be found right now','storage is accessible, then try again','If the artwork is lost and you have a backup with artwork'],
     ['現在','保存先を読み取れることを確認','素材を含むバックアップがある場合'],
     ['현재','드라이브를 읽을 수 있는지 확인','소재가 포함된 백업이 있다면'],
     ['目前找不到','磁盘可读取后重试','若素材确已丢失且有包含素材的备份'],
+    ['No se encuentra','acceso al almacenamiento y vuelve a intentarlo','Si perdiste la ilustración pero tienes una copia de seguridad que la incluye'],
   ];
   assert.equal(LOCALES.length,titles.length);
   for (const [i,locale] of LOCALES.entries()) {

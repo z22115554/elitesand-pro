@@ -193,6 +193,6 @@ test('guide text names the existing Songs control in every supported locale',()=
       assert.ok(detail.includes(i18n.t('playerMode.view.library')),locale);
       values.push(detail);
     }
-    assert.equal(new Set(values).size,5);
+    assert.equal(new Set(values).size,6);
   } finally { i18n.setLocale('zh-TW',{persist:false,updateQuery:false}); }
 });

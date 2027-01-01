@@ -20,7 +20,7 @@ window.DON_HELD_THEMES = DON_HELD_THEMES;
 const DON_PAL = { d1: ['sky', 'gold', 'blue'], d2: ['blue', 'gold', 'green'], d3: ['red', 'gold', 'red'], d4: ['rainbow', 'gold', 'premium', 'red', 'sky', 'red', 'premium', 'gold', 'red', 'green', 'sky'] };   // 標題配色：每個主題不同（演唱會彩虹／夜市金色／柏青哥頂級）
 const isDon = () => !!DON_TIERS[CFG.id];
 
-// ---------- 五語：只放斗內用到的字 ----------
+// ---------- 六語：只放斗內用到的字 ----------
 const DON_L10N = {
   'zh-TW': { anon: '匿名', sub1Don: (n) => `${n} 斗內了`, from: (n) => `來自 ${n}`, thanks: '謝謝你的斗內！', mkPrize: '頭獎',
     donTitle: { d1: ['應援收到!', '參加獎!', '斗內感謝!'], d2: ['全場應援!', '四獎!', '熱斗內!'], d3: ['大螢幕感謝!!', '三獎!!', '激熱!!'], d4: ['全場起立!!', '夜市大獎!!', '激熱斗內!!', '緊急快報!!', '謝謝你!!', '必殺斗內!!', '花火斗內!!', '傳說寶箱!!', '雪夜大禮!!', '點燈!!', '水晶球驚喜!!'] },
@@ -42,6 +42,11 @@ const DON_L10N = {
     nwShow: '후원 뉴스', nwFlash: '속보', nwMsg: '시청자 메시지', nwExtra: '호외', nwIndex: '후원 지수', cyStamp: '감사',
     mgSfx1: '쿠구구', mgSfx2: '촤악!', mgSfx3: '쾅!!', mgAtk: (n) => `${n} 님의 필살 후원!`, mgCrit: '크리티컬!',
     pxFound: (n) => `${n} 님이 전설의 보물상자를 발견했다!`, pxGot: (n, a) => `${n} 님이 ${a} 을(를) 획득했다!`, pxRare: '전설', pxItem: '아이템 설명' },
+  es: { anon: 'Anónimo', sub1Don: (n) => `${n} donó`, from: (n) => `De ${n}`, thanks: '¡GRACIAS!', mkPrize: '1.er PREMIO',
+    donTitle: { d1: ['¡GRACIAS POR EL APOYO!', '¡BUEN INTENTO!', '¡GRACIAS POR DONAR!'], d2: ['¡TODOS A ANIMAR!', '¡4.º PREMIO!', '¡QUÉ DONACIÓN!'], d3: ['¡EN PANTALLA GIGANTE!', '¡3.er PREMIO!', '¡QUÉ ACIERTO!'], d4: ['¡OVACIÓN DE PIE!', '¡GRAN PREMIO!', '¡PREMIO MAYOR!', '¡ÚLTIMA HORA!', '¡GRACIAS!', '¡GOLPE FINAL!', '¡FUEGOS ARTIFICIALES!', '¡BOTÍN LEGENDARIO!', '¡ENTREGA NAVIDEÑA!', '¡ENCIENDE EL ÁRBOL!', '¡BOLA DE NIEVE MÁGICA!'] },
+    nwShow: 'DONACIONES AL DÍA', nwFlash: 'URGENTE', nwMsg: 'MENSAJE DEL CHAT', nwExtra: 'EXTRA', nwIndex: 'ÍNDICE DE DONACIONES', cyStamp: 'GRACIAS',
+    mgSfx1: 'GRRR', mgSfx2: '¡ZAS!', mgSfx3: '¡BUM!', mgAtk: (n) => `¡DONACIÓN FINAL DE ${n}!`, mgCrit: '¡GOLPE CRÍTICO!',
+    pxFound: (n) => `¡${n} encontró un cofre legendario!`, pxGot: (n, a) => `¡${n} obtuvo ${a}!`, pxRare: 'LEGENDARIO', pxItem: 'DETALLES' },
   en: { anon: 'Anonymous', sub1Don: (n) => `${n} tipped`, from: (n) => `from ${n}`, thanks: 'THANK YOU!', mkPrize: '1ST PRIZE',
     donTitle: { d1: ['THANKS FOR THE CHEER!', 'NICE TRY!', 'THANKS FOR THE TIP!'], d2: ['EVERYONE CHEER!', '4TH PRIZE!', 'HOT TIP!'], d3: ['ON THE BIG SCREEN!!', '3RD PRIZE!!', 'BIG HIT!!'], d4: ['STANDING OVATION!!', 'GRAND PRIZE!!', 'JACKPOT TIP!!', 'BREAKING NEWS!!', 'THANK YOU!!', 'FINISHING BLOW!!', 'FIREWORKS!!', 'LEGENDARY LOOT!!', 'CHRISTMAS DELIVERY!!', 'LIGHT THE TREE!!', 'SNOW GLOBE MAGIC!!'] },
     nwShow: 'TIP NEWS', nwFlash: 'BREAKING', nwMsg: 'VIEWER MESSAGE', nwExtra: 'EXTRA', nwIndex: 'TIP INDEX', cyStamp: 'THANKS',
@@ -99,7 +104,7 @@ window.setTier = function (id, v) {
   if (don) {
     const list = (L10N[curLang()].donTitle || {})[id] || L10N['zh-TW'].donTitle[id] || [];
     CFG.title = list[CFG.v] || list[0] || ''; CFG.n = 0; CFG.pal = (DON_PAL[id] || [])[CFG.v] || CFG.pal;
-    CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/!+$/, '')} ★ ${P.amountText} ★`;
+    CFG.sub1 = LX('sub1Don', P.name); CFG.sub2 = P.amountText; CFG.medalText = P.amountText; CFG.ticker = `JACKPOT ★ ${CFG.title.replace(/^¡|!+$/g, '')} ★ ${P.amountText} ★`;
     const V = (VARS[id] || [])[CFG.v];
     CFG.holdSec = V && V.hold ? donSnapHold(P.holdSec || 0, donHoldStep(V)) : 0;
     if (CFG.holdSec) { CFG.dur += CFG.holdSec; window.DUR = CFG.dur; return window.DUR; }

@@ -155,7 +155,7 @@ test('stage pickers allow one paint, commit only the last request, and clear bus
   assert.ok(!pro.getAttribute('aria-busy') && $('msg').hidden);
 });
 
-test('the stage gallery uses shipped JPEGs and the five-language desk has a single owner per message', () => {
+test('the stage gallery uses shipped JPEGs and the localized desk has a single owner per message', () => {
   const resources = require('../live-stage/integrations/host/assets.cjs').resources(false);
   const scenes = vm.runInNewContext(read('engine/sets.js') + '\nObject.keys(places)');
   for (const scene of scenes.filter(id => id !== 'tour')) {
@@ -165,7 +165,7 @@ test('the stage gallery uses shipped JPEGs and the five-language desk has a sing
   const window = {StageLocale: {add(table) {
     for (const [key, row] of Object.entries(table)) {
       assert.equal(labels.has(key), false, key);
-      assert.equal(row.length, 4, key);
+      assert.equal(row.length, require('../public/js/i18n').LOCALES.length - 1, key);
       assert.doesNotMatch([key, ...row].join(' '), /integrations\/spout|Start\.cmd|Live Stage\.exe/);
       labels.set(key, row);
     }

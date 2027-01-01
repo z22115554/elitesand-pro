@@ -195,9 +195,9 @@ test('unrelated changes and equivalent snapshots preserve the original confirmat
   assert.equal(ui.requests[0].data.id, playlist.id);
 });
 
-test('the changed collection warning is translated in all five locales', () => {
+test('the changed collection warning is translated in all six locales', () => {
   const { LOCALES, catalogs } = require('../public/js/i18n.js');
   const messages = LOCALES.map((locale) => catalogs[locale]['controller.collectionChanged']);
   assert.ok(messages.every((message) => message?.trim()));
-  assert.equal(new Set(messages).size, 5);
+  assert.equal(new Set(messages).size, 6);
 });

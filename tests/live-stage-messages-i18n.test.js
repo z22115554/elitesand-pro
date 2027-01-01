@@ -13,7 +13,8 @@ function localeFor(lang) {
   const box = {
     location: { search: `?lang=${lang}` }, URLSearchParams,
     MutationObserver: class { observe() {} disconnect() {} },
-    document: { documentElement: {}, addEventListener() {} },
+    document: { documentElement: {}, addEventListener() {}, body: { nodeType: 0 }, querySelector: () => null },
+    dispatchEvent() {}, CustomEvent: class {},
   };
   box.window = box;
   vm.createContext(box);
@@ -50,7 +51,8 @@ for (const [file, pattern] of [
   SHOWN.push(...found);
 }
 
-for (const [lang, left] of [['en', /[\u3040-\u30ff\u3400-\u9fff]/], ['ko', /[\u3040-\u30ff\u3400-\u9fff]/]]) {
+for (const lang of ['en', 'ko', 'es']) {
+  const left = /[\u3040-\u30ff\u3400-\u9fff]/;
   test(`導播台訊息在 ${lang} 不留中文`, () => {
     const locale = localeFor(lang);
     for (const text of new Set(SHOWN)) assert.doesNotMatch(locale.t(text), left, text);
@@ -67,7 +69,7 @@ test('日文與簡中每一句都換過字，連續句子在英文有空格', ()
   assert.equal(en.t('沒有需要變更的按鍵。略過 3 個未收錄的操作。'), 'No changes needed. Skipped 3 unknown actions.');
 });
 
-test('Live Stage 新手教學引用的 VTS、追蹤與 OBS 按鈕符合導播台五語文字', () => {
+test('Live Stage 新手教學引用的 VTS、追蹤與 OBS 按鈕符合導播台各語系文字', () => {
   const { catalogs, LOCALES } = require('../public/js/i18n');
   const labels = {
     'stage.input.2': ['連接 VTS'],
@@ -82,5 +84,39 @@ test('Live Stage 新手教學引用的 VTS、追蹤與 OBS 按鈕符合導播台
         assert.ok(catalogs[lang][key].includes(label), `${lang} ${key} 應顯示「${label}」`);
       }
     }
+  }
+});
+
+test('Live Stage 西文地區碼套用同一語系，跨語系切換可還原且保留場景名稱', () => {
+  const locale = localeFor('es-419');
+  assert.equal(locale.current(), 'es');
+  assert.equal(locale.t('沒有需要變更的按鍵。略過 3 個未收錄的操作。'), 'No hace falta cambiar nada. Se omitieron 3 acciones desconocidas.');
+  assert.equal(locale.t('回到「月蝕潮汐」'), 'Volver a «月蝕潮汐»');
+  locale.set('en');
+  assert.equal(locale.t('直播設定'), 'Live settings');
+  locale.set('ES_mx');
+  assert.equal(locale.t('直播設定'), 'Ajustes del directo');
+  locale.set('zh-TW');
+  assert.equal(locale.t('直播設定'), '直播設定');
+  assert.equal(localeFor('esx').current(), 'zh-TW');
+});
+
+test('導播台西文所有字串均非空且保留原有欄位與 VTS 識別字', () => {
+  const fields = text => (text.match(/\{\d+\}/g) || []).sort();
+  const identifiers = /聲嶼 Live Stage(?: 穩定| · 純舞台輸出|\.exe)?|聲嶼 轉場/g;
+  const ids = text => (text.match(identifiers) || []).sort();
+  const stage = localeFor('es');
+  const add = table => {
+    for (const [key, row] of Object.entries(table)) {
+      const [en, , , , es] = row;
+      assert.ok(es?.trim(), key);
+      assert.deepEqual(fields(es), fields(key), key);
+      assert.deepEqual(ids(es), ids(en), key);
+      assert.doesNotMatch(es.replace(identifiers, ''), /[\u3040-\u30ff\u3400-\u9fff]/, key);
+      assert.equal(stage.t(key), es, key);
+    }
+  };
+  for (const file of fs.readdirSync(dir)) {
+    if (/^lang-.*\.js$/.test(file)) vm.runInNewContext(read(`live-stage/${file}`), { window: { StageLocale: { add } } });
   }
 });

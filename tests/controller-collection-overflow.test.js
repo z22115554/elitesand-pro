@@ -85,9 +85,9 @@ test('unavailable sources remain distinct from downloadable audio, empty collect
   }
 });
 
-test('all five locales account for missing sources without telling the user to redownload local-only files', () => {
+test('all six locales account for missing sources without telling the user to redownload local-only files', () => {
   const { LOCALES, catalogs } = require('../public/js/i18n.js');
-  assert.equal(LOCALES.length, 5);
+  assert.equal(LOCALES.length, 6);
   for (const locale of LOCALES) {
     const simple = catalogs[locale]['controller.collectionMissingSource'];
     const mixed = catalogs[locale]['controller.collectionMixedSources'];

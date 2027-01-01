@@ -47,8 +47,10 @@
   // 試抽表單狀態（完整調整表單，保留切頁不遺失）
   const inheritedDemoArt = new WeakMap();
   const demoState = {
-    song: '夜行頻率',
-    singer: '',
+    // null means the built-in suggestion. Even identical text typed by the
+    // user must stay literal when the panel changes language.
+    song: null,
+    singer: null,
     key: '+2',
     score: 97.4,
     stats: null,
@@ -60,6 +62,8 @@
     stockCount: new Map(),
     simCount: 0,
   };
+  const demoSong = () => demoState.song ?? t('sampleSong');
+  const demoSinger = () => demoState.singer ?? t('singer');
 
   // ─── RPC 與 HTTP 立繪存取 ───
   function rpc(action, payload = {}) {
@@ -131,6 +135,7 @@
   function el(tag, cls = '', ...children) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
+    if (cls === 'pc-card-song') node.setAttribute('data-i18n-skip', '');
     node.append(...children.filter((v) => v !== null && v !== undefined && v !== false));
     return node;
   }
@@ -1037,6 +1042,19 @@
       Object.assign(input, { type: 'number', min, max, required: true });
       return field(key, track(key, input));
     }
+    const chatCommand = el('input', 'input');
+    Object.assign(chatCommand, { type: 'text', autocomplete: 'off', spellcheck: false });
+    chatCommand.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        chatCommand.blur();
+      }
+    });
+    const example = el('p', 'pc-section-sub');
+    example.id = 'pc-show-command-example';
+    example.setAttribute('aria-live', 'polite');
+    chatCommand.setAttribute('aria-describedby', example.id);
+    const chat = el('div', 'pc-shows-points', field('chatCommand', track('chatCommand', chatCommand)), example);
     const rewardTitle = el('input', 'input');
     Object.assign(rewardTitle, { type: 'text', maxLength: 45, required: true, pattern: '.*\\S.*' });
     const cost = el('input', 'input');
@@ -1065,7 +1083,7 @@
     const options = el('div', 'pc-profile-form-card',
       el('div', 'pc-field-grid-2', select('trigger', ['chat', 'points', 'both']),
         select('minGrade', ['N','R','SR','SSR','UR','LR'])),
-      points, subscribers, toggle('confirm'), toggle('once'),
+      chat, points, subscribers, toggle('confirm'), toggle('once'),
       el('div', 'pc-field-grid-2', numeric('personalSeconds', 0, 3600), numeric('globalSeconds', 0, 600)),
       el('div', 'pc-field-grid-2', numeric('maxQueue', 1, 20), select('mode', ['light','normal','grand'])),
       toggle('sound'),
@@ -1102,11 +1120,18 @@
           el('div', 'pc-card-row', makeGradeBadge(engine, item.grade), el('bdi', 'pc-section-sub', item.song))), buttons);
     }
     function syncFields(force) {
+      const suggested = snapshot.defaultChatCommand || t('shows.defaultCommand');
+      const command = snapshot.settings.chatCommand || suggested;
+      chatCommand.placeholder = suggested;
       for (const [key, input] of inputs) {
-        if (key !== force && document.activeElement === input && input.type === 'number') continue;
+        if (key !== force && document.activeElement === input && (input.type === 'number' || key === 'chatCommand')) continue;
         if (input.type === 'checkbox') input.checked = snapshot.settings[key];
+        else if (key === 'chatCommand') input.value = command;
         else input.value = snapshot.settings[key];
       }
+      example.textContent = t('shows.commandExample', { command }) +
+        (snapshot.customChatCommand ? ' ' + t('shows.commandReset', { command: suggested }) : '');
+      chat.hidden = snapshot.settings.trigger === 'points';
       points.hidden = snapshot.settings.trigger === 'chat';
       subscribers.hidden = !points.hidden;
     }
@@ -1420,7 +1445,7 @@
       demoState.designIdx = designIdx;
       demoState.pool = 'fixed';
       demoState.score = sc;
-      demoState.stats = engine.detailsFromTotal(sc, demoState.song);
+      demoState.stats = engine.detailsFromTotal(sc, demoSong());
       selectPage('demo');
     }
 
@@ -1444,7 +1469,7 @@
               await engine.renderThumb(cv, rec);
             } else {
               const rec = engine.buildPreviewRecord({
-                designIdx: d.idx, song: d.song || '夜行頻率', singer: state.settings.singer || d.voice || '聲嶼',
+                designIdx: d.idx, song: d.song || t('sampleSong'), singer: state.settings.singer || d.voice || t('sampleVoice.neon'),
                 key: '0', score: 99.6,
               });
               await engine.renderThumb(cv, rec);
@@ -1460,6 +1485,7 @@
             ),
           );
           trigger.type = 'button';
+          trigger.title = d.title;
           trigger.addEventListener('click', () => {
             if (card) playCardById(card.id, false, false, { fromAlbum: true }).catch(notify);
             else jumpToDemo(d.idx, filters.trial);
@@ -1855,8 +1881,8 @@
           if (rev !== previewRev) return;
           const rec = engine.buildPreviewRecord({
             designIdx: profilePreviewDesign,
-            song: '夜行頻率',
-            singer: state.settings.singer || draft.name || '聲嶼',
+            song: t('sampleSong'),
+            singer: state.settings.singer || draft.name || t('sampleVoice.neon'),
             key: '0',
             score: 99.6,
             portrait,
@@ -2080,7 +2106,7 @@
 
   // ⑥ 試抽（完整調整表單＋3D 互動預覽）
   async function renderDemoPage(root, engine, state, h, isCurrent) {
-    if (!demoState.stats) demoState.stats = engine.detailsFromTotal(demoState.score, demoState.song);
+    if (!demoState.stats) demoState.stats = engine.detailsFromTotal(demoState.score, demoSong());
     const activeProfile = (state.profiles || []).find((p) => p.id === state.settings.profileId);
     // Only inherited art follows the equipped profile; a desk-only upload stays the user's choice.
     const profileSource = activeProfile ? JSON.stringify([activeProfile.id, activeProfile.assetId,
@@ -2088,7 +2114,7 @@
     if (demoState.customArt && inheritedDemoArt.has(demoState.customArt) &&
         inheritedDemoArt.get(demoState.customArt) !== profileSource) demoState.customArt = null;
     if (!demoState.initializedSinger) {
-      demoState.singer = state.settings.singer || activeProfile?.name || '演唱者';
+      demoState.singer = state.settings.singer || activeProfile?.name || null;
       demoState.initializedSinger = true;
     }
     if (!demoState.customArt && activeProfile?.assetId) {
@@ -2111,12 +2137,12 @@
     const songInput = document.createElement('input');
     songInput.type = 'text';
     songInput.maxLength = 22;
-    songInput.value = demoState.song;
+    songInput.value = demoSong();
 
     const singerInput = document.createElement('input');
     singerInput.type = 'text';
     singerInput.maxLength = 12;
-    singerInput.value = demoState.singer;
+    singerInput.value = demoSinger();
 
     const keyItems = [];
     for (let k = -12; k <= 12; k++) {
@@ -2157,7 +2183,7 @@
       b.type = 'button';
       b.title = g.material + ' · ' + g.min + '+';
       b.addEventListener('click', () => {
-        demoState.stats = engine.detailsFromTotal(presetScores[i], demoState.song);
+        demoState.stats = engine.detailsFromTotal(presetScores[i], demoSong());
         syncDemoNumbers();
       });
       presetsHost.appendChild(b);
@@ -2325,7 +2351,7 @@
       let edId = h.meta.editions[g.tier].id;
       let number = 0;
       if (forIssue) {
-        const songName = demoState.song.trim() || '無題';
+        const songName = demoSong().trim() || t('sampleUntitled');
         const available = h.meta.editions.filter((e) => e.min <= score && (demoState.stockCount.get(engine.poolKey(songName, d.code, e.id)) || 0) < e.cap);
         if (available.length) {
           let r = Math.random() * available.reduce((s, e) => s + e.weight, 0);
@@ -2339,8 +2365,8 @@
       }
       return engine.buildPreviewRecord({
         designIdx: idx,
-        song: demoState.song,
-        singer: demoState.singer,
+        song: demoSong().trim() || t('sampleUntitled'),
+        singer: demoSinger().trim() || t('singer'),
         key: demoState.key,
         score,
         stats: demoState.stats,
@@ -2393,7 +2419,7 @@
 
     totalInput.addEventListener('input', () => {
       if (totalInput.value === '') return;
-      demoState.stats = engine.detailsFromTotal(totalInput.value, demoState.song);
+      demoState.stats = engine.detailsFromTotal(totalInput.value, demoSong());
       syncDemoNumbers(totalInput);
     });
     totalInput.addEventListener('blur', () => { totalInput.value = demoState.score.toFixed(2); });
@@ -2580,8 +2606,8 @@
       }
       const sampleRec = engine.buildPreviewRecord({
         designIdx: demoState.designIdx ?? 4,
-        song: demoState.song || '夜行頻率',
-        singer: state.settings.singer || '演唱者',
+        song: demoSong().trim() || t('sampleSong'),
+        singer: state.settings.singer || t('singer'),
         key: '0',
         score: 98.4,
         sample: true,
@@ -2650,8 +2676,8 @@
         innerBox.appendChild(cv);
         const rec = engine.buildPreviewRecord({
           designIdx: demoState.designIdx ?? 4,
-          song: demoState.song || '夜行頻率',
-          singer: state.settings.singer || '演唱者',
+          song: demoSong().trim() || t('sampleSong'),
+          singer: state.settings.singer || t('singer'),
           key: '0',
           score: 98.4,
         });

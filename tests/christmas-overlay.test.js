@@ -11,7 +11,7 @@ const ChristmasVolume = require('../public/js/christmas-volume');
 const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
-test('聖誕活動的面板與疊加層文字具備五語，八張透明美術均在 200 KB 內', () => {
+test('聖誕活動的面板與疊加層文字具備六語，八張透明美術均在 200 KB 內', () => {
   const panel = read('public/index.html');
   const sources = [panel, read('public/christmas.html')];
   for (const html of sources) {

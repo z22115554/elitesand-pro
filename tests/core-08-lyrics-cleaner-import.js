@@ -290,7 +290,7 @@ test('YouTube 搜尋 UI：選取結果只能回到 queueYouTubeImport，受保�
   ok(!frontend.slice(searchStart, searchEnd).includes("'/api/youtube'"), '搜尋本身不得直接觸發下載: ');
 });
 
-test('YouTube 搜尋 UI：自動分離只會在下載成功取得 track 後啟動，五語字串齊全', () => {
+test('YouTube 搜尋 UI：自動分離只會在下載成功取得 track 後啟動，六語字串齊全', () => {
   const frontend = fs.readFileSync(path.join(__dirname, '../public/js/app-youtube-import.js'), 'utf8');
   const successStart = frontend.indexOf('if (res.ok && data.success && data.track)');
   const separationCall = frontend.indexOf('await separateImportedTrack(job, data.track)', successStart);
@@ -303,7 +303,7 @@ test('YouTube 搜尋 UI：自動分離只會在下載成功取得 track 後啟�
     'youtubeSearch.submit', 'youtubeSearch.autoSeparate', 'import.separation.completed',
     'import.separation.failedAfterImport',
   ];
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     for (const key of keys) ok(i18n.catalogs?.[locale]?.[key], `${locale} 缺少 ${key}: `);
   }
 });
@@ -322,7 +322,7 @@ test('AI 伴奏首次啟用：缺 FFmpeg 時擋在門口，並在同一個安裝
   ok(ffmpegCall >= 0 && runtimeCall > ffmpegCall, '由伺服器先補 FFmpeg，再安裝 Python 元件：');
   ok(client.includes("new CustomEvent('elitesand:ffmpeg-invalidated')"), '補完 FFmpeg 要讓設定頁的就緒狀態立刻更新: ');
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     for (const key of ['aiInstall.step.ffmpeg', 'aiInstall.ffmpegFailed']) {
       ok(i18n.catalogs?.[locale]?.[key], `${locale} 缺少 ${key}: `);
     }
@@ -342,7 +342,7 @@ test('AI 伴奏首次啟用：下載跑完但元件仍不齊時，安裝視窗�
   ok(client.includes('void enableWebgpuFallback()') && /let statusRequest = null/.test(client),
     'WebGPU 預熱須在背景執行，進度查詢共用進行中的請求：');
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     ok(i18n.catalogs?.[locale]?.['aiInstall.incomplete'], `${locale} 缺少 aiInstall.incomplete: `);
   }
 });
@@ -469,7 +469,7 @@ test('AI 分離取消：進行中／排隊中都能停，狀態回 none 不算�
   ok(youtube.includes("workAction === 'cancel-separation'") && youtube.includes('window.AiSeparation?.cancel(job.separationTrackId)'));
 
   // i18n：新字串五語齊全
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     for (const key of ['aiJob.cancelled', 'aiJob.cancelAction', 'import.separation.cancelled']) {
       ok(i18n.catalogs?.[locale]?.[key], `${locale} 缺少 ${key}: `);
     }

@@ -6,11 +6,55 @@ const fs = require('node:fs');
 const path = require('node:path');
 const rules = require('../server/services/practice-cards-data.gen.js');
 const viewer = path.resolve(__dirname,'../cloudflare/cards-worker/viewer');
+const scripts = require('../cloudflare/cards-worker/build.cjs').viewerScripts();
+const helpers = scripts['viewer.js'].slice(scripts['viewer.js'].indexOf('function tr(source'), scripts['viewer.js'].indexOf("$('export').onclick"));
 const assets = path.resolve(__dirname,'../public/vendor/practice-cards');
 const playwright = (() => { try { return require('playwright'); } catch { return null; } })();
 const executablePath = process.env.ELITESAND_TEST_CHROMIUM || playwright?.chromium.executablePath();
 const host = 'https://cards.example';
 const hex = (n, digits = 40) => n.toString(16).padStart(digits,'0');
+
+test('viewer selects six locales without bundling desktop controls or changing any display tokens', () => {
+  const { runInNewContext } = require('node:vm');
+  const { catalogs } = require('../public/js/i18n');
+  const language = (languages, query = '') => {
+    const page = { window:{}, document:{documentElement:{},querySelectorAll:()=>[]}, URL,
+      navigator:{languages}, location:{href:host+'/?lang='+query} };
+    runInNewContext(scripts['locale.js'],page);
+    return page.window.I18n;
+  };
+  assert.equal(language(['fr-FR','es-MX']).current(),'es');
+  assert.equal(language(['zh-Hant-HK']).current(),'zh-TW');
+  assert.equal(language(['ko-KR'],'zh_Hans_SG').current(),'zh-CN');
+  assert.equal(language(['zh-TW'],'es-419').current(),'es');
+  assert.equal(language(['ko-KR'],'unsupported').current(),'ko');
+  assert.equal(language(['fr-FR']).current(),'en');
+  const html = fs.readFileSync(path.join(viewer,'index.html'),'utf8');
+  const sources = new Set([
+    ...Array.from(html.matchAll(/>([^<>]*\p{Script=Han}[^<>]*)<|(?:aria-label|placeholder|alt)="([^"]+)"/gu),
+      m=>(m[1]||m[2]).trim()),
+    ...Array.from(scripts['viewer.js'].matchAll(/tr\('([^']+)'/g), m=>m[1]),
+  ]);
+  const placeholders = s => (s.match(/\{\w+\}/g)||[]).sort();
+  for (const lang of ['zh-TW','zh-CN','en','es','ja','ko']) {
+    const reader = language([lang]);
+    assert.equal(reader.current(),lang);
+    for (const source of sources) {
+      const translated = reader.viewerText(source);
+      if (lang==='en' || lang==='es' || lang==='ko') assert.doesNotMatch(translated,/\p{Script=Han}/u);
+      assert.deepEqual(placeholders(translated),placeholders(source));
+    }
+    const display = reader.catalogs[lang];
+    for (const {id} of rules.SERIES) assert.equal(display['practice.cards.design.'+id],catalogs[lang]['practice.cards.design.'+id]);
+    for (const key of ['series.0','variant.hidden','reveal.tearGuide','print.fan','print.summary']) {
+      assert.ok(display['practice.cards.'+key]);
+      assert.equal(display['practice.cards.'+key], catalogs[lang]['practice.cards.'+key]);
+    }
+    assert.ok(Object.keys(display).every(key=>key.startsWith('practice.cards.')));
+    assert.equal(display['practice.cards.shows.chatCommand'],undefined);
+    assert.equal(display['practice.cards.dropConsent'],undefined);
+  }
+});
 
 test('a claimed drop link reopens only its current local card on explicit click',async()=>{
   const src=fs.readFileSync(path.join(viewer,'viewer.js'),'utf8');
@@ -37,7 +81,7 @@ test('a claimed drop link reopens only its current local card on explicit click'
     const api=Function('$','cards','show','request','drop','history','restoreCard','refresh',
       'let active=null, navigation=0, db, busy=false, retryTimer, guarded=false, token, widget;'+
       'const notice=s=>{$("notice").textContent=s}, openDB=async()=>({}),claim=()=>{};'+
-      run+boot+';return {boot,leave(){navigation++},setActive(v){active=v}};')($,cards,show,request,drop,
+      helpers+run+boot+';return {boot,leave(){navigation++},setActive(v){active=v}};')($,cards,show,request,drop,
         {state:forward?{viewerCard:forward}:null},async id=>restored.push(id),async()=>{});
     await api.boot;
     return {api,$,shown,requests,gets,restored,entries,fail:v=>{fail=v},waitRead:p=>{nextRead=p}};
@@ -87,7 +131,7 @@ test('claiming a pack already saved by another tab uses its committed opening st
     const show=(row,play)=>shown.push([row.payload.spec.mintId,row.opened,play]);
     const runClick=Function('drop','cards','request','show','$','notice','localStorage','guestId','refresh',`
       let busy=false,retryTimer,guarded=false,token='',widget=null;
-      `+handlers+'return $("claim").onclick;')(drop,cards,request,show,id=>nodes[id],s=>notices.push(s),{setItem(){},removeItem(){}},()=> 'local',async()=>{});
+      `+helpers+handlers+'return $("claim").onclick;')(drop,cards,request,show,id=>nodes[id],s=>notices.push(s),{setItem(){},removeItem(){}},()=> 'local',async()=>{});
     assert.equal(claims,0);assert.equal(shown.length,0);
     await runClick();
     return {shown,claims,adds,reads:reads.length,notice:notices.at(-1)};
@@ -101,6 +145,82 @@ test('claiming a pack already saved by another tab uses its committed opening st
   for(const [config,notice,reads] of [[{error:Error('write failed')},'write failed',1],[{failRead:true},'read failed',2],
     [{error:Object.assign(Error('duplicate'),{name:'ConstraintError'})},'duplicate',2]]){
     assert.deepEqual(await click(config),{shown:[],claims:1,adds:1,reads,notice});
+  }
+});
+
+test('six mobile viewer languages preserve the signed card, chat command and live status', {
+  skip:!playwright || !fs.existsSync(executablePath), timeout:120000,
+}, async t => {
+  const browser = await playwright.chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--enable-unsafe-swiftshader']});
+  t.after(()=>browser.close());
+  const page = await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:360,height:640},locale:'es-MX',reducedMotion:'reduce'});
+  page.setDefaultTimeout(12000);
+  const errors=[], sent=[];
+  const item=entry(1);
+  item.payload.spec.song='歌曲 · Original';
+  item.payload.spec.singer='StreamName';
+  const {catalogs} = require('../public/js/i18n');
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'clipboard',{value:{async writeText(text){window.copied=text;}}});
+  });
+  await page.route('**/*', async route=>{
+    const request=route.request(), url=new URL(request.url()), p=url.pathname;
+    if (url.origin!==host) return route.abort();
+    if (p==='/viewer.js' || p==='/locale.js') return route.fulfill({contentType:'text/javascript',body:scripts[p.slice(1)]});
+    if (p==='/' || p==='/viewer.css') return route.fulfill({path:path.join(viewer,p==='/'?'index.html':'viewer.css')});
+    if (p.startsWith('/vendor/practice-cards/')) return route.fulfill({path:path.join(assets,p.slice('/vendor/practice-cards/'.length))});
+    if (p==='/v1/verify/batch') return route.fulfill({json:{valid:[true]}});
+    if (p==='/v1/show/code' || p==='/v1/show/status') {
+      sent.push(request.postDataJSON());
+      return route.fulfill({json:p.endsWith('code')?{code:'ABCD2345',command:'!Álbum_2',expires:Date.now()+180000}:
+        {state:'singing',position:4,seconds:30}});
+    }
+    return route.abort();
+  });
+  for (const [locale,button] of [['es','Mostrar en vivo'],['zh-TW','直播秀卡'],['zh-CN','直播秀卡'],
+    ['ja','配信で公開'],['ko','방송에 표시'],['en','Show on stream']]) {
+    await page.goto(host+'/' + (locale==='es'?'':'?lang='+locale));
+    assert.equal(await page.getAttribute('html','lang'),locale);
+    if (locale==='es') await page.setInputFiles('#file',{name:'album.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({version:1,cards:[item]}))});
+    await page.waitForSelector('#list button');
+    const title=catalogs[locale]['practice.cards.design.'+item.payload.spec.seriesId];
+    assert.equal(await page.textContent('#list strong'),title);
+    assert.ok((await page.textContent('#list')).includes(item.payload.spec.song));
+    await page.click('#viewMode');
+    assert.ok((await page.locator('#guide h3').first().textContent()).includes(catalogs[locale]['practice.cards.series.0']));
+    await page.click('#viewMode');
+    await page.click('#list button');
+    await page.waitForSelector('#showCard');
+    assert.equal(await page.textContent('#showCard'),button);
+    const stamp=await page.textContent('#stamp');
+    assert.ok(stamp.includes(title),locale+' '+stamp);
+    assert.ok(stamp.includes(catalogs[locale]['practice.cards.variant.hidden']));
+    if (process.env.CARD_TEST_SCREENSHOTS) await page.screenshot({path:path.join(process.env.CARD_TEST_SCREENSHOTS,'card-'+locale+'.png')});
+    await page.click('#showCard');
+    await page.waitForSelector('#showCommand');
+    assert.equal(await page.textContent('#showSong'),item.payload.spec.song);
+    assert.equal(await page.inputValue('#showCommand'),'!Álbum_2 ABCD2345');
+    await page.click('#copyCommand');
+    assert.equal(await page.evaluate(()=>window.copied),'!Álbum_2 ABCD2345');
+    await page.click('#copyCode');
+    assert.equal(await page.evaluate(()=>window.copied),'ABCD2345');
+    await page.click('#checkShow');
+    await page.waitForFunction(()=>document.querySelector('#showResult').textContent.includes('30'));
+    const details=await page.evaluate(()=>({
+      labels:['showTitle','copyCommand','copyCode','showTime','showResult','showStatus','checkShow','closeShow']
+        .map(id=>document.getElementById(id).textContent).join(' '),
+      fits:['copyCommand','copyCode','showDialog','actions','showCard'].every(id=>{
+        const node=document.getElementById(id);
+        return node.scrollWidth<=node.clientWidth+1;
+      })
+    }));
+    if (['es','en','ko'].includes(locale)) assert.doesNotMatch(details.labels,/\p{Script=Han}/u);
+    assert.ok(details.fits,locale+' controls must fit on a phone');
+    if (process.env.CARD_TEST_SCREENSHOTS) await page.screenshot({path:path.join(process.env.CARD_TEST_SCREENSHOTS,'show-'+locale+'.png')});
+    assert.deepEqual(sent.splice(0),Array(2).fill({payload:item.payload,signature:item.signature}));
+    assert.deepEqual(errors,[]);
   }
 });
 
@@ -123,7 +243,6 @@ test('mobile album: batch restore and resume, controls, share and status', {
   const shot = async name => {
     if (process.env.CARD_TEST_SCREENSHOTS) await page.screenshot({path:path.join(process.env.CARD_TEST_SCREENSHOTS,name+'.png')});
   };
-  const titles = Object.fromEntries(rules.SERIES.map(s=>[s.id,s.name]));
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/*', async route => {
     const req = route.request(), u = new URL(req.url());
@@ -138,14 +257,14 @@ test('mobile album: batch restore and resume, controls, share and status', {
     }
     if (p === '/v1/show/code') {
       if (++codeRequests===1) return route.abort('internetdisconnected');
-      return route.fulfill({json:{code:'ABCDZ234',expires:Date.now()+180000}});
+      return route.fulfill({json:{code:'ABCDZ234',expires:Date.now()+180000,...(codeRequests===2?{command:'!carta'}:{})}});
     }
     if (p === '/v1/show/status') {
       if (++statusRequests===2) return route.abort('internetdisconnected');
       return route.fulfill({json:{state:'singing',position:3}});
     }
     if (p.startsWith('/v1/drops/')) return route.fulfill({json:{state:'full',singer:'夏音',song:'試唱',grade:'LR'}});
-    if (p === '/viewer.js') return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(viewer,'viewer.js'),'utf8').replace('/*CATALOGUE*/{}',JSON.stringify(titles))});
+    if (p === '/viewer.js' || p === '/locale.js') return route.fulfill({contentType:'text/javascript',body:scripts[p.slice(1)]});
     if (p.startsWith('/vendor/practice-cards/')) return route.fulfill({path:path.join(assets,p.slice('/vendor/practice-cards/'.length))});
     if (p === '/' || p === '/viewer.css') return route.fulfill({path:path.join(viewer,p === '/'?'index.html':'viewer.css')});
     return route.abort();
@@ -213,6 +332,17 @@ test('mobile album: batch restore and resume, controls, share and status', {
   assert.equal(await page.textContent('#showTitle'),'在直播中秀卡');
   await page.getByText(/無法連線/).waitFor();
   await page.tap('#newCode');
+  await page.waitForSelector('#showCommand');
+  assert.equal(await page.inputValue('#showCommand'),'!carta ABCDZ234');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable:true, value:{ async writeText(text) { window.copied = text; } },
+    });
+  });
+  await page.tap('#copyCommand');
+  assert.equal(await page.evaluate(()=>window.copied),'!carta ABCDZ234');
+  await page.tap('#copyCode');
+  assert.equal(await page.evaluate(()=>window.copied),'ABCDZ234');
   await page.tap('#checkShow');
   await page.getByText(/送出時排第 3 位/).waitFor();
   assert.ok(await page.isDisabled('#checkShow'));
@@ -227,6 +357,10 @@ test('mobile album: batch restore and resume, controls, share and status', {
   assert.match(await page.textContent('#checkError'),/無法連線/);
   assert.match(await page.textContent('#showResult'),/送出時排第 3 位/);
   await shot('status-offline');
+  await page.click('#closeShow');
+  await page.click('#showCard');
+  await page.waitForSelector('#showCommand');
+  assert.equal(await page.inputValue('#showCommand'),'!秀卡 ABCDZ234');
   await page.click('#closeShow');
   await page.click('#back');await page.waitForSelector('#obs-root',{state:'hidden'});
   await page.click('#filter');await page.check('#favorites');
@@ -289,7 +423,7 @@ function inputFixture() {
     localStorage:{getItem:()=>null}, Option:class {constructor(label,value){Object.assign(this,{label,value});}},
     cards:async action=>{assert.equal(action,'getAll');return entries;},
   };
-  const refresh = vm.runInNewContext(source.slice(start,end)+'\nrefresh',ctx);
+  const refresh = vm.runInNewContext(helpers+source.slice(start,end)+'\nrefresh',ctx);
   return { $, refresh, counters:()=>({repaints,madeCanvases}), entries,
     input(value,isComposing=false) { $('search').value=value; $('search').oninput({isComposing}); } };
 }
@@ -421,7 +555,7 @@ test('viewer share composes the complete public front at its native dimensions',
     if(damaged)unreadable.add(print);
     const entry={payload:{spec},received:Date.now(),materials:withArt?{print,depth,stamp}:undefined};
     const nodes={},$=key=>nodes[key]||=create();
-    vm.runInNewContext(handlers,{document,Blob,File,URL:objectURL,
+    vm.runInNewContext(helpers+handlers,{document,Blob,File,URL:objectURL,
       createImageBitmap:async blob=>({blob,width:dim[0],height:dim[1],close(){}}),
       engine,$,cardTitles:{[spec.seriesId]:'Title'},serial:v=>v.number+'/'+v.limit,active:entry,
       shareGeneration:0,shareURL:null,shareFile:null,options:{open:true},navigator:{}});
@@ -474,7 +608,7 @@ function fanMetaTab(src, db, active) {
     const main={}, clearTouches=()=>{}, highlights=()=>{};
     const window={PracticeCardEngine:{unpackCard:async()=>({}),openInTheatre:async()=>{},
       mountTheatre:(refs,cbs)=>{reveal=cbs.onReveal;}}};
-    ` + section('function cards(method','function endMessage(') +
+    ` + section('function tr(source', "$('export').onclick") + section('function cards(method','function endMessage(') +
     section("for (const key of ['pinned','favorite'])", "$('eventName').onsubmit") +
     section('async function displayCard(', 'function hide()') +
     'return {active,$,hints,failRefresh:()=>{failRefresh=true;},mark:k=>$(k).onclick(),reveal:async()=>{await displayCard(active,true,1);await reveal();}};'

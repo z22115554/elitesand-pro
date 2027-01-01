@@ -60,10 +60,10 @@ test('polygon paths retain point correspondence, clamp coordinates and reject ma
   ])assert.throws(()=>Mask.normalize(raw),/INVALID_DESIGN/);
 });
 
-test('the mask and motion inspectors have all five languages', () => {
+test('the mask and motion inspectors have all supported languages', () => {
   const ids=Object.keys(catalogs['zh-TW']).filter(k=>/^alertDesign\.(mask|curves)\./.test(k));
   for(const id of ['mask.title','mask.invert','mask.feather','curves.search','curves.velocity','curves.presets'])
     assert.ok(ids.includes('alertDesign.'+id));
-  for(const lang of ['zh-TW','en','ja','ko','zh-CN'])
+  for(const lang of ['zh-TW','en','ja','ko','zh-CN','es'])
     for(const id of ids)assert.ok(catalogs[lang][id]?.trim(),lang+' '+id);
 });

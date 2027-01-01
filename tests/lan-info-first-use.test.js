@@ -141,18 +141,18 @@ test('failed reads do not say no adapter, explicit retry stays available; separa
   }
 });
 
-test('the actual Settings card names Retry and the unread response in five locales', () => {
+test('the actual Settings card names Retry and the unread response in six locales', () => {
   assert.ok(/<button[^>]+id="lan-info-retry"[^>]+type="button"[^>]+data-i18n="system\.lanRetry"/.test(html), 'missing Retry button label');
   assert.ok(/role="status"[^>]*>[\s\S]{0,500}id="lan-info-lookup-error"[^>]+data-i18n="system\.lanLookupFailed"/.test(html), 'missing lookup-failure status');
   for (const key of ['system.lanRetry', 'system.lanLookupFailed']) {
     const values = new Set();
-    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
       i18n.setLocale(locale, { persist: false, updateQuery: false });
       const label = i18n.t(key);
       assert.notEqual(label, key, locale + ' ' + key);
       values.add(label);
     }
-    assert.equal(values.size, 5);
+    assert.equal(values.size, 6);
   }
   i18n.setLocale('zh-TW', { persist: false, updateQuery: false });
 });

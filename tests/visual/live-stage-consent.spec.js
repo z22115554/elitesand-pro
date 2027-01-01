@@ -48,7 +48,7 @@ async function openDesk(page, recovery = false) {
 
 const actions = page => page.evaluate(() => window.actions.map(([key]) => key));
 
-test('desk follows all five languages without changing selections or sending device commands', async ({ page }) => {
+test('desk follows all six languages without changing selections or sending device commands', async ({ page }) => {
   await openDesk(page);
   await page.click('#vtsManage');
   await page.click('#liveConsentApply');
@@ -59,7 +59,7 @@ test('desk follows all five languages without changing selections or sending dev
     document.querySelector('#lineSelect').add(new Option('自動', 'original-lyric'));
   });
   for (const [locale, label, restore] of [
-    ['en', 'Reframe', 'Restore Window'], ['ja', '全身を再調整', 'ウィンドウを復元'],
+    ['en', 'Reframe', 'Restore Window'], ['es', 'Reencuadrar', 'Restaurar ventana'], ['ja', '全身を再調整', 'ウィンドウを復元'],
     ['ko', '구도 재조정', '창 복원'], ['zh-CN', '重新取景', '还原窗口'], ['zh-TW', '重新取景', '還原視窗']
   ]) {
     await page.evaluate(code => window.StageLocale.set(code), locale);
@@ -69,6 +69,7 @@ test('desk follows all five languages without changing selections or sending dev
     await expect(page.locator('#vtsQuality')).toHaveValue(quality);
     await expect(page.locator('#lineSelect option[value="original-lyric"]')).toHaveText('自動');
     if (locale === 'en') await expect(page.locator('#lineSelect')).toHaveAttribute('aria-label', 'Select lyrics');
+    if (locale === 'es') await expect(page.locator('#lineSelect')).toHaveAttribute('aria-label', 'Elegir letra');
     const brand = { 'zh-TW': '聲嶼 Live Stage', 'zh-CN': '声屿 Live Stage' }[locale] || 'Elitesand Live Stage';
     await expect(page.locator('.brand')).toHaveText(brand);
   }

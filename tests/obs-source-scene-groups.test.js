@@ -8,12 +8,14 @@ const I18n = require('../public/js/i18n');
 
 const code = fs.readFileSync(require.resolve('../public/js/obs-websocket'), 'utf8');
 const lyrics = 'Elitesand 歌詞', setlist = 'Elitesand 歌單', back = '歌詞後景';
-const sceneName = 'Live';
 const browser = (sourceName) => ({ sourceName, sceneItemId: 27, inputKind: 'browser_source', isGroup: null });
 const group = (sourceName) => ({ sourceName, sceneItemId: 41, inputKind: null, isGroup: true });
 const rpcError = (code) => ({ result: false, code });
 
 async function fixture({
+  sceneName = 'Live',
+  createError,
+  savedConnection = false,
   contents = [browser(setlist)],
   groups = {},
   available = [lyrics, setlist],
@@ -23,7 +25,7 @@ async function fixture({
   inputListReply,
   rejectFront = false,
 } = {}) {
-  const calls = [], toasts = [], warnings = [];
+  const calls = [], toasts = [], warnings = [], events = {};
   let inputListCount = 0;
   let socket;
   class MockObs {
@@ -47,7 +49,8 @@ async function fixture({
           break;
         }
         case 'CreateInput':
-          if (rejectFront && p.inputName === lyrics) status = rpcError(601);
+          if (createError) status = { ...rpcError(500), comment: createError };
+          else if (rejectFront && p.inputName === lyrics) status = rpcError(601);
           else if (available.includes(p.inputName)) status = rpcError(601);
           break;
         case 'SetInputSettings': assert.equal(p.overlay, true); break;
@@ -87,10 +90,12 @@ async function fixture({
     return nodes.get(id);
   }
   const c = vm.createContext({
-    window: { location: { origin: 'http://127.0.0.1:3011' }, I18n, ObsLauncherUrls: { backUrl: () => '/display?layer=back', backSourceName: () => backName } },
-    WebSocket: MockObs, localStorage: { getItem: () => null }, SocketClient: { send() {} },
+    window: { location: { origin: 'http://127.0.0.1:3011' }, I18n, ObsLauncherUrls: { backUrl: () => '/display?layer=back', backSourceName: () => backName },
+      addEventListener(type, callback) { events[type] = callback; } },
+    WebSocket: MockObs, localStorage: { getItem: () => savedConnection ? JSON.stringify({ host: '127.0.0.1' }) : null }, SocketClient: { send() {} },
     document: { getElementById: node }, AppShared: { showToast(...value) { toasts.push(value); } },
-    setTimeout() {}, setInterval() {}, clearTimeout() {}, clearInterval() {},
+    setTimeout(fn, ms) { if (ms === 100) events.restoreConnection = fn; },
+    setInterval() {}, clearTimeout() {}, clearInterval() {},
     console: { warn(...args) { warnings.push(args); } },
   });
   vm.runInContext(code, c);
@@ -98,12 +103,70 @@ async function fixture({
   socket.receive(0, { rpcVersion: 1 });
   await ready;
   return {
-    calls, toasts, warnings, node,
+    calls, toasts, warnings, node, events,
+    async requirePassword() {
+      vm.runInContext('ObsWs.disconnect()', c);
+      node('obs-ws-connect').click();
+      socket.receive(0, { authentication: {} });
+      await new Promise(setImmediate);
+    },
+    async rejectSavedConnection() {
+      vm.runInContext('ObsWs.disconnect()', c);
+      events.restoreConnection();
+      socket.onclose({ code: 4009 });
+      await new Promise(setImmediate);
+    },
     async click() { node('obs-ws-create').click(); await new Promise(setImmediate); },
     created() { return calls.filter(([t]) => t === 'CreateSceneItem').map(([, p]) => p.sourceName); },
     count(type) { return calls.filter(([t]) => t === type).length; },
   };
 }
+
+test('OBS setup localizes each action, preserves names and redraws without sending new requests', async (t) => {
+  t.after(() => I18n.setLocale('zh-TW'));
+  const sceneName = 'Canción  夜 {lyrics}', backName = 'Fondo  {action}';
+  const f = await fixture({ sceneName, useBack: true, backName });
+  await f.click();
+  const originalCalls = f.calls.length;
+  I18n.setLocale('es');
+  f.events['i18n:change']();
+  const text = f.node('obs-ws-msg').textContent;
+  assert.ok(text.includes(sceneName) && text.includes(backName));
+  assert.match(text, /Fuente de letra añadida a esta escena, fuente de repertorio actualizada/);
+  assert.match(text, /» creada\./);
+  assert.doesNotMatch(text.replace(sceneName, ''), /\p{Script=Han}/u);
+  assert.equal(f.calls.length, originalCalls);
+});
+
+test('Spanish OBS setup messages explain missing passwords and retain external diagnostics', async (t) => {
+  t.after(() => I18n.setLocale('zh-TW'));
+  I18n.setLocale('es');
+  const createError = 'OBS says: 歌詞  {reason}';
+  const f = await fixture({ createError });
+  await f.click();
+  const msg = f.node('obs-ws-msg');
+  assert.equal(msg.textContent, 'No se pudo crear la fuente. ' + createError);
+  await f.requirePassword();
+  assert.match(msg.textContent, /contraseña.*Se detuvieron los reintentos automáticos/);
+  assert.doesNotMatch(msg.textContent, /\p{Script=Han}|\.\./u);
+});
+
+test('OBS setup warnings and saved connection errors follow locale changes without a second toast', async (t) => {
+  t.after(() => I18n.setLocale('zh-TW'));
+  const f = await fixture({ savedConnection: true, useBack: true, inputListReply: (n) => n === 3 ? false : undefined });
+  await f.click();
+  const msg = f.node('obs-ws-msg');
+  I18n.setLocale('es');
+  f.events['i18n:change']();
+  assert.equal(msg.textContent, I18n.t('system.obsBackSourceListUnconfirmed'));
+  await f.rejectSavedConnection();
+  assert.match(msg.textContent, /contraseña de WebSocket es incorrecta.*Se detuvieron los reintentos automáticos/);
+  assert.doesNotMatch(msg.textContent, /\p{Script=Han}/u);
+  I18n.setLocale('zh-TW');
+  f.events['i18n:change']();
+  assert.match(msg.textContent, /WebSocket 密碼可能改過了/);
+  assert.equal(f.toasts.length, 1);
+});
 
 test('a source in a group in this scene keeps the item, not a new copy at the top level', async () => {
   const existing = { ...browser(lyrics), sceneItemIndex: 2, sceneItemEnabled: false, sceneItemLocked: true };
@@ -172,9 +235,9 @@ test('the optional back source in a group is not reordered or duplicated', async
   assert.match(f.node('obs-ws-msg').textContent, /位置沒有變/);
 });
 
-test('unconfirmed group outcome includes the affected source in all five locales', () => {
+test('unconfirmed group outcome includes the affected source in all six locales', () => {
   const rows = I18n.LOCALES.map(locale => I18n.catalogs[locale]['system.obsSourceGroupUnconfirmed']);
-  assert.equal(new Set(rows).size, 5);
+  assert.equal(new Set(rows).size, 6);
   for (const row of rows) assert.match(row, /\{name\}/);
 });
 
@@ -232,7 +295,7 @@ test('a confirmed empty list allows the first rear source, while a front rejecti
   assert.match(reject.node('obs-ws-msg').textContent, /瀏覽器來源/);
 });
 
-test('rear-list warning acknowledges the two completed sources and asks for an explicit retry in five locales', () => {
+test('rear-list warning acknowledges the two completed sources and asks for an explicit retry in six locales', () => {
   for (const [locale, expects] of Object.entries({
     'zh-TW': [/歌詞與歌單來源已設定/, /未變更後景/, /再按一次/],
     en: [/Lyrics and setlist sources are set up/, /left unchanged/, /again/],

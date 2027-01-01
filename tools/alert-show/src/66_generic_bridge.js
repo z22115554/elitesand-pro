@@ -2,7 +2,7 @@
 // A donation show draws four things: the name (P.name), a big line (P.amountText), a small line (P.msg) and the title
 // (CFG.title). genRegister() registers a donation theme on the sub / gift / raid tiers; when such an entry plays, the bridge
 //   - picks the donation tier whose show to use (GEN_FROM) and takes that show's draw function, length and sound,
-//   - sets the title for the kind (sub / gift / raid) from the theme's own five-language titles,
+//   - sets the title for the kind (sub / gift / raid) from the theme's own six-language titles,
 //   - swaps P.amountText and P.msg for the kind's text only while the frame is drawn, so the donation state is never touched
 //     and nothing carries over between shows (the next donation still sees its own amount and message).
 // Big / small line:  gift  "x N"            / "<name> gifted N subs"      (LX nameGift)
@@ -16,6 +16,7 @@ const GEN_L10N = {
   'zh-CN': { genRaidBig: (n) => `${n} 人` },
   ja: { genRaidBig: (n) => `${n} 人` },
   ko: { genRaidBig: (n) => `${n}명` },
+  es: { genRaidBig: (n) => viewersEs(n).toUpperCase() },
   en: { genRaidBig: (n) => `${n} RAIDERS` },
 };
 const genPick = (byLang) => (byLang ? byLang[curLang()] || byLang['zh-TW'] || '' : '');

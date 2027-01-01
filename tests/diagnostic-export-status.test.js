@@ -97,6 +97,6 @@ test('診斷匯出提示提供五種介面語言', () => {
     const line = i18n.split('\n').find(l => l.includes(prefix));
     assert.ok(line, key);
     const strings = vm.runInNewContext(line.trim().slice(prefix.length, -1));
-    assert.ok(strings.length === 5 && strings.every(s => typeof s === 'string' && s.trim()));
+    assert.ok(strings.length === 6 && strings.every(s => typeof s === 'string' && s.trim()));
   }
 });

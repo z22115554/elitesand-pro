@@ -138,13 +138,13 @@ test('a terminal event before the HTTP error is authoritative and cleans up only
 
 test('the unconfirmed request explanation is localized, and a known missing component still has its original hint', async () => {
   const texts = new Set();
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     const f = fixture(() => Promise.reject(new Error('no reply')), { locale });
     await f.start('song');
     assert.match(f.toasts[0][0], /SEPARATION_START_UNCONFIRMED/);
     texts.add(f.toasts[0][0]);
   }
-  assert.equal(texts.size, 5);
+  assert.equal(texts.size, 6);
   const missing = fixture(() => reply(409, { ok: false, error: 'AI_RUNTIME_NOT_READY' }));
   await missing.start('song');
   assert.doesNotMatch(missing.toasts[0][0], /SEPARATION_START_UNCONFIRMED/);
@@ -187,7 +187,7 @@ test('if separation completion arrived first, a later disconnect does not rewrit
   assert.equal(f.requests.length, 2);
 });
 
-test('lost separation status says the job was not canceled in all five locales', async () => {
+test('lost separation status says the job was not canceled in all six locales', async () => {
   const i18n = require('../public/js/i18n');
   const messages = new Set();
   for (const locale of i18n.LOCALES) {
@@ -201,7 +201,7 @@ test('lost separation status says the job was not canceled in all five locales',
     assert.deepEqual(f.toasts, [['Fixture：' + expected + ' [SEPARATION_STATUS_DISCONNECTED]', 'info']]);
     messages.add(expected);
   }
-  assert.equal(messages.size, 5);
+  assert.equal(messages.size, 6);
 });
 
 test('an already-disconnected socket is detected after an accepted HTTP job', async () => {

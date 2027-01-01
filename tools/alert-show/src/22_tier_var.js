@@ -202,7 +202,7 @@ function vStamp(ctx, t) {
       ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(0, 0, 100, 0, 7); ctx.stroke(); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 78, 0, 7); ctx.stroke();
     });
     ctx.font = "900 34px 'Noto Sans TC'";
-    const title = CFG.title.replace(/!/g, '');
+    const title = CFG.title.replace(/[¡!]/g, '');
     alertPiece(ctx, 'heading', 0, 2, Math.max(1, ctx.measureText(title).width), 34, () => ctx.fillText(title, 0, 2));
     alertPiece(ctx, 'badge', 0, 1, 118, 112, () => {
       ctx.font = "700 17px 'Noto Sans TC'"; ctx.fillText('THANK YOU', 0, -46); const d = new Date(); ctx.fillText(`${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`, 0, 48);

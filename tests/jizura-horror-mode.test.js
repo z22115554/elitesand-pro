@@ -264,7 +264,7 @@ test('new settings are declared, validated, persisted with defaults and labelled
   const keys = ['horrorLevelLabel', 'horrorLevelAccent', 'horrorLevelDense', 'horrorLevelAccentTitle', 'horrorLevelDenseTitle', 'horrorLevelHint',
     'horrorPaletteLabel', 'horrorPaletteHint', 'horrorWarningDense', 'interludeLabel', 'interludeAuto', 'interludeRings', 'interludeOff',
     'interludeAutoTitle', 'interludeRingsTitle', 'interludeOffTitle', 'interludeHint'];
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
     for (const k of keys) assert(i18n.catalogs?.[locale]?.['jizura.' + k], locale + ' jizura.' + k);
     // 「再開高耗能會多出 N 個」：數字是佔位符，面板載入部件表（jizura-part-tables.js）後代入從表算出來的值
     const hint = i18n.catalogs[locale]['jizura.horrorLevelHint'];

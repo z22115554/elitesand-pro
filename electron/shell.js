@@ -58,6 +58,7 @@ const OBS_BACK_LAUNCHER_FILES = Object.freeze({
   ja: 'Elitesand Pro 歌詞の背景（キャラクターの下に配置）.html',
   ko: 'Elitesand Pro 가사 뒷배경 (캐릭터 아래에 배치).html',
   'zh-CN': 'Elitesand Pro 歌词后景（放在角色下方）.html',
+  es: 'Elitesand Pro Fondo de letras (colocar debajo del avatar).html',
 });
 const MEDIA_FOLDER_NAME = 'Elitesand Pro Media';
 const MEDIA_MARKER_NAME = '.elitesand-pro-media-root';
@@ -67,6 +68,7 @@ const MEDIA_CONFIG_READ_HINTS = Object.freeze({
   ja: '曲の保存場所の設定を読み込めませんでした。誤ったフォルダーを使用しないよう、アプリを停止しました。ドライブが利用できることを確認してから、Elitesand Pro を開き直してください。',
   ko: '곡 저장 위치 설정을 읽지 못했습니다. 잘못된 폴더를 사용하지 않도록 앱을 중지했습니다. 드라이브를 사용할 수 있는지 확인한 후 Elitesand Pro를 다시 열어 주세요.',
   'zh-CN': '暂时无法读取歌曲存储位置的设置。为避免使用错误的文件夹，程序已停止。请确认磁盘可用后，再重新打开 Elitesand Pro。',
+  es: 'Elitesand Pro no pudo leer la ubicación de las canciones. La aplicación se detuvo para evitar usar una carpeta incorrecta. Comprueba que la unidad esté disponible y vuelve a abrir la aplicación.',
 });
 const MUTABLE_YTDLP_DIR_NAME = 'yt-dlp';
 const MUTABLE_YTDLP_STATE_NAME = 'runtime-state.json';
@@ -75,20 +77,24 @@ const INSTALLER_LOCALE_FILE = 'installer-locale.txt';
 // Keep the shell independent from renderer assets. The packaged Electron shell
 // and the web application now live together in app.asar, so all packaged paths
 // resolve from one integrity-protected application root.
-const VALID_LOCALES = new Set(['zh-TW', 'en', 'ja', 'ko', 'zh-CN']);
+const VALID_LOCALES = new Set(['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']);
 
 // electron/installer.nsh writes this marker with the language the user picked
 // in the installer wizard, since that choice has no other way to reach the
 // renderer's i18n layer. Consumed (and deleted) at most once, on the very
 // first launch after install/reinstall; later launches fall back to the
 // panel's normal saved-preference/browser-locale detection.
-function consumeInstallerLocale(userDataPath, fsImpl = fs) {
-  const file = path.join(path.resolve(userDataPath), INSTALLER_LOCALE_FILE);
-  let locale = null;
+function readInstallerLocale(userDataPath, fsImpl) {
   try {
+    const file = path.join(path.resolve(userDataPath), INSTALLER_LOCALE_FILE);
     const raw = fsImpl.readFileSync(file, 'utf8').trim();
-    if (VALID_LOCALES.has(raw)) locale = raw;
-  } catch (_) { /* no marker: dev mode, Portable build, or already consumed */ }
+    return VALID_LOCALES.has(raw) ? raw : null;
+  } catch (_) { return null; } // dev mode, portable build, or already consumed
+}
+
+function consumeInstallerLocale(userDataPath, fsImpl = fs) {
+  const locale = readInstallerLocale(userDataPath, fsImpl);
+  const file = path.join(path.resolve(userDataPath), INSTALLER_LOCALE_FILE);
   try { fsImpl.unlinkSync(file); } catch (_) { /* best effort; missing file is fine */ }
   return locale;
 }
@@ -1063,6 +1069,16 @@ function createElectronShell({
     mainWindow.focus?.();
   }
 
+  function refreshTrayMenu() {
+    if (!tray) return;
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: shellText('顯示面板', 'Mostrar el panel'), click: focusWindow },
+      { label: shellText('複製 OBS 歌詞網址', 'Copiar URL de la letra para OBS'), click: () => clipboard.writeText(`http://localhost:${port}/display`) },
+      { label: shellText('複製 OBS 歌單網址', 'Copiar URL del repertorio para OBS'), click: () => clipboard.writeText(`http://localhost:${port}/setlist`) },
+      { label: shellText('結束', 'Salir'), click: () => app.quit() },
+    ]));
+  }
+
   function createTray() {
     if (headless) return null;
     try {
@@ -1075,12 +1091,7 @@ function createElectronShell({
       }
       tray = new Tray(icon);
       tray.setToolTip?.('Elitesand Pro');
-      tray.setContextMenu(Menu.buildFromTemplate([
-        { label: '顯示面板', click: focusWindow },
-        { label: '複製 OBS 歌詞網址', click: () => clipboard.writeText(`http://localhost:${port}/display`) },
-        { label: '複製 OBS 歌單網址', click: () => clipboard.writeText(`http://localhost:${port}/setlist`) },
-        { label: '結束', click: () => app.quit() },
-      ]));
+      refreshTrayMenu();
       tray.on('double-click', focusWindow);
       return tray;
     } catch (error) {
@@ -1099,8 +1110,8 @@ function createElectronShell({
       hasShownTrayBalloon = true;
       try {
         tray.displayBalloon({
-          title: 'Elitesand Pro 仍在執行',
-          content: '程式已收到系統匣；音訊與 OBS 會繼續運作。',
+          title: shellText('Elitesand Pro 仍在執行', 'Elitesand Pro sigue en ejecución'),
+          content: shellText('程式已收到系統匣；音訊與 OBS 會繼續運作。', 'La aplicación se minimizó en la bandeja del sistema. El audio y OBS siguen funcionando.'),
         });
       } catch (_) { /* Tray balloons are optional shell feedback. */ }
     }
@@ -1291,17 +1302,28 @@ function createElectronShell({
     try { fsImpl.writeFileSync?.(marker, 'shown\n', 'utf8'); } catch (_) { /* A notice must never block startup. */ }
     dialog.showMessageBoxSync({
       type: 'info',
-      title: 'Elitesand Pro 資料位置',
-      message: `這是新的安裝版資料目錄：\n${runtimePaths.root}\n\n若要沿用可攜版資料，請手動把舊版的 data/ 與 downloads/ 複製到這裡。程式不會自動搬移資料。`,
-      buttons: ['知道了'],
+      title: shellText('Elitesand Pro 資料位置', 'Ubicación de los datos de Elitesand Pro'),
+      message: shellText(`這是新的安裝版資料目錄：\n${runtimePaths.root}\n\n若要沿用可攜版資料，請手動把舊版的 data/ 與 downloads/ 複製到這裡。程式不會自動搬移資料。`, `Esta es la nueva carpeta de datos de la versión instalada:\n${runtimePaths.root}\n\nPara conservar los datos de la versión portátil, copia aquí las carpetas data/ y downloads/ anteriores. La aplicación no las moverá automáticamente.`),
+      buttons: [shellText('知道了', 'Entendido')],
       defaultId: 0,
       noLink: true,
     });
     shouldShowPortableDataMigrationNotice = false;
   }
 
+  // Native dialogs can appear before the web panel loads. Preview the
+  // installer's marker without consuming it; the panel still owns persistence.
+  let panelLocale = null;
+  let wizardLocale = null;
+  function nativeLocale() {
+    return panelLocale || wizardLocale || app.getLocale?.() || 'zh-TW';
+  }
+  function shellText(original, spanish) {
+    return resolveUpdateLocale(nativeLocale()) === 'es' ? spanish : original;
+  }
+
   function getNativeUpdateCatalog() {
-    return getUpdateCatalog(app.getLocale?.() || 'zh-TW');
+    return getUpdateCatalog(nativeLocale());
   }
 
   async function showNativeUpdateDialog(options) {
@@ -1350,7 +1372,7 @@ function createElectronShell({
       });
       startupUpdateProgressWindow.on('closed', () => { startupUpdateProgressWindow = null; });
       const search = new URLSearchParams({
-        locale: resolveUpdateLocale(app.getLocale?.() || 'zh-TW'),
+        locale: resolveUpdateLocale(nativeLocale()),
         version: String(plan?.targetVersion || ''),
       }).toString();
       // Served by the local server the shell already started, not loadFile: a
@@ -1521,7 +1543,7 @@ function createElectronShell({
   const liveSafetyControl = createLiveSafetyControl({
     getChild: () => ownsServer ? serverProcess : null,
     showDialog: showNativeUpdateDialog,
-    getLocale: () => app.getLocale?.() || 'zh-TW',
+    getLocale: nativeLocale,
   });
 
   async function createWindow() {
@@ -1547,11 +1569,11 @@ function createElectronShell({
     });
     mainWindow = window;
     window.removeMenu?.();
+    const isLiveSafetyPanel = (event) => event.sender === window.webContents
+      && event.senderFrame === window.webContents.mainFrame
+      && isTrustedLocalUrl(event.senderFrame?.url, port)
+      && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
     if (ipcMain?.handle) {
-      const isLiveSafetyPanel = (event) => event.sender === window.webContents
-        && event.senderFrame === window.webContents.mainFrame
-        && isTrustedLocalUrl(event.senderFrame?.url, port)
-        && ['/', '/panel', '/index.html'].includes(new URL(event.senderFrame.url).pathname);
       liveStage = require('./live-stage').registerLiveStage({
         app, window, ipcMain, platform: processObject.platform, logsDir: getRuntimePaths(app.getPath('userData')).logsDir,
         trusted: event => !isQuitting && window === mainWindow && isLiveSafetyPanel(event),
@@ -1583,7 +1605,7 @@ function createElectronShell({
             active: activeAiStorage,
             installRoot: path.dirname(exe),
             executablePath: exe,
-            locale: app.getLocale?.() || 'zh-TW',
+            locale: nativeLocale(),
             caller: { window, port, ownsServer, isPackaged: app.isPackaged, platform: processObject.platform, isSpoutExperiment, headless },
           };
         },
@@ -1610,7 +1632,7 @@ function createElectronShell({
       ipcMain.handle('elitesand:choose-media-location', async (event) => {
         if (event?.sender !== window.webContents || typeof dialog.showOpenDialog !== 'function') return null;
         const result = await dialog.showOpenDialog(window, {
-          title: 'Choose a new media storage location',
+          title: shellText('Choose a new media storage location', 'Elige una nueva ubicación para los archivos multimedia'),
           properties: ['openDirectory', 'createDirectory'],
         });
         return result?.canceled || !result?.filePaths?.[0] ? null : result.filePaths[0];
@@ -1831,6 +1853,15 @@ function createElectronShell({
       });
     }
     if (ipcMain?.on) {
+      // Follow the panel's saved choice once it is ready. No second preference store.
+      const onPanelLocale = (event, value) => {
+        if (isQuitting || window !== mainWindow || !event?.senderFrame || !isLiveSafetyPanel(event)) return;
+        if (!VALID_LOCALES.has(value) || value === panelLocale) return;
+        panelLocale = value;
+        refreshTrayMenu();
+      };
+      ipcMain.on('elitesand:panel-locale', onPanelLocale);
+      window.once('closed', () => ipcMain.removeListener?.('elitesand:panel-locale', onPanelLocale));
       // OBS 啟動頁拖放（🔬 原型）：renderer 在 dragstart 裡 preventDefault 後叫這條，
       // 主程序用 startDrag 把 data/obs-sources 的實體 HTML 檔拖出去，丟進 OBS 就是一個
       // 「本機檔案」瀏覽器來源。kind 只認兩個固定值，檔名由主程序決定，renderer 不能指定路徑。
@@ -1931,7 +1962,7 @@ function createElectronShell({
             minWidth: 640,
             minHeight: 480,
             backgroundColor: '#121317',
-            title: 'Elitesand Pro 跟唱視圖',
+            title: shellText('Elitesand Pro 跟唱視圖', 'Elitesand Pro · Teleprónter'),
             icon: path.join(shellRoot, 'assets', 'elitesand-pro.ico'),
             frame: true,
             // 跟唱視窗專用的極小 preload：只開放「置頂」，主視窗那份 ElitesandShell 不給它
@@ -2006,7 +2037,7 @@ function createElectronShell({
 
   function mediaConfigReadHint(error) {
     if (error?.code !== MEDIA_CONFIG_READ_FAILED) return null;
-    return MEDIA_CONFIG_READ_HINTS[resolveUpdateLocale(app.getLocale?.() || 'zh-TW')];
+    return MEDIA_CONFIG_READ_HINTS[resolveUpdateLocale(nativeLocale())];
   }
 
   async function handleUnexpectedServerExit(code) {
@@ -2015,9 +2046,9 @@ function createElectronShell({
     if (serverRestartAttempted) {
       dialog.showMessageBoxSync({
         type: 'error',
-        title: 'Elitesand Pro 已停止',
-        message: `本機服務再次意外結束（代碼 ${code}）。請查看記錄後重新開啟程式。`,
-        buttons: ['結束'],
+        title: shellText('Elitesand Pro 已停止', 'Elitesand Pro se ha detenido'),
+        message: shellText(`本機服務再次意外結束（代碼 ${code}）。請查看記錄後重新開啟程式。`, `El servicio local se detuvo de nuevo de forma inesperada (código ${code}). Revisa los registros y vuelve a abrir la aplicación.`),
+        buttons: [shellText('結束', 'Salir')],
         defaultId: 0,
         noLink: true,
       });
@@ -2027,9 +2058,9 @@ function createElectronShell({
 
     const choice = dialog.showMessageBoxSync({
       type: 'error',
-      title: 'Elitesand Pro 伺服器意外停止',
-      message: `本機服務意外結束（代碼 ${code}）。是否重新啟動伺服器？`,
-      buttons: ['重新啟動伺服器', '結束'],
+      title: shellText('Elitesand Pro 伺服器意外停止', 'El servidor de Elitesand Pro se detuvo de forma inesperada'),
+      message: shellText(`本機服務意外結束（代碼 ${code}）。是否重新啟動伺服器？`, `El servicio local se detuvo de forma inesperada (código ${code}). ¿Quieres reiniciar el servidor?`),
+      buttons: [shellText('重新啟動伺服器', 'Reiniciar el servidor'), shellText('結束', 'Salir')],
       defaultId: 0,
       cancelId: 1,
       noLink: true,
@@ -2049,7 +2080,7 @@ function createElectronShell({
       if (restartSuperseded()) return;
       // A stopped child can have already sent a health reply that arrives later.
       if (serverProcess !== restarted) {
-        throw new Error(`重新啟動期間，本機服務意外結束（代碼 ${startupExitCode ?? '未知'}）。`);
+        throw new Error(shellText(`重新啟動期間，本機服務意外結束（代碼 ${startupExitCode ?? '未知'}）。`, `El servicio local se detuvo al reiniciarse (código ${startupExitCode ?? 'desconocido'}).`));
       }
       serverReady = true;
       // 恢復健康後歸零：語義是「每次事故重試一次」，不是「整個程式生命週期只有一次」。
@@ -2060,9 +2091,9 @@ function createElectronShell({
       if (restartSuperseded()) return;
       dialog.showMessageBoxSync({
         type: 'error',
-        title: 'Elitesand Pro 無法重新啟動',
-        message: mediaConfigReadHint(error) || `${error.message}\n\n請查看記錄後重新開啟程式。`,
-        buttons: ['結束'],
+        title: shellText('Elitesand Pro 無法重新啟動', 'No se pudo reiniciar Elitesand Pro'),
+        message: mediaConfigReadHint(error) || shellText(`${error.message}\n\n請查看記錄後重新開啟程式。`, `${error.message}\n\nRevisa los registros y vuelve a abrir la aplicación.`),
+        buttons: [shellText('結束', 'Salir')],
         defaultId: 0,
         noLink: true,
       });
@@ -2155,7 +2186,7 @@ function createElectronShell({
           const outcome = await runQueuedAiStorageOperation({
             dataDir: getRuntimePaths(app.getPath('userData')).dataDir,
             activeDirectory: active.directory, installRoot: path.dirname(exe),
-            locale: app.getLocale?.() || 'zh-TW', dialog, BrowserWindow,
+            locale: nativeLocale(), dialog, BrowserWindow,
           });
           // A completed move/restore changes the location: check it again.
           if (outcome.ran) await resolveAiStorageForStart({ force: true });
@@ -2249,10 +2280,10 @@ function createElectronShell({
       const last = candidates.length ? candidates[candidates.length - 1] : port;
       dialog.showMessageBoxSync({
         type: 'warning',
-        title: 'Elitesand Pro 無法啟動',
-        message: `連接埠 ${port}～${last} 都被其他程式占用，Elitesand Pro 無法啟動。`,
-        detail: '通常是背景還留著上一次沒關乾淨的程式。請先重新開機再試一次；若仍出現，請在「工作管理員」結束占用這些連接埠的程式，或匯出診斷記錄回報。',
-        buttons: ['結束'],
+        title: shellText('Elitesand Pro 無法啟動', 'No se pudo iniciar Elitesand Pro'),
+        message: shellText(`連接埠 ${port}～${last} 都被其他程式占用，Elitesand Pro 無法啟動。`, `Elitesand Pro no puede iniciarse porque otros programas usan todos los puertos del ${port} al ${last}.`),
+        detail: shellText('通常是背景還留著上一次沒關乾淨的程式。請先重新開機再試一次；若仍出現，請在「工作管理員」結束占用這些連接埠的程式，或匯出診斷記錄回報。', 'Puede que otra aplicación siga abierta en segundo plano. Reinicia el equipo. Si el problema persiste, cierra los programas que usan estos puertos desde el Administrador de tareas o exporta los registros de diagnóstico para informar del problema.'),
+        buttons: [shellText('結束', 'Salir')],
         defaultId: 0,
         cancelId: 0,
         noLink: true,
@@ -2260,8 +2291,8 @@ function createElectronShell({
       return;
     }
     dialog.showErrorBox(
-      'Elitesand Pro 無法啟動',
-      `${error.message}\n\n程式已安全停止，請重新開啟。若問題持續發生，請保留資料並匯出診斷記錄。`,
+      shellText('Elitesand Pro 無法啟動', 'No se pudo iniciar Elitesand Pro'),
+      shellText(`${error.message}\n\n程式已安全停止，請重新開啟。若問題持續發生，請保留資料並匯出診斷記錄。`, `${error.message}\n\nLa aplicación se detuvo de forma segura. Vuelve a abrirla. Si el problema persiste, conserva los datos y exporta los registros de diagnóstico.`),
     );
   }
 
@@ -2327,6 +2358,7 @@ function createElectronShell({
     try {
       await app.whenReady();
       if (app.isPackaged && processObject.platform === 'win32') {
+        wizardLocale = readInstallerLocale(app.getPath('userData'), fsImpl);
         const profile = getRuntimePaths(app.getPath('userData')).dataDir;
         const blocker = inspectInstallerMutex(path.join(profile, INSTALLER_MUTEX), fsImpl);
         if (blocker) {
@@ -2367,10 +2399,10 @@ function createElectronShell({
             if (headless) return;
             dialog.showMessageBoxSync({
               type: 'info',
-              title: '正在準備舊版歌曲資料',
-              message: `偵測到舊版下載歌曲（${entries} 個檔案/資料夾），需要先搬到安全位置。`,
-              detail: '歌曲較多時可能需要一段時間。完成後 Elitesand Pro 會自動開啟，期間請不要重複啟動程式。',
-              buttons: ['開始'],
+              title: shellText('正在準備舊版歌曲資料', 'Preparando las canciones de la versión anterior'),
+              message: shellText(`偵測到舊版下載歌曲（${entries} 個檔案/資料夾），需要先搬到安全位置。`, `Se encontraron descargas de la versión anterior (${entries} archivos o carpetas). Primero hay que moverlas a una ubicación segura.`),
+              detail: shellText('歌曲較多時可能需要一段時間。完成後 Elitesand Pro 會自動開啟，期間請不要重複啟動程式。', 'Si hay muchas canciones, el proceso puede tardar. Elitesand Pro se abrirá automáticamente al terminar. No intentes abrirlo de nuevo mientras tanto.'),
+              buttons: [shellText('開始', 'Empezar')],
               defaultId: 0,
               noLink: true,
             });
@@ -2383,10 +2415,10 @@ function createElectronShell({
           if (!headless) {
             dialog.showMessageBoxSync({
               type: 'warning',
-              title: '舊版歌曲資料暫時無法搬移',
-              message: 'Elitesand Pro 會先沿用原本的歌曲位置並繼續啟動。',
-              detail: `搬移失敗原因：${mediaPreparation.reason || '未知錯誤'}\n\n原始歌曲沒有被刪除。建議確認磁碟空間或防毒軟體後，再重新開啟程式重試搬移。`,
-              buttons: ['繼續開啟'],
+              title: shellText('舊版歌曲資料暫時無法搬移', 'No se pudieron mover las canciones de la versión anterior'),
+              message: shellText('Elitesand Pro 會先沿用原本的歌曲位置並繼續啟動。', 'Elitesand Pro se abrirá con la ubicación original de las canciones.'),
+              detail: shellText(`搬移失敗原因：${mediaPreparation.reason || '未知錯誤'}\n\n原始歌曲沒有被刪除。建議確認磁碟空間或防毒軟體後，再重新開啟程式重試搬移。`, `Motivo: ${mediaPreparation.reason || 'error desconocido'}\n\nNo se eliminó ninguna canción. Revisa el espacio en disco y el antivirus y vuelve a abrir la aplicación para reintentar el traslado.`),
+              buttons: [shellText('繼續開啟', 'Continuar')],
               defaultId: 0,
               noLink: true,
             });
@@ -2416,9 +2448,9 @@ function createElectronShell({
           console.warn('[Elitesand Pro Electron] Writable yt-dlp runtime unavailable; self-update disabled:', packagedYtdlpRuntime.reason || 'unknown');
         }
         if (resourceHealth.missingOptionalTools.length && !headless) {
-          dialog.showMessageBoxSync({ type: 'warning', title: 'YouTube 匯入元件遺失',
-            message: 'Elitesand Pro 將繼續啟動，YouTube 匯入暫時無法使用。',
-            detail: '請檢查防毒隔離紀錄，並使用官方安裝程式修復下載元件。', buttons: ['繼續開啟'], noLink: true });
+          dialog.showMessageBoxSync({ type: 'warning', title: shellText('YouTube 匯入元件遺失', 'Falta el componente de importación de YouTube'),
+            message: shellText('Elitesand Pro 將繼續啟動，YouTube 匯入暫時無法使用。', 'Elitesand Pro se abrirá, pero la importación desde YouTube no estará disponible por el momento.'),
+            detail: shellText('請檢查防毒隔離紀錄，並使用官方安裝程式修復下載元件。', 'Revisa la cuarentena del antivirus y repara el componente de descarga con el instalador oficial.'), buttons: [shellText('繼續開啟', 'Continuar')], noLink: true });
         }
       }
       // Snapshot before the server creates its state files. Checking after the
@@ -2438,7 +2470,7 @@ function createElectronShell({
           },
           prompt: ({ plan, openFailed }) => promptRequiredUpdate(plan, { openFailed }),
         });
-        if (!exitedByUser) throw new Error('已拒絕不受信任的必要 Installer 交接。');
+        if (!exitedByUser) throw new Error(shellText('已拒絕不受信任的必要 Installer 交接。', 'Se bloqueó el inicio del instalador obligatorio porque no era de confianza.'));
         await shutdown();
         app.exit(0);
         return { started: false, reason: 'required-installer-exit', ...server, updateSession };
@@ -2450,7 +2482,7 @@ function createElectronShell({
       }
       // The owned utility can exit after its last healthy probe or update reply.
       // Don't open a panel whose startup server is already gone.
-      if (ownsServer && !serverProcess) throw new Error(`啟動期間，本機服務意外結束（代碼 ${startupExitCode ?? '未知'}）。`);
+      if (ownsServer && !serverProcess) throw new Error(shellText(`啟動期間，本機服務意外結束（代碼 ${startupExitCode ?? '未知'}）。`, `El servicio local se detuvo al iniciarse (código ${startupExitCode ?? 'desconocido'}).`));
       serverReady = true;
       showPortableDataMigrationNotice();
       createTray();

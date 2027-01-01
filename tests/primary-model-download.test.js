@@ -153,7 +153,7 @@ test('main-model diagnostic safely describes recognized outcomes without retaini
     assert.equal(primaryModelFailureKind(err), kind);
     const out = describePrimaryModelError(Object.assign(err, { code: 'ALL_SOURCES_FAILED', modelFailureKind: kind }));
     assert.equal(out.code, code);
-    assert.equal(locales[out.reason]?.filter(Boolean).length, 5);
+    assert.equal(locales[out.reason]?.filter(Boolean).length, 6);
     assert.doesNotMatch(JSON.stringify(out), /private-directory/);
   }
   assert.equal(describePrimaryModelError({ code: 'CANCELLED' }), null);

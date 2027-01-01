@@ -1919,7 +1919,7 @@
   // 直播的頂部列在播放模式被蓋住，語言與說明從這裡也到得了（同一個 I18n.setLocale、同一個說明視窗）。
 
   const topMenu = { btn: $('pm-top-menu-btn'), menu: $('pm-top-menu'), locales: $('pm-top-menu-locales'), help: $('pm-top-menu-help') };
-  const LOCALE_NAMES = [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '简体中文']];
+  const LOCALE_NAMES = [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '简体中文'], ['es', 'Español']];
 
   function renderTopMenu() {
     if (!topMenu.locales) return;

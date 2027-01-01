@@ -285,7 +285,7 @@ test('layout mode: the character zone is a resizable box in the lyrics preview (
   assert(panel.includes('if (backInput) backInput.disabled = !s.backEditable;') && panel.includes("t('previewLayout.backSizeFollows'"));
   assert(!/style="/.test(frame), '沒有 inline style 屬性');
   const i18n = require('../public/js/i18n');
-  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) for (const k of ['previewLayout.avatarZone', 'previewLayout.headZone', 'previewLayout.frontSize', 'previewLayout.backSize', 'previewLayout.backSizeFollows', 'previewLayout.backSizeOff']) assert(i18n.catalogs[locale][k], locale + ' ' + k);
+  for (const locale of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) for (const k of ['previewLayout.avatarZone', 'previewLayout.headZone', 'previewLayout.frontSize', 'previewLayout.backSize', 'previewLayout.backSizeFollows', 'previewLayout.backSizeOff']) assert(i18n.catalogs[locale][k], locale + ' ' + k);
 });
 
 // ─── 背後大字的構圖：1／2 個字、3 個字以上不用、兩側模式跟歌詞欄的間距 ───

@@ -12,6 +12,7 @@ const {
 
 const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
+const SHOW_LOCALES = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'];
 const overlay = require('../server/services/overlay-show');
 const { toSupportEvent } = require('../server/services/twitch-service');
 
@@ -349,7 +350,7 @@ test('訂閱演出：每一種演出都有音效檔，引擎用到的道具圖�
   ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(stageHtml), '舞台頁不可有行內 script（CSP）');
 });
 
-test('訂閱演出：面板入口標 NEW、設定不存 localStorage、每一種演出與等級都有五語名稱', () => {
+test('訂閱演出：面板入口標 NEW、設定不存 localStorage、每一種演出與等級都有六語名稱', () => {
   const panel = read('public/index.html');
   ok(panel.includes('id="alert-show-group"'));
   ok(/class="label alert-show-label">[^\n]{0,120}data-new-badge-slot/.test(panel), '標題旁保留 badge 插槽');
@@ -361,8 +362,8 @@ test('訂閱演出：面板入口標 NEW、設定不存 localStorage、每一種
   const script = read('public/js/app-alert-show.js');
   ok(!script.includes('localStorage'), '設定以伺服器為準（鐵則 4）');
   ok(script.includes('event.origin !== window.location.origin || event.source !== ui.frame.contentWindow'));
-  const i18n = read('public/js/i18n.js');
-  const has = (key) => new RegExp(`'${key.replace(/\./g, '\\.')}': \\[('(?:[^'\\\\]|\\\\.)*', ){4}'(?:[^'\\\\]|\\\\.)*'\\],`).test(i18n);
+  const { catalogs } = require('../public/js/i18n');
+  const has = (key) => SHOW_LOCALES.every((lang) => catalogs[lang]?.[key]?.trim());
   for (const tier of overlay.CATALOG.tiers) {
     ok(has(`alertShow.tier.${tier.id}`), `缺等級名稱 alertShow.tier.${tier.id}`);
     for (const variant of tier.variants) ok(has(`alertShow.v.${tier.id}.${variant.index}`), `缺演出名稱 alertShow.v.${tier.id}.${variant.index}`);
@@ -736,7 +737,16 @@ test('斗內演出：引擎清洗留言（控制字元、換行、最多 140 字
   eq(c.name, '星見');
   eq(c.msg, '<b>hi</b>', '留言原樣保留，畫面只用 canvas 畫字');
   eq(c.title, '夜市大獎!!');
-  for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+  const es = run(`setLang('es-ES'); setTier('d4', 3); setDonation({ name: 'Lucía', anonymous: true, amountText: '€12', message: '¡Gracias, 星見!' });
+    JSON.stringify({ lang: curLang(), title: CFG.title, head: nwHead(), name: P.name, msg: P.msg, amount: P.amountText,
+      keys: Object.keys(L10N.en).filter(key => !Object.hasOwn(L10N.es, key)),
+      titles: Object.keys(L10N.en.title).filter(key => !L10N.es.title[key]),
+      tiers: Object.entries(L10N.en.donTitle).filter(([tier, titles]) => titles.some((text, i) => text && !L10N.es.donTitle[tier][i])) })`);
+  eq(es.lang, 'es'); eq(es.title, '¡ÚLTIMA HORA!'); eq(es.head, '¡Anónimo donó!');
+  eq(es.name, 'Anónimo'); eq(es.msg, '¡Gracias, 星見!'); eq(es.amount, '€12');
+  eq(es.keys.length + es.titles.length + es.tiers.length, 0, '西班牙文文案要有自己的譯文');
+  eq(run(`setLang('unknown'); JSON.stringify(curLang())`), 'zh-TW');
+  for (const lang of SHOW_LOCALES) {
     const d = run(`setLang('${lang}'); setTier('d4', 2); JSON.stringify({ title: CFG.title, stamp: LX('mkPrize'), anon: LX('anon'), thanks: LX('thanks'), extra: [LX('nwShow'), LX('nwFlash'), LX('nwMsg'), LX('nwExtra'), LX('nwIndex'), LX('cyStamp'), LX('mgSfx1'), LX('mgSfx2'), LX('mgSfx3'), LX('mgCrit'), LX('mgAtk', 'x'), LX('pxFound', 'x'), LX('pxGot', 'x', 'y'), LX('pxRare'), LX('pxItem')] })`);
     ok(d.extra.every((v) => typeof v === 'string' && v.length > 0), `${lang} 缺新主題用字`);
     for (let v = 0; v < 8; v++) ok(run(`setLang('${lang}'); setTier('d4', ${v}); JSON.stringify(CFG.title)`), `${lang} d4:${v} 沒有標題`);
@@ -1046,6 +1056,10 @@ test('通用橋接：聖誕三主題也登記在訂閱／贈訂／揪團——�
   eq(show('g10', 5, 'en').title, 'GIFT DROP!!');
   eq(show('g1', 6, 'ja', 1).title, 'ツリーにギフト!!'); eq(show('g1', 6, 'ja', 1).seen.big, '×1');
   eq(show('g100', 7, 'ko', 100).title, '선물이 가득!!'); eq(show('g100', 7, 'ko', 100).dur, 13);
+  eq(show('g1', 5, 'es-MX', 1).seen.small, '星見 regaló 1 sub');
+  eq(show('g10', 5, 'es', 10).seen.small, '星見 regaló 10 subs');
+  eq(show('r1', 2, 'es-419', 1).seen.small, '星見 llega con 1 espectador');
+  eq(show('r2', 3, 'es_ES', 20).seen.big, '20 ESPECTADORES');
   eq(show('g25', 5, 'zh-CN', 25).title, '礼物雨!!');
   // 揪團：大字「N 人」（依語言）、小字「<名字> 帶著 N 位夥伴來了」
   s = show('r4', 3, 'zh-TW', 500);
@@ -1057,11 +1071,11 @@ test('通用橋接：聖誕三主題也登記在訂閱／贈訂／揪團——�
   s = show('sub', 7, 'zh-TW', 0);
   eq(JSON.stringify(s.seen), JSON.stringify({ big: '星見', small: '謝謝你的訂閱！聖誕快樂！', title: '歡迎來到雪花小鎮!!', name: '星見' }));
   eq(s.dur, 5); eq(s.kind, 'sub'); eq(s.sfx, 'd1_10');
-  const THANKS = { 'zh-CN': '谢谢你的订阅！圣诞快乐！', ja: 'サブスクありがとう！メリークリスマス！', ko: '구독 감사합니다! 메리 크리스마스!', en: 'Thanks for subscribing! Merry Christmas!' };
+  const THANKS = { 'zh-CN': '谢谢你的订阅！圣诞快乐！', ja: 'サブスクありがとう！メリークリスマス！', ko: '구독 감사합니다! 메리 크리스마스!', en: 'Thanks for subscribing! Merry Christmas!', es: '¡Gracias por suscribirte! ¡Feliz Navidad!' };
   for (const [lang, text] of Object.entries(THANKS)) eq(show('sub', 5, lang, 0).seen.small, text, `${lang} 訂閱感謝句`);
   eq(show('sub', 5, 'en', 0).title, 'ALL ABOARD!!'); eq(show('sub', 6, 'ko', 0).title, '새 별이 빛나요!!');
   // 每個等級、每種語言、每個主題都有標題，而且跟類型對得上
-  for (const tier of catalog.tiers) for (const v of tier.variants.filter((x) => x.sfx)) for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+  for (const tier of catalog.tiers) for (const v of tier.variants.filter((x) => x.sfx)) for (const lang of SHOW_LOCALES) {
     const r = show(tier.id, v.index, lang, 5);
     ok(r.title && r.seen.big && r.seen.small, `${tier.id}:${v.index} ${lang} 缺文字`);
     eq(r.dur, v.dur, `${tier.id}:${v.index} 秒數要跟目錄一樣`);
@@ -1183,7 +1197,7 @@ test('自訂標題：引擎套用到該場演出（不分類型、語言），�
   const defaults = { sub7: title('sub', 7), g10: title('g10', 5), d1: run(`setTier('d1', 10); setDonation({ name: 'a', amountText: 'NT$1', message: '' }); JSON.stringify(CFG.title)`), plain: title('g10', 0) };
   eq(defaults.sub7, '歡迎來到雪花小鎮!!');
   run(`setTitleOverride('歡迎來到星見小屋!!'); JSON.stringify(1)`);
-  for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+  for (const lang of SHOW_LOCALES) {
     eq(title('sub', 7, lang), '歡迎來到星見小屋!!', `${lang} 訂閱用自訂標題`);
     eq(title('r4', 4, lang, 500), '歡迎來到星見小屋!!', `${lang} 揪團用自訂標題`);
   }
@@ -1211,7 +1225,7 @@ test('自訂標題：引擎套用到該場演出（不分類型、語言），�
   ok(/function stop\(reason\) \{\s*token \+= 1;\s*setTitle\(''\);/.test(stage), '停止／被下一場取代時清掉');
   ok(/message\.type === 'titles' && typeof window\.setThemeTitles === 'function'/.test(stage), '舞台收整組標題給預熱用');
   // 字型堆疊：每個 canvas 字型最後都有通用字型，子集沒有的字（含 emoji）不會變缺字方塊
-  for (const lang of ['zh-TW', 'zh-CN', 'ja', 'ko', 'en']) {
+  for (const lang of SHOW_LOCALES) {
     for (const f of ["200px 'Dela Gothic One', 'Noto Sans TC'", "900 54px 'Noto Sans TC'", "200px 'Black Han Sans', 'Noto Sans KR'", "700 40px 'LXGW WenKai TC'", 'bold 30px monospace']) {
       const out = run(`setLang('${lang}'); JSON.stringify(canvasFontStack(${JSON.stringify(f)}))`);
       ok(/, sans-serif$/.test(out), `${lang} ${f} → ${out} 要以通用字型結尾`);
@@ -1262,7 +1276,7 @@ test('自訂標題：超長標題等比縮小，不超出緞帶／牌子與畫�
   const HERO_MAX = { d4: { 8: 1060, 9: 820, 10: 900 }, d3: { 8: 1020, 9: 900, 10: run('JSON.stringify(XG10T_TITLE3.maxW)') } };
   const TITLES = {
     'zh-TW': '歡迎來到星見小屋大家一起過聖誕節', en: 'WELCOME TO HOSHIMI HOUSE!!', ja: 'ほしみハウスへようこそみんなでメリクリ',
-    ko: '별빛 하우스에 오신 것을 환영합니다', 'zh-CN': 'Merry聖誕Xmas星見小屋!!🎄', emoji: '🎄🎁⛄✨🎄🎁⛄✨🎄🎁⛄✨🎄🎁⛄✨',
+    es: '¡BIENVENIDOS A LA CASA DE LAS ESTRELLAS!', ko: '별빛 하우스에 오신 것을 환영합니다', 'zh-CN': 'Merry聖誕Xmas星見小屋!!🎄', emoji: '🎄🎁⛄✨🎄🎁⛄✨🎄🎁⛄✨🎄🎁⛄✨',
   };
   const frame = (tier, v, t) => run(`JSON.stringify(__dbgFrame(${t}).filter((b) => b.name === 'title'))`);
   let checked = 0;
@@ -1300,7 +1314,7 @@ test('自訂標題：超長標題等比縮小，不超出緞帶／牌子與畫�
       checked += 1;
     }
   }
-  eq(checked, 6 * 15);
+  eq(checked, Object.keys(TITLES).length * 15);
   // 縮小是等比的：長標題的緞帶不會比放得下時更寬（以 16 個全形字和 64 個字的情況比，寬度一樣＝已經到上限、字被縮小）
   const bandW = (txt) => { run(`setLang('zh-TW'); setTitleOverride(''); P.titleOverride = ${JSON.stringify(txt)}; setTier('d2', 10); setDonation({ name: 'a', amountText: 'NT$1', message: 'hi' }); JSON.stringify(1)`); const b = frame('d2', 10, run('JSON.stringify(DUR)') * 0.85)[0]; return b.x1 - b.x0; };
   const w16 = bandW('歡'.repeat(16)), w64 = bandW('歡'.repeat(64)), w3 = bandW('歡迎!');
@@ -1309,17 +1323,16 @@ test('自訂標題：超長標題等比縮小，不超出緞帶／牌子與畫�
   run(`setTitleOverride(''); JSON.stringify(1)`);
 });
 
-test('自訂標題：面板斗內分頁的聖誕主題列有「自訂標題」欄，placeholder 是該主題斗內的預設標題，五語提示，存法跟延長秒數一樣', () => {
+test('自訂標題：面板斗內分頁的聖誕主題列有「自訂標題」欄，placeholder 是該主題斗內的預設標題，六語提示，存法跟延長秒數一樣', () => {
   const vm = require('vm');
   const { buildEngine, loadEngine } = require('../tools/alert-show/build');
   const win = loadEngine(buildEngine());
-  const i18n = read('public/js/i18n.js');
-  const row = (key) => { const m = i18n.match(new RegExp(`'${key.replace(/\./g, '\\.')}': \\[((?:'(?:[^'\\\\]|\\\\.)*', ){4}'(?:[^'\\\\]|\\\\.)*')\\],`)); return m ? JSON.parse(`[${m[1].replace(/'/g, '"')}]`) : null; };
-  const LANG_ORDER = ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'];
-  for (const key of ['donation.themeTitle', 'donation.themeTitleHint', 'donation.defaultTitle.8', 'donation.defaultTitle.9', 'donation.defaultTitle.10']) ok(row(key), `缺五語 ${key}`);
+  const { catalogs } = require('../public/js/i18n');
+  const row = (key) => SHOW_LOCALES.map((lang) => catalogs[lang]?.[key]);
+  for (const key of ['donation.themeTitle', 'donation.themeTitleHint', 'donation.defaultTitle.8', 'donation.defaultTitle.9', 'donation.defaultTitle.10']) ok(row(key).every((v) => v?.trim()), `缺六語 ${key}`);
   eq(row('donation.themeTitleHint')[0], '留空就用預設標題。這個標題也會用在訂閱、贈訂、揪團的聖誕演出。字型沒有的字會用一般字型顯示。');
   for (const theme of [8, 9, 10]) {
-    const engine = JSON.parse(vm.runInContext(`JSON.stringify(${JSON.stringify(LANG_ORDER)}.map((l) => L10N[l].donTitle.d4[${theme}]))`, win));
+    const engine = JSON.parse(vm.runInContext(`JSON.stringify(${JSON.stringify(SHOW_LOCALES)}.map((l) => L10N[l].donTitle.d4[${theme}]))`, win));
     eq(JSON.stringify(row(`donation.defaultTitle.${theme}`)), JSON.stringify(engine), `主題 ${theme} 的 placeholder 要跟引擎斗內的預設標題一樣`);
   }
   const panel = read('public/js/app-donation-show.js');

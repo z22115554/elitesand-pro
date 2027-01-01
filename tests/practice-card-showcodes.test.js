@@ -39,6 +39,33 @@ async function setup(t) {
   return { post, sql, owner, receipt, code, redeem, signed, cleanup: () => worker.scheduled(null,env) };
 }
 
+test('show command hints follow the authenticated issuer, including existing receipts and unspent codes', { skip: !sqlite }, async t => {
+  const {post,sql,owner,code,cleanup} = await setup(t);
+  const update = (command,token=owner) => post('manage/show-command',{command,issuer:owner},token);
+  const issue = async () => (await code()).json();
+  assert.equal((await update('!carta',null)).status,401);
+  assert.equal((await update('!carta','channel:42')).status,401);
+  for (const bad of ['bad','!','!a b','!a!b','!<script>','!'+'a'.repeat(20),42])
+    assert.equal((await update(bad)).status,400);
+  assert.equal((await update('!otro','twitch:55')).status,200);
+  const original = await issue();
+  assert.equal(original.command,undefined);
+  assert.equal((await update('!carta')).status,200);
+  assert.deepEqual(await issue(),{...original,command:'!carta'});
+  assert.equal((await update('!Álbum_2')).status,200);
+  assert.deepEqual(await issue(),{...original,command:'!Álbum_2'});
+  assert.equal((await update('!秀卡')).status,200);
+  assert.deepEqual(await issue(),original);
+  await update('!nuevo');
+  sql.exec('UPDATE show_commands SET expires=1');
+  assert.deepEqual(await issue(),original);
+  await cleanup();
+  assert.equal(sql.prepare('SELECT count(*) n FROM show_commands').get().n,0);
+  sql.exec('DROP TABLE show_commands');
+  assert.deepEqual(await issue(),original);
+  await cleanup();
+});
+
 test('old signed audience receipt can show after cleanup, only once and only on original channel', { skip: !sqlite }, async t => {
   const { sql, owner, receipt, code, redeem, cleanup } = await setup(t);
   sql.exec('UPDATE drops SET closed=1,expires=1');

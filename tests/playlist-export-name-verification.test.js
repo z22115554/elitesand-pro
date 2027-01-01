@@ -144,5 +144,5 @@ test('the actual export button keeps the dialog open with the new localized retr
     assert.equal(f.files()['Set.json'], old);
     assert.deepEqual(JSON.parse(f.files()['Set (2).json']), next);
   }
-  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 5);
+  assert.equal(new Set(i18n.LOCALES.map(locale => i18n.catalogs[locale][KEY])).size, 6);
 });

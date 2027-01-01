@@ -38,7 +38,7 @@ test('Spout CP05/CP07 keeps the native controls Electron-only and exposes bounde
   ['lastGpuSyncMs', 'avgGpuSyncMs', 'maxGpuSyncMs', 'gpuSyncTimeouts', 'adapterVendorId', 'adapterDeviceId', 'adapterLuid'].forEach((metric) => {
     ok(nativeAddon.includes(`\"${metric}\"`), `native status must publish ${metric}: `);
   });
-  ['zh-TW', 'en', 'ja', 'ko', 'zh-CN'].forEach((locale) => {
+  ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es'].forEach((locale) => {
     ok(i18n.catalogs?.[locale]?.['spout.runningPerfHint'] && i18n.catalogs?.[locale]?.['spout.metrics']
       && i18n.catalogs?.[locale]?.['spout.fpsHint'] && i18n.catalogs?.[locale]?.['feedback.typeSpout']
       && i18n.catalogs?.[locale]?.['spout.playNote'] && i18n.catalogs?.[locale]?.['help2.spout.play'],

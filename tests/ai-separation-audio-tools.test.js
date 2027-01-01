@@ -82,10 +82,10 @@ test('an existing but broken ffprobe is named before opening a separation job; m
   });
 });
 
-test('an existing but broken ffmpeg is named in all five languages, even with a healthy ffprobe', { skip: process.platform === 'win32' }, async t => {
+test('an existing but broken ffmpeg is named in all six languages, even with a healthy ffprobe', { skip: process.platform === 'win32' }, async t => {
   await withLocalRouter(t, async (origin, _setProbe, setFfmpeg) => {
     setFfmpeg(23);
-    for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    for (const lang of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN', 'es']) {
       const ui = panel(origin, lang);
       assert.equal(await ui.ensureReady(), false, lang);
       assert.match(ui.toasts[0][0], /FFmpeg.*FFMPEG_CHECK_ERROR/, lang);

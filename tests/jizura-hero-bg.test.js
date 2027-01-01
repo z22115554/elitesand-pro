@@ -213,7 +213,7 @@ test('scene change per line: one block per line, short lines join the previous o
   assert(env.t.planBackgrounds(p0).every((b) => b.lines[1] - b.lines[0] + 1 <= 6));
 });
 
-test('scene change setting: defaults, server validation, panel buttons, extras wiring and five languages', () => {
+test('scene change setting: defaults, server validation, panel buttons, extras wiring and six languages', () => {
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const defaults = read('public/js/lyric-template-defaults.js');
   assert.equal((defaults.match(/jizuraBgSwitch: 'section'/g) || []).length, 2, 'DEFAULT_SETTINGS 與文字PV 的模板預設');
@@ -233,7 +233,7 @@ test('scene change setting: defaults, server validation, panel buttons, extras w
     const m = i18n.match(new RegExp("'jizura\\." + k + "': \\[(.*)\\],"));
     assert(m, k);
     const v = JSON.parse('[' + m[1] + ']');
-    assert(v.length === 5 && v.every((x) => typeof x === 'string' && x.trim()), k + ' 五語');
+    assert(v.length === 6 && v.every((x) => typeof x === 'string' && x.trim()), k + ' 六語');
   }
 });
 

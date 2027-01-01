@@ -60,13 +60,13 @@ test('包裝：證據齊全才換成 YOUTUBE_UNREACHABLE，否則原樣回傳', 
   assert.equal(c.component, undefined);
 });
 
-test('訊息五語齊全、對應既有的統計分類 network、面板歸為離線', () => {
+test('訊息六語齊全、對應既有的統計分類 network、面板歸為離線', () => {
   const c = classifyImportError(toUnreachableErrorIfAll([timeout()], null));
   assert.match(c.message, /連不上 YouTube/);
   assert.match(c.recovery, /youtube\.com/);
   for (const text of [c.message, c.recovery]) {
     const row = translations[text];
-    assert.ok(row && row.length === 5 && row.every(Boolean), text);
+    assert.ok(row && row.length === 6 && row.every(Boolean), text);
   }
   assert.equal(toImportTelemetryCode('YOUTUBE_UNREACHABLE'), 'network');
   assert.equal(Core.classifyFailure({ code: 'YOUTUBE_UNREACHABLE', message: c.message }), 'offline');

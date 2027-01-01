@@ -33,6 +33,9 @@
     }
     listening=false;
     backlog.length=0;
+    // A locale pinned in the panel URL may differ from the saved preference.
+    const language = window.I18n?.current?.();
+    if (language) url.searchParams.set('lang', language);
     child = window.open(url.href, 'elitesand-alert-editor', 'popup,width=1520,height=940,resizable=yes,scrollbars=yes');
     if (!child) {
       incoming = { ...params, fallback:true };
