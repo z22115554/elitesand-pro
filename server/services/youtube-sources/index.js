@@ -87,6 +87,9 @@ function createYouTubeSources(deps) {
       if (seen.has(key)) return;
       seen.add(key);
       if (seen.size>10000) seen.delete(seen.values().next().value);
+      if (!test && !event.recovery && !String(event.eventId).startsWith('sim-')) {
+        try { require('../usage-telemetry').recordFeature('youtube_alert'); } catch (_) { /* optional */ }
+      }
       update({lastAt:now(),lastTest:!!test});
       onEvent(event,{test:!!test,provider:source});
     }

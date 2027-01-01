@@ -724,15 +724,15 @@
       spParam=null;
       try{
         const saved=sessionStorage.getItem('trial.vtsInput');
-        if(window.PerformerSource?.canResumeInput?.()!==false&&
-           (saved==='1'||saved===null&&localStorage.getItem('live-stage.receive-vts-on-open')==='1')){
+        if(saved==='1'||saved===null&&localStorage.getItem('live-stage.receive-vts-on-open')==='1'){
           spParam='1';
           sessionStorage.setItem('trial.vtsInput','1')
         }
       }catch{}
     }
-    if ((spParam==='1'||spParam==='true') && window.PerformerSource) {
-      try { window.PerformerSource.connectSpout(); }
+    if (spParam && spParam !== '0' && window.PerformerSource) {
+      const url = spParam === '1' || spParam === 'true' ? 'ws://127.0.0.1:17420' : spParam;
+      try { window.PerformerSource.connectSpout(url); }
       catch (err) { if (hudEl) hudEl.textContent = err.message; }
     }
     if (!isObsMode) { openPgm();return; }

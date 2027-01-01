@@ -110,9 +110,7 @@
   function follow(mode){window.TalkCamera?.vacate?.(mode)}
   if(native&&window.StageGpu.onAway){
     let awayRequest=0;
-    window.StageGpu.onAway((mode,token,change)=>{
-      if(mode==='empty'&&change==='park')window.StageSafety?.parkFraming?.();
-      if(mode==='off')window.StageSafety?.finishFraming?.(change==='resume');
+    window.StageGpu.onAway((mode,token)=>{
       const request=++awayRequest;
       current={...current,away:mode};
       follow(mode);

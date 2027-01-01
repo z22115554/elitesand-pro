@@ -19,6 +19,7 @@
   'use strict';
 
   const FEATURES = {
+    'stage-spout-source': '2026-12-30',
     'playlist-mark-unplayed': '2026-12-29',
     'alert-designer': '2026-12-31',
     'follow-show': '2026-12-31', // 觀眾演出 › Twitch 新追隨

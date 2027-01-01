@@ -4,6 +4,9 @@ const {contextBridge,ipcRenderer,sharedTexture}=require('electron');
 // retirement timeout must not match the first stream of the next document.
 // This is a correlation tag, with room for an increment on each reconnect.
 let enabled=false,streamId=Math.floor(Math.random()*2**52);
+// More cameras on the same performer, each with a stream of its own.
+const viewIds=new Map(['left','right','back'].map(view=>[view,null]));
+let viewId=Math.floor(Math.random()*2**52);
 // No generic log/IPC proxy. Neither renderer can forward a URL, console
 // string, track, image or input object through this surface.
 if(location.origin==='http://127.0.0.1:17420'&&['/index.html','/obs.html'].includes(location.pathname)){
@@ -55,9 +58,10 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
     sharedTexture.setSharedTextureReceiver(async ({importedSharedTexture:tex},meta)=>{
       let frame;
       try{
-        if(!enabled||meta?.view!==undefined||meta?.streamId!==streamId)return;
+        const extra=meta?.view!==undefined;
+        if(extra?!Number.isSafeInteger(meta.streamId)||meta.streamId!==viewIds.get(meta.view):!enabled||meta?.streamId!==streamId)return;
         frame=tex.getVideoFrame();
-        window.postMessage({...meta,type:'elitesand-gpu-frame',frame},location.origin,[frame]);
+        window.postMessage({...meta,type:extra?'elitesand-view-frame':'elitesand-gpu-frame',frame},location.origin,[frame]);
       }catch(e){frame?.close();ipcRenderer.send('stage-diagnostic','receiver-error',{reason:'import'})}
       finally{tex.release()}
     });
@@ -120,7 +124,7 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
       },
       // The host owns this state. A page can only report that its picture is ready.
       onAway(fn){
-        if(typeof fn==='function')ipcRenderer.on('stage-away',(_,mode,token,change)=>fn(mode,token,change));
+        if(typeof fn==='function')ipcRenderer.on('stage-away',(_,mode,token)=>fn(mode,token));
       },
       awayReady(token,wipe){if(Number.isSafeInteger(token))ipcRenderer.send('stage-away-ready',token,wipe===true)},
       holdInput(hold){return ipcRenderer.invoke('stage-gpu-hold',hold===true,streamId)},
@@ -128,13 +132,24 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
         enabled=false;
         return ipcRenderer.invoke('stage-gpu-retire',streamId);
       },
+      listSenders(){return ipcRenderer.invoke('stage-gpu-senders')},
       safetyAttention(on){ipcRenderer.send('stage-attention',on===true)},
+      // Another camera on a 3D performer: left, right or back. No name turns it off.
+      receiveView(view,name,alphaMode='auto'){
+        if(!viewIds.has(view))return null;
+        const id=typeof name==='string'&&name?++viewId:null;
+        viewIds.set(view,id);
+        ipcRenderer.send('stage-view-enable',view,id,name,alphaMode);
+        return id;
+      },
+      paceView(view,live){if(viewIds.has(view))ipcRenderer.send('stage-view-pace',view,live===true)},
       receive(value,name='VTubeStudioSpout',alphaMode='auto'){
-        if(value===true&&(name!=='VTubeStudioSpout'||alphaMode!=='auto'))return null;
         enabled=value===true;
         // Imports and postMessage can outlive a disconnect or a lost context.
         if(enabled)streamId++;
-        ipcRenderer.send('stage-gpu-enable',enabled,streamId);
+        if(enabled&&(name!=='VTubeStudioSpout'||alphaMode!=='auto'))
+          ipcRenderer.send('stage-gpu-enable',true,streamId,name,alphaMode);
+        else ipcRenderer.send('stage-gpu-enable',enabled,streamId);
         return streamId;
       }
     });

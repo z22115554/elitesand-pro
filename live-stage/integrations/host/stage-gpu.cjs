@@ -11,15 +11,35 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
-// The desktop accepts only the built-in character feed. Never probe an
-// adapter remembered by an earlier build for a different application.
+// The Spout frame counter has a fixed-size buffer for the name plus its suffix.
+// Never send our own program output back into the stage.
 const vtsName='VTubeStudioSpout';
+function validSender(name){
+ return name===vtsName||typeof name==='string'&&name.length<=239&&!!name.trim()&&
+   !/[\x00-\x1f\x7f-\x9f\ud800-\udfff\\]|^Elitesand Live Stage PGM/iu.test(name)&&
+   Buffer.byteLength(name,'utf8')<=239;
+}
+// A shared texture opens only on the graphics adapter that made it. Chromium
+// picks one before the desk document is available.
+let startupName=vtsName,inputName=vtsName,adapterHint,lastHint;
+try{
+ adapterHint=path.join(require('../spout/paths.cjs').stateDir,'spout-gpu-source.json');
+ const saved=JSON.parse(require('node:fs').readFileSync(adapterHint,'utf8'));
+ if(validSender(saved))startupName=saved;
+}catch{/* First run or no local hint: retain VTS as the default. */}
+lastHint=startupName;
+function rememberAdapterSource(name){
+ // A local hint for GPU selection only. The desk always names the actual
+ // source on connect. Never attach sender names to diagnostics or URLs.
+ if(!adapterHint||name===lastHint)return;
+ try{require('node:fs').writeFileSync(adapterHint,JSON.stringify(name));lastHint=name}catch{}
+}
 let rx=null,gpuPlan={auto:true,followed:false,switch:null};
 try{
  const {stagePlan}=require('../../../electron/gpu-preference');
  let applied={},sender=null;
  try{applied=JSON.parse(process.env.ELITESAND_APPLIED_GPU||'{}')||{}}catch{}
- try{rx=require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));sender=rx.findSender?.(0,vtsName)}catch{rx=null}
+ try{rx=require(require('../spout/paths.cjs').nativeFile('stage_gpu.node'));sender=rx.findSender?.(0,startupName)}catch{rx=null}
  gpuPlan=stagePlan({applied,sender});
  if(gpuPlan.switch)app.commandLine.appendSwitch(...gpuPlan.switch);
 }catch{/* The system default still works on a single adapter. */}
@@ -73,7 +93,7 @@ function observe(win,target){
 }
 app.on('child-process-gone',(_,info)=>{
  // Chromium may come back on another adapter.
- if(info.type==='GPU'){matched=false;matchTries=0;matchAt=0}
+ if(info.type==='GPU'){matched=false;matchTries=0;matchAt=0;for(const cam of views.values())cam.unmatch()}
  if(info.type==='GPU')report('gpu-error',{target:'gpu',reason:info.reason,code:info.exitCode});
 });
 let gate,quality,initialOwner,listening=false;
@@ -183,6 +203,7 @@ function setReceiving(on){
  enabled=on;
 }
 // Optional extra cameras on a 3D performer. Each is loaded once somebody picks one.
+const views=new Map();
 let metrics={cancelled:0,attempts:0,busy:0,reads:0,skips:0,sent:0,released:0,errors:0,osr:0,pgm:0,rxMs:0},pending=0;
 const held=[];
 function failure(err,event='gpu-error',reason='unknown'){
@@ -234,14 +255,14 @@ function diagnose(now){
    if(now<askAt)return;
    askAt=now+2500;
    try{
-     const at=rx.findSender(asked?.found?asked.share:0,vtsName);
+     const at=rx.findSender(asked?.found?asked.share:0,inputName);
      if(!at.unchanged)asked=at;
      next=!asked.found?'none':!asked.adapter?'blocked':asked.adapter.current?'quiet':gpuPlan.auto?'gpu':'gpu-fixed';
      // Keep trying one that would not open. The source may still be starting.
      if(next==='blocked')asked=null;
    }catch{next=''}
  }
- if(!next&&enabled&&gpuPlan.followed&&now-lastRx<1800)next='followed';
+ if(!next&&enabled&&gpuPlan.followed&&inputName===startupName&&now-lastRx<1800)next='followed';
  if(next===inputIssue)return;
  inputIssue=next;report('input-source',{source:next||'ready'});
 }
@@ -304,6 +325,8 @@ function pump(){
   lastRx=t;
   if(inputW!==width||inputH!==height){inputW=width;inputH=height;report('input-size',{width,height})}
   largeInput=height>=7168;midInput=width*height>5000000;
+  // An idle output does not paint. The performer's own texture names the adapter too.
+  if(matched)for(const cam of views.values())cam.match(ntHandle);
   if(grid)hostControls?.sampleFrame(item);
   if(height>=7680)hostControls?.watchEdges(item);
   tex=sharedTexture.importSharedTexture({
@@ -415,6 +438,7 @@ function repairOutputSize(width,height){
 function paint(event){
  const texture=event.texture;
  if(!matched&&!quitting&&texture)match(texture.textureInfo.handle.ntHandle);
+ if(!quitting&&texture)for(const cam of views.values())cam.match(texture.textureInfo.handle.ntHandle);
  if(quitting||!outputRequested){texture?.release();return}
  if(!texture){report('pgm-error',{reason:'no-texture'});metrics.empty=(metrics.empty||0)+1;return;}
  metrics.osr++;
@@ -451,6 +475,7 @@ function dispose(){
  hostControls?.role?.stop();
 
  clearTimeout(timer);clearInterval(watchTimer);
+ for(const cam of views.values())cam.stop();
  if(quality&&quality.owned()&&initialOwner!==quality.ownerTime()){
    report('restore-start',{target:'vts'});
    try{quality.restore();report('restore-ready',{target:'vts'})}catch{
@@ -488,12 +513,29 @@ app.whenReady().then(async()=>{
    inputIssue:()=>inputIssue,
    openCaptureWindow,closeCaptureWindow,
    captureOpen:()=>!!(captureWin&&!captureWin.isDestroyed())});
+ if(startupName!==vtsName)controls.setVtsInput?.(false);
  // No system toast, sound or focus change over a live broadcast.
  ipcMain.on('stage-attention',(e,on)=>{
    if(trustedDesk(e)&&typeof on==='boolean')desk.flashFrame?.(on&&!desk.isFocused?.())
  });
  ipcMain.handle('stage-gpu-hold',holdInput);
  ipcMain.handle('stage-gpu-retire',retireInput);
+ ipcMain.handle('stage-gpu-senders',e=>{
+   if(!trustedDesk(e))return [];
+   try{return [...new Set((rx.listSenders?.()||[]).filter(validSender))]}
+   catch{return []}
+ });
+ ipcMain.on('stage-view-enable',(e,view,id,name,alphaMode)=>{
+   if(!trustedDesk(e)||!['left','right','back'].includes(view))return;
+   if(!Number.isSafeInteger(id)||!validSender(name)||name===inputName||
+      !['auto','straight','premultiplied'].includes(alphaMode)){views.get(view)?.stop();return}
+   if(!views.has(view))views.set(view,require('./view-camera.cjs')({view,sharedTexture,transfers,report,
+     load:()=>require(require('../spout/paths.cjs').nativeFile('stage_gpu_'+view+'.node')),
+     target:()=>desk.webContents.mainFrame,
+     paused:()=>preparingScene||quitting||desk.isDestroyed()}));
+   views.get(view).start(id,name,alphaMode);
+ });
+ ipcMain.on('stage-view-pace',(e,view,live)=>{if(trustedDesk(e))views.get(view)?.pace(live===true)});
  ipcMain.on('stage-gpu-enable',(e,yes,id,name=vtsName,alphaMode='auto')=>{
    if(!trustedDesk(e))return;
    streamId=Number.isSafeInteger(id)?id:undefined;
@@ -506,14 +548,18 @@ app.whenReady().then(async()=>{
      asked=null;askAt=0;
      inputW=inputH=0;largeInput=midInput=false;
      try{
-       if(name!==vtsName||alphaMode!=='auto')throw Error('Unsupported source');
-       if(rx.selectSender&&!rx.selectSender(vtsName,'auto'))throw Error('Unavailable source');
+       if(!validSender(name)||!['auto','straight','premultiplied'].includes(alphaMode))throw Error('Invalid source');
+       if(rx.selectSender){
+         if(!rx.selectSender(name,alphaMode))throw Error('Unavailable source');
+       }else if(name!==vtsName||alphaMode!=='auto')throw Error('Unsupported source');
+       inputName=name;
        setReceiving(true);
+       rememberAdapterSource(name);
      }catch(err){
        selectionFailed=true;inputIssue='blocked';failure(err,'input-error','unavailable');
      }
+     controls.setVtsInput?.(enabled&&inputName===vtsName);
    }
-   controls.setVtsInput?.(enabled);
    report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
    matchBy=due+3000;
    // Do not spend up to 50 ms waiting for an idle poll after a song reload.
@@ -524,6 +570,7 @@ app.whenReady().then(async()=>{
    if(!e.isMainFrame||e.isSameDocument)return;
    // The old renderer cannot accept new textures while the document reloads.
    // In-flight promises still own their slots until Electron releases them.
+   for(const cam of views.values())cam.stop();
    deskVersion=null;setReceiving(false);listening=false;generation++;pending=0;transfers.clear();
  });
  desk.webContents.on('render-process-gone',()=>app.quit());

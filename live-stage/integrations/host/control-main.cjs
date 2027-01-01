@@ -51,9 +51,9 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  // Include automatic fit, failed preset rollback and shutdown in the same
  // trace as manual controls. Never send the placement or model identity.
  const capture=guard.capture.bind(guard),restore=guard.restore.bind(guard);
- guard.capture=async expected=>{
+ guard.capture=async()=>{
    try{
-     const saved=await capture(expected);
+     const saved=await capture();
      // Arm parent recovery only for the host that created the backup.
      if(process.connected)process.send({type:'stage-placement-owned'},()=>{});
      report('backup',{ok:true});return saved
@@ -175,12 +175,12 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
  // streamer's own scene. Every change happens while Stage is on air with no
  // performer in it, and OBS moves only before or after, never during.
  let wipe=false,away='off',awayToken=0,awayReady=null,parked=null,rescan=false,scanning=false;
- async function stage(mode,framingChange){
+ async function stage(mode){
    away=mode;
    const token=++awayToken;
    awayReady?.(false);awayReady=null;
    if(desk.isDestroyed()||desk.webContents.isDestroyed())throw Error('導播台關閉中。');
-   desk.webContents.send('stage-away',mode,token,framingChange);
+   desk.webContents.send('stage-away',mode,token);
    if(mode==='parked')return;
    return new Promise((resolve,reject)=>{
      const timer=setTimeout(()=>awayReady?.(false),5000);
@@ -266,10 +266,9 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
      finally{if(landed)stage('off').catch(()=>{})}
      return;
    }
-   const owner=guard.pending()?guard.owner():null;
-   try{await stage('empty',owner?'park':undefined)}catch(error){stage('off').catch(()=>{});throw error}
+   try{await stage('empty')}catch(error){stage('off').catch(()=>{});throw error}
    let landed=true;
-   parked={preset,wide:latched,pose:null,moved:!!owner,owner};
+   parked={preset,wide:latched,pose:null,moved:guard.pending()};
    try{
      role.pause(true);
      await role.quiet();
@@ -299,7 +298,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
        const pose=()=>plan.pose&&guard.withModel((_,move)=>{check();return move(plan.pose,check)});
        // Pose first. An avatar kept to one side of a wide window is outside a
        // portrait one, and the resize gives up when it finds nobody there.
-       await guard.capture(plan.owner);
+       await guard.capture();
        check();
        await pose();
        if(plan.preset!=='original'){
@@ -327,7 +326,7 @@ module.exports=function initControls({ipcMain,desk,output,startOutput,outputRequ
    // Whatever happened, never leave viewers with an empty stage.
    parked=null;
    if(role.pause){role.pause(false);await performerReady()}
-   await stage('off',plan?.moved&&vtsInput&&!problem?'resume':undefined).catch(()=>{});
+   await stage('off').catch(()=>{});
    if(problem)throw problem;
  }
  async function goStage(){

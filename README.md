@@ -7,7 +7,7 @@
 **為 VTuber 歌回與直播演出打造的本機歌詞演出系統**
 *A local lyric-performance system for VTubers, singing streamers, and live performers*
 
-**最新版本 / Latest：`v1.4.1`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
+**最新版本 / Latest：`v1.4.2`**  ·  Windows 專用 / Windows only  ·  [下載 / Download →](../../releases/latest)
 
 繁體中文 · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [简体中文](#简体中文) · [Español](#español)
 
@@ -19,7 +19,7 @@
 
 ### 這是什麼
 
-Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞、直播歌單、Twitch 點歌**整合進同一個 Windows 桌面程式。
+Elitesand Pro 是 Windows 直播唱歌工具，整合歌曲匯入、歌詞搜尋與同步播放、OBS 動態歌詞、直播歌單、Twitch 點歌、觀眾演出和 Live Stage。
 
 程式在你自己的電腦上執行，OBS 透過 Browser Source 載入透明的歌詞與歌單畫面。桌面控制台、手機遙控器與 OBS 顯示來源之間即時同步——改一個設定，三邊同時更新，不需要重新貼網址。
 
@@ -129,15 +129,21 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 觀眾可自助查詢與取消，管理員可透過聊天室管理。
 - 自訂成功／失敗／等待／拒絕回覆。
 - 斷線重連、請求持久化、程式重啟後恢復。
-- 觀眾演出：點歌明信片（核准公開點歌時勾選，該首開始播放時在 OBS 顯示觀眾留言）與揪團感謝，各有五種外觀，位置可分別設定，一次只演一個。
-- 訂閱／贈訂／揪團全畫面演出：43 種，依份數分級，每一級的門檻、開關與演出都可自訂；可換成自己的角色與吉祥物（圖只存在本機）；唱歌中收到會等這首唱完再演，演出時背景音樂自動讓路；面板可模擬 Twitch 事件試播。
-- 觀眾演出獨立整理在「畫面 → 觀眾演出」分頁，支援斗內全畫面演出（可連結 NekoLive 自動讀取斗內紀錄，或手動輸入），以及限時聖誕活動（聖誕樹與吊飾進度、即時預覽手寫簽名聖誕卡與卡牆謝幕）。
+
+#### 觀眾演出
+
+- 在上方「觀眾演出」查看正在播放、排隊中和最近的演出，管理來源、通知、目標、活動與範本。斗內可從 NekoLive 讀取或手動輸入。
+- YouTube 會員、贈送會員、超級留言與超級貼圖通知可透過 OneComme、Streamer.bot 或 StreamElements 接收。已安裝 OneComme 的電腦可一鍵安裝外掛。也可用自己的 YouTube Data API 金鑰連接公開直播。
+- 核准公開點歌時可勾選「點歌明信片」，歌曲開始播放時就會在 OBS 顯示觀眾留言。明信片和揪團感謝各有五種外觀，可分別設定位置。
+- 訂閱、贈訂和揪團可分級設定門檻、開關與全畫面演出，也可換成自己的角色與吉祥物。可設定唱歌時先排隊、演出時降低背景音樂音量，在本機預覽後再決定是否送到 OBS 試播。
 - 從空白畫布或官方範例製作通知。想把揪團動畫改成追隨通知，可以轉成副本，重新指定姓名和數量，再用時間軸調整動作與音效。作品可匯出成 `.esalert`。
 - 可分別設定 Twitch 新追隨、小奇點和發燒列車的演出，也能累計進度、在達標時播放動畫。部分事件需重新授權。
 
 #### Live Stage、人聲混音與收藏卡
 
-- Live Stage：把 VTube Studio 角色帶上 15 座 3D 舞台，鏡頭、燈光和歌詞跟著音樂變化；導播台可以切鏡、換舞台，畫面直接送進 OBS，也能用動畫轉場在自己的 OBS 場景與舞台間來回切換。所有舞台都可選高效能或 30 FPS。附逐步新手教學。
+- Live Stage 內建 15 座 3D 舞台。將 VTube Studio 角色帶上舞台，讓燈光與歌詞跟著音樂變化。自動導播依樂句切鏡，專業模式可將全曲轉為 Cue，逐鏡調整。畫面可直接送到 OBS，並用動畫轉場切換自己的場景。
+- 在「我的舞台」匯入本機 GLB 場景，調整比例、角色站位和燈光，換場前可先預覽。VTube Studio 影像中斷時可切到舞台空鏡，訊號穩定後可自動回場或手動確認。
+- 在 Windows 上可用 Warudo 的多路 Spout2 畫面，依鏡位切換正面、左前、右前和背面。單路也能調整走位，但會保留來源視角。連續環繞需要來源同步提供對應角度的畫面。
 - 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。 首次設定有四步引導，「快速」可試聽音色與修音，還能一次把混音加入多個 OBS 場景，切到沒加入的場景時會提醒。
 - 即時修音：關閉、輕修或重修，跟著歌曲旋律修正送給觀眾的歌聲，耳機仍是原音，伴奏自動對齊。歌曲要先建立旋律，僅支援 Windows。
 - 和聲可選上三度或下三度，也可以只在辨識出的副歌加入。
@@ -185,7 +191,7 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 請只從官方 GitHub Releases 下載，並核對隨附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.2.exe"
 ```
 
 ### OBS 設定
@@ -201,6 +207,7 @@ Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 | `/controller` | 手機遙控器 |
 | `/display` | OBS 動態歌詞 |
 | `/setlist` | OBS 直播歌單 |
+| `/audience-overlay` | OBS 獨立觀眾演出來源 |
 
 ### 更新
 
@@ -213,6 +220,8 @@ Elitesand Pro 會在**啟動時檢查更新**，也可在「連線與系統 → 
 ### 隱私
 
 Elitesand Pro 以本機優先。兩項預設開啟、可在設定關閉的匿名回饋：**社群歌詞偏移分享**（幫助其他人少對一次時）與**每日用量彙總**。兩者皆不含歌單、媒體或個人識別資料，並於 [EULA](EULA.txt) 明列。其餘任何上傳都需要你明確開啟。
+
+依 EULA 2.7.0，匿名活躍統計新增四項，分別記錄當天是否使用演出編輯器、YouTube 通知、和聲和自訂舞台。這四項只記「有／無」，不含內容或素材。可在「設定」關閉「允許匿名活躍統計」。
 
 問題回報最多可附三張圖片。請先遮蔽個資，再預覽並勾選同意送出。圖片另存於私有空間，30 天後到期。這個期限只適用於附圖。
 
@@ -237,7 +246,7 @@ Copyright (c) 2026 Elitesand Pro。[EULA](EULA.txt) 另外規範使用風險、�
 
 ### What it is
 
-Elitesand Pro combines **song import, lyrics lookup, synchronized playback, animated OBS lyrics, live setlists, and Twitch song requests** into a single Windows desktop application.
+Elitesand Pro brings song imports, lyric search and sync, animated OBS lyrics, live setlists, Twitch song requests, audience alerts and Live Stage together in one Windows app.
 
 Everything runs on your own machine; OBS loads transparent lyrics and setlist overlays through Browser Sources. The desktop console, phone remote, and OBS sources stay in sync in real time — change one setting and all three update at once, with no need to re-paste URLs.
 
@@ -347,15 +356,21 @@ Fourteen performance templates, each with independent style settings (font, size
 - Viewers self-query and self-cancel; moderators manage from chat.
 - Custom success / failure / waiting / rejection replies.
 - Reconnect, request persistence, and recovery across app restarts.
-- Viewer shows: request postcards (tick when approving a public request; the viewer's note appears on OBS when that song starts) and raid thank-yous, each with five styles and its own screen position, shown one at a time.
-- Full-screen sub / gift sub / raid shows: 43 shows tiered by count, with thresholds, on/off and the show chosen per tier; swap in your own character and mascot (images stay on your computer); shows wait until the current song ends and background music ducks while they play; simulate Twitch events from the panel to preview.
-- Viewer shows live under their own Overlays › Viewer Shows tab, including tiered donation shows (auto-synced from NekoLive or entered manually) and the limited-time Christmas event (tree and hanging ornaments, live-preview signed Christmas cards, and a sign-off card wall).
+
+#### Audience alerts
+
+- Open **Audience alerts** in the top bar to see what’s playing, queued or recently shown. Manage sources, alerts, goals, events and templates there. Import donations from NekoLive or enter them manually.
+- Receive YouTube membership, gifted membership, Super Chat and Super Sticker alerts through OneComme, Streamer.bot or StreamElements. If you already use OneComme, install its plugin in one click. You can also connect a public stream with your own YouTube Data API key.
+- When approving a public song request, choose a postcard to show the viewer’s message in OBS when the song starts. Postcards and raid thank-yous each have five styles and independent placement.
+- Choose full-screen animations and thresholds for subscriptions, gift subs and raids by tier. Use your own character and mascot, queue alerts while singing or lower background music during alerts. Preview locally before choosing whether to test in OBS.
 - Design an alert from scratch or start with a built-in example. To reuse a raid animation for new followers, convert a copy, map the name and count fields, then time the motion and sound effects on the timeline. Export your design as an `.esalert` file.
 - Set up separate alerts for Twitch follows, Bits and Hype Trains, or play an animation when you reach a goal. Some events require you to reconnect your Twitch account.
 
 #### Live Stage, vocal mixer & performance cards
 
-- Live Stage: take your VTube Studio avatar to 15 3D stages where cameras, lights and lyrics follow the music. Cut cameras and change stages from the control desk, send the picture straight to OBS, and switch between your own OBS scene and the stage with animated transitions. Every stage offers a Performance mode and 30 FPS. Includes a step-by-step guide.
+- Live Stage includes 15 built-in 3D stages for your VTube Studio avatar. Lights and lyrics follow the music. Automatic cuts follow the song’s phrasing, or you can convert the song to cues in Pro mode and edit each shot. Send the picture to OBS and use animated transitions to switch to your own scene.
+- Import a local GLB scene in My stages, adjust the scale, avatar position and lighting, then preview it before switching. If the VTube Studio feed drops, cut to an empty stage. Return automatically or manually once the signal is stable.
+- On Windows, use multiple Spout2 feeds from Warudo to switch between front, front-left, front-right and rear views. You can move an avatar with a single feed, but its viewing angle stays fixed. A continuous orbit requires matching angles from the source in sync with the camera.
 - Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only. A four-step guide helps you get started. Use Quick to preview tones and pitch correction, add the mix to multiple OBS scenes at once and get a warning if a scene has no mix.
 - Live pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound and the backing is aligned automatically. Build the song’s melody first; Windows only.
 - Add a harmony a third above or below your voice, either throughout the song or only during detected choruses.
@@ -403,7 +418,7 @@ The build is **currently unsigned**, so Windows SmartScreen shows a blue warning
 Download only from the official GitHub Releases page and verify the bundled `.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.2.exe"
 ```
 
 ### OBS setup
@@ -419,6 +434,7 @@ Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 | `/controller` | Phone remote |
 | `/display` | Animated lyrics overlay |
 | `/setlist` | Live setlist overlay |
+| `/audience-overlay` | Dedicated OBS source for audience alerts |
 
 ### Updates
 
@@ -431,6 +447,8 @@ The first time you open the panel after an update, it lists what is new in that 
 ### Privacy
 
 Elitesand Pro is local-first. Two anonymous, on-by-default contributions can be turned off in settings: **community lyric-offset sharing** (so others sync less often) and **daily usage aggregation**. Neither includes setlists, media, or personal identifiers, and both are disclosed in the [EULA](EULA.txt). Any other upload requires you to opt in explicitly.
+
+Under EULA 2.7.0, anonymous statistics add four daily yes/no flags for use of the alert editor, YouTube alerts, harmonies and custom stages. These flags contain no content or assets. Turn off “Allow anonymous usage statistics” in Settings to opt out.
 
 You can attach up to three images to a bug report. Hide personal details before you preview the images and approve sending them. Images expire after 30 days in private storage. This limit applies only to the attachments.
 
@@ -455,7 +473,7 @@ Third-party components (including LGPL components such as SoundTouch) remain gov
 
 ### 概要
 
-Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 用の動く歌詞・セットリスト・Twitch リクエスト**を一つの Windows デスクトップアプリに統合します。
+Elitesand Pro は、楽曲の取り込み、歌詞検索と同期再生、OBS 用の動く歌詞、セットリスト、Twitch リクエスト、視聴者演出、Live Stage をまとめた Windows 向けの歌配信アプリです。
 
 処理はすべて自分の PC 上で行われ、OBS は Browser Source で透明な歌詞／セットリストを読み込みます。デスクトップ操作画面・スマホリモコン・OBS ソースはリアルタイムで同期し、設定を一つ変えれば三者が同時に更新されます（URL の貼り直しは不要）。
 
@@ -564,15 +582,21 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 視聴者は自分で照会・キャンセル可能、モデレーターはチャットから管理。
 - 成功／失敗／待機／拒否の返信をカスタム。
 - 再接続、リクエスト永続化、アプリ再起動後の復元。
-- 視聴者演出：リクエストはがき（公開リクエスト承認時に選ぶと、その曲の再生開始時に OBS へメッセージを表示）とレイド感謝。それぞれ 5 種類のデザインと個別の表示位置、1 つずつ表示。
-- サブスク／ギフトサブ／レイドの全画面演出：43 種類を数量で段階分け。段階ごとにしきい値・オンオフ・演出を設定でき、自分のキャラクターやマスコットに差し替え可能（画像は PC 内にのみ保存）。歌唱中に届いた演出はその曲が終わってから再生し、演出中は BGM が自動で下がります。パネルから Twitch イベントを模擬して試せます。
-- 視聴者演出を「画面 → 視聴者演出」タブにまとめ、投げ銭の全画面演出（NekoLive 自動連携または手動入力）と期間限定のクリスマスイベント（ツリーと飾り、手書きサイン対応のクリスマスカードとカード一覧）に対応。
+
+#### 視聴者演出
+
+- 上部の「視聴者演出」で、再生中・待機中の演出や履歴を確認できます。受信元、通知、目標、イベント、テンプレートもここで設定します。投げ銭は NekoLive から取得するか、手動で入力できます。
+- YouTube のメンバーシップ、メンバーシップ ギフト、Super Chat、Super Stickers の通知を、わんコメ（OneComme）、Streamer.bot、StreamElements 経由で受け取れます。わんコメを導入済みなら、プラグインはワンクリックで追加できます。公開配信には自分の YouTube Data API キーでも接続できます。
+- 公開リクエストの承認時にはがきを選ぶと、曲の再生開始時に OBS に視聴者のメッセージが表示されます。はがきとレイドのお礼にはそれぞれ5種類のデザインがあり、表示位置も個別に設定できます。
+- サブスク、ギフト、レイドの全画面演出は段階ごとにしきい値や有効・無効を設定できます。キャラクターやマスコットの差し替え、歌唱中の保留、演出中の BGM 音量調整にも対応。手元でプレビューした後、必要に応じて OBS にテスト送信できます。
 - 通知は白紙のキャンバスから作ることも、公式サンプルをアレンジすることもできます。レイドの演出をフォロー通知に使うなら、コピーを変換して名前や人数の項目を割り当て、タイムラインで動きと効果音を調整します。作品は `.esalert` 形式で書き出せます。
 - Twitch のフォロー、ビッツ、ハイプトレインごとに演出を設定できます。目標を達成したときにアニメーションを流すこともできます。イベントによっては再認証が必要です。
 
 #### Live Stage・ボーカルミックス・歌唱コレクション
 
-- Live Stage：VTube Studio のアバターで 15 の 3D ステージへ。カメラ、照明、歌詞が音楽に合わせて動きます。操作卓でカメラやステージを切り替え、映像はそのまま OBS へ。自分の OBS シーンとステージはアニメーション付きで切り替えられます。全ステージで軽量画質と 30 FPS を選択可能。手順ガイド付き。
+- Live Stage には VTube Studio のアバターで使える3Dステージが15種類あります。音楽に合わせて照明や歌詞が変わり、曲のフレーズに合わせてカメラが切り替わります。プロモードでは曲全体をキューに変換してカットごとに調整できます。OBS に直接出力し、自分のシーンとアニメーション付きで切り替えられます。
+- 「マイステージ」で手元の GLB シーンを読み込み、縮尺、立ち位置、照明を調整して切り替え前にプレビューできます。VTube Studio の映像が途切れたらステージだけを映し、映像が安定したら自動または手動で元に戻せます。
+- Windows では Warudo の複数の Spout2 映像を、正面・左前・右前・背面のカメラに割り当てられます。映像が1つでも立ち位置は動かせますが、映る角度は変わりません。滑らかに回り込むには、カメラに合わせて送信側も角度を変える必要があります。
 - ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。 初回設定は 4 ステップ。「クイック」で音色や音程補正を試聴できます。複数の OBS シーンにまとめて追加でき、未設定のシーンに切り替えると通知します。
 - リアルタイム音程補正：オフ・弱め・強め。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンは元の音のまま、伴奏のタイミングも自動でそろいます。先に曲のメロディーを作成してください（Windows のみ）。
 - 声に 3 度上または 3 度下のハモリを重ねられます。サビと判定された区間だけに入れることもできます。
@@ -620,7 +644,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 配布元は公式 GitHub Releases のみ。同梱の `.sha256` を照合してください：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.2.exe"
 ```
 
 ### OBS 設定
@@ -636,6 +660,7 @@ Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 | `/controller` | スマホリモコン |
 | `/display` | 動く歌詞オーバーレイ |
 | `/setlist` | セットリストオーバーレイ |
+| `/audience-overlay` | 視聴者演出専用の OBS ソース |
 
 ### アップデート
 
@@ -648,6 +673,8 @@ Elitesand Pro は**起動時にアップデートを確認**し、「接続と�
 ### プライバシー
 
 Elitesand Pro はローカル優先です。既定でオン・設定でオフにできる匿名の貢献が 2 つあります：**コミュニティ歌詞オフセット共有**（他の人の対時作業を減らす）と**日次使用量集計**。いずれもセットリスト・メディア・個人識別情報を含まず、[EULA](EULA.txt) に明記されています。その他のアップロードは明示的なオプトインが必要です。
+
+EULA 2.7.0 に伴い、演出エディター、YouTube 通知、ハモリ、カスタムステージをその日に使ったかどうかを匿名利用統計に追加します。この4項目は利用の有無のみで、内容や素材は含みません。「設定」で「匿名利用統計を許可」をオフにできます。
 
 不具合報告には画像を 3 枚まで添付できます。個人情報を隠し、プレビューを確認してから画像の送信に同意してください。非公開の保存先で 30 日後に期限が切れるのは添付画像のみです。
 
@@ -672,7 +699,7 @@ Copyright (c) 2026 Elitesand Pro。[EULA](EULA.txt) は利用リスク・第三�
 
 ### 개요
 
-Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적 가사, 라이브 세트리스트, Twitch 신청곡**을 하나의 Windows 데스크톱 앱에 통합합니다.
+Elitesand Pro는 곡 가져오기, 가사 검색과 동기화 재생, OBS 동적 가사, 라이브 세트리스트, Twitch 신청곡, 시청자 연출, Live Stage를 한곳에서 이용할 수 있는 Windows용 노래 방송 앱입니다.
 
 모든 처리는 내 PC에서 이루어지며, OBS는 Browser Source로 투명한 가사·세트리스트를 불러옵니다. 데스크톱 콘솔·휴대폰 리모컨·OBS 소스는 실시간으로 동기화되어, 설정 하나만 바꿔도 셋이 동시에 갱신됩니다(URL 재입력 불필요).
 
@@ -781,15 +808,21 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 시청자는 직접 조회·취소, 모더레이터는 채팅에서 관리.
 - 성공/실패/대기/거절 응답 커스텀.
 - 재연결, 신청 영속화, 앱 재시작 후 복구.
-- 시청자 연출: 신청곡 엽서(공개 신청 승인 시 선택하면 그 곡이 시작될 때 OBS에 메시지 표시)와 레이드 감사. 각각 5가지 디자인과 개별 위치, 한 번에 하나씩 표시.
-- 구독/선물 구독/레이드 전체 화면 연출: 수량별 단계로 나뉜 43종. 단계마다 기준값·켜기/끄기·연출을 설정하고, 내 캐릭터와 마스코트로 바꿀 수 있습니다(이미지는 내 PC에만 저장). 노래 중에 받은 연출은 그 곡이 끝난 뒤 재생하며, 연출 중에는 BGM이 자동으로 줄어듭니다. 패널에서 Twitch 이벤트를 모의로 보내 미리 볼 수 있습니다.
-- 시청자 연출을 ‘화면 → 시청자 연출’ 탭으로 분리하고 후원 전체 화면 연출(NekoLive 자동 연동 또는 직접 입력)과 기간 한정 크리스마스 이벤트(트리·장식, 손글씨 서명 크리스마스 카드와 카드 월)를 지원합니다.
+
+#### 시청자 연출
+
+- 상단의 **시청자 연출**에서 재생 중인 연출과 대기열, 최근 기록을 확인하세요. 수신처, 알림, 목표, 이벤트, 템플릿도 여기서 관리합니다. 후원 내역은 NekoLive에서 가져오거나 직접 입력할 수 있습니다.
+- OneComme, Streamer.bot, StreamElements로 YouTube 멤버십, 멤버십 선물, Super Chat, Super Sticker 알림을 받을 수 있습니다. OneComme을 사용 중이라면 클릭 한 번으로 플러그인을 설치하세요. 공개 라이브 방송은 본인의 YouTube Data API 키로도 연결할 수 있습니다.
+- 공개 신청곡을 승인할 때 엽서를 선택하면 곡이 시작될 때 시청자 메시지가 OBS에 표시됩니다. 신청곡 엽서와 레이드 감사 인사는 각각 다섯 가지 디자인이 있으며 위치를 따로 지정할 수 있습니다.
+- 구독, 구독 선물, 레이드마다 단계별로 기준과 전체 화면 연출을 설정할 수 있습니다. 캐릭터와 마스코트를 바꾸거나 노래하는 동안 알림을 대기시키고 연출 중에 배경음악을 줄일 수도 있습니다. 내 화면에서 먼저 확인하고 필요할 때만 OBS로 테스트하세요.
 - 빈 캔버스에서 알림을 만들거나 기본 예시를 편집해 보세요. 레이드 애니메이션을 팔로우 알림으로 쓰려면 복사본의 알림 유형을 바꾸고 이름과 인원수 항목을 연결하세요. 타임라인에서 움직임과 효과음을 맞춘 뒤 작품을 `.esalert` 파일로 내보낼 수 있습니다.
 - Twitch 팔로우, 비트, 하이프 트레인마다 다른 연출을 지정하거나 목표를 달성했을 때 애니메이션을 재생할 수 있습니다. 일부 이벤트는 Twitch 계정을 다시 인증해야 합니다.
 
 #### Live Stage·보컬 믹싱·노래 컬렉션 카드
 
-- Live Stage: VTube Studio 캐릭터로 15개 3D 무대에 서면 카메라, 조명, 가사가 음악에 맞춰 움직입니다. 콘솔에서 카메라와 무대를 바꾸고 화면은 바로 OBS로 보냅니다. 내 OBS 장면과 무대를 애니메이션 전환으로 오갈 수 있고, 모든 무대에서 고성능 화질과 30 FPS를 선택할 수 있습니다. 단계별 가이드가 있습니다.
+- Live Stage에는 VTube Studio 아바타를 위한 3D 무대가 15개 있습니다. 음악에 맞춰 조명과 가사가 바뀌고 노래의 프레이즈에 따라 카메라가 전환됩니다. 프로 모드에서는 곡 전체를 큐로 변환해 장면별로 조정할 수 있습니다. 화면을 OBS로 보내고 내 장면과 무대 사이에 전환 효과를 넣을 수 있습니다.
+- ‘내 무대’에서 로컬 GLB 장면을 불러와 크기와 아바타 위치, 조명을 조정하고 전환 전에 미리 보세요. VTube Studio 영상이 끊기면 빈 무대를 비추고, 신호가 안정되면 자동이나 수동으로 복귀할 수 있어요.
+- Windows에서는 Warudo의 Spout2 영상을 여러 개 연결해 정면, 왼쪽 앞, 오른쪽 앞, 뒷모습을 전환할 수 있어요. 영상이 하나여도 위치는 옮길 수 있지만 보이는 각도는 그대로예요. 카메라가 부드럽게 한 바퀴 돌려면 송출 쪽에서도 각도에 맞춰 영상을 보내야 해요.
 - 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다. 첫 설정은 네 단계로 진행합니다. ‘빠른 설정’에서 음색과 음정 보정을 미리 들어 보세요. 여러 OBS 장면에 한 번에 추가할 수 있고, 믹스가 없는 장면으로 전환하면 알려 드립니다.
 - 실시간 음정 보정: 끄기, 약하게, 강하게. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰은 원음 그대로이며 반주 타이밍도 자동으로 맞춥니다. 먼저 곡의 멜로디를 만들어야 하며 Windows 전용입니다.
 - 목소리에 3도 위 또는 아래 화음을 더할 수 있습니다. 후렴으로 감지된 구간에만 화음을 넣을 수도 있습니다.
@@ -837,7 +870,7 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 공식 GitHub Releases에서만 내려받고 동봉된 `.sha256`을 확인하세요:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.2.exe"
 ```
 
 ### OBS 설정
@@ -853,6 +886,7 @@ Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 | `/controller` | 휴대폰 리모컨 |
 | `/display` | 동적 가사 오버레이 |
 | `/setlist` | 라이브 세트리스트 오버레이 |
+| `/audience-overlay` | 시청자 연출 전용 OBS 소스 |
 
 ### 업데이트
 
@@ -865,6 +899,8 @@ Elitesand Pro는 **시작할 때 업데이트를 확인**하며 "연결 및 시�
 ### 개인정보
 
 Elitesand Pro는 로컬 우선입니다. 기본으로 켜져 있고 설정에서 끌 수 있는 익명 기여가 두 가지 있습니다: **커뮤니티 가사 오프셋 공유**(다른 사람의 싱크 작업을 줄임)와 **일일 사용량 집계**. 둘 다 세트리스트, 미디어, 개인 식별 정보를 포함하지 않으며 [EULA](EULA.txt)에 명시되어 있습니다. 그 밖의 업로드는 명시적 옵트인이 필요합니다.
+
+EULA 2.7.0에 따라 연출 편집기, YouTube 알림, 화음, 사용자 지정 무대를 그날 사용했는지 익명 통계에 추가합니다. 이 네 항목에는 사용 여부만 기록하며 콘텐츠나 자료는 포함하지 않습니다. 설정에서 ‘익명 사용 통계 허용’을 끌 수 있습니다.
 
 문제를 신고할 때 이미지를 최대 3장까지 첨부할 수 있습니다. 개인정보를 가린 뒤 미리보기에서 확인하고 이미지 전송에 동의해 주세요. 비공개 저장소에 보관된 첨부 이미지만 30일 후 만료됩니다.
 
@@ -889,7 +925,7 @@ Copyright (c) 2026 Elitesand Pro. [EULA](EULA.txt)는 사용 위험, third-party
 
 ### 这是什么
 
-Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词、直播歌单、Twitch 点歌**整合进同一个 Windows 桌面程序。
+Elitesand Pro 是 Windows 直播唱歌工具，集歌曲导入、歌词搜索与同步播放、OBS 动态歌词、直播歌单、Twitch 点歌、观众演出和 Live Stage 于一体。
 
 程序在你自己的电脑上运行，OBS 通过 Browser Source 加载透明的歌词与歌单画面。桌面控制台、手机遥控器与 OBS 显示来源之间实时同步——改一个设置，三边同时更新，无需重新粘贴网址。
 
@@ -998,15 +1034,21 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 观众可自助查询与取消，管理员可通过聊天室管理。
 - 自定义成功／失败／等待／拒绝回复。
 - 断线重连、请求持久化、程序重启后恢复。
-- 观众演出：点歌明信片（核准公开点歌时勾选，该首开始播放时在 OBS 显示观众留言）与揪团感谢，各有五种外观，位置可分别设置，一次只演一个。
-- 订阅／赠订／揪团全屏演出：43 种，依份数分级，每一级的门槛、开关与演出都可自定义；可换成自己的角色与吉祥物（图只存在本机）；唱歌中收到会等这首唱完再演，演出时背景音乐自动让路；面板可模拟 Twitch 事件试播。
-- 观众演出独立整理在「画面 → 观众演出」分页，支持打赏全屏演出（可连接 NekoLive 自动读取打赏记录，或手动输入），以及限时圣诞活动（圣诞树与挂饰进度、实时预览手写签名圣诞卡与卡墙谢幕）。
+
+#### 观众演出
+
+- 在顶部的“观众演出”中查看正在播放、排队中和最近的演出，管理来源、通知、目标、活动与模板。打赏记录可从 NekoLive 获取或手动输入。
+- YouTube 会员、赠送会员、超级留言和超级贴图通知可通过 OneComme、Streamer.bot 或 StreamElements 接收。已安装 OneComme 的电脑可以一键安装插件。也可使用自己的 YouTube Data API 密钥连接公开直播。
+- 批准公开点歌时可勾选“点歌明信片”，歌曲开始播放时就会在 OBS 显示观众留言。明信片和 Raid 感谢各有五种外观，可分别设置位置。
+- 订阅、赠送订阅和 Raid 可分级设置门槛、开关与全屏演出，也可换成自己的角色与吉祥物。可设置演唱时先排队、演出时降低背景音乐音量，在本机预览后再决定是否发送到 OBS 试播。
 - 从空白画布或官方示例开始设计通知。想把 Raid 动画改成关注提醒，可以先转换副本，重新指定昵称和人数，再用时间轴调整动作和音效。作品可导出为 `.esalert` 文件。
 - 可为 Twitch 新关注、Bits 和热度列车分别设置动画，也可以累计进度，在达成目标时播放动画。部分事件需要重新授权。
 
 #### Live Stage、人声混音与收藏卡
 
-- Live Stage：把 VTube Studio 角色带上 15 座 3D 舞台，镜头、灯光和歌词跟着音乐变化；导播台可以切镜、换舞台，画面直接送进 OBS，也能用动画转场在自己的 OBS 场景与舞台间来回切换。所有舞台都可选高性能或 30 FPS。附逐步新手教学。
+- Live Stage 内置 15 个 3D 舞台。将 VTube Studio 角色带上舞台，让灯光与歌词随音乐变化。自动导播根据乐句切换镜头，专业模式可将全曲转为 Cue，逐个调整镜头。画面可直接发送至 OBS，并通过转场动画切换到自己的场景。
+- 在“我的舞台”中导入本地 GLB 场景，调整比例、角色站位和灯光，切换前可先预览。VTube Studio 画面中断时可切换到舞台空镜，信号稳定后可自动返回或手动确认。
+- 在 Windows 上可使用 Warudo 的多路 Spout2 画面，按机位切换正面、左前、右前和背面。单路也能调整走位，但会保留来源视角。连续环绕需要来源同步提供相应角度的画面。
 - 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。 首次设置有四步引导，“快速”可试听音色与修音，还能一次把混音添加到多个 OBS 场景，切换到未添加的场景时会提醒。
 - 实时修音：关闭、轻修或重修，跟着歌曲旋律修正送给观众的歌声，耳机仍是原声，伴奏自动对齐。歌曲要先建立旋律，仅支持 Windows。
 - 可添加高三度或低三度和声，也可以只在识别出的副歌段落加入。
@@ -1054,7 +1096,7 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 请只从官方 GitHub Releases 下载，并核对随附的 `.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.2.exe"
 ```
 
 ### OBS 设置
@@ -1070,6 +1112,7 @@ Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
 | `/controller` | 手机遥控器 |
 | `/display` | OBS 动态歌词 |
 | `/setlist` | OBS 直播歌单 |
+| `/audience-overlay` | OBS 独立观众演出来源 |
 
 ### 更新
 
@@ -1082,6 +1125,8 @@ Elitesand Pro 会在**启动时检查更新**，也可在「连接与系统 → 
 ### 隐私
 
 Elitesand Pro 以本地优先。两项默认开启、可在设置关闭的匿名反馈：**社区歌词偏移分享**（帮助其他人少对一次时）与**每日用量汇总**。两者皆不含歌单、媒体或个人识别数据，并在 [EULA](EULA.txt) 明列。其余任何上传都需要你明确开启。
+
+根据 EULA 2.7.0，匿名活跃统计新增四项，分别记录当天是否使用演出编辑器、YouTube 通知、和声和自定义舞台。这四项只记录“是／否”，不含内容或素材。可在“设置”中关闭“允许匿名活跃统计”。
 
 反馈问题时最多可附三张图片。请先遮挡个人信息，再预览并勾选同意发送。图片单独存放在私有存储空间，30 天后过期。这个期限仅适用于附图。
 
@@ -1106,7 +1151,7 @@ Copyright (c) 2026 Elitesand Pro。[EULA](EULA.txt) 另外规范使用风险、�
 
 ### Qué es Elitesand Pro
 
-Elitesand Pro reúne en una aplicación de escritorio para Windows la **importación de canciones, la búsqueda de letras, la reproducción sincronizada, las letras animadas para OBS, el repertorio en directo y las peticiones de Twitch**.
+Elitesand Pro reúne en una aplicación para Windows la importación de canciones, la búsqueda y sincronización de letras, las letras animadas para OBS, el repertorio en directo, las peticiones de Twitch, las alertas y Live Stage.
 
 El sistema funciona en tu equipo. OBS muestra las letras y el repertorio sobre un fondo transparente mediante fuentes de navegador. El panel de escritorio, el control remoto del móvil y las fuentes de OBS se sincronizan en tiempo real. Cuando cambias un ajuste, los tres se actualizan sin que tengas que volver a pegar las URL.
 
@@ -1216,15 +1261,21 @@ Cada una de las catorce plantillas guarda sus propios ajustes de fuente, tamaño
 - Los espectadores pueden consultar y cancelar sus propias peticiones. Los moderadores pueden gestionarlas desde el chat.
 - Personaliza las respuestas para las peticiones aceptadas, fallidas, pendientes o rechazadas.
 - Al recuperar la conexión o reiniciar la aplicación, puedes retomar las peticiones pendientes.
-- Las alertas de la audiencia incluyen postales de peticiones y agradecimientos por las raids. Al aprobar una petición pública, marca la opción de mostrar la nota del espectador en OBS cuando empiece la canción. Cada tipo de alerta tiene cinco estilos y una posición independiente. Se muestran de una en una.
-- Hay 43 animaciones a pantalla completa para suscripciones, suscripciones de regalo y raids. Configura los umbrales, activa o desactiva cada nivel y elige sus animaciones. Puedes usar imágenes propias del personaje y la mascota, que se guardan en tu equipo. Las alertas esperan a que termine la canción y, al aparecer, bajan el volumen de la música de fondo. Simula eventos de Twitch desde el panel para probarlas.
-- En «En pantalla › Alertas de la audiencia» también puedes configurar las alertas por nivel de donación, sincronizadas con NekoLive o registradas a mano. El evento navideño por tiempo limitado incluye un árbol con adornos, postales firmadas con vista previa en directo y un mural de postales para la despedida.
+
+#### Alertas
+
+- Abre **Alertas** en la barra superior para ver qué se está reproduciendo, la cola y el historial reciente. Desde ahí puedes gestionar fuentes, alertas, metas, eventos y plantillas. Importa donaciones de NekoLive o regístralas a mano.
+- Recibe alertas de membresías, membresías de regalo, Super Chat y Super Stickers de YouTube a través de OneComme, Streamer.bot o StreamElements. Si ya tienes OneComme, instala el complemento con un clic. También puedes conectar un directo público con tu propia clave de YouTube Data API.
+- Al aprobar una petición pública, puedes mostrar el mensaje del espectador en una postal de OBS cuando empiece la canción. Las postales y los agradecimientos por las raids tienen cinco estilos cada uno y se colocan por separado.
+- Configura por nivel los umbrales y las animaciones a pantalla completa para suscripciones, regalos y raids. Usa tu propio personaje y mascota, pon las alertas en cola mientras cantas o baja el volumen de la música de fondo. Mira la vista previa local antes de decidir si quieres probarla en OBS.
 - Diseña una alerta desde cero o parte de un ejemplo. Para usar la animación de una raid cuando alguien te siga, convierte una copia, asigna los campos de nombre y cantidad y ajusta el movimiento y el sonido en la línea de tiempo. Puedes exportar el diseño como archivo `.esalert`.
 - Configura alertas distintas para nuevos seguidores, Bits y el Tren del Hype de Twitch. También puedes reproducir una animación al alcanzar una meta. Algunos eventos requieren volver a autorizar el acceso a Twitch.
 
 #### Live Stage, mezclador de voz y cartas de actuación
 
-- **Live Stage** lleva tu avatar de VTube Studio a 15 escenarios 3D. Las cámaras, las luces y las letras siguen la música. Desde la mesa de control puedes cambiar de cámara y escenario, enviar la imagen directamente a OBS y usar transiciones animadas entre tu escena de OBS y el escenario. Todos los escenarios ofrecen un modo de alto rendimiento y una opción de 30 FPS. Incluye una guía paso a paso.
+- **Live Stage** incluye 15 escenarios 3D para tu avatar de VTube Studio. Las luces y las letras siguen la música. La cámara cambia de plano según el fraseo. En modo Pro puedes convertir la canción en cues y ajustar cada plano. Envía la imagen a OBS y usa transiciones animadas para cambiar a tu propia escena.
+- Importa una escena GLB local en «Mis escenarios», ajusta la escala, la posición del avatar y la iluminación, y previsualiza el cambio. Si se pierde la señal de VTube Studio, puedes mostrar el escenario vacío. Cuando se estabilice la señal, vuelve de forma automática o manual.
+- En Windows, conecta varias señales Spout2 de Warudo para alternar entre vistas de frente, en diagonal desde la izquierda o la derecha y de espaldas. Con una sola señal puedes mover el avatar, pero el ángulo se mantiene. Para una órbita continua, la fuente debe seguir el ángulo de la cámara en tiempo real.
 - **El mezclador de voz** aplica efectos al micrófono en Elitesand Pro y envía la mezcla a OBS. Ajusta los 12 timbres incluidos y elige uno para hablar y otro para cantar. Con el cambio automático, el timbre cambia al empezar o terminar la canción. Graba cinco segundos para comparar timbres sin alterar el sonido del directo. Requiere el complemento de OBS y solo está disponible en Windows. La guía inicial consta de cuatro pasos. En «Rápido» puedes probar timbres y corrección de tono, añadir la mezcla a varias escenas de OBS a la vez y recibir un aviso si cambias a una escena sin la mezcla.
 - **La corrección de tono en directo** ofrece tres opciones. Puedes desactivarla o elegir entre una corrección suave y una intensa. Sigue la melodía de la canción y corrige la voz que oye el público. Tú sigues oyendo la señal original en los auriculares y el acompañamiento se alinea automáticamente. Primero debes generar la melodía de la canción. Solo está disponible en Windows.
 - Añade una segunda voz una tercera por encima o por debajo de la tuya. Si prefieres, puedes activarla solo en los estribillos detectados.
@@ -1269,7 +1320,7 @@ Descarga el instalador para Windows desde [GitHub Releases](../../releases/lates
 El instalador **aún no tiene firma digital**. Al ejecutarlo por primera vez, Windows SmartScreen puede mostrar una advertencia azul. Descárgalo únicamente desde la página oficial de GitHub Releases y comprueba que el resultado de este comando coincida con el archivo `.sha256` adjunto.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.1.exe"
+Get-FileHash -Algorithm SHA256 "Elitesand.Pro.Setup.1.4.2.exe"
 ```
 
 Si ya comprobaste el archivo y aparece el aviso de SmartScreen, sigue estos pasos.
@@ -1290,6 +1341,7 @@ Si ya comprobaste el archivo y aparece el aviso de SmartScreen, sigue estos paso
 | `/controller` | Control remoto para el móvil |
 | `/display` | Letras animadas |
 | `/setlist` | Repertorio en directo |
+| `/audience-overlay` | Fuente independiente de alertas para OBS |
 
 ### Actualizaciones
 
@@ -1302,6 +1354,8 @@ Al abrir el panel por primera vez tras una actualización, verás las novedades 
 ### Privacidad
 
 Elitesand Pro da prioridad al procesamiento local. Hay dos aportaciones anónimas activadas de forma predeterminada que puedes desactivar en Ajustes. Una permite **compartir los desfases de las letras con la comunidad** para que otras personas tengan que sincronizarlas menos veces. La otra envía **estadísticas diarias de uso agregadas**. Ninguna incluye repertorios, archivos multimedia ni identificadores personales. Ambas se describen en el [acuerdo de licencia de usuario final](EULA.txt). Cualquier otro envío de datos requiere tu consentimiento expreso.
+
+Según el EULA 2.7.0, las estadísticas anónimas añaden cuatro indicadores diarios. Solo registran si usaste el editor de alertas, las alertas de YouTube, las armonías y los escenarios personalizados. No incluyen contenido ni recursos. Puedes desactivar «Permitir estadísticas anónimas de uso» en Ajustes.
 
 Puedes adjuntar hasta tres imágenes al informar de un problema. Oculta los datos personales, revisa la vista previa y marca la casilla para autorizar el envío. Las imágenes se guardan en un espacio privado. Solo los adjuntos caducan a los 30 días.
 

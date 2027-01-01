@@ -9,6 +9,7 @@
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 #include <memory>
+#include <set>
 #include <string>
 #include <cstring>
 #include <cmath>
@@ -542,6 +543,20 @@ napi_value matchAdapter(napi_env env,napi_callback_info info){
 // Keep room for Spout's "_Count_Semaphore" suffix and terminating NUL in
 // its 256-byte named objects. Never truncate a name or follow active sender.
 constexpr size_t nameLimit=256-sizeof("_Count_Semaphore");
+bool validSender(const std::string& name){
+ constexpr char own[]="Elitesand Live Stage PGM";
+ if(name.empty()||name.size()>nameLimit||!_strnicmp(name.c_str(),own,sizeof own-1))return false;
+ wchar_t wide[nameLimit];
+ int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name.data(),int(name.size()),wide,int(nameLimit));
+ bool visible=false;
+ for(int i=0;i<n;i++){
+   const wchar_t c=wide[i];
+   if(c<32||(c>=127&&c<=159)||c==L'\\')return false;
+   WORD flags=0;
+   if(GetStringTypeW(CT_CTYPE1,&c,1,&flags)&&!(flags&C1_SPACE))visible=true;
+ }
+ return visible;
+}
 bool readString(napi_env env,napi_value v,std::string& out){
  // N-API's UTF-8 conversion silently replaces lone surrogates. Reject
  // them instead of accidentally selecting a different sender.
@@ -553,15 +568,35 @@ bool readString(napi_env env,napi_value v,std::string& out){
  if(!bytes)return false;
  out.assign(text,bytes);return true;
 }
+napi_value listSenders(napi_env env,napi_callback_info){
+ // One SDK snapshot. Avoid creating a DX receiver and rescanning the
+ // entire sender set for each entry on Electron's main thread.
+ spoutSenderNames probe;std::set<std::string> names;
+ probe.GetSenderNames(&names);
+ napi_value result;napi_create_array(env,&result);
+ unsigned i=0;
+ for(const auto& name:names){
+   SharedTextureInfo info{};
+   if(!validSender(name)||!probe.getSharedInfo(name.c_str(),&info)||!info.shareHandle)continue;
+   napi_value v;napi_create_string_utf8(env,name.data(),name.size(),&v);
+   napi_set_element(env,result,i++,v);
+ }
+ return result;
+}
 napi_value selectSender(napi_env env,napi_callback_info info){
  size_t n=2;napi_value args[2];napi_get_cb_info(env,info,&n,args,nullptr,nullptr);
  std::string name,mode="auto";
- if(n<1||!readString(env,args[0],name)||name!=defaultSender)return fail(env,"Invalid Spout sender name");
+ if(n<1||!readString(env,args[0],name)||!validSender(name))return fail(env,"Invalid Spout sender name");
  napi_valuetype type=napi_undefined;
  if(n>=2)napi_typeof(env,args[1],&type);
  if(type!=napi_undefined&&!readString(env,args[1],mode))return fail(env,"Invalid Spout alpha mode");
- if(mode!="auto")return fail(env,"Invalid Spout alpha mode");
- const Alpha next=Alpha::Detect;
+ Alpha next;
+ if(mode=="auto"){
+   if(name==defaultSender)next=Alpha::Detect;
+   else next=_strnicmp(name.c_str(),"Warudo",6)==0?Alpha::Premultiplied:Alpha::Straight;
+ }else if(mode=="straight")next=Alpha::Straight;
+ else if(mode=="premultiplied")next=Alpha::Premultiplied;
+ else return fail(env,"Invalid Spout alpha mode");
  const bool changed=source!=name||alpha!=next;
  source=name;alpha=next;
  if(live){
@@ -588,7 +623,7 @@ napi_value findSender(napi_env env,napi_callback_info info){
  if(argc>shareIndex)napi_get_value_uint32(env,args[shareIndex],&last);
  if(argc>nameIndex){
    napi_typeof(env,args[nameIndex],&type);
-   if(type!=napi_undefined&&(!readString(env,args[nameIndex],name)||name!=defaultSender))
+   if(type!=napi_undefined&&(!readString(env,args[nameIndex],name)||!validSender(name)))
      return fail(env,"Invalid Spout sender name");
  }
  spoutSenderNames probe;
@@ -637,7 +672,7 @@ NAPI_MODULE_INIT(){
  napi_property_descriptor api[]={{"frame",nullptr,getFrame},{"release",nullptr,release},{"resetInput",nullptr,resetInput},
    {"sendPGM",nullptr,stagepgm::push},{"getStatus",nullptr,stagepgm::status},{"closePGM",nullptr,stagepgm::stop}};
  napi_property_descriptor adapterApi[]={{"matchAdapter",nullptr,matchAdapter},{"findSender",nullptr,findSender},
-   {"selectSender",nullptr,selectSender}};
+   {"listSenders",nullptr,listSenders},{"selectSender",nullptr,selectSender}};
  napi_property_descriptor clockApi={"observeOBSClock",nullptr,stagepgm::observeClock};
  napi_define_properties(env,exports,sizeof(api)/sizeof(*api),api);
  napi_define_properties(env,exports,sizeof(adapterApi)/sizeof(*adapterApi),adapterApi);

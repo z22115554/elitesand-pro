@@ -10,10 +10,12 @@ const { gpuSourceId } = require('../live-stage/integrations/spout/gpu-source-id.
 const { minifyInPlace, scanForSoundTouchFingerprint } = require('./build-production-bundles');
 
 const NATIVE = ['build/stage_gpu.node', 'build/receiver.node', 'window-preview.exe'];
+// Each extra camera on a performer loads the same build under a name of its own.
+const TWINS = ['left', 'right', 'back'].map(view => `stage_gpu_${view}.node`);
 const PAGES = ['index.html', 'obs.html'];
 const HOST = [
   'integrations/obs/live-stage-clock.lua',
-  'integrations/host/stage-gpu.cjs', 'integrations/host/gpu-preload.cjs',
+  'integrations/host/stage-gpu.cjs', 'integrations/host/gpu-preload.cjs', 'integrations/host/view-camera.cjs',
   'integrations/host/assets.cjs', 'integrations/host/control-main.cjs', 'integrations/host/monitor-windows.cjs',
   'integrations/host/role-stability.cjs', 'integrations/host/recovery.cjs', 'integrations/host/full-body.cjs', 'integrations/obs/desk.cjs',
   'integrations/spout/adjust.cjs', 'integrations/spout/paths.cjs', 'integrations/spout/quality.cjs',
@@ -54,12 +56,12 @@ function nativeFiles(root) {
       throw new Error('Build the Live Stage native tools before packaging. Missing or empty: ' + source);
     }
     // Detect a stale local build without executing a native addon during packaging.
-    if (name.endsWith('.node') && !fs.readFileSync(source).includes(gpuSourceId(dir))) {
-      throw new Error(path.basename(name) + ' does not match the Live Stage sources. Run live-stage/integrations/spout/build-native.cmd again and copy the rebuilt module into the packaging worktree.');
+    if (name === 'build/stage_gpu.node' && !fs.readFileSync(source).includes(gpuSourceId(dir))) {
+      throw new Error('stage_gpu.node does not match the Live Stage sources. Run live-stage/integrations/spout/build-native.cmd again and copy the rebuilt module into the packaging worktree.');
     }
     return { source, relative: 'live-stage-native/' + path.basename(name) };
   });
-  return files;
+  return [...files, ...TWINS.map(name => ({ source: files[0].source, relative: 'live-stage-native/' + name }))];
 }
 
 function stageLiveStage(root, appStage, toolsStage, sourcemapOut) {
@@ -130,9 +132,7 @@ function verifyLiveStage(files, resources, readAsar) {
   const data = /module\.exports\s*=\s*Object\.freeze\((\{[\s\S]+\})\);/.exec(manifest);
   if (!data) throw new Error('Invalid external resource manifest.');
   const hashes = JSON.parse(data[1]).files;
-  const stale = fs.readdirSync(path.join(resources, 'tools/live-stage-native')).find(name => /^stage_gpu_.*\.node$/i.test(name));
-  if (stale) throw new Error('Unexpected camera receiver: ' + stale);
-  for (const name of NATIVE) {
+  for (const name of [...NATIVE, ...TWINS]) {
     const relative = 'tools/live-stage-native/' + path.basename(name);
     const bytes = fs.readFileSync(path.join(resources, relative));
     const hash = crypto.createHash('sha256').update(bytes).digest('hex');
@@ -151,7 +151,7 @@ if (require.main === module) {
   }
   else {
     const count = stageLiveStage(root, appStage, toolsStage, sourcemapOut);
-    console.log('Staged Live Stage: ' + count + ' app files and ' + NATIVE.length + ' native helpers');
+    console.log('Staged Live Stage: ' + count + ' app files and ' + (NATIVE.length + 1) + ' native helpers');
   }
 }
 

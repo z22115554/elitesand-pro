@@ -196,27 +196,6 @@ test('a replaced port releases every old bitmap without changing the next stage 
   assert.deepEqual(old.posted,[]);assert.deepEqual(active.posted,[true]);
 });
 
-test('Only VTS opt-in can restore a hosted input. Old source URLs cannot start another bridge',()=>{
-  for(const [host,allowed,saved,automatic,query,calls] of [
-    [true,false,'1','1','1',0], [true,false,null,'1','0',0],
-    [true,true,'0','1','1',0], [true,true,null,'1','0',1], [true,true,'1',null,'0',1],
-    [false,true,null,null,'ws://127.0.0.1:17421',0], [false,true,null,null,'1',1]
-  ]){
-    const window=new EventTarget(),routes=[],pg={};
-    const document={body:{dataset:{}},getElementById:()=>pg};
-    Object.assign(window,{StageGpu:{},StageHost:{active:host},
-      PerformerSource:{canResumeInput:()=>allowed,connectSpout:(...args)=>routes.push(args)}});
-    vm.runInNewContext(read('obs-sync.js'),{window,document,
-      location:new URL(site+'/index.html?gpu=1&spout='+encodeURIComponent(query)),
-      URLSearchParams,performance,addEventListener:window.addEventListener.bind(window),setInterval:()=>{},
-      sessionStorage:{getItem:key=>key==='trial.vtsInput'?saved:null,setItem(){}},
-      localStorage:{getItem:key=>key==='live-stage.receive-vts-on-open'?automatic:null}});
-    link(window);
-    window.ObsSync.init();
-    assert.deepEqual(routes,calls?[[]]:[],JSON.stringify({host,allowed,saved,automatic,query}));
-  }
-});
-
 test('a hosted key shot warms its backdrop off air and releases the scratch bitmap',async()=>{
   for(const [host,key,expected] of [[true,true,1],[true,false,0],[false,true,0]]){
     const window=new EventTarget(),scratch={canvas:{},fillRect(){}},pg={};

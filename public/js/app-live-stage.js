@@ -228,7 +228,8 @@
   }
   function recordStageShown({ scene, output }) {
     if (!version || !window.AppShared?.isPlaying?.()) return;
-    if (scene) window.UsageFeatures?.scene(scene);
+    if (scene === 'custom' || /^local-[a-f0-9]{24}$/.test(scene)) window.UsageFeatures?.report('custom_stage');
+    else if (typeof scene === 'string' && scene && !scene.startsWith('local-')) window.UsageFeatures?.scene(scene);
     if (output) window.UsageFeatures?.report('live_stage_output');
   }
   const off = shell.onLiveStageStatus(next => {

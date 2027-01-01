@@ -324,7 +324,10 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
        播放模式、聖誕活動、聖誕卡、歌單單曲模式、歌曲調性快速變調、換機備份還
        原，以及 YouTube 帳號單次備援。自本版（2.6.0）起，另含 Live Stage 及其
        畫面輸出、人聲混音及混音是否送進 OBS，以及演唱收藏卡的開卡、發放與
-       觀眾秀卡；
+       觀眾秀卡。自 2.7.0 起，另記錄當天是否曾儲存直播通知設計、收到非測試的
+       YouTube 直播通知、在演唱時使用和聲，或在播歌時使用自訂舞台。這四項
+       各自只記有無，不含次數、時間點、通知或設計內容、帳號、頻道、音訊、
+       和聲設定、自訂舞台名稱、識別碼、路徑或素材；
    (c) 各歌詞來源的命中或未命中次數（以來源名稱分類，不含歌名或歌詞內容）、
        自動配對結果當天是否曾被你手動修改；
    (d) 直播期間下列事故當天是否發生：播放器錯誤、找不到音檔、OBS 畫面或
@@ -909,7 +912,13 @@ categorized or bucketed counts are added:
     presets, machine backup/restore, and single-use YouTube account backup.
     From this version (2.6.0) this also covers Live Stage and its video
     output, the vocal mixer and whether its mix reached OBS, and opening,
-    issuing, and audience showing of performance collectible cards;
+    issuing, and audience showing of performance collectible cards.
+    Starting with version 2.7.0, the daily summary also records whether you
+    saved a stream alert design, received a non-test YouTube live alert,
+    used vocal harmonies, or used a custom stage during playback. Each of
+    these four items is a yes/no flag. They do not include counts, timestamps,
+    alert or design content, account or channel details, audio, harmony
+    settings, or custom stage names, identifiers, file paths or assets;
 (c) Hit/miss counts per lyric source (categorized by source name, never
     song titles or lyric content), and whether an automatic lyric match was
     manually edited that day;

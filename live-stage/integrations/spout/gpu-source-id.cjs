@@ -8,7 +8,7 @@ const path = require('node:path');
 
 function gpuSourceId(dir) {
   const hash = createHash('sha256');
-  for (const name of ['gpu.cpp', 'receiver.cpp', 'adapter.h', 'pgm-output.h', 'build-native.cmd']) {
+  for (const name of ['gpu.cpp', 'adapter.h', 'pgm-output.h', 'build-native.cmd']) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8').replace(/\r\n/g, '\n');
     hash.update(name + '\0' + text + '\0');
   }

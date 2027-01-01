@@ -151,7 +151,7 @@ const STEPS = [
   ['--test', 'tools/update-publisher/test/publish-hotfix.test.js', 'tools/update-publisher/test/r2-s3-store.test.js', 'tools/update-publisher/test/renew-plans.test.js', 'tools/update-publisher/test/renew-local.test.js'],
   ['tests/usage-telemetry.test.js'],
   ['tests/telemetry-daily.test.js'],
-  ['--test', 'tests/usage-stats-v2.test.js', 'tests/usage-new-features.test.js', 'tests/ai-separation-speed-telemetry.test.js'],
+  ['--test', 'tests/usage-stats-v2.test.js', 'tests/usage-new-features.test.js', 'tests/feature-use-points.test.js', 'tests/ai-separation-speed-telemetry.test.js'],
   ['--test', 'tests/obs-session-missing-clock.test.js', 'tests/obs-source-scene-groups.test.js'],
   ['--test', 'tests/ai-separation-supervisor-closure.test.js'],
   ['--test', 'tests/ai-separation-cpu-busy-admission.test.js'],

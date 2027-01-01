@@ -15,6 +15,139 @@
 
   const RELEASES = [
     {
+      version: '1.4.2',
+      date: '2027-01-02',
+      items: [
+        {
+          title: ["觀眾演出獨立分頁與 YouTube 通知", "A new Audience alerts tab and YouTube notifications", "「視聴者演出」タブと YouTube 通知", "시청자 연출 탭과 YouTube 알림", "独立的观众演出标签页与 YouTube 通知", "Nueva pestaña Alertas y avisos de YouTube"],
+          desc: [
+            "在上方「觀眾演出」查看演出佇列與紀錄。YouTube 會員、贈送會員、超級留言與超級貼圖可透過 OneComme、Streamer.bot 或 StreamElements 接收。已使用 OneComme 可一鍵安裝外掛。",
+            "Open Audience alerts in the top bar to see the queue and history. Receive YouTube memberships, gifted memberships, Super Chats and Super Stickers via OneComme, Streamer.bot or StreamElements. Already use OneComme? Install the plugin in one click.",
+            "上部の「視聴者演出」で待機中の演出や履歴を確認できます。YouTube のメンバーシップ、ギフト、Super Chat、Super Stickers をわんコメ（OneComme）、Streamer.bot、StreamElements 経由で受け取れます。わんコメ用プラグインはワンクリックで追加できます。",
+            "상단의 ‘시청자 연출’에서 대기열과 기록을 확인하세요. OneComme, Streamer.bot, StreamElements로 YouTube 멤버십, 멤버십 선물, Super Chat, Super Sticker 알림을 받을 수 있어요. OneComme을 사용 중이라면 클릭 한 번으로 플러그인을 설치할 수 있어요.",
+            "在顶部的“观众演出”中查看队列与记录。YouTube 会员、赠送会员、超级留言和超级贴图通知可通过 OneComme、Streamer.bot 或 StreamElements 接收。已使用 OneComme 的用户可一键安装插件。",
+            "Consulta la cola y el historial en la pestaña Alertas. Recibe avisos de membresías, membresías de regalo, Super Chat y Super Stickers de YouTube con OneComme, Streamer.bot o StreamElements. Si ya tienes OneComme, instala el complemento con un clic.",
+          ],
+        },
+        {
+          feature: 'alert-designer',
+          title: ["自己設計直播通知", "Design your own stream alerts", "配信アラートを自由に作成", "나만의 방송 알림 만들기", "自己设计直播提醒", "Diseña tus propias alertas"],
+          desc: [
+            "從空白畫布開始，或把喜歡的揪團動畫改成追隨通知。可逐層調整文字、動作和音效，儲存草稿不會改動直播畫面。",
+            "Start with a blank canvas or turn a favorite raid animation into a follow alert. Edit text, motion and sound layer by layer. Saving a draft leaves your live stream unchanged.",
+            "白紙から作ることも、お気に入りのレイド演出をフォロー通知に使うこともできます。文字や動き、効果音をレイヤーごとに調整できます。下書きを保存しても配信画面には反映されません。",
+            "빈 캔버스에서 시작하거나 좋아하는 레이드 연출을 팔로우 알림으로 바꿔 보세요. 레이어별로 글자와 움직임, 효과음을 조절할 수 있어요. 초안을 저장해도 방송 화면은 바뀌지 않아요.",
+            "从空白画布开始，或把喜欢的 Raid 动画改成关注提醒。可以逐层调整文字、动作和音效，保存草稿不会改变直播画面。",
+            "Empieza con un lienzo en blanco o convierte la animación de una raid en una alerta de nuevo seguidor. Ajusta el texto, el movimiento y el sonido de cada capa. Guardar un borrador no afecta al directo.",
+          ],
+        },
+        {
+          feature: 'follow-show',
+          title: ["新追隨、活動與目標", "New followers, events and goals", "新規フォロー、イベント、目標", "새 팔로워, 이벤트, 목표", "新关注、活动与目标", "Nuevos seguidores, eventos y metas"],
+          desc: [
+            "可為 Twitch 新追隨、小奇點和發燒列車設定不同演出，也能累計進度，在達標時播放動畫。部分事件需要重新授權。",
+            "Set up separate alerts for Twitch follows, Bits and Hype Trains. Track progress and play an animation when you reach a goal. Some events require you to authorize Twitch again.",
+            "Twitch の新規フォロー、ビッツ、ハイプトレインにそれぞれ演出を設定できます。進捗を表示し、目標達成時にアニメーションを流せます。一部のイベントには再認証が必要です。",
+            "Twitch 팔로우, 비트, 하이프 트레인에 각각 다른 연출을 설정하세요. 진행 상황을 표시하고 목표를 달성하면 애니메이션을 재생할 수 있어요. 일부 이벤트는 Twitch 권한을 다시 허용해야 해요.",
+            "可以为 Twitch 新关注、Bits 和热度列车分别设置动画，还能累计进度，在达成目标时播放动画。部分事件需要重新授权。",
+            "Personaliza las alertas de Twitch para nuevos seguidores, Bits y el Tren del Hype. Muestra el progreso y reproduce una animación al alcanzar la meta. Algunos eventos requieren volver a autorizar el acceso a Twitch.",
+          ],
+        },
+        {
+          feature: 'live-stage',
+          title: ["Live Stage 逐鏡微調", "Fine-tune each shot in Live Stage", "Live Stage のカットを個別に調整", "Live Stage에서 장면별로 구도 조정", "在 Live Stage 中逐个调整镜头", "Ajusta cada plano en Live Stage"],
+          desc: [
+            "自動導播會跟著樂句切鏡。在專業模式選「全曲轉 Cue」，就能保留整首歌的安排，單獨修改某一鏡。",
+            "Automatic camera cuts follow the phrasing of the song. In Pro mode, convert the whole song to cues to edit one shot without changing the rest.",
+            "曲のフレーズに合わせてカメラが自動で切り替わります。プロモードで曲全体をキューに変換すると、ほかのカットを残したまま、気になるところだけを編集できます。",
+            "노래의 프레이즈에 맞춰 카메라가 자동으로 전환돼요. 프로 모드에서 곡 전체를 큐로 변환하면 다른 장면은 그대로 두고 원하는 장면만 편집할 수 있어요.",
+            "自动导播会按乐句切换镜头。在专业模式下将整首歌转为 Cue，就能保留整体编排，只修改其中一个镜头。",
+            "La cámara cambia de plano al ritmo de las frases musicales. En el modo Pro, convierte toda la canción en cues para retocar un plano sin alterar los demás.",
+          ],
+        },
+        {
+          title: ["把自己的舞台帶進 Live Stage", "Bring your own stage into Live Stage", "Live Stage に自作のステージを追加", "Live Stage에 내 무대 추가하기", "把自己的舞台导入 Live Stage", "Usa tu propio escenario en Live Stage"],
+          desc: [
+            "在「我的舞台」匯入本機 GLB 場景，調整比例、角色站位和燈光，換場前可先預覽。VTube Studio 影像中斷時可切到舞台空鏡，訊號穩定後可自動回場或手動確認。",
+            "Import a local GLB scene in My stages, adjust the scale, avatar position and lighting, then preview it before switching. If the VTube Studio feed drops, cut to an empty stage. Return automatically or manually once the signal is stable.",
+            "「マイステージ」で手元の GLB シーンを読み込み、縮尺、立ち位置、照明を調整して切り替え前にプレビューできます。VTube Studio の映像が途切れたらステージだけを映し、映像が安定したら自動または手動で元に戻せます。",
+            "‘내 무대’에서 로컬 GLB 장면을 불러와 크기와 아바타 위치, 조명을 조정하고 전환 전에 미리 보세요. VTube Studio 영상이 끊기면 빈 무대를 비추고, 신호가 안정되면 자동이나 수동으로 복귀할 수 있어요.",
+            "在“我的舞台”中导入本地 GLB 场景，调整比例、角色站位和灯光，切换前可先预览。VTube Studio 画面中断时可切换到舞台空镜，信号稳定后可自动返回或手动确认。",
+            "Importa una escena GLB local en «Mis escenarios», ajusta la escala, la posición del avatar y la iluminación, y previsualiza el cambio. Si se pierde la señal de VTube Studio, puedes mostrar el escenario vacío. Cuando se estabilice la señal, vuelve de forma automática o manual.",
+          ],
+        },
+        {
+          feature: 'stage-spout-source',
+          title: ["多角度拍攝 3D 角色", "Multiple camera angles for 3D avatars", "3D アバターを複数のアングルで撮影", "여러 각도에서 3D 아바타 촬영", "多角度拍摄 3D 角色", "Varios ángulos para tu avatar 3D"],
+          desc: [
+            "在 Windows 上可用 Warudo 的多路 Spout2 畫面，依鏡位切換正面、左前、右前和背面。單路也能調整走位，但會保留來源視角。連續環繞需要來源同步提供對應角度的畫面。",
+            "On Windows, use multiple Spout2 feeds from Warudo to switch between front, front-left, front-right and rear views. You can move an avatar with a single feed, but its viewing angle stays fixed. A continuous orbit requires matching angles from the source in sync with the camera.",
+            "Windows では Warudo の複数の Spout2 映像を、正面・左前・右前・背面のカメラに割り当てられます。映像が1つでも立ち位置は動かせますが、映る角度は変わりません。滑らかに回り込むには、カメラに合わせて送信側も角度を変える必要があります。",
+            "Windows에서는 Warudo의 Spout2 영상을 여러 개 연결해 정면, 왼쪽 앞, 오른쪽 앞, 뒷모습을 전환할 수 있어요. 영상이 하나여도 위치는 옮길 수 있지만 보이는 각도는 그대로예요. 카메라가 부드럽게 한 바퀴 돌려면 송출 쪽에서도 각도에 맞춰 영상을 보내야 해요.",
+            "在 Windows 上可使用 Warudo 的多路 Spout2 画面，按机位切换正面、左前、右前和背面。单路也能调整走位，但会保留来源视角。连续环绕需要来源同步提供相应角度的画面。",
+            "En Windows, conecta varias señales Spout2 de Warudo para alternar entre vistas de frente, en diagonal desde la izquierda o la derecha y de espaldas. Con una sola señal puedes mover el avatar, pero el ángulo se mantiene. Para una órbita continua, la fuente debe seguir el ángulo de la cámara en tiempo real.",
+          ],
+        },
+        {
+          feature: 'vocal-harmony',
+          title: ["讓和聲在副歌進來", "Bring in harmonies for the chorus", "サビだけにハモリを追加", "후렴에만 화음 넣기", "让和声在副歌加入", "Añade armonías en el estribillo"],
+          desc: [
+            "人聲混音可加入上三度或下三度和聲，也能設定成只在辨識出的副歌播放。修音會保留更多顫音和滑音。",
+            "Add a harmony a third above or below your voice, or limit it to detected choruses. Pitch correction preserves more of your vibrato and slides.",
+            "ボーカルミキサーで3度上または3度下のハモリを加え、サビと判定された部分だけにかけられます。ピッチ補正でもビブラートや音程の滑らかな変化が残りやすくなりました。",
+            "보컬 믹서에서 3도 위나 아래로 화음을 넣고, 후렴으로 감지된 구간에서만 나오도록 설정할 수 있어요. 음정 보정 시 비브라토와 슬라이드가 더 자연스럽게 유지돼요.",
+            "人声混音可以加入上三度或下三度和声，也可以只在识别出的副歌部分加入。修音会保留更多颤音和滑音。",
+            "Añade una armonía una tercera por encima o por debajo de tu voz y elige si quieres oírla solo en los estribillos detectados. La afinación conserva mejor el vibrato y los deslizamientos entre notas.",
+          ],
+        },
+        {
+          title: ["新增西班牙文與六語卡冊", "Spanish UI and a multilingual card album", "スペイン語に対応、カードアルバムは6言語に", "스페인어 지원 및 6개 언어로 보는 카드 앨범", "新增西班牙语，卡册支持六种语言", "Interfaz en español y álbum en seis idiomas"],
+          desc: [
+            "介面現在支援六種語言。你可以自訂聊天室秀卡指令，觀眾能在手機卡冊直接複製指令和秀卡碼。",
+            "The interface now supports six languages. Customize the chat command for showing cards on stream. Viewers can copy the command and code from their mobile album.",
+            "画面表示が6言語に対応しました。配信でカードを表示するチャットコマンドを変更できます。視聴者はスマホのアルバムからコマンドとコードをまとめてコピーできます。",
+            "이제 6개 언어로 이용할 수 있어요. 방송에 카드를 띄우는 채팅 명령어를 직접 정해 보세요. 시청자는 모바일 앨범에서 명령어와 코드를 함께 복사할 수 있어요.",
+            "界面现已支持六种语言。你可以自定义直播秀卡的聊天指令，观众能直接从手机卡册复制指令和秀卡码。",
+            "La interfaz ya está disponible en seis idiomas. Personaliza el comando del chat para mostrar cartas en directo. Los espectadores pueden copiar el comando y el código desde el álbum en el móvil.",
+          ],
+        },
+        {
+          feature: 'feedback-attachments',
+          title: ["問題回報可附圖", "Attach images to a report", "不具合報告に画像を添付", "문제 신고에 이미지 첨부", "问题反馈支持附图", "Adjunta imágenes al informar de un problema"],
+          desc: [
+            "最多可附三張圖片。請先遮蔽個資，再預覽並勾選同意送出。圖片另存於私有空間，30 天後到期。",
+            "Attach up to three images. Hide personal information yourself, preview the images and confirm before sending. Images are stored separately in private storage and expire after 30 days.",
+            "画像を最大3枚添付できます。個人情報はご自身で隠し、プレビューを確認してから送信に同意してください。画像は非公開の領域に別途保存され、30日後に期限が切れます。",
+            "이미지를 최대 3장까지 첨부할 수 있어요. 개인정보를 직접 가린 뒤 미리보기를 확인하고 전송에 동의해 주세요. 이미지는 별도의 비공개 공간에 저장되며 보관 기간은 30일이에요.",
+            "最多可附三张图片。请先自行遮挡个人信息，预览后勾选同意发送。图片单独存放在私有空间，30 天后到期。",
+            "Puedes adjuntar hasta tres imágenes. Oculta los datos personales, revisa la vista previa y confirma el envío. Las imágenes se guardan por separado en un espacio privado y caducan a los 30 días.",
+          ],
+        },
+        {
+          title: ["大歌單、重唱與點數退款", "Long playlists, practice restarts and refunds", "長い曲リスト、歌い直し、ポイントの返還", "긴 재생목록, 다시 부르기, 포인트 환불", "长歌单、重唱与点数退款", "Listas largas, nuevos intentos y reembolsos"],
+          desc: [
+            "搜尋大歌單和清除篩選更順暢。練唱時重新唱一次，會清掉上次尚未計分的狀態，保留已完成的成績。Twitch 點數退款前會核對原帳號和兌換紀錄。也修正了儲存演出後偶爾選不到剛存作品的問題。",
+            "Searching and clearing filters is faster on long playlists. Restarting practice clears pending scores and keeps completed results. Twitch Channel Points refunds now check the original account and redemption. We also fixed an issue that could keep a newly saved alert from being selected.",
+            "長い曲リストの検索と絞り込みの解除が軽くなりました。練習で歌い直すと、採点待ちの状態だけをリセットし、確定した成績は残します。Twitch のポイント返還前に元のアカウントと引き換え履歴を照合します。保存直後の演出を選べないことがある問題も修正しました。",
+            "긴 재생목록에서 검색하고 필터를 해제할 때 더 빨라졌어요. 다시 부르면 채점 대기 상태만 초기화하고 완료된 점수는 유지해요. Twitch 채널 포인트를 환불하기 전에 원래 계정과 교환 내역을 확인해요. 방금 저장한 연출이 선택되지 않던 문제도 고쳤어요.",
+            "搜索长歌单和清除筛选更流畅。重新练唱时会清除上次尚未评分的状态，保留已完成的成绩。退还 Twitch 频道点数前会核对原账号和兑换记录。还修复了偶尔无法选中刚保存的演出的问题。",
+            "Buscar y quitar filtros es más rápido en listas largas. Al volver a practicar se descarta la puntuación pendiente y se conservan los resultados finales. Antes de devolver puntos de canal de Twitch se comprueban la cuenta y el canje originales. También corregimos un fallo que a veces impedía seleccionar una alerta recién guardada.",
+          ],
+        },
+        {
+          title: ["使用條款 2.7.0 與匿名統計", "Terms 2.7.0 and anonymous statistics", "利用規約 2.7.0 と匿名利用統計", "이용약관 2.7.0 및 익명 사용 통계", "使用条款 2.7.0 与匿名统计", "Condiciones 2.7.0 y estadísticas anónimas"],
+          desc: [
+            "依 EULA 2.7.0，匿名活躍統計新增四項，分別記錄當天是否使用演出編輯器、YouTube 通知、和聲和自訂舞台。這四項只記「有／無」，不含內容或素材。可在「設定」關閉「允許匿名活躍統計」。",
+            "Under EULA 2.7.0, anonymous statistics add four daily yes/no flags for use of the alert editor, YouTube alerts, harmonies and custom stages. These flags contain no content or assets. Turn off “Allow anonymous usage statistics” in Settings to opt out.",
+            "EULA 2.7.0 に伴い、演出エディター、YouTube 通知、ハモリ、カスタムステージをその日に使ったかどうかを匿名利用統計に追加します。この4項目は利用の有無のみで、内容や素材は含みません。「設定」で「匿名利用統計を許可」をオフにできます。",
+            "EULA 2.7.0에 따라 연출 편집기, YouTube 알림, 화음, 사용자 지정 무대를 그날 사용했는지 익명 통계에 추가합니다. 이 네 항목에는 사용 여부만 기록하며 콘텐츠나 자료는 포함하지 않습니다. 설정에서 ‘익명 사용 통계 허용’을 끌 수 있습니다.",
+            "根据 EULA 2.7.0，匿名活跃统计新增四项，分别记录当天是否使用演出编辑器、YouTube 通知、和声和自定义舞台。这四项只记录“是／否”，不含内容或素材。可在“设置”中关闭“允许匿名活跃统计”。",
+            "Según el EULA 2.7.0, las estadísticas anónimas añaden cuatro indicadores diarios. Solo registran si usaste el editor de alertas, las alertas de YouTube, las armonías y los escenarios personalizados. No incluyen contenido ni recursos. Puedes desactivar «Permitir estadísticas anónimas de uso» en Ajustes.",
+          ],
+        },
+      ],
+    },
+    {
       version: '1.4.1',
       date: '2026-12-29',
       items: [
@@ -600,79 +733,7 @@
   const HELD = [
   ];
 
-  const UNRELEASED = [
-    {
-      feature: 'alert-designer',
-      title: ['自己設計直播通知', 'Design your own stream alerts', '配信アラートを自由に作成', '나만의 방송 알림 만들기', '自己设计直播提醒', 'Diseña tus propias alertas'],
-      desc: [
-        '從空白畫布開始，或把喜歡的揪團動畫改成追隨通知。可逐層調整文字、動作和音效，儲存草稿不會改動直播畫面。',
-        'Start with a blank canvas or turn a favorite raid animation into a follow alert. Edit text, motion and sound layer by layer. Saving a draft leaves your live stream unchanged.',
-        '白紙から作ることも、お気に入りのレイド演出をフォロー通知に使うこともできます。文字や動き、効果音をレイヤーごとに調整できます。下書きを保存しても配信画面には反映されません。',
-        '빈 캔버스에서 시작하거나 좋아하는 레이드 연출을 팔로우 알림으로 바꿔 보세요. 레이어별로 글자와 움직임, 효과음을 조절할 수 있어요. 초안을 저장해도 방송 화면은 바뀌지 않아요.',
-        '从空白画布开始，或把喜欢的 Raid 动画改成关注提醒。可以逐层调整文字、动作和音效，保存草稿不会改变直播画面。',
-        'Empieza con un lienzo en blanco o convierte la animación de una raid en una alerta de nuevo seguidor. Ajusta el texto, el movimiento y el sonido de cada capa. Guardar un borrador no afecta al directo.'
-      ]
-    },
-    {
-      feature: 'follow-show',
-      title: ['新追隨、活動與目標', 'New followers, events and goals', '新規フォロー、イベント、目標', '새 팔로워, 이벤트, 목표', '新关注、活动与目标', 'Nuevos seguidores, eventos y metas'],
-      desc: [
-        '可為 Twitch 新追隨、小奇點和發燒列車設定不同演出，也能累計進度，在達標時播放動畫。部分事件需要重新授權。YouTube 通知可選用 OneComme、Streamer.bot 或 StreamElements，也能一鍵安裝 OneComme 外掛。',
-        'Set up separate alerts for Twitch follows, Bits and Hype Trains. Track progress and play an animation when you reach a goal. Some events require you to authorize Twitch again. For YouTube alerts, choose OneComme, Streamer.bot or StreamElements. Install the OneComme plugin in one click.',
-        'Twitch の新規フォロー、ビッツ、ハイプトレインにそれぞれ演出を設定できます。進捗を表示し、目標達成時にアニメーションを流せます。一部のイベントには再認証が必要です。YouTube の通知は OneComme、Streamer.bot、StreamElements から受信できます。OneComme 用プラグインはワンクリックでインストールできます。',
-        'Twitch 팔로우, 비트, 하이프 트레인에 각각 다른 연출을 설정하세요. 진행 상황을 표시하고 목표를 달성하면 애니메이션을 재생할 수 있어요. 일부 이벤트는 Twitch 권한을 다시 허용해야 해요. YouTube 알림은 OneComme, Streamer.bot, StreamElements 중에서 선택해 받을 수 있어요. OneComme 플러그인은 한 번의 클릭으로 설치할 수 있어요.',
-        '可以为 Twitch 新关注、Bits 和热度列车分别设置动画，还能累计进度，在达成目标时播放动画。部分事件需要重新授权。YouTube 提醒可通过 OneComme、Streamer.bot 或 StreamElements 接收。OneComme 插件支持一键安装。',
-        'Personaliza las alertas de Twitch para nuevos seguidores, los Bits y el Tren del Hype. Muestra el progreso y reproduce una animación al alcanzar la meta. Algunos eventos requieren volver a autorizar el acceso a Twitch. Para las alertas de YouTube, elige OneComme, Streamer.bot o StreamElements. El complemento de OneComme se instala con un clic.'
-      ]
-    },
-    {
-      feature: 'live-stage',
-      title: ['Live Stage 逐鏡微調', 'Fine-tune each shot in Live Stage', 'Live Stage のカットを個別に調整', 'Live Stage에서 장면별로 구도 조정', '在 Live Stage 中逐个调整镜头', 'Ajusta cada plano en Live Stage'],
-      desc: [
-        '自動導播會跟著樂句切鏡。在專業模式選「全曲轉 Cue」，就能保留整首歌的安排，單獨修改某一鏡。',
-        'Automatic camera cuts follow the phrasing of the song. In Pro mode, convert the whole song to cues to edit one shot without changing the rest.',
-        '曲のフレーズに合わせてカメラが自動で切り替わります。プロモードで曲全体をキューに変換すると、ほかのカットを残したまま、気になるところだけを編集できます。',
-        '노래의 프레이즈에 맞춰 카메라가 자동으로 전환돼요. 프로 모드에서 곡 전체를 큐로 변환하면 다른 장면은 그대로 두고 원하는 장면만 편집할 수 있어요.',
-        '自动导播会按乐句切换镜头。在专业模式下将整首歌转为 Cue，就能保留整体编排，只修改其中一个镜头。',
-        'La cámara cambia de plano al ritmo de las frases musicales. En el modo Pro, convierte toda la canción en cues para retocar un plano sin alterar los demás.'
-      ]
-    },
-    {
-      feature: 'vocal-harmony',
-      title: ['讓和聲在副歌進來', 'Bring in harmonies for the chorus', 'サビだけにハモリを追加', '후렴에만 화음 넣기', '让和声在副歌加入', 'Añade armonías en el estribillo'],
-      desc: [
-        '人聲混音可加入上三度或下三度和聲，也能設定成只在辨識出的副歌播放。修音會保留更多顫音和滑音。',
-        'Add a harmony a third above or below your voice, or limit it to detected choruses. Pitch correction preserves more of your vibrato and slides.',
-        'ボーカルミキサーで3度上または3度下のハモリを加え、サビと判定された部分だけにかけられます。ピッチ補正でもビブラートや音程の滑らかな変化が残りやすくなりました。',
-        '보컬 믹서에서 3도 위나 아래로 화음을 넣고, 후렴으로 감지된 구간에서만 나오도록 설정할 수 있어요. 음정 보정 시 비브라토와 슬라이드가 더 자연스럽게 유지돼요.',
-        '人声混音可以加入上三度或下三度和声，也可以只在识别出的副歌部分加入。修音会保留更多颤音和滑音。',
-        'Añade una armonía una tercera por encima o por debajo de tu voz y elige si quieres oírla solo en los estribillos detectados. La afinación conserva mejor el vibrato y los deslizamientos entre notas.'
-      ]
-    },
-    {
-      title: ['新增西班牙文與六語卡冊', 'Spanish UI and a multilingual card album', 'スペイン語に対応、カードアルバムは6言語に', '스페인어 지원 및 6개 언어로 보는 카드 앨범', '新增西班牙语，卡册支持六种语言', 'Interfaz en español y álbum en seis idiomas'],
-      desc: [
-        '介面現在支援六種語言。你可以自訂聊天室秀卡指令，觀眾能在手機卡冊直接複製指令和秀卡碼。',
-        'The interface now supports six languages. Customize the chat command for showing cards on stream. Viewers can copy the command and code from their mobile album.',
-        '画面表示が6言語に対応しました。配信でカードを表示するチャットコマンドを変更できます。視聴者はスマホのアルバムからコマンドとコードをまとめてコピーできます。',
-        '이제 6개 언어로 이용할 수 있어요. 방송에 카드를 띄우는 채팅 명령어를 직접 정해 보세요. 시청자는 모바일 앨범에서 명령어와 코드를 함께 복사할 수 있어요.',
-        '界面现已支持六种语言。你可以自定义直播秀卡的聊天指令，观众能直接从手机卡册复制指令和秀卡码。',
-        'La interfaz ya está disponible en seis idiomas. Personaliza el comando del chat para mostrar cartas en directo. Los espectadores pueden copiar el comando y el código desde el álbum en el móvil.'
-      ]
-    },
-    {
-      feature: 'feedback-attachments',
-      title: ['問題回報可附圖', 'Attach images to a report', '不具合報告に画像を添付', '문제 신고에 이미지 첨부', '问题反馈支持附图', 'Adjunta imágenes al informar de un problema'],
-      desc: [
-        '最多可附三張圖片。請先遮蔽個資，再預覽並勾選同意送出。圖片另存於私有空間，30 天後到期。',
-        'Attach up to three images. Hide personal information yourself, preview the images and confirm before sending. Images are stored separately in private storage and expire after 30 days.',
-        '画像を最大3枚添付できます。個人情報はご自身で隠し、プレビューを確認してから送信に同意してください。画像は非公開の領域に別途保存され、30日後に期限が切れます。',
-        '이미지를 최대 3장까지 첨부할 수 있어요. 개인정보를 직접 가린 뒤 미리보기를 확인하고 전송에 동의해 주세요. 이미지는 별도의 비공개 공간에 저장되며 보관 기간은 30일이에요.',
-        '最多可附三张图片。请先自行遮挡个人信息，预览后勾选同意发送。图片单独存放在私有空间，30 天后到期。',
-        'Puedes adjuntar hasta tres imágenes. Oculta los datos personales, revisa la vista previa y confirma el envío. Las imágenes se guardan por separado en un espacio privado y caducan a los 30 días.'
-      ]
-    },
-  ];
+  const UNRELEASED = [];
 
   const LANG_INDEX = { 'zh-TW': 0, en: 1, ja: 2, ko: 3, 'zh-CN': 4, es: 5 };
 

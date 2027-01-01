@@ -532,6 +532,7 @@
     },
     onFollowing:yes=>window.AppShared?.setAudienceVocalFocus?.(
       yes && !exclusive && !temporary && !dry && onAir && stateKey==='active'),
+    onHarmony:()=>window.UsageFeatures?.report('vocal_harmony'),
     talking:()=>scenes.snapshot().role==='talk',
     // Backing buffered between the player and the exclusive headphones.
     lag:()=>exclusive?.live?.085:0,

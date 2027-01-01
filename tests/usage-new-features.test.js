@@ -23,13 +23,13 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const HOSTILE = 'C:\\Users\\kaito\\某首歌.mp3 https://example.test/x';
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function collector(eulaVersion = '2.6.0') {
+function collector(eulaVersion = '2.6.0', enabled = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-260-'));
   const sent = [];
   const telemetry = telemetryModule.createUsageTelemetry({
-    config: { anonymousUsageEnabled: true, usageEndpoint: 'https://usage.example.test/api/v1/usage' },
+    config: { anonymousUsageEnabled: enabled, usageEndpoint: 'https://usage.example.test/api/v1/usage' },
     dataDir: dir, now: () => new Date('2026-12-26T12:00:00.000Z'), randomBytes: () => Buffer.alloc(32, 7),
-    appVersion: '1.4.0', eulaAccepted: () => true, eulaAcceptedVersion: () => eulaVersion,
+    appVersion: eulaVersion === '2.7.0' ? '1.4.2' : '1.4.0', eulaAccepted: () => true, eulaAcceptedVersion: () => eulaVersion,
     firstSeenSeedMs: () => 0, log: { warn() {} },
     fetch: async (_url, options) => { sent.push(JSON.parse(options.body)); return { ok: true, status: 202 }; },
   });
@@ -45,6 +45,26 @@ function collector(eulaVersion = '2.6.0') {
     cleanup() { fs.rmSync(dir, { recursive: true }); },
   };
 }
+
+test('2.7.0 新增四項只記當日有無，舊同意、停用、任意名稱及自訂舞台代號一律不收', async () => {
+  const flags = ['alert_design', 'youtube_alert', 'vocal_harmony', 'custom_stage'];
+  for (const [version, enabled, allowed] of [['2.6.0', true, false], ['2.7.0', false, false], ['2.7.0', true, true]]) {
+    const c = collector(version, enabled);
+    try {
+      for (const flag of flags) {
+        for (let i = 0; i < 3; ++i) assert.equal(c.telemetry.recordFeature(flag), allowed);
+        assert.equal(c.telemetry.recordFeature(flag + HOSTILE), false);
+      }
+      assert.equal(c.telemetry.recordPanelReport({ scene: 'custom' }), false);
+      assert.equal(c.telemetry.recordPanelReport({ scene: 'local-0123456789abcdef01234567' }), false);
+      assert.deepEqual(await c.counters(), allowed ? Object.fromEntries(flags.map(name => ['feature.' + name, 1])) : {});
+    } finally { c.cleanup(); }
+  }
+  const terms = read('EULA.txt').replace(/\s+/g, ' ');
+  for (const s of ['自 2.7.0 起', '各自只記有無', 'Starting with version 2.7.0', 'four items is a yes/no flag']) {
+    assert.ok(terms.includes(s), s);
+  }
+});
 
 const newKeys = fields.ALLOWED_KEYS.filter((key) => fields.disclosedSince(key) === '2.6.0');
 

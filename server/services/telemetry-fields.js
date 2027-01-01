@@ -38,6 +38,7 @@ const FEATURES = Object.freeze([
   ...featuresSince250(),
   // EULA §7.9(b)（2.6.0 起）：Live Stage、人聲混音、演唱收藏卡。
   ...featuresSince260(),
+  ...featuresSince270(),
 ]);
 
 /**
@@ -89,10 +90,16 @@ function featuresSince260() {
   ];
 }
 
+/* 2.7.0 §7.9(b) 只記當日是否使用，不記名稱、來源、參數或使用次數。 */
+function featuresSince270() {
+  return ['alert_design', 'youtube_alert', 'vocal_harmony', 'custom_stage'];
+}
+
 /** 只能由桌面控制面板回報的功能（只有面板自己知道有沒有發生）；伺服器只收這幾個名字。 */
 const PANEL_REPORTED_FEATURES = Object.freeze([
   'dual_audio', 'practice', 'quick_templates',
   'live_stage', 'live_stage_output', 'vocal_mixer', 'vocal_obs',
+  'vocal_harmony', 'custom_stage',
 ]);
 
 /** 有成功／失敗率的功能族。每族都必須同時有 attempt 與 ok，否則算不出率。 */
@@ -487,6 +494,7 @@ function isDailyBooleanKey(key) {
  * 同意的版本還沒到，就算其他欄位照送，這些欄位也一個都不收。
  */
 const KEY_DISCLOSED_SINCE = Object.freeze([
+  ...featuresSince270().map((name) => ['feature.' + name, '2.7.0']),
   // 2.6.0：Live Stage、人聲混音、演唱收藏卡——§7.9(a) 成敗次數、(b) 功能旗標、(d) 事故、(m) 舞台。
   ...featuresSince260().map((name) => [`feature.${name}`, '2.6.0']),
   ...incidentsSince260().map((name) => [`incident.${name}`, '2.6.0']),

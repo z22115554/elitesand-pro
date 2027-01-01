@@ -68,7 +68,12 @@ router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }
 router.get('/', requirePin, reserve, handle(() => ({
   rules: [], ...store.list(), pieceEditing: true, keyframes: true, composition: true, animationTools: true, studio: true,
 })));
-router.post('/', requirePin, handle(req => store.save(req.body)));
+router.post('/', requirePin, handle(req => {
+  const result = store.save(req.body);
+  // Local recovery snapshots, imports and preview requests do not use this route.
+  try { require('../../services/usage-telemetry').recordFeature('alert_design'); } catch (_) { /* optional */ }
+  return result;
+}));
 router.post('/activate', requirePin, reserve, handle(req => store.activate(req.body)));
 router.post('/rules', requirePin, reserve, handle(req => store.updateRules(req.body)));
 router.delete('/:id', requirePin, reserve, handle(req => store.remove(req.params.id)));

@@ -106,7 +106,7 @@
   // invoke(cmd,args) -> {ok,result,error}; snapshot() -> player state;
   // load(trackId) -> guide reply, rejects with .code; prepare(trackId) builds one.
   function create({invoke, snapshot, subscribe, load, loadKey, prepare, storage, onFollowing = () => {}, talking = () => false, lag = () => 0,
-    changed = () => {}, now = () => performance.now(), every = (fn,ms) => setInterval(fn,ms), cancel = id => clearInterval(id)}) {
+    onHarmony = () => {}, changed = () => {}, now = () => performance.now(), every = (fn,ms) => setInterval(fn,ms), cancel = id => clearInterval(id)}) {
     let mode = 'off', harmony = 'off', focus = false, following = false;
     let extras = null; // Send only legacy fields until the engine confirms support.
     let majorPc = -1, keyLookup = 0, keyRetryAt = Infinity;
@@ -244,6 +244,9 @@
         melody?.sent && next.melody === melody.id && trackOf(snapshot()) === track &&
         reply.result?.melody === melody.id &&
         reply.result.following === true));
+      // Only a confirmed, keyed playback clock can enable the third, including chorus-only mode.
+      if (following && next.majorPc >= 0 && next.majorPc === majorPc && harmony !== 'off' &&
+          reply.result.mode === mode && reply.result.harmony === direction()) onHarmony();
       if (clockAgain) { clockAgain = false; if (active()) sendClock(snapshot()); }
     }
     // Player events arrive about 40 times a second. Only a change is urgent.

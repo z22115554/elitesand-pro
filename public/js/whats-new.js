@@ -40,12 +40,29 @@
   }
 
   function featureTarget(id) {
+    if (id === 'vocal-harmony') {
+      const entry = document.getElementById('vocal-open');
+      if (!entry || entry.hidden || entry.disabled) return null;
+      // Keep pitch correction and the microphone off until the user chooses otherwise.
+      const options = document.getElementById('vx-tune-options');
+      return options && !options.hidden ? options : document.getElementById('vx-tune');
+    }
     return id ? document.querySelector(`[data-new-feature="${id}"]`) : null;
   }
 
   function reveal(id) {
     const target = featureTarget(id);
     if (!target) return;
+    if (id === 'feedback-attachments') {
+      document.getElementById('feedback-open-btn')?.click();
+    }
+    if (id === 'follow-show') {
+      // The list moves the badge between rows. Open the selected alert through the hub.
+      document.querySelector('[data-nav="overlay-show"]')?.click();
+      document.dispatchEvent(new CustomEvent('audience:navigate', { detail: { tab: 'alerts', id: 'follow' } }));
+      document.getElementById('audience-tabs')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     // A primary tab is its own destination. Never click an output or launch button here.
     if (id === 'live-stage' && target.matches('.nav-item[data-nav]')) {
       target.click();

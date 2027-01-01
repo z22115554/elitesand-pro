@@ -382,7 +382,7 @@
       try {
         await window.PerformerSource.useFile(f, result => {
           if (!result.applied) return;
-          if(window.StageHost?.active){window.clearStageInput?.();obsBtn.textContent='連接 VTS'}
+          if(window.StageHost?.active){window.clearStageInput?.();obsBtn.textContent=window.PerformerSource.prefersExternalSpout?'連接來源':'連接 VTS'}
           if (typeof notice === 'function') notice('已套用動態／透明人物並自動對齊腳底與頭頂');
         });
       } catch (e) {
@@ -415,7 +415,7 @@
     };
     if (window.StageHost?.active) {
       obsBtn.id = 'stageQuickVts';
-      obsBtn.textContent = '連接 VTS';
+      obsBtn.textContent = window.PerformerSource?.prefersExternalSpout?'連接來源':'連接 VTS';
       obsBtn.title = '切回 VTube Studio 的 Spout2 輸入，查看連線狀態';
       obsBtn.onclick = () => {
         if (window.PerformerSource?.getState().mode !== 'spout') window.connectTrialInput?.();
