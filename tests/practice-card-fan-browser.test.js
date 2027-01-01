@@ -612,7 +612,7 @@ function fanMetaTab(src, db, active) {
     ` + section('function tr(source', "$('export').onclick") + section('function cards(method','function endMessage(') +
     section("for (const key of ['pinned','favorite'])", "$('eventName').onsubmit") +
     section('async function displayCard(', 'function hide(') +
-    'return {active,$,hints,leave:()=>{navigation++;},failRefresh:()=>{failRefresh=true;},mark:k=>$(k).onclick(),reveal:async()=>{await displayCard(active,true,1);await reveal();}};'
+    'return {active,$,hints,failRefresh:()=>{failRefresh=true;},mark:k=>$(k).onclick(),reveal:async leave=>{await displayCard(active,true,1);const done=reveal();if(leave)navigation++;await done;}};'
   )(db,active);
 }
 
@@ -675,9 +675,7 @@ test('viewer does not confirm an aborted card write or resurrect a missing card'
   const tab=fanMetaTab(src,store.db,store.read());
   const old=fanMetaTab(src,store.db,store.read());
   store.fail();
-  const pending=old.reveal();
-  old.leave();
-  await pending;
+  await old.reveal(true);
   assert.deepEqual(old.hints,[]);
   store.fail(); await tab.reveal();
   assert.equal(tab.active.opened,false);
