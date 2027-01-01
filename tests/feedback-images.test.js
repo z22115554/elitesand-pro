@@ -13,6 +13,16 @@ const webp = 'UklGRj4AAABXRUJQVlA4IDIAAADQAQCdASoEAAQAAUAmJaACdLoB+AADsAD+8JCj/4
 const form = { schemaVersion: 2, type: 'obs', title: 'Preview screenshots', description: 'Synthetic attachment feedback',
   steps: 'Add a screenshot', actual: 'Synthetic result', includeDiagnostics: false, attachments: [webp] };
 
+test('attachment consent and private retention are disclosed in both languages after the 2.6 agreement', () => {
+  const text = fs.readFileSync(path.join(__dirname, '../EULA.txt'), 'utf8').replace(/\s+/g, ' ');
+  const [, major, minor] = text.match(/Version: (\d+)\.(\d+)\.\d+/) || [];
+  assert.ok(Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 7));
+  for (const disclosure of [
+    '另行勾選同意', '圖片內容不會自動遮蔽', '30 天後到期', '下載圖片處理問題',
+    'separately approve', 'Images are not automatically redacted', '30-day expiration', 'download them by report ID',
+  ]) assert.ok(text.includes(disclosure), disclosure);
+});
+
 test('image previews validate normalized WebP independent of diagnostics, no original file data or paths', () => {
   const copy = { ...form, filename: 'private-filename.jpg' };
   const built = buildReport(copy);

@@ -16,7 +16,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
-// README 裡跟版號有關的地方：「最新版本」那一行，與五語安裝說明的 Get-FileHash 範例檔名。
+// README 裡跟版號有關的地方：「最新版本」那一行，與六語安裝說明的 Get-FileHash 範例檔名。
 // GitHub Release 上的資產名稱會把空格換成點（Elitesand.Pro.Setup.x.y.z.exe），範例要跟下載到的檔名一致。
 const README_RULES = [
   { name: '最新版本', re: /(\*\*最新版本 \/ Latest：`v)(\d+\.\d+\.\d+)(`)/g, min: 1 },
@@ -95,6 +95,7 @@ if (require.main === module) {
     } else if (arg) {
       const n = setVersion(arg);
       console.log(`已改為 ${arg}：package.json、package-lock.json、README（${n} 處）。`);
+      console.log('發版前請同步六語（繁中、英文、日文、韓文、簡中、西班牙文）的 README、程式內更新說明及公告，並逐一核對介面用詞。');
     } else {
       console.error('用法：npm run version:set -- <x.y.z>　或　node tools/set-version.js --check');
       process.exit(2);

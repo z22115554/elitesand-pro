@@ -75,8 +75,11 @@ async function main() {
         return { locale, title: document.getElementById('spout-output-title')?.textContent?.trim() || '' };
       });
     })()`);
-    assert.equal(localizedTitles.length, 5, 'five locales must render the Spout control');
-    assert(localizedTitles.every(({ title }) => title.length > 0), 'every localized Spout title must be visible');
+    const { LOCALES, catalogs } = require('../public/js/i18n');
+    assert.deepStrictEqual(localizedTitles.map(item => item.locale), LOCALES);
+    for (const { locale, title } of localizedTitles) {
+      assert.equal(title, catalogs[locale]['spout.title'], `Spout title must match the ${locale} catalog`);
+    }
     await panel.webContents.executeJavaScript("window.I18n.setLocale('zh-TW')");
 
     const saveResult = await panel.webContents.executeJavaScript(`window.ElitesandShell.spout.saveSettings({
@@ -84,7 +87,7 @@ async function main() {
     })`);
     assert.equal(saveResult.options.senderName, 'Elitesand UI Check');
     assert.equal(settings.load(userDataPath).width, 1280, 'settings must stay under isolated userData');
-    process.stdout.write(`Spout output UI check passed: ${surface.title}; five locales, isolated settings, and no sender auto-started.\n`);
+    process.stdout.write(`Spout output UI check passed: ${surface.title}, ${LOCALES.length} locales, isolated settings, and no sender auto-started.\n`);
   } finally {
     await desktop.shutdown();
     BrowserWindow.getAllWindows().forEach((window) => { if (!window.isDestroyed()) window.destroy(); });

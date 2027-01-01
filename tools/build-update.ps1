@@ -349,4 +349,4 @@ Write-Host "  from : $(if ($Shared) { 'every installed version with the same run
 Write-Host "  to   : $Version"
 Write-Host "  zip  : $ZipPath"
 Write-Host "  sha  : $HashPath"
-Write-Host "  sign : Ed25519 / update-ed25519-2026-08-14-01"
+Write-Host "  sign : $($SignedManifest.signatureAlgorithm) / $($SignedManifest.signatureKeyId)"

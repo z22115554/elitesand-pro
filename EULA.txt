@@ -2,8 +2,8 @@ Elitesand Pro
 END-USER LICENSE AGREEMENT AND DISCLAIMER
 最終使用者授權暨免責聲明
 
-Version: 2.6.0
-Effective Date / 生效日期：2026-12-24
+Version: 2.7.0
+Effective Date / 生效日期：2027-01-02
 
 IMPORTANT INFORMATION / 重要資訊
 --------------------------------
@@ -205,46 +205,54 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
    媒體、帳號或其他資料；連線失敗不影響本軟體運作。進階使用者可依設定檔
    說明停用上述自動檢查。
 
-6. 本軟體提供程式內問題回報功能。該功能為被動、選擇性使用：不會在背景自動
-   傳送，也不會在你按下「送出回報」以前傳送任何內容。送出前，本軟體會將
-   「實際將傳送的完整內容」顯示於畫面供你確認，你可在送出前取消附加診斷
-   資訊，或改以複製全文自行傳送。
+6. 程式內問題回報由你自願使用。只有按下「送出回報」，本軟體才會經由
+   Cloudflare 中繼將回報送交權利人，用於重現與修正問題。送出前可預覽文字
+   和附圖、取消附加診斷資訊、移除圖片，或只複製文字自行傳送。預覽由執行
+   本軟體的主機處理。啟用送出功能時，該主機會在記憶體中暫存預覽內容
+   （含附圖）最多 15 分鐘。關閉視窗會清除面板上的圖片。
 
-   送出時傳送的內容為：你填寫的問題敘述與選填聯絡方式、軟體版本、作業系統
-   版本與架構、yt-dlp 與 FFmpeg 的可用狀態、OBS 與 Twitch 的連線次數與時長
-   統計，以及最近的伺服器日誌摘要。上述內容會在你的電腦與接收端各進行一次
-   遮蔽處理，移除 OAuth 權杖、Cookie、PIN、金鑰、電子郵件位址與 Windows
-   家目錄路徑。日誌摘要仍可能包含歌曲或影片標題，故送出前的預覽為必要步驟。
+   回報包含問題類型、標題、說明、重現步驟、結果、軟體版本及介面語言。
+   選填的聯絡方式會保留供回覆，未經你同意不會公開。本機和中繼會過濾
+   敏感文字。本機會嘗試遮蔽說明及診斷中的 OAuth 權杖、Cookie、PIN、
+   金鑰、電子郵件位址與 Windows 家目錄路徑。過濾可能有遺漏，日誌仍可能
+   含歌名或影片標題，請在送出前確認。
 
-   自本版（2.2.0）起，若你把問題類型選為「練唱判定問題」且未取消附加診斷
-   資訊，並另附上你演唱時的偵測數值：音高、清晰度、音量、噪音估計、判定
-   結果、原唱目標音高與歌曲內的相對時間（最弱的兩句，各最多 6 秒），以及
-   評分模式、升降 Key、增益、延遲校準等設定。這些數值不是錄音、也無法還原
-   成你的聲音，但音高曲線可能看得出旋律。
+   無論是否附加診斷資訊，你都可另附最多 3 張圖片。面板會先將圖片轉為
+   靜態 WebP（每張最長邊不超過 1920 像素，大小上限 360 KiB）。只有你
+   預覽並另行勾選同意的壓縮圖會隨回報送出，不附原始檔案、檔名、路徑或
+   圖檔中繼資料。圖片內容不會自動遮蔽，請先移除敏感資訊及未獲授權分享
+   的第三人資料。
 
-   自本版（2.2.0）起，若你把問題類型選為「Spout 透明輸出問題」且未取消附加
-   診斷資訊，並另附上本次開啟後 Spout 輸出的運作紀錄（狀態、尺寸、畫面張數
-   與延遲統計）、顯示卡的廠商與型號代碼、Spout 歌詞頁是否連上，以及送出當下
-   是否載入或播放歌曲（不含歌名）。這些紀錄只存在記憶體，不送出就不會離開
-   你的電腦。
+   若保留診斷資訊，回報可包含執行環境、作業系統版本與架構、Node.js 版本、
+   yt-dlp 與 FFmpeg 的版本及可用狀態、觀測時長、OBS 連線與中斷統計、
+   Twitch 連線狀態、歌曲載入與播放狀態、近期伺服器日誌及 Live Stage 事件摘要。
 
-   自本版（2.5.0）起，若你未取消附加診斷資訊，問題回報會另附上較完整的已清
-   理伺服器日誌摘要、本機服務連接埠、各 OBS 來源的連線次數、目前套用的歌詞內建
-   模板（客製模板僅記為「客製模板」）、歌單版型與單曲／完整清單模式、NekoLive
-   連線狀態代碼、YouTube 帳號備援工作階段是否啟用，以及面板端運作與音訊狀態快照
-   （包含目前模式與分頁、連線狀態、音量／靜音與雙路音訊開關設定、偵測到的音訊
-   輸出與輸入裝置數量、麥克風權限狀態、音訊取樣率、輸出故障與連線錯誤代碼，以
-   及最近的前端錯誤與警告訊息摘要）。上述快照僅包含計數、布林值與狀態代碼，不
-   包含帳號名稱、電子郵件、Cookie、音訊裝置名稱、硬體識別碼或任何錄音；前端錯
-   誤訊息同樣會於本機與接收端進行遮蔽處理，且你可在送出前於預覽畫面完整檢視。
+   自本版（2.2.0）起，「練唱判定問題」的診斷可另含判定最弱的兩句（各最多
+   6 秒）的音高、清晰度、音量、噪音估計、判定結果、原唱目標音高、歌曲內
+   的相對時間，以及評分模式、升降 Key、增益與延遲校準設定。這些數值無法
+   還原你的聲音，但音高曲線可能透露旋律。「Spout 透明輸出問題」的診斷可
+   另含本次輸出狀態、尺寸、畫面張數、延遲統計、顯示卡的廠商與型號代碼及
+   Spout 歌詞頁連線狀態。
 
-   為限制濫用，本軟體於首次啟動時產生一組隨機安裝識別碼，儲存於本機資料
-   目錄，並僅在你送出問題回報時一併傳送。該識別碼不含、也不衍生自任何硬體
-   序號、網路卡位址或其他裝置指紋，重新安裝或刪除本機資料目錄即會重新產生。
-   本軟體不以該識別碼建立使用行為分析或跨軟體追蹤。
+   自本版（2.5.0）起，診斷可另含本機服務連接埠、各 OBS 來源連線次數、
+   內建歌詞模板（客製模板僅記為「客製模板」）、歌單版型與單曲或完整清單
+   模式、NekoLive 連線狀態及 YouTube 帳號備援工作階段是否啟用。面板快照
+   可含模式與分頁、連線狀態、音量、靜音、雙路音訊設定、輸入輸出裝置數量、
+   麥克風權限、取樣率、輸出故障與連線錯誤代碼及近期前端錯誤與警告摘要。
+   快照的狀態欄位不含帳號名稱、電子郵件、Cookie、音訊裝置名稱、硬體識別碼或任何錄音。
 
-   回報內容用於重現與修正問題，儲存於權利人控管的非公開問題追蹤儲存庫；
-   未經你同意不會公開你的聯絡方式。進階使用者可依設定檔說明停用本功能。
+   為防止濫用，本軟體在本機資料目錄儲存隨機安裝識別碼，僅隨回報送出。
+   清除該目錄後，再次使用時會產生新碼。識別碼不取自硬體、網路卡位址或
+   裝置指紋，也不用於行為分析或跨軟體追蹤。中繼以來源 IP 位址及安裝識別碼
+   限制送出次數，兩類計數紀錄分別設定為 1 小時及 24 小時後到期。用於辨識
+   重複送出的請求與回報編號對照紀錄保留 15 分鐘。
+
+   回報文字、選填聯絡方式、安裝識別碼與回報編號存於權利人控管的非公開
+   GitHub 問題追蹤庫。有附圖時，庫內會註明張數。圖片另存於 Cloudflare
+   私有空間，設定為 30 天後到期，沒有公開取圖網址。獲授權的維護者可依
+   回報編號下載圖片處理問題。上述期限不適用於文字回報或已下載的工作副本。
+   如需刪除回報、附圖或工作副本，可透過本授權書所列聯絡方式，提供回報
+   編號提出請求。你也可依設定檔說明停用回報功能。
 
 7. 為了解實際活躍使用人數並改善本軟體，本軟體在你同意本版本 EULA 後
    預設啟用匿名活躍統計；你可隨時在「連線與系統」設定中關閉。程式啟動時，
@@ -431,6 +439,9 @@ app.asar 的完整性，直接修改封裝可能使程式無法啟動；修改�
     驗證結果，用於防止重複或大量領取；資料庫只保存以金鑰轉換後的代碼，
     不保存原始 IP 位址。觀眾在聊天室或以點數秀卡時，本軟體會將秀卡碼與
     排隊、演出的結果傳回發卡服務，不傳送觀眾的 Twitch 名稱或聊天內容。
+
+    如設定自訂秀卡指令，發卡服務會依發卡者帳號暫存該指令，方便觀眾
+    在卡冊複製使用。指令自最後一次同步起 24 小時後失效。
 
     不使用發卡與秀卡功能時，本項所述的資料不會傳送。
 
@@ -731,48 +742,69 @@ and do not upload your playlists, media, accounts, or other data. Connection
 failures do not affect operation of the Software. Advanced users may disable
 these automatic checks as described in the configuration documentation.
 
-7.6 The in-app problem-report feature is passive and optional. Nothing is
-sent until you choose to submit a report, and the complete outgoing text is
-shown for review first. A submitted report may include your description and
-optional contact details, Software and operating-system versions, tool
-availability, OBS/Twitch connection counts and durations, and a redacted log
-tail. Tokens, cookies, PINs, keys, email addresses, and Windows home-directory
-paths are redacted, but log excerpts may still mention song or video titles.
+7.6 In-app reporting is optional. Reports help the rights holder reproduce
+and fix problems. The Software sends your report through Cloudflare only
+when you select "Send report". You can preview the text and images, exclude
+diagnostics, remove images, or copy just the text to share yourself. The
+computer running the Software prepares the preview and, if submission is
+enabled, stores it with any images in memory for up to 15 minutes. Closing
+the form clears images from the panel.
 
-From this version (2.2.0), if you choose the "practice judging problem" type and
-keep diagnostics attached, the report also includes detection values from your
-singing: pitch, clarity, volume, noise estimate, judged result, the original
-vocal's target pitch and time within the song (the two weakest lines, up to 6
-seconds each), plus settings such as scoring mode, key shift, gain, and latency
-calibration. These values are not a recording and cannot reconstruct your voice,
-but the pitch curve may reveal the melody.
+Reports include the category, title, description, steps to reproduce,
+results, Software version, and interface language. Optional contact details
+are kept for replies and will not be made public without your consent.
+The Software and relay filter sensitive text. Local filtering attempts to
+mask OAuth tokens, cookies, PINs, keys, email addresses, and Windows home
+directory paths in descriptions and diagnostics. Check the preview for
+missed details. Logs may include song or video titles.
 
-From this version (2.2.0), if you choose the "Spout transparent output problem"
-type and keep diagnostics attached, the report also includes this session's
-Spout output record (status, size, frame counts and timing), the graphics card's
-vendor and device ID, whether the Spout lyrics page was connected, and whether a
-song was loaded or playing when you sent it (never its title). The record stays
-in memory and never leaves your computer unless you send a report.
+You can attach up to three images with or without diagnostics. The panel
+converts each to static WebP (up to 1,920 pixels on the longest side and
+360 KiB per image). Only compressed images you preview and separately
+approve are sent. Original files, filenames, paths, and image metadata are
+excluded. Images are not automatically redacted. Remove sensitive details
+and any third-party information you lack permission to share.
 
-From this version (2.5.0), when you keep diagnostics attached, a report also
-includes an expanded redacted server log summary, the local service port,
-per-source OBS connection counts, the active built-in lyric template (custom
-templates are recorded only as "custom"), setlist layout and single/full display
-mode, NekoLive connection state code, whether the YouTube account backup session
-is active, and a panel runtime and audio status snapshot (current mode and view,
-connection status, volume/mute and dual-audio routing settings, counts of
-detected audio output and input devices, microphone permission state, audio
-sample rates, output fault and sink connection error codes, and recent frontend
-error/warning summaries). This snapshot contains only counts, booleans, and
-status codes — never account names, emails, cookies, audio device names,
-hardware IDs, or recordings. Frontend error summaries undergo the same local and
-relay redaction, and the complete text is shown for review before submission.
+Optional diagnostics may include runtime details, OS version and architecture,
+Node.js version, yt-dlp and FFmpeg versions and availability, observation
+duration, OBS connection and interruption counts, Twitch connection status,
+song loading and playback status, recent server logs, and Live Stage events.
 
-A random installation identifier is stored locally and sent only with a report
-to limit abuse. It is not derived from hardware or a device fingerprint and is
-not used for behavioral analytics. Reports are stored in a non-public issue
-tracker controlled by the rights holder. The feature can be disabled as
-described in the configuration documentation.
+Since version 2.2.0, diagnostics for a "practice judging problem" may include
+pitch, clarity, volume, estimated noise, judgments, target vocal pitch, and
+song timestamps for the two weakest lines (up to six seconds each), plus
+scoring mode, key shift, gain, and latency calibration. These values cannot
+reproduce your voice, but pitch curves may reveal a melody. Diagnostics for
+a "Spout transparent output problem" may include this session's output
+status, dimensions, frame counts, timing, the graphics card's
+vendor and device ID, and the Spout lyrics page's connection status.
+
+From this version (2.5.0), diagnostics may also include the local service
+port, per-source OBS connection counts, lyric template (custom templates
+are marked only as "custom"), setlist layout and single-song or full-list
+mode, NekoLive connection status, and whether the YouTube account backup
+session is active. Panel snapshots may include mode, tab, connection status,
+volume, mute and dual-output settings, audio device counts, microphone
+permissions, sample rates, output and connection errors, and summaries of
+recent frontend errors and warnings. Status fields never include account
+names, email addresses, cookies, audio device names, hardware IDs, or recordings.
+
+To limit abuse, the Software stores a random installation ID locally and
+sends it only with reports. Clearing the local data directory causes a new
+ID to be generated when needed. The ID is independent of hardware, MAC
+addresses, and device fingerprints and is not used for analytics or cross-app
+tracking. The relay's counters for source IP addresses and installation IDs
+expire after one hour and 24 hours, respectively. It keeps request-to-report
+ID mappings for 15 minutes to identify repeat submissions.
+
+The rights holder stores report text, optional contact details, installation
+IDs, report IDs, and image counts in a private GitHub issue tracker. Images
+are stored separately in private Cloudflare storage with a 30-day expiration
+and no public download URL. Authorized maintainers can download them by
+report ID to investigate problems. The 30-day expiration does not cover text
+reports or downloaded working copies. To request deletion of a report,
+images, or working copies, provide the report ID using the contact details
+in this Agreement. You can disable reporting in the configuration file.
 
 7.7 To measure active use and improve the Software, anonymous usage statistics
 are enabled by default after you accept this version of the EULA and can be
@@ -1047,6 +1079,10 @@ The database keeps only a keyed code derived from the address, not the
 original address. When a viewer shows a card through chat or channel points,
 the Software sends the show code and the queue or display result back to the
 card service. It does not send the viewer's Twitch name or chat messages.
+
+If you set a custom chat command for showing cards, the card service stores
+it under the issuer’s account so viewers can copy it from the album. The
+command expires 24 hours after its last update.
 
 If you do not use card drops or card shows, nothing described in this item is
 sent.

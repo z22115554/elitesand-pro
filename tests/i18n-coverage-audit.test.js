@@ -6,9 +6,81 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const acorn = require('acorn');
 
 const i18n = require('../public/js/i18n');
 const LOCALES = ['en', 'ja', 'ko', 'zh-CN', 'es'];
+
+// 獨立小字典常會用 row[index] || row[0]。檢查原始列，避免畫面有字就算通過。
+// 只辨認既有語系代碼和字典的語序，略過一般選項陣列與動態展開的資料。
+function checkLocaleLiterals(file, source) {
+  const locales = i18n.LOCALES;
+  const looksLikeLocales = has => has('zh-TW') && locales.filter(has).length >= locales.length - 1;
+  const tree = acorn.parse(source, {
+    ecmaVersion: 'latest', locations: true, allowReturnOutsideFunction: true, allowImportExportEverywhere: true,
+  });
+  const fail = node => assert.fail(`${file}:${node.loc.start.line} 缺少六語翻譯，請確認 ${i18n.LOCALES.join(', ')}（含西班牙文 es）`);
+  const blank = n => !n || (n.type === 'Literal' && (n.value == null || !String(n.value).trim()));
+  const translated = row => /\p{Script=Han}/u.test(row[0]?.value)
+    && /\p{Script=Hangul}/u.test(row[3]?.value) && /\p{Script=Han}/u.test(row[4]?.value);
+  function visit(node) {
+    if (node.type === 'ObjectExpression' && node.properties.every(p => p.type === 'Property' && !p.computed)) {
+      const entries = new Map(node.properties.map(p => [p.key.name ?? p.key.value, p.value]));
+      if (looksLikeLocales(key => entries.has(key)) && locales.some(key => blank(entries.get(key)))) fail(node);
+      // 同一本純陣列字典裡，技術名詞可能六欄都一樣，仍應提供完整欄位。
+      const rows = [...entries.values()];
+      if (rows.length >= 3 && rows.every(r => r.type === 'ArrayExpression')
+          && rows.filter(r => translated(r.elements)).length > rows.length / 2) {
+        for (const row of rows) {
+          if (!row.elements.some(e => e?.type === 'SpreadElement') &&
+              (row.elements.length !== locales.length || row.elements.some(blank))) fail(row);
+        }
+      }
+    }
+    if (node.type === 'ArrayExpression' && node.elements.every(e => e?.type !== 'SpreadElement')) {
+      const codes = node.elements.map(e => e?.value);
+      if (looksLikeLocales(key => codes.includes(key)) && locales.some(key => !codes.includes(key))) fail(node);
+      if (translated(node.elements) && (codes.length !== i18n.LOCALES.length || node.elements.some(blank))) fail(node);
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) { for (const entry of child) if (entry?.type) visit(entry); }
+      else if (child?.type) visit(child);
+    }
+  }
+  visit(tree);
+}
+
+test('新增介面字典不能漏掉西班牙文或退回五語陣列', () => {
+  assert.deepEqual(i18n.LOCALES, ['zh-TW', ...LOCALES]);
+  for (const dir of ['public/js', 'public/alert-show', 'tools/alert-show/src', 'tools/alert-demo', 'cloudflare/cards-worker/viewer', 'electron', 'server']) {
+    const root = path.join(__dirname, '..', dir);
+    if ((dir.startsWith('cloudflare/') || dir === 'tools/alert-demo') && !fs.existsSync(root)) continue;
+    for (const name of fs.readdirSync(root, { recursive: true })) {
+      if (!name.endsWith('.js') || name.endsWith('.min.js') || name.split(path.sep).some(p => p === 'vendor' || p === 'node_modules')) continue;
+      if (dir === 'public/alert-show' && name === 'engine.js') continue; // 檢查 tools/alert-show/src 原始檔
+      const source = fs.readFileSync(path.join(root, name), 'utf8');
+      if (/zh-TW|\p{Script=Hangul}/u.test(source)) checkLocaleLiterals(dir + '/' + name, source);
+    }
+  }
+});
+
+test('即使會退回第一欄也要擋下缺譯，技術名稱與選單不誤判', () => {
+  const row = "['儲存','Save','保存','저장','保存']";
+  const complete = "['儲存','Save','保存','저장','保存','Guardar']";
+  for (const code of [
+    `const labels = { save: ${row} }; const text = labels.save[index] || labels.save[0];`,
+    `const copy = { save: ${complete}, action: ${complete}, file: ['ZIP','ZIP','ZIP','ZIP','ZIP'] };`,
+    "const copy = ['儲存','Save','保存','저장','保存','  '];",
+    "const names = { 'zh-TW':'A', en:'A', ja:'A', ko:'A', 'zh-CN':'A' };",
+    "const names = { 'zh-TW':'A', en:'A', ja:'A', ko:' ', 'zh-CN':'A', es:'A' };",
+    "const locales = ['zh-TW','en','ja','ko','es'];",
+    "const locales = ['zh-TW','en','ja','ko','zh-CN'];",
+  ]) assert.throws(() => checkLocaleLiterals('test.js', code), /test\.js:1.*西班牙文/);
+  checkLocaleLiterals('test.js', `// ${row}
+    const settings = { title: ${complete}, sizes: ['XS','S','M','L','XL'] };
+    const copy = { save: ${complete}, action: ${complete}, title: ['OBS','OBS','OBS','OBS','OBS','OBS'] };
+    const values = [...settings.sizes, 'XXL'];`);
+});
 
 test('西文區分背景音樂與候補名單，提示不誤報已刪除獎勵或匯出授權', () => {
   const { es } = i18n.catalogs;
@@ -425,9 +497,10 @@ test('介面、長尾提示與版本說明的所有語系均保留相同變數',
   function check(key, row) {
     assert.equal(row.length, i18n.LOCALES.length, key);
     const expected = fields(row[0]);
-    row.forEach((value, i) => {
-      assert.ok(value && value.trim(), key + ' ' + i18n.LOCALES[i]);
-      assert.deepEqual(fields(value), expected, key + ' ' + i18n.LOCALES[i]);
+    i18n.LOCALES.forEach((locale, i) => {
+      const value = row[i];
+      assert.ok(typeof value === 'string' && value.trim(), key + ' ' + locale);
+      assert.deepEqual(fields(value), expected, key + ' ' + locale);
     });
   }
   for (const key of Object.keys(i18n.catalogs['zh-TW'])) {

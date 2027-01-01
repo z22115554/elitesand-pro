@@ -132,13 +132,16 @@ Elitesand Pro 把**歌曲匯入、歌詞搜尋、同步播放、OBS 動態歌詞
 - 觀眾演出：點歌明信片（核准公開點歌時勾選，該首開始播放時在 OBS 顯示觀眾留言）與揪團感謝，各有五種外觀，位置可分別設定，一次只演一個。
 - 訂閱／贈訂／揪團全畫面演出：43 種，依份數分級，每一級的門檻、開關與演出都可自訂；可換成自己的角色與吉祥物（圖只存在本機）；唱歌中收到會等這首唱完再演，演出時背景音樂自動讓路；面板可模擬 Twitch 事件試播。
 - 觀眾演出獨立整理在「畫面 → 觀眾演出」分頁，支援斗內全畫面演出（可連結 NekoLive 自動讀取斗內紀錄，或手動輸入），以及限時聖誕活動（聖誕樹與吊飾進度、即時預覽手寫簽名聖誕卡與卡牆謝幕）。
+- 從空白畫布或官方範例製作通知。想把揪團動畫改成追隨通知，可以轉成副本，重新指定姓名和數量，再用時間軸調整動作與音效。作品可匯出成 `.esalert`。
+- 可分別設定 Twitch 新追隨、小奇點和發燒列車的演出，也能累計進度、在達標時播放動畫。部分事件需重新授權。
 
 #### Live Stage、人聲混音與收藏卡
 
 - Live Stage：把 VTube Studio 角色帶上 15 座 3D 舞台，鏡頭、燈光和歌詞跟著音樂變化；導播台可以切鏡、換舞台，畫面直接送進 OBS，也能用動畫轉場在自己的 OBS 場景與舞台間來回切換。所有舞台都可選高效能或 30 FPS。附逐步新手教學。
 - 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。 首次設定有四步引導，「快速」可試聽音色與修音，還能一次把混音加入多個 OBS 場景，切到沒加入的場景時會提醒。
 - 即時修音：關閉、輕修或重修，跟著歌曲旋律修正送給觀眾的歌聲，耳機仍是原音，伴奏自動對齊。歌曲要先建立旋律，僅支援 Windows。
-- 演唱收藏卡：用麥克風唱完整首並取得分數就能拆卡包，卡面可用自己的立繪；可把卡片發給觀眾收進卡冊，觀眾用聊天室或頻道點數在直播上秀卡。
+- 和聲可選上三度或下三度，也可以只在辨識出的副歌加入。
+- 演唱收藏卡：用麥克風唱完整首並取得分數就能拆卡包，卡面可用自己的立繪；可把卡片發給觀眾收進卡冊，觀眾用聊天室或頻道點數在直播上秀卡。主播能自訂聊天室秀卡指令。觀眾可在手機卡冊複製指令和秀卡碼。
 
 #### AI 人聲分離（實驗性，預設關閉）
 
@@ -210,6 +213,8 @@ Elitesand Pro 會在**啟動時檢查更新**，也可在「連線與系統 → 
 ### 隱私
 
 Elitesand Pro 以本機優先。兩項預設開啟、可在設定關閉的匿名回饋：**社群歌詞偏移分享**（幫助其他人少對一次時）與**每日用量彙總**。兩者皆不含歌單、媒體或個人識別資料，並於 [EULA](EULA.txt) 明列。其餘任何上傳都需要你明確開啟。
+
+問題回報最多可附三張圖片。請先遮蔽個資，再預覽並勾選同意送出。圖片另存於私有空間，30 天後到期。這個期限只適用於附圖。
 
 練唱用到的麥克風聲音只在本機即時分析音高，不錄音、不上傳。
 
@@ -345,13 +350,16 @@ Fourteen performance templates, each with independent style settings (font, size
 - Viewer shows: request postcards (tick when approving a public request; the viewer's note appears on OBS when that song starts) and raid thank-yous, each with five styles and its own screen position, shown one at a time.
 - Full-screen sub / gift sub / raid shows: 43 shows tiered by count, with thresholds, on/off and the show chosen per tier; swap in your own character and mascot (images stay on your computer); shows wait until the current song ends and background music ducks while they play; simulate Twitch events from the panel to preview.
 - Viewer shows live under their own Overlays › Viewer Shows tab, including tiered donation shows (auto-synced from NekoLive or entered manually) and the limited-time Christmas event (tree and hanging ornaments, live-preview signed Christmas cards, and a sign-off card wall).
+- Design an alert from scratch or start with a built-in example. To reuse a raid animation for new followers, convert a copy, map the name and count fields, then time the motion and sound effects on the timeline. Export your design as an `.esalert` file.
+- Set up separate alerts for Twitch follows, Bits and Hype Trains, or play an animation when you reach a goal. Some events require you to reconnect your Twitch account.
 
 #### Live Stage, vocal mixer & performance cards
 
 - Live Stage: take your VTube Studio avatar to 15 3D stages where cameras, lights and lyrics follow the music. Cut cameras and change stages from the control desk, send the picture straight to OBS, and switch between your own OBS scene and the stage with animated transitions. Every stage offers a Performance mode and 30 FPS. Includes a step-by-step guide.
 - Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only. A four-step guide helps you get started. Use Quick to preview tones and pitch correction, add the mix to multiple OBS scenes at once and get a warning if a scene has no mix.
 - Live pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound and the backing is aligned automatically. Build the song’s melody first; Windows only.
-- Performance cards: finish a scored song with your mic to open a card pack, with your own artwork if you like. Share cards with viewers for their albums, and let them show a card on stream through chat or Channel Points.
+- Add a harmony a third above or below your voice, either throughout the song or only during detected choruses.
+- Performance cards: finish a scored song with your mic to open a card pack, with your own artwork if you like. Share cards with viewers for their albums, and let them show a card on stream through chat or Channel Points. Set your own chat command for showing cards. Viewers can copy the command and their card code from the mobile album.
 
 #### AI vocal separation (experimental, off by default)
 
@@ -423,6 +431,8 @@ The first time you open the panel after an update, it lists what is new in that 
 ### Privacy
 
 Elitesand Pro is local-first. Two anonymous, on-by-default contributions can be turned off in settings: **community lyric-offset sharing** (so others sync less often) and **daily usage aggregation**. Neither includes setlists, media, or personal identifiers, and both are disclosed in the [EULA](EULA.txt). Any other upload requires you to opt in explicitly.
+
+You can attach up to three images to a bug report. Hide personal details before you preview the images and approve sending them. Images expire after 30 days in private storage. This limit applies only to the attachments.
 
 Microphone audio used by Practice is analyzed for pitch on your computer in real time; it is never recorded or uploaded.
 
@@ -557,13 +567,16 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 - 視聴者演出：リクエストはがき（公開リクエスト承認時に選ぶと、その曲の再生開始時に OBS へメッセージを表示）とレイド感謝。それぞれ 5 種類のデザインと個別の表示位置、1 つずつ表示。
 - サブスク／ギフトサブ／レイドの全画面演出：43 種類を数量で段階分け。段階ごとにしきい値・オンオフ・演出を設定でき、自分のキャラクターやマスコットに差し替え可能（画像は PC 内にのみ保存）。歌唱中に届いた演出はその曲が終わってから再生し、演出中は BGM が自動で下がります。パネルから Twitch イベントを模擬して試せます。
 - 視聴者演出を「画面 → 視聴者演出」タブにまとめ、投げ銭の全画面演出（NekoLive 自動連携または手動入力）と期間限定のクリスマスイベント（ツリーと飾り、手書きサイン対応のクリスマスカードとカード一覧）に対応。
+- 通知は白紙のキャンバスから作ることも、公式サンプルをアレンジすることもできます。レイドの演出をフォロー通知に使うなら、コピーを変換して名前や人数の項目を割り当て、タイムラインで動きと効果音を調整します。作品は `.esalert` 形式で書き出せます。
+- Twitch のフォロー、ビッツ、ハイプトレインごとに演出を設定できます。目標を達成したときにアニメーションを流すこともできます。イベントによっては再認証が必要です。
 
 #### Live Stage・ボーカルミックス・歌唱コレクション
 
 - Live Stage：VTube Studio のアバターで 15 の 3D ステージへ。カメラ、照明、歌詞が音楽に合わせて動きます。操作卓でカメラやステージを切り替え、映像はそのまま OBS へ。自分の OBS シーンとステージはアニメーション付きで切り替えられます。全ステージで軽量画質と 30 FPS を選択可能。手順ガイド付き。
 - ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。 初回設定は 4 ステップ。「クイック」で音色や音程補正を試聴できます。複数の OBS シーンにまとめて追加でき、未設定のシーンに切り替えると通知します。
 - リアルタイム音程補正：オフ・弱め・強め。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンは元の音のまま、伴奏のタイミングも自動でそろいます。先に曲のメロディーを作成してください（Windows のみ）。
-- 歌唱コレクション：マイクで 1 曲歌い切って採点されるとカードパックを開封。絵柄は自分のイラストに変更できます。視聴者に配ってアルバムに集めてもらい、チャットやチャンネルポイントで配信に表示してもらえます。
+- 声に 3 度上または 3 度下のハモリを重ねられます。サビと判定された区間だけに入れることもできます。
+- 歌唱コレクション：マイクで 1 曲歌い切って採点されるとカードパックを開封。絵柄は自分のイラストに変更できます。視聴者に配ってアルバムに集めてもらい、チャットやチャンネルポイントで配信に表示してもらえます。 カードを配信に表示するチャットコマンドは変更できます。視聴者はスマホのアルバムからコマンドとカードの表示コードをコピーできます。
 
 #### AI ボーカル分離（試験的・既定オフ）
 
@@ -593,7 +606,7 @@ Elitesand Pro は、**楽曲の取り込み・歌詞検索・同期再生・OBS 
 
 #### 多言語 UI
 
-繁体字中国語・英語・日本語・韓国語・簡体字中国語・スペイン語。主要操作、Twitch 状態、エラー、ライセンス手続き、数値書式を localize 済み。文字列が無い場合は繁体字中国語にフォールバック。
+繁体字中国語・英語・日本語・韓国語・簡体字中国語・スペイン語。主要操作、Twitch 状態、エラー、ライセンス手続き、数値の表示に対応しています。未翻訳の項目は繁体字中国語で表示されます。
 
 ### インストール
 
@@ -635,6 +648,8 @@ Elitesand Pro は**起動時にアップデートを確認**し、「接続と�
 ### プライバシー
 
 Elitesand Pro はローカル優先です。既定でオン・設定でオフにできる匿名の貢献が 2 つあります：**コミュニティ歌詞オフセット共有**（他の人の対時作業を減らす）と**日次使用量集計**。いずれもセットリスト・メディア・個人識別情報を含まず、[EULA](EULA.txt) に明記されています。その他のアップロードは明示的なオプトインが必要です。
+
+不具合報告には画像を 3 枚まで添付できます。個人情報を隠し、プレビューを確認してから画像の送信に同意してください。非公開の保存先で 30 日後に期限が切れるのは添付画像のみです。
 
 練習で使うマイク音声は、お使いの PC 上でリアルタイムに音程を解析するだけで、録音もアップロードもしません。
 
@@ -769,13 +784,16 @@ Elitesand Pro는 **곡 가져오기, 가사 검색, 동기화 재생, OBS 동적
 - 시청자 연출: 신청곡 엽서(공개 신청 승인 시 선택하면 그 곡이 시작될 때 OBS에 메시지 표시)와 레이드 감사. 각각 5가지 디자인과 개별 위치, 한 번에 하나씩 표시.
 - 구독/선물 구독/레이드 전체 화면 연출: 수량별 단계로 나뉜 43종. 단계마다 기준값·켜기/끄기·연출을 설정하고, 내 캐릭터와 마스코트로 바꿀 수 있습니다(이미지는 내 PC에만 저장). 노래 중에 받은 연출은 그 곡이 끝난 뒤 재생하며, 연출 중에는 BGM이 자동으로 줄어듭니다. 패널에서 Twitch 이벤트를 모의로 보내 미리 볼 수 있습니다.
 - 시청자 연출을 ‘화면 → 시청자 연출’ 탭으로 분리하고 후원 전체 화면 연출(NekoLive 자동 연동 또는 직접 입력)과 기간 한정 크리스마스 이벤트(트리·장식, 손글씨 서명 크리스마스 카드와 카드 월)를 지원합니다.
+- 빈 캔버스에서 알림을 만들거나 기본 예시를 편집해 보세요. 레이드 애니메이션을 팔로우 알림으로 쓰려면 복사본의 알림 유형을 바꾸고 이름과 인원수 항목을 연결하세요. 타임라인에서 움직임과 효과음을 맞춘 뒤 작품을 `.esalert` 파일로 내보낼 수 있습니다.
+- Twitch 팔로우, 비트, 하이프 트레인마다 다른 연출을 지정하거나 목표를 달성했을 때 애니메이션을 재생할 수 있습니다. 일부 이벤트는 Twitch 계정을 다시 인증해야 합니다.
 
 #### Live Stage·보컬 믹싱·노래 컬렉션 카드
 
 - Live Stage: VTube Studio 캐릭터로 15개 3D 무대에 서면 카메라, 조명, 가사가 음악에 맞춰 움직입니다. 콘솔에서 카메라와 무대를 바꾸고 화면은 바로 OBS로 보냅니다. 내 OBS 장면과 무대를 애니메이션 전환으로 오갈 수 있고, 모든 무대에서 고성능 화질과 30 FPS를 선택할 수 있습니다. 단계별 가이드가 있습니다.
 - 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다. 첫 설정은 네 단계로 진행합니다. ‘빠른 설정’에서 음색과 음정 보정을 미리 들어 보세요. 여러 OBS 장면에 한 번에 추가할 수 있고, 믹스가 없는 장면으로 전환하면 알려 드립니다.
 - 실시간 음정 보정: 끄기, 약하게, 강하게. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰은 원음 그대로이며 반주 타이밍도 자동으로 맞춥니다. 먼저 곡의 멜로디를 만들어야 하며 Windows 전용입니다.
-- 노래 컬렉션 카드: 마이크로 한 곡을 끝까지 부르고 점수를 받으면 카드 팩을 엽니다. 카드 그림은 내 일러스트로 바꿀 수 있습니다. 시청자에게 나눠 준 카드는 앨범에 모이고, 채팅이나 채널 포인트로 방송에 띄울 수 있습니다.
+- 목소리에 3도 위 또는 아래 화음을 더할 수 있습니다. 후렴으로 감지된 구간에만 화음을 넣을 수도 있습니다.
+- 노래 컬렉션 카드: 마이크로 한 곡을 끝까지 부르고 점수를 받으면 카드 팩을 엽니다. 카드 그림은 내 일러스트로 바꿀 수 있습니다. 시청자에게 나눠 준 카드는 앨범에 모이고, 채팅이나 채널 포인트로 방송에 띄울 수 있습니다. 방송에 카드를 띄우는 채팅 명령어를 직접 정할 수 있습니다. 시청자는 모바일 앨범에서 명령어와 카드 표시 코드를 복사할 수 있습니다.
 
 #### AI 보컬 분리(실험적, 기본 꺼짐)
 
@@ -847,6 +865,8 @@ Elitesand Pro는 **시작할 때 업데이트를 확인**하며 "연결 및 시�
 ### 개인정보
 
 Elitesand Pro는 로컬 우선입니다. 기본으로 켜져 있고 설정에서 끌 수 있는 익명 기여가 두 가지 있습니다: **커뮤니티 가사 오프셋 공유**(다른 사람의 싱크 작업을 줄임)와 **일일 사용량 집계**. 둘 다 세트리스트, 미디어, 개인 식별 정보를 포함하지 않으며 [EULA](EULA.txt)에 명시되어 있습니다. 그 밖의 업로드는 명시적 옵트인이 필요합니다.
+
+문제를 신고할 때 이미지를 최대 3장까지 첨부할 수 있습니다. 개인정보를 가린 뒤 미리보기에서 확인하고 이미지 전송에 동의해 주세요. 비공개 저장소에 보관된 첨부 이미지만 30일 후 만료됩니다.
 
 연습에 쓰는 마이크 소리는 내 PC에서 실시간으로 음정만 분석하며, 녹음하거나 업로드하지 않습니다.
 
@@ -981,13 +1001,16 @@ Elitesand Pro 把**歌曲导入、歌词搜索、同步播放、OBS 动态歌词
 - 观众演出：点歌明信片（核准公开点歌时勾选，该首开始播放时在 OBS 显示观众留言）与揪团感谢，各有五种外观，位置可分别设置，一次只演一个。
 - 订阅／赠订／揪团全屏演出：43 种，依份数分级，每一级的门槛、开关与演出都可自定义；可换成自己的角色与吉祥物（图只存在本机）；唱歌中收到会等这首唱完再演，演出时背景音乐自动让路；面板可模拟 Twitch 事件试播。
 - 观众演出独立整理在「画面 → 观众演出」分页，支持打赏全屏演出（可连接 NekoLive 自动读取打赏记录，或手动输入），以及限时圣诞活动（圣诞树与挂饰进度、实时预览手写签名圣诞卡与卡墙谢幕）。
+- 从空白画布或官方示例开始设计通知。想把 Raid 动画改成关注提醒，可以先转换副本，重新指定昵称和人数，再用时间轴调整动作和音效。作品可导出为 `.esalert` 文件。
+- 可为 Twitch 新关注、Bits 和热度列车分别设置动画，也可以累计进度，在达成目标时播放动画。部分事件需要重新授权。
 
 #### Live Stage、人声混音与收藏卡
 
 - Live Stage：把 VTube Studio 角色带上 15 座 3D 舞台，镜头、灯光和歌词跟着音乐变化；导播台可以切镜、换舞台，画面直接送进 OBS，也能用动画转场在自己的 OBS 场景与舞台间来回切换。所有舞台都可选高性能或 30 FPS。附逐步新手教学。
 - 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。 首次设置有四步引导，“快速”可试听音色与修音，还能一次把混音添加到多个 OBS 场景，切换到未添加的场景时会提醒。
 - 实时修音：关闭、轻修或重修，跟着歌曲旋律修正送给观众的歌声，耳机仍是原声，伴奏自动对齐。歌曲要先建立旋律，仅支持 Windows。
-- 演唱收藏卡：用麦克风唱完整首并取得分数就能拆卡包，卡面可用自己的立绘；可把卡片发给观众收进卡册，观众用聊天室或频道点数在直播上秀卡。
+- 可添加高三度或低三度和声，也可以只在识别出的副歌段落加入。
+- 演唱收藏卡：用麦克风唱完整首并取得分数就能拆卡包，卡面可用自己的立绘；可把卡片发给观众收进卡册，观众用聊天室或频道点数在直播上秀卡。主播可以自定义直播秀卡的聊天指令。观众能从手机卡册复制指令和秀卡码。
 
 #### AI 人声分离（实验性，默认关闭）
 
@@ -1059,6 +1082,8 @@ Elitesand Pro 会在**启动时检查更新**，也可在「连接与系统 → 
 ### 隐私
 
 Elitesand Pro 以本地优先。两项默认开启、可在设置关闭的匿名反馈：**社区歌词偏移分享**（帮助其他人少对一次时）与**每日用量汇总**。两者皆不含歌单、媒体或个人识别数据，并在 [EULA](EULA.txt) 明列。其余任何上传都需要你明确开启。
+
+反馈问题时最多可附三张图片。请先遮挡个人信息，再预览并勾选同意发送。图片单独存放在私有存储空间，30 天后过期。这个期限仅适用于附图。
 
 练唱用到的麦克风声音只在本机实时分析音高，不录音、不上传。
 
@@ -1194,13 +1219,16 @@ Cada una de las catorce plantillas guarda sus propios ajustes de fuente, tamaño
 - Las alertas de la audiencia incluyen postales de peticiones y agradecimientos por las raids. Al aprobar una petición pública, marca la opción de mostrar la nota del espectador en OBS cuando empiece la canción. Cada tipo de alerta tiene cinco estilos y una posición independiente. Se muestran de una en una.
 - Hay 43 animaciones a pantalla completa para suscripciones, suscripciones de regalo y raids. Configura los umbrales, activa o desactiva cada nivel y elige sus animaciones. Puedes usar imágenes propias del personaje y la mascota, que se guardan en tu equipo. Las alertas esperan a que termine la canción y, al aparecer, bajan el volumen de la música de fondo. Simula eventos de Twitch desde el panel para probarlas.
 - En «En pantalla › Alertas de la audiencia» también puedes configurar las alertas por nivel de donación, sincronizadas con NekoLive o registradas a mano. El evento navideño por tiempo limitado incluye un árbol con adornos, postales firmadas con vista previa en directo y un mural de postales para la despedida.
+- Diseña una alerta desde cero o parte de un ejemplo. Para usar la animación de una raid cuando alguien te siga, convierte una copia, asigna los campos de nombre y cantidad y ajusta el movimiento y el sonido en la línea de tiempo. Puedes exportar el diseño como archivo `.esalert`.
+- Configura alertas distintas para nuevos seguidores, Bits y el Tren del Hype de Twitch. También puedes reproducir una animación al alcanzar una meta. Algunos eventos requieren volver a autorizar el acceso a Twitch.
 
 #### Live Stage, mezclador de voz y cartas de actuación
 
 - **Live Stage** lleva tu avatar de VTube Studio a 15 escenarios 3D. Las cámaras, las luces y las letras siguen la música. Desde la mesa de control puedes cambiar de cámara y escenario, enviar la imagen directamente a OBS y usar transiciones animadas entre tu escena de OBS y el escenario. Todos los escenarios ofrecen un modo de alto rendimiento y una opción de 30 FPS. Incluye una guía paso a paso.
 - **El mezclador de voz** aplica efectos al micrófono en Elitesand Pro y envía la mezcla a OBS. Ajusta los 12 timbres incluidos y elige uno para hablar y otro para cantar. Con el cambio automático, el timbre cambia al empezar o terminar la canción. Graba cinco segundos para comparar timbres sin alterar el sonido del directo. Requiere el complemento de OBS y solo está disponible en Windows. La guía inicial consta de cuatro pasos. En «Rápido» puedes probar timbres y corrección de tono, añadir la mezcla a varias escenas de OBS a la vez y recibir un aviso si cambias a una escena sin la mezcla.
 - **La corrección de tono en directo** ofrece tres opciones. Puedes desactivarla o elegir entre una corrección suave y una intensa. Sigue la melodía de la canción y corrige la voz que oye el público. Tú sigues oyendo la señal original en los auriculares y el acompañamiento se alinea automáticamente. Primero debes generar la melodía de la canción. Solo está disponible en Windows.
-- **Las cartas de actuación** se consiguen al terminar de cantar una canción con el micrófono y obtener una puntuación. Abre el sobre y, si quieres, personaliza las cartas con tus propias ilustraciones. Puedes compartirlas para que el público las guarde en su álbum y las muestre en directo a través del chat o de los puntos del canal.
+- Añade una segunda voz una tercera por encima o por debajo de la tuya. Si prefieres, puedes activarla solo en los estribillos detectados.
+- **Las cartas de actuación** se consiguen al terminar de cantar una canción con el micrófono y obtener una puntuación. Abre el sobre y, si quieres, personaliza las cartas con tus propias ilustraciones. Puedes compartirlas para que el público las guarde en su álbum y las muestre en directo a través del chat o de los puntos del canal. Personaliza el comando de chat para mostrar cartas en directo. Desde el álbum del móvil, cada espectador puede copiar el comando y el código de su carta.
 
 #### Separación de voz con IA (experimental, desactivada de forma predeterminada)
 
@@ -1274,6 +1302,8 @@ Al abrir el panel por primera vez tras una actualización, verás las novedades 
 ### Privacidad
 
 Elitesand Pro da prioridad al procesamiento local. Hay dos aportaciones anónimas activadas de forma predeterminada que puedes desactivar en Ajustes. Una permite **compartir los desfases de las letras con la comunidad** para que otras personas tengan que sincronizarlas menos veces. La otra envía **estadísticas diarias de uso agregadas**. Ninguna incluye repertorios, archivos multimedia ni identificadores personales. Ambas se describen en el [acuerdo de licencia de usuario final](EULA.txt). Cualquier otro envío de datos requiere tu consentimiento expreso.
+
+Puedes adjuntar hasta tres imágenes al informar de un problema. Oculta los datos personales, revisa la vista previa y marca la casilla para autorizar el envío. Las imágenes se guardan en un espacio privado. Solo los adjuntos caducan a los 30 días.
 
 Práctica analiza en tiempo real el tono de la voz captada por el micrófono en tu equipo. No graba el audio ni lo sube a ningún servidor.
 
