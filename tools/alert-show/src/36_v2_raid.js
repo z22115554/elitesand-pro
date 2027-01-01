@@ -14,7 +14,7 @@ window.raidFor = function (n, mins = window.RAID_MIN) { let best = 'r1', bm = -1
 const _setTierRaid = window.setTier;
 window.setTier = function (id, v) {
   const d = _setTierRaid(id, v); CFG.medalText = null;
-  if (RAID[id]) { CFG.n = Math.max(1, Math.round(Number(P.n) || RAID[id].n)); CFG.title = RAID[id].title; CFG.sub1 = `${P.name} 帶著`; CFG.sub2 = `${CFG.n} 位夥伴來了`; CFG.medalText = CFG.n + '人'; }
+  if (RAID[id]) { CFG.n = window.alertQuantity ?? Math.max(1, Math.round(Number(P.n) || RAID[id].n)); CFG.title = RAID[id].title; CFG.sub1 = `${P.name} 帶著`; CFG.sub2 = `${CFG.n} 位夥伴來了`; CFG.medalText = CFG.n + '人'; }
   return d;
 };
 const raidLine = () => raidLineL();
@@ -147,7 +147,7 @@ function vRaid1(ctx, t) {
   const nk = eo(lin(t, STOP + 0.36, STOP + 0.58)); if (nk > 0) { ctx.save(); ctx.globalAlpha *= nk; ctx.translate((1 - nk) * 30, 0);
     alertPiece(ctx, 'plate', X0 + 716, Y0 + 214, 520, 76, () => { ctx.fillStyle = '#1a3a8a'; ctx.beginPath(); ctx.roundRect(X0 + 456, Y0 + 176, 520, 76, 38); ctx.fill(); });  fitText(ctx, raidLine(), X0 + 716, Y0 + 216, 470, "900 42px 'Noto Sans TC'", '#ffffff', null, 0, 'center', 'byline', true); ctx.restore(); }
   // RAID 小旗標
-  const rk = lin(t, STOP + 0.5, STOP + 0.7); if (rk > 0) { const s = popK(rk, 2.4); ctx.save(); ctx.translate(X0 + CW - 76, Y0 + 8); ctx.rotate(0.12); ctx.scale(s, s); alertPiece(ctx, 'badge', 0, 0, 160, 64, () => { ctx.fillStyle = '#e8243c'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.roundRect(-78, -30, 156, 60, 12); ctx.fill(); ctx.stroke(); ctx.font = "34px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText('RAID', 0, 3); });  ctx.restore(); }
+  const rk = lin(t, STOP + 0.5, STOP + 0.7); if (rk > 0) { const s = popK(rk, 2.4); ctx.save(); ctx.translate(X0 + CW - 76, Y0 + 8); ctx.rotate(0.12); ctx.scale(s, s); alertPiece(ctx, 'badge', 0, 0, 160, 64, () => { ctx.fillStyle = '#e8243c'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.roundRect(-78, -30, 156, 60, 12); ctx.fill(); ctx.stroke(); ctx.font = "34px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(alertLabel('medalText', 'RAID'), 0, 3); });  ctx.restore(); }
   gullV2(ctx, X0 + 560 + Math.sin(t * 0.9) * 60, Y0 - 60 + Math.cos(t * 1.4) * 14, 0.9, t); gullV2(ctx, X0 + 880 - t * 22, Y0 - 108 + Math.sin(t * 1.1) * 12, 0.7, t + 0.4);
   alertPiece(ctx, 'star', X0 + 716, Y0 + 104, 640, 420, () => {
     sparkBurst(ctx, X0 + 716, Y0 + 104, t - STOP - 0.1, 12, 1.1, '#fff6c0');
@@ -201,7 +201,7 @@ function bigWaveV2(ctx, t, top) {   // 整片大浪往上蓋（top = 浪頂高�
   seaLayer(ctx, t, top + 190, { col: SEA_COL[1][0], col2: SEA_COL[1][1], amp: 54, wl: 460, sp: 6, ph: 0.3, lw: 12, band: 140 });
 }
 function vRaid3Pre(ctx, t) {
-  const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = Math.max(1, Math.round(CFG.n * eo(lin(t, T.radar + 0.2, T.lock)))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
+  const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = animatedCount(eo(lin(t, T.radar + 0.2, T.lock))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
   const pk = decay(t, [[T.word, 1], [T.lock, 1]], 10), wv = eio(lin(t, T.wave, T.T - 0.08));
   ctx.save(); camV2(ctx, 960, 560, 1.014 + pk * 0.045 + 0.05 * sstep(lin(t, T.radar, T.lock))); shakeAt(ctx, t, pk * 22 + (t > T.radar && t < T.lock ? 3 : 0) + wv * 14);
   alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
@@ -220,8 +220,8 @@ function vRaid3Pre(ctx, t) {
   ctx.restore();
   const hz = eo5(lin(t, 0.05, 0.3)) * (1 - eo(lin(t, T.wave + 0.15, T.wave + 0.5))); if (hz > 0) { hazard(ctx, -74 + 74 * hz, 74, t * 320); hazard(ctx, H - 74 * hz, 74, -t * 320); }
   if (t < T.wave + 0.25) { ctx.save(); ctx.globalAlpha = 1 - lin(t, T.wave, T.wave + 0.25);
-    wordV2(ctx, 'RAID!!', 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? '#ff2a3a' : '#ffe14a', stroke: '#1a0008', rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
-    if (t > T.radar + 0.2) { hudText(ctx, 'RAID DETECTED', 960, 946, 34, '#7dffc0', 'center', eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
+    wordV2(ctx, alertLabel('title', 'RAID!!'), 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? '#ff2a3a' : '#ffe14a', stroke: '#1a0008', rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
+    if (t > T.radar + 0.2) { hudText(ctx, alertLabel('ticker', 'RAID DETECTED'), 960, 946, 34, '#7dffc0', 'center', eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
       wordV2(ctx, ppl(cnt), 960, 600, 1, { piece: 'amount', pop: false, s: 0.9 + (t >= T.lock ? Math.exp(-(t - T.lock) * 8) * 0.5 : 0), font: "150px 'Dela Gothic One', 'Noto Sans TC'", fill: t >= T.lock ? '#ffe14a' : '#ffffff', stroke: '#04160f', rot: -0.03, box: false }); }
     ctx.restore(); }
   if (t >= T.lock) v2Flash(ctx, (1 - lin(t, T.lock, T.lock + 0.12)) * 0.45, '#ffd0d0');
@@ -241,20 +241,20 @@ function vRaid3(ctx, t) { if (!SHIP) return; runV2(ctx, t, { T: RD3.T, cutA: 0.7
 const RD4 = { scope: 0.5, steps: [0.95, 1.35, 1.7, 2.0, 2.25], panel: [2.5, 2.85, 3.2], wave: 3.7, T: 4.5 };
 function raidSeal(ctx, t, x, y, k, pk) {   // 金牌「RAID」
   if (k <= 0) return; const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
-  window.alertPiecePainter?.label?.('badge', 'RAID');
+  window.alertPiecePainter?.label?.('badge', alertLabel('medalText', 'RAID'));
   alertPiece(ctx, 'badge', x, y, 388 * s, 140 * s, () => {
     ctx.save(); ctx.translate(x, y); ctx.rotate(0.12 + Math.sin(t * 4) * 0.04); ctx.scale(s, s);
     const gg = ctx.createLinearGradient(0, -70, 0, 70); gg.addColorStop(0, '#fff6c0'); gg.addColorStop(0.5, '#ffb21a'); gg.addColorStop(1, '#a86400');
     ctx.shadowColor = 'rgba(255,220,100,1)'; ctx.shadowBlur = 40; ctx.fillStyle = gg; ctx.beginPath(); ctx.roundRect(-190, -66, 380, 132, 30); ctx.fill(); ctx.shadowBlur = 0;
     ctx.lineWidth = 8; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.fillStyle = '#1a0838'; ctx.beginPath(); ctx.roundRect(-166, -44, 332, 88, 20); ctx.fill();
-    ctx.font = "70px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rainbowFill(ctx, -30, 30, t); ctx.fillText('RAID', 0, 4); ctx.restore();
+    ctx.font = "70px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rainbowFill(ctx, -30, 30, t); ctx.fillText(alertLabel('medalText', 'RAID'), 0, 4); ctx.restore();
   });
   if (k >= 1) dbgBoxC(ctx, 'text', 'seal', x, y, 400, 150, 0.12);
 }
 function vRaid4Pre(ctx, t) {
   const T = RD4, app = eo(lin(t, 0, 0.2)); let lv = 0; for (const s of T.steps) if (t >= s) lv++;
   const hits = [[0.12, 0.6], ...T.steps.map((s, i) => [s, 0.4 + 0.14 * i]), ...T.panel.map((p) => [p, 0.9])], pk = decay(t, hits, 11), wv = eio(lin(t, T.wave, T.T - 0.06));
-  const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6)));
+  const cnt = animatedCount(Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6));
   ctx.save(); camV2(ctx, 960, 540, 1.014 + pk * 0.05 + lv * 0.012); shakeAt(ctx, t, pk * 24 + lv * 1.5 + wv * 16);
   alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
     ctx.fillStyle = `rgba(4,4,16,${0.95 * app})`; ctx.fillRect(-80, -80, W + 160, H + 160);

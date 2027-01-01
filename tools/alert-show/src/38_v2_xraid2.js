@@ -32,7 +32,7 @@ function vRaid1B(ctx, t) {
   });
   const cxs = (SX + TW) / 2;
   alertPiece(ctx, 'accent', cxs, 34, 115, 36, () => {
-    ctx.font = "30px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8243c'; ctx.fillText('RAID', cxs, 34);
+    ctx.font = "30px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8243c'; ctx.fillText(alertLabel('medalText', 'RAID'), cxs, 34);
   });
   fitText(ctx, String(CFG.n), cxs, 128, 196, "112px 'Dela Gothic One'", '#e8243c', null, 0, 'center', 'amount');
   alertPiece(ctx, 'accent', cxs, 214, 180, 40, () => {
@@ -48,7 +48,7 @@ function vRaid1B(ctx, t) {
   alertPiece(ctx, 'badge', SX - 80, 152, 152, 152, () => {
     if (sk > 0) { const s = 2.6 - 1.6 * eo(sk); ctx.save(); ctx.translate(SX - 80, 152); ctx.rotate(-0.28); ctx.scale(s * 0.86, s * 0.86); ctx.globalAlpha *= Math.min(1, sk * 2) * 0.88;
       ctx.strokeStyle = '#d0142c'; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(0, 0, 84, 0, 7); ctx.stroke(); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 68, 0, 7); ctx.stroke();
-      ctx.fillStyle = '#d0142c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = "46px 'Dela Gothic One'"; ctx.fillText('RAID', 0, 2); ctx.font = "900 15px 'Noto Sans TC'"; ctx.fillText('WELCOME', 0, -42); ctx.fillText('★ ★ ★', 0, 44); ctx.restore(); }
+      ctx.fillStyle = '#d0142c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = "46px 'Dela Gothic One'"; ctx.fillText(alertLabel('medalText', 'RAID'), 0, 2); ctx.font = "900 15px 'Noto Sans TC'"; ctx.fillText('WELCOME', 0, -42); ctx.fillText('★ ★ ★', 0, 44); ctx.restore(); }
   });
   ctx.restore();
   alertPiece(ctx, 'star', X0 + SX - 80, Y0 + 152, 400, 400, () => {
@@ -92,7 +92,7 @@ function vRaid2B(ctx, t) { if (!MASCOT) return vRaid2(ctx, t); runV2(ctx, t, { T
 // ---------------- 揪團 大 2：擠爆滿員 ----------------
 const RF3 = { fill0: 0.45, full: 2.3, burst: 2.9, T: 3.25 };
 function vRaid3BPre(ctx, t) {
-  const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = Math.max(1, Math.round(CFG.n * eo(fk))), full = t >= T.full, bl = t - T.burst, M = 84;
+  const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = animatedCount(eo(fk)), full = t >= T.full, bl = t - T.burst, M = 84;
   const pk = decay(t, [[T.full, 0.8], [T.burst, 1]], 9);
   ctx.save(); camV2(ctx, 960, 560, 1.014 + 0.05 * sstep(fk) + pk * 0.05); shakeAt(ctx, t, pk * 24 + (full && bl < 0 ? 9 : fk * 3));
   alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
@@ -153,7 +153,7 @@ function portalV2(ctx, t, x, y, r, a = 1) {   // 彩虹隧道（圓形視窗）�
 function vRaid4BPre(ctx, t) {
   const T = RP4, app = eo(lin(t, 0, 0.25)), CXp = 960, CYp = 520; let lv = 0; for (const c of T.c) if (t >= c) lv++;
   const open = t >= T.open, ol = t - T.open, hits = [...T.c.map((c, i) => [c, 0.5 + 0.2 * i]), [T.open, 1], [T.flag, 0.6]], pk = decay(t, hits, 10), fu = lin(t, T.flag, T.hit);
-  const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5)));
+  const cnt = animatedCount(Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5));
   ctx.save(); camV2(ctx, CXp, CYp, 1.014 + pk * 0.05 + lv * 0.015 + ei(fu) * 0.12); shakeAt(ctx, t, pk * 24 + lv * 2 + fu * 10);
   alertPiece(ctx, 'backdrop', CX, CY, W, H, () => {
     ctx.save(); ctx.globalAlpha = app; const sky = ctx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#080626'); sky.addColorStop(1, '#2a1260'); ctx.fillStyle = sky; ctx.fillRect(-80, -80, W + 160, H + 160);

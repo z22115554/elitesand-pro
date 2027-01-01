@@ -138,12 +138,12 @@ function v2VersusPre(ctx, t) {
   // 名牌（左下）
   const nk = eo5(lin(t, T.in + 0.2, T.in + 0.5));
   if (nk > 0) { ctx.save(); ctx.translate(-760 * (1 - nk), 0); alertPiece(ctx, 'plate', 360, 904, 720, 200, () => { ctx.fillStyle = 'rgba(5,10,40,0.88)'; ctx.beginPath(); ctx.moveTo(50, 880); ctx.lineTo(800, 880); ctx.lineTo(752, 1010); ctx.lineTo(2, 1010); ctx.fill(); ctx.fillStyle = '#5fd0ff'; ctx.fillRect(40, 1002, 720, 8); });
-    hudText(ctx, 'GIFTER', 96, 860, 30, '#8fc4ff'); ctx.font = "900 70px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; alertPiece(ctx, 'byline', 409, 946, 650, 80, () => ctx.fillText(P.name, 84, 946, 650));  ctx.restore(); }
+    hudText(ctx, alertLabel('title', 'GIFTER'), 96, 860, 30, '#8fc4ff'); ctx.font = "900 70px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; alertPiece(ctx, 'byline', 409, 946, 650, 80, () => ctx.fillText(P.name, 84, 946, 650));  ctx.restore(); }
   // 集氣條＋份數
-  if (t > T.clash) { const q = eo(ten), n = Math.max(1, Math.round(CFG.n * q)), a = eo(lin(t, T.clash, T.clash + 0.2));
+  if (t > T.clash) { const q = eo(ten), n = animatedCount(q), a = eo(lin(t, T.clash, T.clash + 0.2));
     alertPiece(ctx, 'ticker', 500, 90, 900, 64, () => {
       ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(70, 62, 780, 56); const bar = ctx.createLinearGradient(70, 0, 850, 0); bar.addColorStop(0, '#5fd0ff'); bar.addColorStop(1, '#ffffff'); ctx.fillStyle = bar; ctx.fillRect(76, 68, 768 * q, 44);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.strokeRect(70, 62, 780, 56); ctx.restore(); hudText(ctx, 'GIFT POWER', 76, 150, 30, '#bfe0ff', 'left', a);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.strokeRect(70, 62, 780, 56); ctx.restore(); hudText(ctx, alertLabel('title', 'GIFT POWER'), 76, 150, 30, '#bfe0ff', 'left', a);
     });
     wordV2(ctx, '×' + n, 1010, 100, a, { piece: 'amount', s: 0.72, pop: false, fill: '#8fe0ff', rot: -0.04, beat: Math.sin(t * 30) * 0.03, stroke: '#061a5a', box: false }); }
   const vk = lin(t, T.vs, T.vs + 0.18);

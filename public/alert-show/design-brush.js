@@ -84,11 +84,56 @@
   const groups={iris,panel,travel:moving,camera,rectangle};
   const metadata=l=>l.brush?.kind==='beat'||l.brush?.kind==='transition';
   const origin={x:0,y:0,r:0,k:0};
-  function create({comp,design,values,world,canvas,media,mediaReady,jobs,still,onStop,lang}){
+  function placeMotif(c,l,pos){
+    c.translate(pos.x,pos.y);
+    c.rotate(pos.angle*Math.PI/180);
+    c.scale(pos.scale*(l.flipX?-1:1),pos.scale*(l.flipY?-1:1));
+    if(pos.skew)c.transform(1,0,Math.tan(pos.skew*Math.PI/180),1,0,0);
+    c.translate(-960,-540);
+  }
+  function create({comp,design,values,world,canvas,surfaces=new Map(),media,mediaReady,jobs,still,onStop,lang}){
     const images=new Map(),members=new Map(),runs=new Map(),roots=[],boxes={};
     const indices=new Map(design.layers.map((l,i)=>[l,i]));
     const brushes=comp.list.filter(l=>l.effect==='paint');
     if(!brushes.length)return null;
+    // A mask or a keyframed transform can put a plate and its companion
+    // channels into different canvas runs. Limit ownership to the same
+    // pattern in the same local group and component instance.
+    const plateSets=new WeakMap();
+    if(brushes.some(l=>l.visible&&l.surface&&l.brush.kind==='motif'&&['plate','in.plate'].includes(l.brush.params.slot))){
+      const sets=[];
+      for(const l of brushes){
+        if(l.brush.kind!=='motif')continue;
+        const {pattern,slot}=l.brush.params,scope=comp.scopes.get(l);
+        // Each channel may occur once per copy. Do not hide a second copy's
+        // decorations when only the first plate has been edited.
+        let set=sets.find(s=>s.pattern===pattern&&s.inside===l.inside&&s.scope===scope&&!s.channels.has(slot));
+        if(!set){set={pattern,scope,inside:l.inside,channels:new Map()};sets.push(set);}
+        set.channels.set(slot,l);
+        plateSets.set(l,set.channels);
+      }
+    }
+    function platesFor(l,kit,time){
+      const set=plateSets.get(l);
+      if(!set)return;
+      let owners;
+      for(const slot of ['plate','in.plate']){
+        const plate=set.get(slot);
+        if(!plate?.visible||!plate.surface)continue;
+        const pos=comp.sample(plate,time);
+        if(!pos||pos.alpha<=0)continue;
+        const active=pos.style||plate;
+        const at=(comp.time(plate,time)-active.brush.origin)*active.speed+active.brush.params.shift;
+        if(at<0||at>=kit.duration)continue;
+        const surface=active.surface||plate.surface;
+        const custom=images.get(plate)||pos.caption||active.brush.translations?.[lang]?.text||active.brush.params.text;
+        if(custom||window.AlertSurface.replaces(surface,slot)){
+          const place=surface.keepDecor?c=>placeMotif(c,plate,pos):null;
+          (owners||=new Map()).set(slot,{surface,place});
+        }
+      }
+      return owners;
+    }
     const signals=new Map(),exits=new Map(),effects=new Map(),scratch=[];
     // Only a nested layer with its own filter needs an intermediate surface.
     // Reuse one surface per active depth, including siblings in long lists.
@@ -173,7 +218,7 @@
     // Anonymous drawing channels have no supplied bounds. Measure their
     // combined ink in a small reusable buffer, before applying the mask.
     let outline;
-    function inkArea(l){
+    function inkArea(l,skipEmpty=false){
       if(!outline)outline=mk(320,180).getContext('2d',{willReadFrequently:true});
       outline.clearRect(0,0,320,180);
       outline.drawImage(motionSheet,0,0,320,180);
@@ -185,7 +230,7 @@
         left=Math.min(left,x);right=Math.max(right,x);
         top=Math.min(top,y);bottom=Math.max(bottom,y);
       }
-      if(right<left)return {x:960,y:540,w:l.w,h:l.h,matrix:new DOMMatrix()};
+      if(right<left)return skipEmpty?null:{x:960,y:540,w:l.w,h:l.h,matrix:new DOMMatrix()};
       return {x:(left+right+1)*3,y:(top+bottom+1)*3,
         w:(right-left+1)*6,h:(bottom-top+1)*6,matrix:new DOMMatrix()};
     }
@@ -218,23 +263,40 @@
       let batch;
       function flush(){
         if(!batch)return;
-        const {kit,at,items,transform}=batch;
+        const {kit,at,items,transform,owners}=batch;
         const separate=transform||list.length!==items.size||c===bctx||members.has(list[0].inside);
-        if(!separate)window.AlertMotifs.render(c,kit,at,items);
+        if(!separate)window.AlertMotifs.render(c,kit,at,items,null,owners);
         else{
           if(!motionSheet)motionSheet=mk();
           const local=motionSheet.getContext('2d');
+          let behind;
           local.setTransform(1,0,0,1,0,0);local.clearRect(0,0,1920,1080);
-          window.AlertMotifs.render(local,kit,at,items);
+          window.AlertMotifs.render(local,kit,at,items,null,owners);
+          // Anonymous ink (raw fills, glyphs and bitmap operations) has no
+          // local anchor. Replace its combined visible footprint just once.
+          if(transform?.measure){
+            const {l}=transform;
+            const slot=l.brush.params.slot,item=items.get(slot);
+            if(!item.anchored){
+              const area=inkArea(l,true);
+              if(!area){batch=null;return;}
+              const args=[item,area.x,area.y,area.w,area.h,slot,true];
+              if(window.AlertSurface.replaces(item.surface,slot,!!(item.text||item.image))){
+                local.clearRect(0,0,1920,1080);
+                window.AlertMotifs.replace(local,...args);
+                maskAreas.set(l,{...window.AlertSurface.bounds(item.surface,area),matrix:area.matrix});
+              }else{
+                behind=args;
+                maskAreas.set(l,area);
+              }
+            }
+          }
           c.save();
           if(transform){
             const {pos,l}=transform;
-            c.translate(pos.x,pos.y);
-            c.rotate(pos.angle*Math.PI/180);
-            c.scale(pos.scale*(l.flipX?-1:1),pos.scale*(l.flipY?-1:1));
-            if(pos.skew)c.transform(1,0,Math.tan(pos.skew*Math.PI/180),1,0,0);
-            c.translate(-960,-540);
-            if(l.mask){
+            placeMotif(c,l,pos);
+            if(behind)window.AlertMotifs.replace(c,...behind);
+            if(l.mask||transform.measure){
               const a=maskAreas.get(l)||inkArea(l);
               a.matrix=c.getTransform().multiply(a.matrix);
               maskAreas.set(l,a);
@@ -261,15 +323,21 @@
         const kit=window.AlertMotifs.patterns.get(p.pattern);
         if(!kit||at<0||at>=kit.duration)continue;
         const rank=kit.slots.indexOf(p.slot);
-        const move=!!l.mask||pos.x!==960||pos.y!==540||pos.angle||pos.skew||pos.scale!==1||l.flipX||l.flipY;
-        if(batch&&(kit!==batch.kit||at!==batch.at||rank<=batch.rank||move))flush();
-        if(!batch)batch={kit,at,items:new Map(),transform:move?{pos,l}:null};
+        const surface=active.surface||l.surface;
+        const measure=surface&&['surface','outline','letters','bitmap','flash'].includes(p.slot.replace(/^in\./,''));
+        const move=measure||!!l.mask||pos.x!==960||pos.y!==540||pos.angle||pos.skew||pos.scale!==1||l.flipX||l.flipY;
+        const set=plateSets.get(l);
+        if(batch&&(kit!==batch.kit||at!==batch.at||rank<=batch.rank||move||batch.set!==set))flush();
+        if(!batch)batch={kit,at,set,items:new Map(),owners:platesFor(l,kit,time),transform:move?{pos,l,measure}:null};
         batch.rank=rank;
         const text=expand(pos.caption||b.translations?.[lang]?.text||p.text);
-        const item={params:p,index:0,text,font:text?window.AlertFonts.family(l):'',
+        const item={params:p,index:0,text,font:text?window.AlertFonts.family(l):'',surface,surfaceImage:surfaces.get(l),
           image:images.get(l),alpha:Math.min(pos.alpha,1),filter:window.AlertPieces.filters(active,pos),
           blend:l.mask||l.blend==='normal'?'':l.blend==='plus-lighter'?'lighter':l.blend};
-        if(l.mask){
+        item.edited=move||item.alpha!==1||item.filter||item.blend||p.tint||p.ink!=='allInk'||p.firstInk>1||p.lastInk||
+          p.shift||l.stack?.length||l.grade||l.tracks||l.frames?.length||l.delay||l.speed!==1||b.origin;
+        if(l.mask||measure){
+          maskAreas.delete(l);
           item.bounds=(ctx,x,y,w,h)=>maskAreas.set(l,{x,y,w,h,matrix:ctx.getTransform()});
         }else if(still&&indices.has(l)){
           const i=indices.get(l);
@@ -297,7 +365,8 @@
         family:l.fontAsset || params.family && (l.systemFont || l.font===params.family)?window.AlertFonts.family(l):'',
         image:images.get(l),values,expand,signal,pos,...signal(beat)};
       const x=pos.x,y=pos.y;
-      const parent=l.mask||still&&indices.has(l)?c.getTransform():null;
+      const surface=(kind==='plate'||kind==='rectangle')&&(active.surface||l.surface);
+      const parent=surface||l.mask||still&&indices.has(l)?c.getTransform():null;
       c.save();
       try{
         if(pos.angle || pos.skew || pos.scale!==1 || l.flipX || l.flipY){
@@ -312,7 +381,6 @@
         const filter=window.AlertPieces.filters(active,pos);
         if(filter)c.filter=filter;
         if(parent){
-          const matrix=c.getTransform();
           let px=x+(params.relative?box.x:0),py=y+(params.relative?box.y:0),bw=l.w,bh=l.h;
           if(kind==='iris')bw=bh=params.radius*2+params.border;
           if(kind==='rectangle'&&params.mode==='aperture'){px=box.x;py=box.y;bw=bh=box.r*2;}
@@ -336,6 +404,26 @@
               }
             }
           }
+          if(surface){
+            const replace=window.AlertSurface.replaces(surface,kind);
+            if(!replace)c.save();
+            try{
+              let sx=px,sy=py;
+              if(kind==='plate'){
+                // Keep the nameplate brush's local slide, rotation and fade.
+                const a=eo(params.span>0?lin(e.m,0,params.span):e.m<0?0:1);
+                if(a<=0)return;
+                c.globalAlpha*=a;
+                c.translate(x+(1-a)*params.offsetX,y+(1-a)*params.offsetY);
+                c.rotate(params.angle*Math.PI/180);
+                sx=sy=0;
+              }else c.globalAlpha*=params.alpha*(params.fade?eo(lin(e.m,0,params.fade)):1);
+              const area={x:sx,y:sy,w:bw,h:bh};
+              window.AlertSurface.draw(c,surface,area,surfaces.get(l));
+              if(replace)({x:px,y:py,w:bw,h:bh}=window.AlertSurface.bounds(surface,area));
+            }finally{if(!replace)c.restore();}
+          }
+          const matrix=c.getTransform();
           if(l.mask)maskAreas.set(l,{x:px,y:py,w:bw,h:bh,matrix});
           if(still&&indices.has(l)){
             const inv=parent.inverse();
@@ -343,6 +431,7 @@
             boxes[indices.get(l)]={x:matrix.a*px+matrix.c*py+matrix.e,y:matrix.b*px+matrix.d*py+matrix.f,
               w:bw*h,h:bh*h,angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI,inverse:[inv.a,inv.b,inv.c,inv.d]};
           }
+          if(surface&&window.AlertSurface.replaces(surface,kind))return;
         }
         const children=next=>paintList(c,members.get(l.group)||[],time,next);
         let p=pos.style?B.fields(schema.params,params):params;

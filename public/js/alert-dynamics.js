@@ -238,7 +238,7 @@
     if (!source?.naturalWidth || !l.warp) return;
     // Built-in stickers cache a separate colored outline. Deform that
     // surface alongside the original image, after its paint pass.
-    const border=l.effect==='art' && el.querySelector('canvas');
+    const border=l.effect==='art' && el.querySelector('canvas:not(.ad-plate-sheet)');
     const outline=border && surface(el,border,l,true);
     const image=surface(el,source,l,false);
     return {draw(pos,resolution){

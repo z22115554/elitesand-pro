@@ -9,7 +9,7 @@
   function locate(l,obj,k){
     if(obj===l)return k;
     if(l.brush?.params===obj)return 'brush.params.'+k;
-    for(const name of ['particles','letters','field','grade','gradient','warp']){
+    for(const name of ['particles','letters','field','grade','gradient','warp','surface']){
       if(l[name]===obj)return name+'.'+k;
     }
     const i=l.stack?.indexOf(obj);
@@ -55,6 +55,10 @@
   }
   function labelOf(l,p){
     if(p==='distance'||p==='groupScale')return I18n.t('alertDesign.signal.'+p);
+    if(p.startsWith('surface.')){
+      const key='alertDesign.surface.'+p.slice(8);
+      return captions.get(l)?.get(p)||(I18n.t(key)===key?I18n.t('alertDesign.'+p.slice(8)):I18n.t(key));
+    }
     if(p.startsWith('warp.'))return ['warp',p.slice(5)].map(k=>I18n.t('alertDesign.dynamics.'+k)).join(' · ');
     if(p.startsWith('brush.params.'))return window.AlertBrushControls.label(l.brush.kind,p.slice(13));
     const parts=p.split('.'), k=parts.pop();
@@ -99,7 +103,8 @@
   }
   function animate(api){
     const {l,pane,options,row,text,t,changed,selectTrack,num,button,heading,check,design,playhead,note}=api;
-    const names=[...M.fields.keys()].filter(k=>M.get(l,k)!=null || k==='anchorX' || k==='anchorY'||k==='distance')
+    const names=[...M.fields.keys()].filter(k=>M.get(l,k)!=null || k==='anchorX' || k==='anchorY'||(k==='distance'&&typeof api.selected==='number'))
+      .filter(k=>k!=='surface.diameter'||l.surface?.shape==='circle'||l.tracks?.[k])
       .filter(k=>!l.effect || !['color','color2','size','ink','edge','fillOpacity','slant','slantRight','border','grow','count','rate','intensity','glow','glowColor'].includes(k)
         || l.tracks?.[k] || captions.get(l)?.has(k));
     names.sort((a,b)=>Number(!!l.tracks?.[b])-Number(!!l.tracks?.[a]));

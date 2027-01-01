@@ -164,7 +164,7 @@ function vStamp(ctx, t) {
   const painter = window.alertPiecePainter;
   const split = painter && (painter.measuring?.() !== false || painter.changed('paper') || painter.changed('figure'));
   if (!split) photo(stX);
-  stX.font = "36px 'Dela Gothic One'"; stX.fillStyle = '#d03050'; stX.textAlign = 'left'; stX.textBaseline = 'middle'; stX.fillText('SUB', -140, 160);
+  stX.font = "36px 'Dela Gothic One'"; stX.fillStyle = '#d03050'; stX.textAlign = 'left'; stX.textBaseline = 'middle'; stX.fillText(alertLabel('medalText', 'SUB'), -140, 160, 110);
   stX.font = "900 26px 'Noto Sans TC'"; stX.fillStyle = '#334'; stX.textAlign = 'right'; stX.fillText('THANK YOU', 140, 162);
   stX.globalCompositeOperation = 'destination-out';
   for (let i = 0; i <= 17; i++) { const x = -170 + i * 20; stX.beginPath(); stX.arc(x, -210, 8, 0, 7); stX.fill(); stX.beginPath(); stX.arc(x, 210, 8, 0, 7); stX.fill(); }
@@ -529,7 +529,7 @@ function neonText(ctx, text, x, y, col, on, t, id) {
 function neonOn(t, t0, id, offAt) { if (t >= offAt) return R(Math.floor(t * 30), id + 50) > 0.5 && t < offAt + 0.25; if (t < t0 - 0.28) return false; if (t < t0) return R(Math.floor(t * 30), id) > 0.55; return true; }
 function vNeon(ctx, t) {
   const fT = "500 74px 'Noto Sans TC'", fN = "500 64px 'Noto Sans TC'", fM = `400 44px ${HAND}`;
-  ctx.letterSpacing = '10px'; ctx.font = fT; const tW0 = ctx.measureText(CFG.title).width; ctx.font = fN; const nW0 = ctx.measureText('×' + (CFG.n || 1)).width; ctx.letterSpacing = '5px'; ctx.font = fM; const mW0 = ctx.measureText(nameLine()).width; ctx.letterSpacing = '0px';
+  ctx.letterSpacing = '10px'; ctx.font = fT; const tW0 = ctx.measureText(CFG.title).width; ctx.font = fN; const nW0 = ctx.measureText('×' + (window.alertQuantity ?? (CFG.n || 1))).width; ctx.letterSpacing = '5px'; ctx.font = fM; const mW0 = ctx.measureText(nameLine()).width; ctx.letterSpacing = '0px';
   const w = Math.max(640, 245 + Math.max(tW0 + 24 + nW0, mW0) + 50), h = 290, cx = 60 + w / 2, cy = 850;
   const D = CFG.dur, OFF = D - 0.45, app = eo5(lin(t, 0, 0.22)), fade = 1 - lin(t, D - 0.2, D - 0.02);
   ctx.save(); ctx.globalAlpha = app * fade; ctx.translate(cx, cy);
@@ -552,7 +552,7 @@ function vNeon(ctx, t) {
   ctx.textBaseline = 'middle'; const tx = -w / 2 + 245;
   ctx.letterSpacing = '10px'; ctx.font = fT; alertPiece(ctx, 'heading', tx + tW0 / 2, -50, Math.max(1, tW0), 74, () => neonText(ctx, CFG.title, tx, -50, '#ff4ac0', titleOn, t, 2));
   const tW = ctx.measureText(CFG.title).width;
-  ctx.font = fN; alertPiece(ctx, 'amount', tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, '×' + (CFG.n || 1), tx + tW + 24, -46, '#ffd400', numOn, t, 3));
+  ctx.font = fN; alertPiece(ctx, 'amount', tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, '×' + (window.alertQuantity ?? (CFG.n || 1)), tx + tW + 24, -46, '#ffd400', numOn, t, 3));
   ctx.letterSpacing = '5px'; ctx.font = fM; alertPiece(ctx, 'byline', tx + mW0 / 2, 54, Math.max(1, mW0), 44, () => neonText(ctx, nameLine(), tx, 54, '#5cff8a', nameOn, t, 4)); ctx.letterSpacing = '0px';
   // 繞框跑的火花
   const sp = lin(t, 1.2, 1.7); if (sp > 0 && sp < 1) { const a = sp * Math.PI * 2 - Math.PI / 2; ctx.save(); ctx.globalCompositeOperation = 'lighter'; alertPiece(ctx, 'star', -w / 2 + 120 + Math.cos(a) * 96, Math.sin(a) * 96, 52, 52, () => star4(ctx, -w / 2 + 120 + Math.cos(a) * 96, Math.sin(a) * 96, 26, '#fff', 1)); ctx.restore(); }
@@ -572,7 +572,8 @@ window.tierFor = function (n, mins = window.TIER_MIN) { let best = 'g1', bm = -1
 const _setTierBase = window.setTier;
 window.setTier = function (id, v) {
   const d = _setTierBase(id); CFG.id = id;
-  if (P.n && id !== 'sub') { CFG.n = Math.max(1, Math.round(Number(P.n))); }
+  if (id !== 'sub' && window.alertQuantity != null) CFG.n = window.alertQuantity;
+  else if (P.n && id !== 'sub') { CFG.n = Math.max(1, Math.round(Number(P.n))); }
   if (TITLE_T[id]) CFG.title = TITLE_T[id].replace('{n}', CFG.n);
   if (CFG.n) { CFG.sub1 = `${P.name} 送出了`; CFG.sub2 = `${CFG.n} 份訂閱`; }
   v = Number(v ?? P.v ?? 0) || 0; CFG.v = v;

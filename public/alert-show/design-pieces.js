@@ -360,9 +360,74 @@
     return out;
   }
 
-  function create(design, values, positionAt, still) {
+  // One plate can be assembled from a backing, an inset, a frame and
+  // edge strips. Match their actual local rectangles, including inherited
+  // motion, so a replacement never leaves the old rectangular shell behind.
+  // A separate, explicitly edited channel always wins.
+  function surfaceGroup() {
+    const anchors = [];
+    return (ctx, key, box, surface, edited, phase = '', place) => {
+      if (key !== 'plate' && (edited || !['backdrop', 'rim', 'wave', 'effect', 'lights', 'ticker', 'ribbon'].includes(key))) return;
+      const m = ctx.getTransform();
+      for (const a of anchors) {
+        if (a.ctx !== ctx || a.phase !== phase) continue;
+        const r = a.inverse.multiply(m);
+        const dx = r.a * box.x + r.c * box.y + r.e - a.box.x;
+        const dy = r.b * box.x + r.d * box.y + r.f - a.box.y;
+        const w = Math.abs(r.a * box.w) + Math.abs(r.c * box.h);
+        const h = Math.abs(r.b * box.w) + Math.abs(r.d * box.h);
+        const W = a.box.w, H = a.box.h;
+        const across = Math.abs(dx) < W * .03 && Math.abs(w - W) < W * .05;
+        const inset = Math.abs(dx) + w / 2 <= W * .54 && Math.abs(dy) + h / 2 <= H * .54;
+        let attached;
+        if (key === 'plate') attached = inset && w * h < W * H * .96;
+        else if (key === 'ticker' || key === 'ribbon') {
+          attached = inset && (Math.abs(dx) + w / 2 >= W * .47 || Math.abs(dy) + h / 2 >= H * .47);
+        } else if (key === 'wave') attached = across && h < H && Math.abs(dy + h / 2 - H / 2) < H * .05;
+        else attached = across && Math.abs(dy) < H * .03 && Math.abs(h - H) < H * .05;
+        if (!attached) continue;
+        // An opaque backing is part of the plate itself. Keep trim and
+        // highlights inside its new contour when requested.
+        if (!a.surface.keepDecor || key === 'backdrop') return false;
+        return draw => {
+          ctx.save();
+          try {
+            ctx.setTransform(a.matrix);
+            window.AlertSurface.clip(ctx, a.surface, a.box);
+            ctx.setTransform(a.moved ? a.matrix.multiply(r) : m);
+            return draw();
+          } finally { ctx.restore(); }
+        };
+      }
+      if (key === 'plate' && surface && box.w > 0 && box.h > 0 && m.a * m.d !== m.b * m.c) {
+        // Identify neighbours in the untouched artwork. Apply the user's
+        // layer transform only when clipping and painting the retained trim.
+        const moved = surface.keepDecor && !!place;
+        let matrix = m;
+        if (moved) {
+          ctx.save();
+          try {
+            ctx.setTransform(1,0,0,1,0,0);
+            place(ctx);
+            matrix = ctx.getTransform().multiply(m);
+          } finally { ctx.restore(); }
+        }
+        anchors.push({ ctx, box, surface, phase, matrix, moved, inverse: m.inverse() });
+      }
+    };
+  }
+
+  function placePart(ctx, part, pos) {
+    const { ref } = part;
+    ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
+    ctx.rotate((pos.angle || 0) * Math.PI / 180);
+    ctx.scale((part.flipX ? -1 : 1) * pos.scale * part.w / ref.w, (part.flipY ? -1 : 1) * pos.scale * part.h / ref.h);
+    ctx.translate(-ref.x, -ref.y);
+  }
+
+  function create(design, values, positionAt, still, surfaces = new Map()) {
     const art = new Map();
-    let time, measuring, boxes, references, labels = {};
+    let time, measuring, boxes, references, decor, labels = {};
     function textArt(part) {
       let draw;
       return (ctx, x, y, w, h, pos, original) => {
@@ -375,30 +440,39 @@
     }
     const seen = new Set();
     function painter(ctx, key, x, y, w, h, paint) {
-      if (still) {
-        const b = rect(ctx, x, y, w, h);
-        if (b) boxes[key] = union(boxes[key], b);
-      }
       const part = design.pieces[key];
-      if (measuring || !part || seen.has(key)) return paint();
-      const pos = positionAt(part, time, design.duration);
+      const active = !measuring && part && !seen.has(key);
+      const pos = active && positionAt(part, time, design.duration);
+      const surface = pos && (pos.style?.surface || part.surface);
+      const replaces = surface && window.AlertSurface.replaces(surface, key, art.has(part));
+      const attached = decor?.(ctx, key, {x,y,w,h}, (replaces || art.has(part)) && surface, !!part,
+        '', surface?.keepDecor ? c => placePart(c, part, pos) : null);
+      if (still) {
+        const area = replaces && attached === undefined ? window.AlertSurface.bounds(surface, {x,y,w,h}) : null;
+        const b = area ? rect(ctx, area.x, area.y, area.w, area.h) : rect(ctx, x, y, w, h);
+        if (b && !(key === 'plate' && attached !== undefined)) boxes[key] = union(boxes[key], b);
+      }
+      if (attached === false) return;
+      if (attached) return attached(paint);
+      if (!active) return paint();
       if (!pos) return;
       const { ref } = part, image = art.get(part);
       const filter = filters(part, pos);
       const changed = pos.angle || pos.x !== ref.x || pos.y !== ref.y || part.w !== ref.w || part.h !== ref.h ||
         pos.alpha !== 1 || pos.scale !== 1 || part.flipX || part.flipY || filter;
-      if (!image && !changed) return paint();
+      if (!surface && !image && !changed) return paint();
       const m = ctx.getTransform();
       ctx.save();
       seen.add(key);
       try {
-        ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
-        ctx.rotate((pos.angle || 0) * Math.PI / 180);
-        ctx.scale((part.flipX ? -1 : 1) * pos.scale * part.w / ref.w, (part.flipY ? -1 : 1) * pos.scale * part.h / ref.h);
-        ctx.translate(-ref.x, -ref.y);
+        placePart(ctx, part, pos);
         ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
         const fx = (pos.alpha < 1 ? 'opacity(' + pos.alpha + ') ' : '') + filter;
         if (fx) ctx.filter = (ctx.filter === 'none' ? '' : ctx.filter + ' ') + fx;
+        if (surface) {
+          window.AlertSurface.draw(ctx, surface, {x,y,w,h}, surfaces.get(part));
+          if (replaces) return;
+        }
         if (!image) return paint();
         if (typeof image === 'function') return image(ctx, x, y, w, h, pos, labels[key]);
         const iw = image.videoWidth || image.naturalWidth || image.width, ih = image.videoHeight || image.naturalHeight || image.height;
@@ -415,11 +489,15 @@
     }
     painter.label = (key, text) => { labels[key] = String(text); };
     painter.changed = key => !!design.pieces[key];
-    painter.replaced = key => art.has(design.pieces[key]);
+    painter.replaced = key => {
+      const part = design.pieces[key];
+      return art.has(part) || !!part?.surface && window.AlertSurface.replaces(part.surface, key, false);
+    };
     painter.measuring = () => measuring;
     // Inspect just the first editor still for this template. OBS never draws these samples.
     function render(draw, t, phase, original, inspect) {
       time = t;
+      decor = null;
       boxes = {};
       labels = {};
       const prev = window.alertPiecePainter;
@@ -441,6 +519,7 @@
           boxes = {};
           labels = {};
         }
+        if (design.pieces.plate?.surface) decor = surfaceGroup();
         draw(Math.min(original - 0.001, phase * original));
       } finally {
         measuring = false;
@@ -450,7 +529,19 @@
     return {
       render, set: (part, element) => art.set(part, element),
       text: part => art.set(part, textArt(part)),
-      card: part => art.get(part),
+      card(part) {
+        const custom = art.get(part);
+        if (!part.surface) return custom;
+        const key = part === design.faceBox ? 'faceBox' : part === design.titleBox ? 'titleBox' : 'lineBox';
+        return (ctx, x, y, w, h, pos, original) => {
+          const surface = pos?.style?.surface || part.surface;
+          window.AlertSurface.draw(ctx, surface, {x,y,w,h}, surfaces.get(part));
+          if (window.AlertSurface.replaces(surface, key, !!custom)) return true;
+          if (!custom) return false; // Ask the card to paint its original subject.
+          custom(ctx, x, y, w, h, pos, original);
+          return true;
+        };
+      },
       extent: part => art.get(part)?.extent,
       info: () => ({ boxes: bounds(boxes || {}), references, labels }),
     };
@@ -504,5 +595,5 @@
       } };
     } catch (error) { stop(); throw error; }
   }
-  window.AlertPieces = { create, animation, filters, sprite };
+  window.AlertPieces = { create, animation, filters, sprite, surfaceGroup };
 })();

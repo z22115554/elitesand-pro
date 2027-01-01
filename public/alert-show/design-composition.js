@@ -105,7 +105,7 @@
   function batches(design){
     const map=new Map();
     if(design.lens?.blur||design.layers.length<24 || (design.code.enabled && design.code.draw))return map;
-    const ok=l=>l.visible && !l.distance && !l.drivers && !l.mask && l.effect==='shape' && !l.inside && l.w<=256 && l.h<=256 &&
+    const ok=l=>l.visible && !l.surface && !l.distance && !l.drivers && !l.mask && l.effect==='shape' && !l.inside && l.w<=256 && l.h<=256 &&
       !l.tracks && !l.stack?.length && !l.grade && !l.link?.track && (!l.blend||l.blend==='normal') &&
       !l.hue && l.brightness===100 && l.saturation===100 && l.colorFx==='none' &&
       ![l.enter,l.exit].some(k=>k==='glitch'||k==='smear') &&

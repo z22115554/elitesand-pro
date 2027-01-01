@@ -22,6 +22,9 @@
     slant:[-45,45],slantRight:[-45,45],fillOpacity:pct,border:[0,120],focusX:pct,focusY:pct,
     softness:pct,count:[0,240],period:[.1,60],speed:[.1,6],grow:sec,
   });
+  register('surface.',{dx:xy,dy:xy,width:[1,500],height:[1,500],diameter:[1,500],angle:turn,radius:[0,50],slant:[-90,90],
+    inner:[1,99],tail:[0,100],tailSize:[4,60],color:rgb,color2:rgb,stroke:rgb,strokeWidth:[0,120],
+    gradientAngle:turn,fillOpacity:pct,imageOpacity:pct,imageScale:[1,500],imageX:xy,imageY:xy,imageAngle:turn});
   register('warp.',{strength:[0,100],speed:[-12,12],cycles:[.1,10],phase:[-360,360]});
   register('particles.',{originX:pct,originY:pct,spreadX:pct,spreadY:pct,direction:turn,cone:[0,360],
     velocity:[0,3600],gravity:[-4000,4000],wind:[-4000,4000],size:[1,480],sizeEnd:[0,480],spin:[-1440,1440],

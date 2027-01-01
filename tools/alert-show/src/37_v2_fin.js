@@ -59,7 +59,7 @@ function finCount(ctx, m, t, pk, T0, q) {
     fitText(ctx, CFG.sub1, 0, 0, 800, "900 56px 'Noto Sans TC'", '#fff', null, 0, 'center', 'byline'); ctx.restore();
     if (a1 >= 1) dbgBoxC(ctx, 'text', 'plate', x, Y(0.305), 880, 100, -0.03); }
   const ck = lin(m, T0 + 0.12, T0 + 0.5), l2 = m - T0 - 0.5;
-  if (ck > 0) { const pre = raid ? '' : '×', full = pre + CFG.n, txt = pre + Math.max(1, Math.round(CFG.n * eo(ck)));
+  if (ck > 0) { const pre = raid ? '' : '×', full = pre + CFG.n, txt = pre + animatedCount(eo(ck));
     ctx.save(); ctx.font = "150px 'Dela Gothic One'"; const w = ctx.measureText(full).width + 60; ctx.restore();
     const s0 = Math.min(av / 365, 900 / w), s = s0 * (l2 >= 0 ? 1 + Math.exp(-l2 * 9) * 0.28 + pk * 0.03 : 0.9);
     if (l2 >= 0) ringBurst(ctx, x, Y(0.59), l2, { r1: 1200, dur: 0.4 });
@@ -85,7 +85,7 @@ function finLower(ctx, m, t, pk, T0, q) {
       ctx.fillStyle = ac; ctx.beginPath(); ctx.moveTo(x0, by - bh / 2); ctx.lineTo(x0 + 290, by - bh / 2); ctx.lineTo(x0 + 240, by + bh / 2); ctx.lineTo(x0, by + bh / 2); ctx.fill();
       ctx.fillStyle = '#ffe14a'; ctx.fillRect(x0, by - bh / 2 - 8, bw, 8);
     });
-    fitText(ctx, o.tag || (isRaid() ? 'RAID' : 'GIFT'), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", '#ffffff', 'rgba(20,10,48,0.55)', 8, 'center', 'badge');
+    fitText(ctx, alertLabel('medalText', o.tag || (isRaid() ? 'RAID' : 'GIFT')), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", '#ffffff', 'rgba(20,10,48,0.55)', 8, 'center', 'badge');
     fitText(ctx, CFG.sub1, x0 + 320, by - 50, 790, "900 54px 'Noto Sans TC'", '#ffffff', null, 0, 'left', 'byline');
     fitText(ctx, CFG.sub2, x0 + 320, by + 40, 790, "900 90px 'Noto Sans TC'", goldFill(ctx, 46), '#ffffff', 14, 'left', 'amount');
     ctx.restore(); if (a >= 1) dbgBox(ctx, 'text', 'plate', x0 + 300, by - bh / 2 + 14, x0 + 1120, by + bh / 2 - 8); }

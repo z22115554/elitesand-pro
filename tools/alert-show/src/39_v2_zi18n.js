@@ -45,7 +45,24 @@ const L10N = {
     gift: 'GIFT', victory: 'VICTORY!!', extra: 'EXTRA!!', ex1: 'EX', ex2: 'TRA', fleet: 'THE FLEET HAS ARRIVED!', pass: '', notice1: 'gifted 1 sub', tickerR: 'RAID ★ MEGA RAID ★', viewer: 'Viewer' },
 };
 const curLang = () => (L10N[P.lang] ? P.lang : 'zh-TW');
-function LX(key, ...a) { const v = L10N[curLang()][key] ?? L10N['zh-TW'][key]; return typeof v === 'function' ? v(...a) : v; }
+// The same semantic labels are used by stock playback and by editable
+// geometry. Keep the original localized strings when no copy is requested.
+const alertLabelSlots = Object.freeze({
+  sub1Gift:'sub1', sub1Raid:'sub1', sub1Sub:'sub1', sub1Don:'sub1',
+  nameGift:'sub1', nameSub:'sub1', raidLine:'sub1', speechGift:'sub1', speechSub:'sub1',
+  sub2Gift:'sub2', sub2Raid:'sub2', sub2Sub:'sub2', ppl:'sub2', genRaidBig:'sub2',
+  lblGift:'unit', lblGift0:'unit', lblRaid:'unit', gift:'title', fleet:'title', notice1:'title',
+  tickerR:'ticker', medal:'medalText', unit:'unit', thanks:'title',
+});
+function alertLabel(slot, fallback) {
+  return window.alertConversion?.[slot] ?? fallback;
+}
+function LX(key, ...a) {
+  const slot = alertLabelSlots[key];
+  if (window.alertConversion && slot) return window.alertConversion[slot];
+  const v = L10N[curLang()][key] ?? L10N['zh-TW'][key];
+  return typeof v === 'function' ? v(...a) : v;
+}
 const ppl = (n) => LX('ppl', n);
 const isLatinTitle = () => !/[぀-ヿ㐀-鿿가-힯]/.test(CFG.title);   // 英文標題：直書構圖改成整行轉 90 度
 

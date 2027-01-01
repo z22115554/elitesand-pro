@@ -47,6 +47,13 @@
       }
       return list;
     }
+    if(l.surface){
+      add('image',l.surface,'asset','surface.asset');
+      for(const prop of ['color','color2','stroke'])add('color',l.surface,prop,'surface.'+prop);
+      for(const prop of ['width','height','diameter','dx','dy','angle','strokeWidth','imageScale','imageOpacity']){
+        add('number',l.surface,prop,'surface.'+prop,Motion.fields.get('surface.'+prop));
+      }
+    }
     const brush = l.brush, params = brush?.params;
     if (l.type === 'image' || ['fleet','wave','art','particles'].includes(l.effect) || params && 'icon' in params) {
       add('image', l, 'asset');
@@ -306,6 +313,7 @@
     function slotName(s) {
       if (s.prop === 'asset') return t('image');
       if (s.prop === 'glowColor') return api.t('alertDesign.tool.edge');
+      if(s.key.startsWith('surface.'))return api.t('alertDesign.surface.title')+' · '+api.t('alertDesign.surface.'+s.prop);
       if (s.key === 'count') return api.t('alertDesign.tool.count');
       if (s.key === 'groupScale') return api.t('alertDesign.studio.scale');
       if (s.key.startsWith('particles.')) return api.t('alertDesign.edit.'+(s.prop === 'life' ? 'lifetime' : s.prop));
@@ -464,7 +472,7 @@
           if (type === 'font') options.push(...D.fonts.map(k=>[k,k]));
           if (type === 'sound') {
             options.push(['mute',t('mute')],['original',t('original')]);
-            for (const clip of D.choices(base.event,catalog)) {
+            for (const clip of new Map(D.events.flatMap(e=>D.choices(e,catalog)).map(v=>[v.tier+':'+v.index,v])).values()) {
               const id = clip.tier + ':' + clip.index;
               const key = (clip.tier.startsWith('d') ? 'donation.v.' : 'alertShow.v.') + clip.tier + '.' + clip.index;
               const title = api.t(key);

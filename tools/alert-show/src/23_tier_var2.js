@@ -45,7 +45,7 @@ function vFirework(ctx, t) {
     ctx.restore();
     // 標籤、頭像、名字
     const lk = lin(t, BURST + 0.35, BURST + 0.55), fade = 1 - out;
-    if (lk > 0) { ctx.save(); ctx.globalAlpha = fade; const s = lk < 1 ? 1.5 - 0.5 * eback(lk, 1.6) : 1; ctx.translate(TX, TY - 190); ctx.scale(s, s); smallTitle(ctx, t, '贈訂', 0, 0, 72, pal, 'center'); ctx.restore(); }
+    if (lk > 0) { ctx.save(); ctx.globalAlpha = fade; const s = lk < 1 ? 1.5 - 0.5 * eback(lk, 1.6) : 1; ctx.translate(TX, TY - 190); ctx.scale(s, s); smallTitle(ctx, t, alertLabel('title', '贈訂'), 0, 0, 72, pal, 'center'); ctx.restore(); }
     const bk = lin(t, BURST + 0.45, BURST + 0.75);
     if (bk > 0) { ctx.save(); ctx.globalAlpha = fade; ctx.translate(TX - 330, 700); const s = eback(bk, 2); ctx.scale(s, s); drawBust(ctx, 0, 0, 92, t); ctx.restore();
       ctx.save(); ctx.globalAlpha = fade * eo(bk); ctx.font = "900 46px 'Noto Sans TC'"; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';

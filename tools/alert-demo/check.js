@@ -152,6 +152,44 @@ test('standalone editor, stage, local uploads, code and desktop round trip', asy
     await view(page);
     await q('#ad-rules').click();
     await expect(field('min')).toHaveValue('50');
+    // Convert through the real controls, save on the web, then reload the
+    // archive with the desktop validator. No live assignment is created.
+    await page.goto(url+'?event=raid');
+    await view(page);
+    const preset=q('#ad-preset');
+    for (const rank of [1,2,3,4]) {
+      await preset.selectOption('layers:r'+rank+':0');
+      await view(page);
+      await expect(q('#ad-layers [data-custom]').first()).toBeAttached();
+    }
+    await preset.selectOption('r1:0');
+    await q('#ad-layers [data-layer="plate"] .ad-layer-label').click();
+    await q('#ad-surface-panel > summary').click();
+    await q('#ad-surface-shape').selectOption('circle');
+    await q('#ad-surface-diameter').fill('132');
+    await q('#ad-surface-diameter').blur();
+    await q('#ad-convert').click();
+    await q('#ad-convert-event').selectOption('follow');
+    await q('#ad-convert-viewers-value').fill('0');
+    await q('.ad-convert details:not([hidden]) summary').first().click();
+    await expect(q('.ad-convert')).not.toContainText('alertDesign.');
+    await q('#ad-convert-copy-unit').fill('new friends');
+    await q('#ad-convert-apply').click();
+    await expect(q('#ad-event')).toHaveValue('follow');
+    await expect(q('#ad-library')).toHaveValue('');
+    await expect(q('#ad-export')).toBeDisabled();
+    await click('save');
+    const convertedDownload=page.waitForEvent('download');
+    await q('#ad-export').click();
+    const convertedBytes=[];
+    for await(const piece of await (await convertedDownload).createReadStream())convertedBytes.push(piece);
+    const converted=desktop.importPackage(Buffer.concat(convertedBytes)).item.design;
+    assert.equal(converted.event,'follow');
+    assert.equal(converted.visualEvent,'raid');
+    assert.equal(converted.pieces.plate.surface.diameter,132);
+    assert.equal(converted.eventMap.viewers.value,'0');
+    assert.equal(converted.eventCopy.byline,'{name}');
+    assert.equal(converted.eventCopy.unit,'new friends');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

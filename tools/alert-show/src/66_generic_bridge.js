@@ -22,7 +22,9 @@ const genPick = (byLang) => (byLang ? byLang[curLang()] || byLang['zh-TW'] || ''
 for (const l of Object.keys(GEN_L10N)) Object.assign(L10N[l], GEN_L10N[l]);
 
 function genText(G) {
-  const n = CFG.n || 1, name = P.name;
+  const copy = window.alertConversion;
+  if (copy) return { big: copy.sub2 || P.name, small: copy.sub1 };
+  const n = window.alertQuantity ?? (CFG.n || 1), name = P.name;
   if (G.kind === 'gift') return { big: `×${n}`, small: LX('nameGift', name, n) };
   if (G.kind === 'raid') return { big: LX('genRaidBig', n), small: `${LX('sub1Raid', name)} ${LX('sub2Raid', n)}` };
   return { big: name, small: genPick(G.subLine) || LX('nameSub', name) };

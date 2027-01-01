@@ -20,6 +20,8 @@
   function clearDesign() {
     if (designPlayer) designPlayer.stop();
     designPlayer = null;
+    window.alertConversion = null;
+    window.alertQuantity = null;
     window.alertEvent = '';
   }
 
@@ -267,17 +269,35 @@
       if (message.design && window.AlertDesignPlayer) {
         designPlayer = window.AlertDesignPlayer.create(Object.assign({}, message, { name: name, volume: volume }),
           canvas, sfxBase(tier, variant) + '.ogg');
+        if (designPlayer.eventCopy) titleOverride = '';
         if (designPlayer.title) titleOverride = designPlayer.title;
         return designPlayer.prepare();
       }
     }).then(function () {
       if (mine !== token) return;
-      P.n = donation ? 1 : count;
+      // Trigger data follows the document's event, even if the artwork
+      // started on a different tier. Reset the shared renderer between plays.
+      var values = designPlayer && designPlayer.values;
+      window.alertConversion = designPlayer && designPlayer.eventCopy;
+      if (values) {
+        name = values.name;
+        if (don) Object.assign(don, { name: name, amountText: values.amount, message: values.message });
+      }
+      P.dName = '';
+      P.dAnon = false;
+      P.amountText = values ? values.amount : '';
+      P.msg = values ? values.message : '';
+      window.alertQuantity = designPlayer && designPlayer.quantity;
+      P.n = window.alertQuantity ?? (donation ? 1 : count);
       P.bg = "0";
       setTitle(titleOverride);
       window.setTier(tier, variant);
       window.setLang(lang);
       if (don) window.setDonation(don); else window.setName(name);
+      if (window.alertConversion) {
+        Object.assign(CFG, window.alertConversion);
+        if (P.titleOverride) CFG.title = P.titleOverride;
+      }
       var nativeDuration = Number(window.DUR) || 4;
       var duration = designPlayer ? designPlayer.duration : nativeDuration;
       var sound = !designPlayer && volume > 0 && !message.muted;

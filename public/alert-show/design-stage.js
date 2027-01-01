@@ -61,8 +61,11 @@
   const F = window.AlertFonts;
   const textLayers = new WeakMap();
   function textLayer(box, l, values) {
+    // Text sprites replace their host's children, including on a live edit.
+    const plate = l.surface && box.querySelector('.ad-plate-sheet');
     const art = window.AlertPieces.sprite(l, values);
     textLayers.set(box, art.attach(box));
+    if (plate) box.prepend(plate);
   }
 
   const positionAt = D.poseAt;
@@ -118,15 +121,23 @@
 
   function create(message, canvas, defaultSound) {
     const design = D.normalize(message.design);
-    const values = D.values({ ...message, eventType: design.event });
-    if (!values.name || message.anonymous) {
-      values.name = design.event === 'donation'
+    const raw = D.values({ ...message, design:null, eventType: design.event });
+    if (!raw.name || message.anonymous) {
+      raw.name = design.event === 'donation'
         ? ({ 'zh-TW': '匿名', en: 'Anonymous', ja: '匿名', ko: '익명', 'zh-CN': '匿名' }[message.lang] || 'Anonymous')
         : ({ 'zh-TW': '觀眾', en: 'Viewer', ja: '視聴者', ko: '시청자', 'zh-CN': '观众' }[message.lang] || 'Viewer');
     }
+    const values=D.mapped(design,raw);
+    const copy=design.eventCopy;
+    const eventCopy=copy?Object.fromEntries(Object.entries({
+      title:copy.title,sub1:copy.byline,sub2:copy.detail,ticker:copy.ticker,medalText:copy.badge,unit:copy.unit??copy.title
+    }).map(([key,s])=>[key,D.expand(s,values)])):null;
+    const metric=D.metric[design.visualEvent]||D.metric[design.event];
+    const quantity=metric&&design.visualEvent?D.quantity(values[metric]):null;
     const cues = D.resolveCues(design, values);
     const still = typeof message.frameAt === 'number';
-    const pieces = window.AlertPieces.create(design, values, positionAt, still);
+    const surfaces=new Map();
+    const pieces = window.AlertPieces.create(design, values, positionAt, still, surfaces);
     const world = node('div', document.body, {
       position: 'absolute', left: '50%', top: '50%', width: '1920px', height: '1080px',
       overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none',
@@ -144,6 +155,8 @@
     // Inactive time spans need no backing store. Bound the pixel budget even for a dense scene.
     const area = scene.reduce((sum, l) => sum + l.w * l.h * (D.isFrame(l) ? 2 : 1), 0)
       + comp.list.reduce((sum,l)=>sum+(l.visible&&l.warp?l.w*l.h*(needsGlow(l)?4:2):0),0);
+    const sheetCount=comp.list.filter(l=>l.visible&&l.surface&&l.effect!=='paint').length;
+    const sheetBudget=38000000/Math.max(1,sheetCount);
     let ticks=0,meterStart=0;
     let resolution = Math.min(1, Math.max(0.5, innerWidth / 1920), Math.sqrt(38000000 / Math.max(1, area)));
     const initial=resolution;
@@ -151,6 +164,28 @@
       const sheet = node('canvas', box, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
       sheet.width = sheet.height = 1;
       return sheet;
+    }
+    function plate(layer,pos) {
+      const sheet=layer.plate,l=pos?.style||layer.l,s=l.surface;
+      if(!pos){
+        if(sheet.width!==1||sheet.height!==1)sheet.width=sheet.height=1;
+        return;
+      }
+      if(!s)return;
+      const box={x:l.w/2,y:l.h/2,w:l.w,h:l.h};
+      const b=window.AlertSurface.bounds(s,box);
+      const margin=s.strokeWidth+2,w=Math.ceil(b.w+2*margin),h=Math.ceil(b.h+2*margin);
+      const scale=Math.min(resolution,3840/w,2160/h,Math.sqrt(sheetBudget/(w*h)));
+      const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
+      const dirty=sheet.width!==width||sheet.height!==height;
+      if(!dirty&&!pos.style&&!s.asset)return;
+      if(dirty){sheet.width=width;sheet.height=height;}
+      const x=b.x-w/2,y=b.y-h/2;
+      Object.assign(sheet.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto',width:w+'px',height:h+'px'});
+      const ctx=sheet.getContext('2d');
+      ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,height);
+      ctx.setTransform(width/w,0,0,height/h,-x*width/w,-y*height/h);
+      window.AlertSurface.draw(ctx,s,box,surfaces.get(layer.l));
     }
     function paint(layer, pos) {
       const { sheet, rim, clip, image } = layer;
@@ -249,7 +284,12 @@
       soundtrack=window.AlertComposition.soundtrack({design,message,defaultSound,media,fail,onStop,still});
       const native = [...Object.values(design.pieces), design.titleBox, design.lineBox];
       const batches=window.AlertComposition.batches(design);
-      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,media,mediaReady,jobs,still,onStop,lang:message.lang});
+      ink=window.AlertBrushRenderer.create({comp,design,values,world,canvas,surfaces,media,mediaReady,jobs,still,onStop,lang:message.lang});
+      for (const l of [...comp.list,...native,design.faceBox]) {
+        if(l.visible&&l.surface?.asset){
+          jobs.push(drawingImage(l.surface.asset,l).then(source=>surfaces.set(l,source)));
+        }
+      }
       for (const l of [...comp.list, ...native]) {
         if(l.effect==='paint'){
           if(l.fontAsset || l.brush.params.family && (l.systemFont || l.font===l.brush.params.family))jobs.push(F.load(l,values,onStop));
@@ -276,6 +316,12 @@
         if (piece) box.hidden = true;
         else if (l.behind && (!l.inside || comp.scopes.get(l)?.wrapper.group===l.inside)) box.style.zIndex = '-1';
         layers.push(layer);
+        if(!piece&&l.surface){
+          layer.plate=surface(box);
+          layer.plate.className='ad-plate-sheet';
+          layer.plate.style.zIndex='-1';
+          if(l.effect==='shape')continue;
+        }
         if (l.type === 'effect') {
           const group=D.isFrame(l)||l.effect==='component';
           if ((!group || (l.effect!=='component' && l.shape !== 'none')) && (l.effect !== 'art' || (needsGlow(l) && l.icon !== 'custom'))) layer.sheet = surface(box);
@@ -348,7 +394,7 @@
       window.alertPortrait = portrait;
       window.alertCard = {};
       window.alertCardStyle = design.card;
-      window.alertCaption = D.expand(design.caption, values);
+      window.alertCaption = D.expand(design.caption, values) || eventCopy?.sub1 || '';
       world.prepend(canvas);
       Object.assign(canvas.style, { position: 'absolute', left: 0, top: 0, width: (ink?.direct?1920:design.base.w) + 'px', height: (ink?.direct?1080:design.base.h) + 'px', objectFit: 'fill' });
     }
@@ -385,8 +431,9 @@
           wholeScale = whole.scale; wholeAngle = whole.angle; wholeSkew = whole.skew; resize();
         }
       }
+      for(const animation of animations)animation.tick(t);
       if (pose(canvas, b, t, duration)) {
-        for (const animation of animations) animation.tick(t);
+
         if ((design.tier === 'sub' || design.tier === 'g1') && design.variant === 0) {
           for (const key of ['faceBox', 'titleBox', 'lineBox']) {
             const l = design[key], pos = positionAt(l, t, duration);
@@ -415,6 +462,7 @@
           if(visible?.flash)layer.light.style.backgroundColor=visible.flashColor;
         }
         if (!active) el.style.visibility = 'hidden';
+        if (layer.plate)plate(layer,visible);
         if (layer.sheet) paint(layer, visible);
         layer.warp?.draw(visible||null,resolution);
         if (layer.stack) layer.stack.update(visible || null,comp.time(l,t),layer.sample);
@@ -480,7 +528,7 @@
         if (el) {
           Object.assign(el.style, { width: item.w + 'px', height: item.h + 'px' });
           if (item.type === 'text') {
-            if (item.ref || key === 'titleBox' || key === 'lineBox') pieces.text(item); else { el.replaceChildren(); textLayer(el, item, values); }
+            if (item.ref || key === 'titleBox' || key === 'lineBox') pieces.text(item); else textLayer(el, item, values);
           }
         }
       }
@@ -511,7 +559,7 @@
       }
       return { ...pieces.info(), extents,inkBoxes:ink?.boxes };
     }
-    return { prepare, frame, reposition, repositionMany, stop, info, duration: design.duration, title: D.expand(design.title, values) };
+    return { prepare, frame, reposition, repositionMany, stop, info, values, eventCopy, quantity, duration: design.duration, title: D.expand(design.title, values) };
   }
   window.AlertDesignPlayer = { create };
 })();

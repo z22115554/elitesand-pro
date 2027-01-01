@@ -105,6 +105,9 @@
     const sources=[['dial',tr('dial')]];
     if(!editing)sources.push(['audio',tr('audio')]);
     if(metric)sources.push([metric,t(metric)]);
+    for(const [key,map] of Object.entries(design.eventMap||{})){
+      if(key!=='message')sources.push([key,t(key)+' → '+(map.field?t(map.field):map.value)]);
+    }
     for(const d of list){
       const container=text(pane,'section','','ad-binding');
       const choices=available.filter(k=>k===d.target||!used.has(k));

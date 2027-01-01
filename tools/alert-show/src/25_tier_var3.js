@@ -65,7 +65,7 @@ function vScan(ctx, t) {
     ctx.save(); ctx.translate(px, py); ctx.scale(1, op);
     ctx.fillStyle = 'rgba(4,20,34,0.85)'; ctx.fillRect(0, 0, pw, ph); ctx.strokeStyle = HUD_C; ctx.lineWidth = 2; ctx.strokeRect(0, 0, pw, ph);
     ctx.fillStyle = HUD_R; ctx.fillRect(0, 0, 12, ph); ctx.restore();
-    const rows = [['GIFT FROM', P.name], ['SUBS', '×' + CFG.n], ['STATUS', 'MAX HAPPY']];
+    const rows = [[alertLabel('title', 'GIFT FROM'), P.name], [alertLabel('medalText', 'SUBS'), '×' + CFG.n], ['STATUS', 'MAX HAPPY']];
     rows.forEach((r, i) => { const k = l - 0.35 - i * 0.12; if (k < 0) return; const n = Math.ceil(r[1].length * Math.min(1, k / 0.2));
       hudText(ctx, r[0], px + 50, py + 260 + i * 72, 30, HUD_C); hudText(ctx, r[1].slice(0, n), px + 330, py + 260 + i * 72, 42, '#ffffff'); });
     const tk = lin(l, 0.2, 0.4); if (tk > 0) { const ss = tk < 1 ? 1.7 - 0.7 * eback(tk, 1.6) : 1; ctx.save(); ctx.translate(px + pw / 2, py + 110); ctx.scale(ss, ss); smallTitle(ctx, t, CFG.title, 0, 0, 124, pal, 'center'); ctx.restore(); }
@@ -241,12 +241,12 @@ function vVersus(ctx, t) {
     // 名牌
     const pk = eo5(lin(t, IN + 0.2, IN + 0.5));
     if (pk > 0) { ctx.save(); ctx.translate(-600 * (1 - pk), 0); ctx.fillStyle = 'rgba(5,10,40,0.85)'; ctx.beginPath(); ctx.moveTo(60, 860); ctx.lineTo(720, 860); ctx.lineTo(680, 960); ctx.lineTo(20, 960); ctx.fill();
-      hudText(ctx, 'GIFTER', 90, 840, 26, '#8fc4ff'); ctx.font = "900 54px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(P.name, 80, 912); ctx.restore(); }
+      hudText(ctx, alertLabel('title', 'GIFTER'), 90, 840, 26, '#8fc4ff'); ctx.font = "900 54px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(P.name, 80, 912); ctx.restore(); }
     // 集氣條：份數一路數上去
-    if (t > CLASH) { const g = lin(t, CLASH, PUSH), n = Math.max(1, Math.round(CFG.n * eo(g)));
+    if (t > CLASH) { const g = lin(t, CLASH, PUSH), n = animatedCount(eo(g));
       ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(80, 70, 700, 40); const bar = ctx.createLinearGradient(80, 0, 780, 0); bar.addColorStop(0, '#5fd0ff'); bar.addColorStop(1, '#ffffff'); ctx.fillStyle = bar; ctx.fillRect(84, 74, 692 * eo(g), 32);
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(80, 70, 700, 40); ctx.restore();
-      hudText(ctx, 'GIFT POWER', 84, 140, 26, '#bfe0ff'); smallTitle(ctx, t, '×' + n, 820, 92, 70, PAL.sky, 'left'); }
+      hudText(ctx, alertLabel('title', 'GIFT POWER'), 84, 140, 26, '#bfe0ff'); smallTitle(ctx, t, '×' + n, 820, 92, 70, PAL.sky, 'left'); }
     // VS 大字
     const vk = lin(t, VS, VS + 0.18);
     if (vk > 0) { const s = vk < 1 ? 3.2 - 2.2 * eo(vk) : 1 + Math.sin(t * 30) * 0.02 * lin(t, CLASH, PUSH); ctx.save(); ctx.translate(edge(470), 470); ctx.rotate(-0.12); ctx.scale(s, s);

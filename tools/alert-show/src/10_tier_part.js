@@ -46,6 +46,9 @@ const TIERS = {
 };
 let CFG = Object.assign({}, BASE, TIERS.g50);
 window.TIERS = TIERS;
+function animatedCount(progress) {
+  return window.alertQuantity === 0 ? 0 : Math.max(1, Math.round(CFG.n * progress));
+}
 window.setTier = function (id) {
   CFG = Object.assign({}, BASE, TIERS[id]); CFG.id = id;
   CFG.sub1 = CFG.n ? `${P.name} 送出了` : `${P.name}`;
@@ -182,12 +185,11 @@ function sceneCard(ctx, t) {
     ctx.strokeStyle = eg; ctx.lineWidth = style?.thickness ?? 6; ctx.stroke(); ctx.restore();
   });
   // 頭像（彈出）
-  const bk = lin(t, 0.18, 0.46); if (bk > 0 && parts.faceBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.faceBox, 200, 820, 236, 236, sc); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); drawBust(ctx, 0, 0, 118, t); ctx.restore(); }
+  const bk = lin(t, 0.18, 0.46); if (bk > 0 && parts.faceBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.faceBox, 200, 820, 236, 236, sc); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); if (!parts.faceBox?.paint || parts.faceBox.paint(ctx, 0, 0, 236, 236, parts.faceBox.pos) === false) drawBust(ctx, 0, 0, 118, t); ctx.restore(); }
   // 標題
   const tk = lin(t, 0.28, 0.5);
   if (tk > 0 && parts.titleBox?.visible !== false) { ctx.save(); cardPart(ctx, parts.titleBox, 620, 842, 540, 96, sc); ctx.translate(290, -18); const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1; ctx.scale(ts, ts);
-    if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
-    else {
+    if (!parts.titleBox?.paint || parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title) === false) {
     ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; { const _w = ctx.measureText(CFG.title).width; if (_w > 540) ctx.scale(540 / _w, 540 / _w); }
     ctx.strokeStyle = '#0c0820'; ctx.lineWidth = 22; ctx.strokeText(CFG.title, 0, 0);
     ctx.strokeStyle = pal.edge[1]; ctx.lineWidth = 12; ctx.strokeText(CFG.title, 0, 0);
@@ -197,11 +199,9 @@ function sceneCard(ctx, t) {
   // 名字
   const nk = eo(lin(t, 0.45, 0.65));
   if (nk > 0 && parts.lineBox?.visible !== false) { ctx.save(); ctx.globalAlpha = nk; cardPart(ctx, parts.lineBox, 625, 912, 545, 48, sc); ctx.translate(292 + (1 - nk) * 40, 52);
-    if (parts.lineBox?.paint) {
-      const line = window.alertEvent === 'follow' ? '{name}' :
-        CFG.n ? LX('nameGift', '{name}', CFG.n) : LX('nameSub', '{name}');
-      parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
-    } else {
+    const line = window.alertEvent === 'follow' ? '{name}' :
+      CFG.n ? LX('nameGift', '{name}', CFG.n) : LX('nameSub', '{name}');
+    if (!parts.lineBox?.paint || parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line) === false) {
       ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
       fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left');
     }

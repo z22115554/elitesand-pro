@@ -1,9 +1,9 @@
 /* 通知編輯器、舞台與本機模板庫共用的檔案格式。所有座標是 1920×1080 的中心點，時間一律秒。 */
 (function (factory) {
   'use strict';
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'), require('./alert-author'), require('./alert-mask'), require('./alert-dynamics'), require('./alert-signals'));
-  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush, window.AlertAuthor, window.AlertMask, window.AlertDynamics, window.AlertSignals);
-})(function (catalog, M, Look, Brush, Author, Mask, Dynamics, Signals) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('../alert-show/catalog.json'), require('./alert-motion'), require('./alert-look'), require('./alert-brush'), require('./alert-author'), require('./alert-mask'), require('./alert-dynamics'), require('./alert-signals'), require('./alert-surface'));
+  else window.AlertDesign = factory(null, window.AlertMotion, window.AlertLook, window.AlertBrush, window.AlertAuthor, window.AlertMask, window.AlertDynamics, window.AlertSignals, window.AlertSurface);
+})(function (catalog, M, Look, Brush, Author, Mask, Dynamics, Signals, Surface) {
   'use strict';
   // Only documented numbers and swatches can be addressed by animation paths.
   for(const spec of Brush.tools.values())for(const [id,field] of Object.entries(spec.params)){
@@ -380,6 +380,7 @@
     Dynamics.normalize(out,v);
     if(v.mask)out.mask=Mask.normalize(v.mask,duration);
     if(v.groupScale!=null)out.groupScale=num(v.groupScale,1,400,100);
+    Surface.normalize(out,v,asset);
     Signals.normalizeLayer(out,v);
     return M.extend(out,v,duration,curves,bezier);
   }
@@ -483,7 +484,59 @@
     const { x, y, w, h } = r;
     const p = v.type ? layer({ ...v, inside:0 }, duration) : { ...layout(v, w, h, x, y), ...motion(v, duration),
       flipX: v.flipX === true, flipY: v.flipY === true, ...tint(v) };
+    if(!v.type){
+      Surface.normalize(p,v,asset);
+      M.extend(p,v,duration,curves,bezier);
+    }
     return { ...p, ref: { x, y, w, h } };
+  }
+  // A visual family determines artwork and timing. The receiving event
+  // alone determines which live fields are available (and which data is private).
+  const eventFields={sub:[],follow:[],resub:['months','message'],gift:['count'],raid:['viewers'],donation:['amount','message']};
+  const metric={resub:'months',gift:'count',raid:'viewers',donation:'amount'};
+  const variables=['count','viewers','months','amount','message'];
+  function normalizeEvent(out,raw) {
+    if(raw.visualEvent!=null&&raw.visualEvent!==out.event)out.visualEvent=raw.visualEvent;
+    if(raw.eventMap!=null){
+      const map={};
+      check(obj(raw.eventMap));
+      for(const [key,v] of Object.entries(raw.eventMap)){
+        check(variables.includes(key)&&!eventFields[out.event].includes(key)&&obj(v));
+        if(v.field!=null){
+          check(v.value==null&&(eventFields[out.event].includes(v.field)||v.field==='name'));
+          check(['message','amount'].includes(key)||!['name','message'].includes(v.field));
+          map[key]={field:v.field};
+        }else{
+          check(typeof v.value==='string'||Number.isFinite(v.value));
+          const value=String(v.value);
+          if(!['message','amount'].includes(key))check(value.trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=1e12);
+          map[key]={value:str(value,160)};
+        }
+      }
+      if(Object.keys(map).length)out.eventMap=map;
+    }
+    if(raw.eventCopy){
+      check(obj(raw.eventCopy));
+      out.eventCopy={};
+      for(const k of ['title','byline','detail','ticker','badge'])out.eventCopy[k]=str(raw.eventCopy[k],160);
+      if(raw.eventCopy.unit!=null)out.eventCopy.unit=str(raw.eventCopy.unit,80);
+    }
+  }
+  function quantity(value){
+    if(typeof value==='number'&&Number.isFinite(value))return Math.max(0,Math.min(1e12,Math.round(value)));
+    const clean=String(value??'').replace(/,/g,'').match(/\d+(?:\.\d+)?/);
+    return clean?quantity(+clean[0]):0;
+  }
+  function mapped(design,raw){
+    if(!design?.eventMap&&!design?.visualEvent&&!design?.eventCopy)return raw;
+    const values={...raw},available=eventFields[design.event];
+    for(const key of variables){
+      if(available.includes(key))continue;
+      const binding=design.eventMap?.[key];
+      const replacement=binding?.field?raw[binding.field]:binding?.value;
+      values[key]=key==='message'||key==='amount'?String(replacement??''):quantity(replacement);
+    }
+    return values;
   }
   function choices(event, data = catalog) {
     const group = event === 'resub' || event === 'follow' ? 'sub' : event;
@@ -496,7 +549,9 @@
     check(obj(input) && input.version === 1 && events.includes(input.event));
     const { tier, variant, event } = input;
     check(typeof tier === 'string' && Number.isInteger(variant));
-    const match = data && choices(event, data).find(v => v.tier === tier && v.index === variant);
+    const visualEvent=input.visualEvent??event;
+    check(events.includes(visualEvent));
+    const match = data && choices(visualEvent, data).find(v => v.tier === tier && v.index === variant);
     check(!data || match);
     check(Array.isArray(input.layers) && input.layers.length <= maxLayers);
     const duration = num(input.duration, 1, limits.duration, match?.dur || 4);
@@ -520,7 +575,7 @@
     check(input.components==null || (Array.isArray(input.components) && input.components.length<=limits.components));
     const components=(input.components||[]).map(v=>{
       check(obj(v) && Number.isInteger(v.id) && v.id>0 && v.id<=99999);
-      const sub=normalize({version:1,event,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole,dials:v.dials,lens:v.lens}, data);
+      const sub=normalize({version:1,event,visualEvent,tier,variant,duration:v.duration,layers:v.layers,cues:v.cues,camera:v.camera,whole:v.whole,dials:v.dials,lens:v.lens}, data);
       return {id:v.id,name:str(v.name,60),duration:sub.duration,layers:sub.layers,cues:sub.cues,camera:sub.camera,whole:sub.whole,
         ...(sub.lens?{lens:sub.lens}:{}),...(sub.dials?{dials:sub.dials}:{})};
     });
@@ -592,25 +647,31 @@
       code: { enabled:c.enabled===true,html:str(c.html,8000),css:str(c.css,8000),js:str(c.js,4000),
         ...(c.draw ? {draw:str(c.draw,64000)} : {}), ...(c.params ? {params:M.params(c.params)} : {}) },
     };
+    for(const name of ['faceBox','titleBox','lineBox']){
+      if(!input[name]||out[name].type)continue;
+      Surface.normalize(out[name],input[name],asset);
+      M.extend(out[name],input[name],duration,curves,bezier);
+    }
+    normalizeEvent(out,input);
     Signals.normalize(out,input);
     if(input.author)Author.normalize(out,input.author);
     return out;
   }
   function assets(design) {
-    const layers = [...design.layers, ...(design.components||[]).flatMap(c=>c.layers), ...Object.values(design.pieces || {}), design.titleBox, design.lineBox].filter(Boolean);
-    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio||[]).map(s=>s.asset), ...layers.flatMap(l => [l.asset,l.fontAsset])].filter(Boolean))];
+    const layers = [...design.layers, ...(design.components||[]).flatMap(c=>c.layers), ...Object.values(design.pieces || {}), design.titleBox, design.lineBox, design.faceBox].filter(Boolean);
+    return [...new Set([design.portrait, design.mascot, design.sound?.asset, ...(design.audio||[]).map(s=>s.asset), ...layers.flatMap(l => [l.asset,l.fontAsset,l.surface?.asset])].filter(Boolean))];
   }
   function values(message) {
-    return {
+    return mapped(message.design,{
       name: str(message.name, 60), months: num(message.months, 0, 9999, 0),
       count: num(message.n, 0, 9999999, 0), amount: str(message.amountText, 40), message: str(message.message, 400),
       viewers: message.eventType === 'raid' ? num(message.n, 0, 9999999, 0) : 0, event: pick(message.eventType, events),
-    };
+    });
   }
   function expand(text, values) {
     return text.replace(/\{([a-z]+)\}/g, (all, key) => Object.hasOwn(values, key) ? String(values[key]) : all);
   }
-  return { normalize, choices, layer, piece, pieceKeys, assets, values, expand, events, effects, fonts, vars,
+  return { normalize, choices, eventFields, metric, quantity, mapped, layer, piece, pieceKeys, assets, values, expand, events, effects, fonts, vars,
     curves, ease, bezier, polygon, stackKinds, effectSlot, particleKinds, particles, link, cue, resolveCues, wholeAt,
     limits, keyframe, frameAt, poseAt, maxFrames, colorFx, maxLayers, tools, shapes, icons, finishes, isFrame };
 });

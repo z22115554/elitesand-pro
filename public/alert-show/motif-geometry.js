@@ -8,13 +8,13 @@ function vRaid4BFin(ctx, m, t) {   // 結尾：漫畫三分格
 }
 function raidSeal(ctx, t, x, y, k, pk) {   // 金牌「RAID」
   if (k <= 0) return; const s = (k < 1 ? 3 - 2 * eback(k, 1.6) : 1) * (1 + pk * 0.08);
-  window.alertPiecePainter?.label?.('badge', 'RAID');
+  window.alertPiecePainter?.label?.('badge', alertLabel('medalText', 'RAID'));
   $part(ctx, 'badge', x, y, 388 * s, 140 * s, () => {
     ctx.save(); ctx.translate(x, y); ctx.rotate(0.12 + Math.sin(t * 4) * 0.04); ctx.scale(s, s);
     const gg = ctx.createLinearGradient(0, -70, 0, 70); gg.addColorStop(0, '#fff6c0'); gg.addColorStop(0.5, '#ffb21a'); gg.addColorStop(1, '#a86400');
     ctx.shadowColor = 'rgba(255,220,100,1)'; ctx.shadowBlur = 40; ctx.fillStyle = gg; ctx.beginPath(); ctx.roundRect(-190, -66, 380, 132, 30); $stroke(ctx,"fill"); ctx.shadowBlur = 0;
     ctx.lineWidth = 8; ctx.strokeStyle = '#fff'; $stroke(ctx,"stroke"); ctx.fillStyle = '#1a0838'; ctx.beginPath(); ctx.roundRect(-166, -44, 332, 88, 20); $stroke(ctx,"fill");
-    ctx.font = "70px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rainbowFill(ctx, -30, 30, t); $stroke(ctx,"fillText",'RAID', 0, 4); ctx.restore();
+    ctx.font = "70px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rainbowFill(ctx, -30, 30, t); $stroke(ctx,"fillText",alertLabel('medalText', 'RAID'), 0, 4); ctx.restore();
   });
   if (k >= 1) dbgBoxC(ctx, 'text', 'seal', x, y, 400, 150, 0.12);
 }
@@ -384,7 +384,7 @@ function finLower(ctx, m, t, pk, T0, q) {
       ctx.fillStyle = ac; ctx.beginPath(); ctx.moveTo(x0, by - bh / 2); ctx.lineTo(x0 + 290, by - bh / 2); ctx.lineTo(x0 + 240, by + bh / 2); ctx.lineTo(x0, by + bh / 2); $stroke(ctx,"fill");
       ctx.fillStyle = '#ffe14a'; $stroke(ctx,"fillRect",x0, by - bh / 2 - 8, bw, 8);
     });
-    fitText(ctx, o.tag || (isRaid() ? 'RAID' : 'GIFT'), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", '#ffffff', 'rgba(20,10,48,0.55)', 8, 'center', 'badge');
+    fitText(ctx, alertLabel('medalText', o.tag || (isRaid() ? 'RAID' : 'GIFT')), x0 + 150, by + 2, 170, "56px 'Dela Gothic One'", '#ffffff', 'rgba(20,10,48,0.55)', 8, 'center', 'badge');
     fitText(ctx, CFG.sub1, x0 + 320, by - 50, 790, "900 54px 'Noto Sans TC'", '#ffffff', null, 0, 'left', 'byline');
     fitText(ctx, CFG.sub2, x0 + 320, by + 40, 790, "900 90px 'Noto Sans TC'", goldFill(ctx, 46), '#ffffff', 14, 'left', 'amount');
     ctx.restore(); if (a >= 1) dbgBox(ctx, 'text', 'plate', x0 + 300, by - bh / 2 + 14, x0 + 1120, by + bh / 2 - 8); }
@@ -417,7 +417,7 @@ function finCount(ctx, m, t, pk, T0, q) {
     fitText(ctx, CFG.sub1, 0, 0, 800, "900 56px 'Noto Sans TC'", '#fff', null, 0, 'center', 'byline'); ctx.restore();
     if (a1 >= 1) dbgBoxC(ctx, 'text', 'plate', x, Y(0.305), 880, 100, -0.03); }
   const ck = lin(m, T0 + 0.12, T0 + 0.5), l2 = m - T0 - 0.5;
-  if (ck > 0) { const pre = raid ? '' : '×', full = pre + CFG.n, txt = pre + Math.max(1, Math.round(CFG.n * eo(ck)));
+  if (ck > 0) { const pre = raid ? '' : '×', full = pre + CFG.n, txt = pre + animatedCount(eo(ck));
     ctx.save(); ctx.font = "150px 'Dela Gothic One'"; const w = ctx.measureText(full).width + 60; ctx.restore();
     const s0 = Math.min(av / 365, 900 / w), s = s0 * (l2 >= 0 ? 1 + Math.exp(-l2 * 9) * 0.28 + pk * 0.03 : 0.9);
     if (l2 >= 0) ringBurst(ctx, x, Y(0.59), l2, { r1: 1200, dur: 0.4 });
@@ -564,7 +564,7 @@ function finaleHero(ctx, m, t, o = {}) {   // 原本的結尾構圖（大標題�
 function vRaid4BPre(ctx, t) {
   const T = RP4, app = eo(lin(t, 0, 0.25)), CXp = 960, CYp = 520; let lv = 0; for (const c of T.c) if (t >= c) lv++;
   const open = t >= T.open, ol = t - T.open, hits = [...T.c.map((c, i) => [c, 0.5 + 0.2 * i]), [T.open, 1], [T.flag, 0.6]], pk = decay(t, hits, 10), fu = lin(t, T.flag, T.hit);
-  const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5)));
+  const cnt = animatedCount(Math.pow(lin(t, T.open + 0.25, T.flag + 0.2), 1.5));
   ctx.save(); camV2(ctx, CXp, CYp, 1.014 + pk * 0.05 + lv * 0.015 + ei(fu) * 0.12); shakeAt(ctx, t, pk * 24 + lv * 2 + fu * 10);
   $part(ctx, 'backdrop', CX, CY, W, H, () => {
     ctx.save(); ctx.globalAlpha = app; const sky = ctx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#080626'); sky.addColorStop(1, '#2a1260'); ctx.fillStyle = sky; $stroke(ctx,"fillRect",-80, -80, W + 160, H + 160);
@@ -716,7 +716,7 @@ function godRays(ctx, cx, cy, n, col, rot, len = 2600, wfrac = 0.5, blur = 18) {
 function vRaid4Pre(ctx, t) {
   const T = RD4, app = eo(lin(t, 0, 0.2)); let lv = 0; for (const s of T.steps) if (t >= s) lv++;
   const hits = [[0.12, 0.6], ...T.steps.map((s, i) => [s, 0.4 + 0.14 * i]), ...T.panel.map((p) => [p, 0.9])], pk = decay(t, hits, 11), wv = eio(lin(t, T.wave, T.T - 0.06));
-  const cnt = Math.max(1, Math.round(CFG.n * Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6)));
+  const cnt = animatedCount(Math.pow(lin(t, T.scope + 0.3, T.steps[4]), 1.6));
   ctx.save(); camV2(ctx, 960, 540, 1.014 + pk * 0.05 + lv * 0.012); shakeAt(ctx, t, pk * 24 + lv * 1.5 + wv * 16);
   $part(ctx, 'backdrop', CX, CY, W, H, () => {
     ctx.fillStyle = `rgba(4,4,16,${0.95 * app})`; $stroke(ctx,"fillRect",-80, -80, W + 160, H + 160);
@@ -818,7 +818,7 @@ function mascotAt3(ctx, x, y, h, rot = 0, flip = false) {   // 白邊吉祥物
   const img = flip ? mascotFlip() : MASCOT; if (!img) return; $part(ctx, 'pet', x, y, img.width * h / img.height, h, () => { outlineV2(ctx, img, x, y, h, rot, '#fff', Math.max(3, h * 0.02), 10); drawImg(ctx, img, x, y, h, rot); });
 }
 function vRaid3BPre(ctx, t) {
-  const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = Math.max(1, Math.round(CFG.n * eo(fk))), full = t >= T.full, bl = t - T.burst, M = 84;
+  const T = RF3, app = eo(lin(t, 0, 0.25)), fk = lin(t, T.fill0, T.full), cnt = animatedCount(eo(fk)), full = t >= T.full, bl = t - T.burst, M = 84;
   const pk = decay(t, [[T.full, 0.8], [T.burst, 1]], 9);
   ctx.save(); camV2(ctx, 960, 560, 1.014 + 0.05 * sstep(fk) + pk * 0.05); shakeAt(ctx, t, pk * 24 + (full && bl < 0 ? 9 : fk * 3));
   $part(ctx, 'backdrop', CX, CY, W, H, () => {
@@ -882,7 +882,7 @@ function splashV2(ctx, x, y, l, s = 1) {   // 水花：白色水滴往上噴再�
   });
 }
 function vRaid3Pre(ctx, t) {
-  const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = Math.max(1, Math.round(CFG.n * eo(lin(t, T.radar + 0.2, T.lock)))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
+  const T = RD3, app = eo(lin(t, 0, 0.25)), cnt = animatedCount(eo(lin(t, T.radar + 0.2, T.lock))), nb = Math.round(46 * eo(lin(t, T.radar + 0.1, T.lock)));
   const pk = decay(t, [[T.word, 1], [T.lock, 1]], 10), wv = eio(lin(t, T.wave, T.T - 0.08));
   ctx.save(); camV2(ctx, 960, 560, 1.014 + pk * 0.045 + 0.05 * sstep(lin(t, T.radar, T.lock))); shakeAt(ctx, t, pk * 22 + (t > T.radar && t < T.lock ? 3 : 0) + wv * 14);
   $part(ctx, 'backdrop', CX, CY, W, H, () => {
@@ -901,8 +901,8 @@ function vRaid3Pre(ctx, t) {
   ctx.restore();
   const hz = eo5(lin(t, 0.05, 0.3)) * (1 - eo(lin(t, T.wave + 0.15, T.wave + 0.5))); if (hz > 0) { hazard(ctx, -74 + 74 * hz, 74, t * 320); hazard(ctx, H - 74 * hz, 74, -t * 320); }
   if (t < T.wave + 0.25) { ctx.save(); ctx.globalAlpha = 1 - lin(t, T.wave, T.wave + 0.25);
-    wordV2(ctx, 'RAID!!', 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? '#ff2a3a' : '#ffe14a', stroke: '#1a0008', rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
-    if (t > T.radar + 0.2) { hudText(ctx, 'RAID DETECTED', 960, 946, 34, '#7dffc0', 'center', eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
+    wordV2(ctx, alertLabel('title', 'RAID!!'), 960, 212, lin(t, T.word, T.word + 0.14), { s: 1.25, big: 3, fill: Math.floor(t * 10) % 2 ? '#ff2a3a' : '#ffe14a', stroke: '#1a0008', rot: -0.04, beat: Math.sin(t * 28) * 0.03, depth: 12 });
+    if (t > T.radar + 0.2) { hudText(ctx, alertLabel('ticker', 'RAID DETECTED'), 960, 946, 34, '#7dffc0', 'center', eo(lin(t, T.radar + 0.2, T.radar + 0.4)));
       wordV2(ctx, ppl(cnt), 960, 600, 1, { piece: 'amount', pop: false, s: 0.9 + (t >= T.lock ? Math.exp(-(t - T.lock) * 8) * 0.5 : 0), font: "150px 'Dela Gothic One', 'Noto Sans TC'", fill: t >= T.lock ? '#ffe14a' : '#ffffff', stroke: '#04160f', rot: -0.03, box: false }); }
     ctx.restore(); }
   if (t >= T.lock) v2Flash(ctx, (1 - lin(t, T.lock, T.lock + 0.12)) * 0.45, '#ffd0d0');
@@ -1028,7 +1028,7 @@ function vRaid1B(ctx, t) {
   });
   const cxs = (SX + TW) / 2;
   $part(ctx, 'accent', cxs, 34, 115, 36, () => {
-    ctx.font = "30px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8243c'; $stroke(ctx,"fillText",'RAID', cxs, 34);
+    ctx.font = "30px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8243c'; $stroke(ctx,"fillText",alertLabel('medalText', 'RAID'), cxs, 34);
   });
   fitText(ctx, String(CFG.n), cxs, 128, 196, "112px 'Dela Gothic One'", '#e8243c', null, 0, 'center', 'amount');
   $part(ctx, 'accent', cxs, 214, 180, 40, () => {
@@ -1044,7 +1044,7 @@ function vRaid1B(ctx, t) {
   $part(ctx, 'badge', SX - 80, 152, 152, 152, () => {
     if (sk > 0) { const s = 2.6 - 1.6 * eo(sk); ctx.save(); ctx.translate(SX - 80, 152); ctx.rotate(-0.28); ctx.scale(s * 0.86, s * 0.86); ctx.globalAlpha *= Math.min(1, sk * 2) * 0.88;
       ctx.strokeStyle = '#d0142c'; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(0, 0, 84, 0, 7); $stroke(ctx,"stroke"); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 68, 0, 7); $stroke(ctx,"stroke");
-      ctx.fillStyle = '#d0142c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = "46px 'Dela Gothic One'"; $stroke(ctx,"fillText",'RAID', 0, 2); ctx.font = "900 15px 'Noto Sans TC'"; $stroke(ctx,"fillText",'WELCOME', 0, -42); $stroke(ctx,"fillText",'★ ★ ★', 0, 44); ctx.restore(); }
+      ctx.fillStyle = '#d0142c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = "46px 'Dela Gothic One'"; $stroke(ctx,"fillText",alertLabel('medalText', 'RAID'), 0, 2); ctx.font = "900 15px 'Noto Sans TC'"; $stroke(ctx,"fillText",'WELCOME', 0, -42); $stroke(ctx,"fillText",'★ ★ ★', 0, 44); ctx.restore(); }
   });
   ctx.restore();
   $part(ctx, 'star', X0 + SX - 80, Y0 + 152, 400, 400, () => {
@@ -1107,7 +1107,7 @@ function vRaid1(ctx, t) {
   const nk = eo(lin(t, STOP + 0.36, STOP + 0.58)); if (nk > 0) { ctx.save(); ctx.globalAlpha *= nk; ctx.translate((1 - nk) * 30, 0);
     $part(ctx, 'plate', X0 + 716, Y0 + 214, 520, 76, () => { ctx.fillStyle = '#1a3a8a'; ctx.beginPath(); ctx.roundRect(X0 + 456, Y0 + 176, 520, 76, 38); $stroke(ctx,"fill"); });  fitText(ctx, raidLine(), X0 + 716, Y0 + 216, 470, "900 42px 'Noto Sans TC'", '#ffffff', null, 0, 'center', 'byline', true); ctx.restore(); }
   // RAID 小旗標
-  const rk = lin(t, STOP + 0.5, STOP + 0.7); if (rk > 0) { const s = popK(rk, 2.4); ctx.save(); ctx.translate(X0 + CW - 76, Y0 + 8); ctx.rotate(0.12); ctx.scale(s, s); $part(ctx, 'badge', 0, 0, 160, 64, () => { ctx.fillStyle = '#e8243c'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.roundRect(-78, -30, 156, 60, 12); $stroke(ctx,"fill"); $stroke(ctx,"stroke"); ctx.font = "34px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; $stroke(ctx,"fillText",'RAID', 0, 3); });  ctx.restore(); }
+  const rk = lin(t, STOP + 0.5, STOP + 0.7); if (rk > 0) { const s = popK(rk, 2.4); ctx.save(); ctx.translate(X0 + CW - 76, Y0 + 8); ctx.rotate(0.12); ctx.scale(s, s); $part(ctx, 'badge', 0, 0, 160, 64, () => { ctx.fillStyle = '#e8243c'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.roundRect(-78, -30, 156, 60, 12); $stroke(ctx,"fill"); $stroke(ctx,"stroke"); ctx.font = "34px 'Dela Gothic One'"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; $stroke(ctx,"fillText",alertLabel('medalText', 'RAID'), 0, 3); });  ctx.restore(); }
   gullV2(ctx, X0 + 560 + Math.sin(t * 0.9) * 60, Y0 - 60 + Math.cos(t * 1.4) * 14, 0.9, t); gullV2(ctx, X0 + 880 - t * 22, Y0 - 108 + Math.sin(t * 1.1) * 12, 0.7, t + 0.4);
   $part(ctx, 'star', X0 + 716, Y0 + 104, 640, 420, () => {
     sparkBurst(ctx, X0 + 716, Y0 + 104, t - STOP - 0.1, 12, 1.1, '#fff6c0');
@@ -5439,12 +5439,12 @@ function v2VersusPre(ctx, t) {
   // 名牌（左下）
   const nk = eo5(lin(t, T.in + 0.2, T.in + 0.5));
   if (nk > 0) { ctx.save(); ctx.translate(-760 * (1 - nk), 0); $part(ctx, 'plate', 360, 904, 720, 200, () => { ctx.fillStyle = 'rgba(5,10,40,0.88)'; ctx.beginPath(); ctx.moveTo(50, 880); ctx.lineTo(800, 880); ctx.lineTo(752, 1010); ctx.lineTo(2, 1010); $stroke(ctx,"fill"); ctx.fillStyle = '#5fd0ff'; $stroke(ctx,"fillRect",40, 1002, 720, 8); });
-    hudText(ctx, 'GIFTER', 96, 860, 30, '#8fc4ff'); ctx.font = "900 70px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; $part(ctx, 'byline', 409, 946, 650, 80, () => $stroke(ctx,"fillText",P.name, 84, 946, 650));  ctx.restore(); }
+    hudText(ctx, alertLabel('title', 'GIFTER'), 96, 860, 30, '#8fc4ff'); ctx.font = "900 70px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; $part(ctx, 'byline', 409, 946, 650, 80, () => $stroke(ctx,"fillText",P.name, 84, 946, 650));  ctx.restore(); }
   // 集氣條＋份數
-  if (t > T.clash) { const q = eo(ten), n = Math.max(1, Math.round(CFG.n * q)), a = eo(lin(t, T.clash, T.clash + 0.2));
+  if (t > T.clash) { const q = eo(ten), n = animatedCount(q), a = eo(lin(t, T.clash, T.clash + 0.2));
     $part(ctx, 'ticker', 500, 90, 900, 64, () => {
       ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(0,0,0,0.6)'; $stroke(ctx,"fillRect",70, 62, 780, 56); const bar = ctx.createLinearGradient(70, 0, 850, 0); bar.addColorStop(0, '#5fd0ff'); bar.addColorStop(1, '#ffffff'); ctx.fillStyle = bar; $stroke(ctx,"fillRect",76, 68, 768 * q, 44);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; $stroke(ctx,"strokeRect",70, 62, 780, 56); ctx.restore(); hudText(ctx, 'GIFT POWER', 76, 150, 30, '#bfe0ff', 'left', a);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; $stroke(ctx,"strokeRect",70, 62, 780, 56); ctx.restore(); hudText(ctx, alertLabel('title', 'GIFT POWER'), 76, 150, 30, '#bfe0ff', 'left', a);
     });
     wordV2(ctx, '×' + n, 1010, 100, a, { piece: 'amount', s: 0.72, pop: false, fill: '#8fe0ff', rot: -0.04, beat: Math.sin(t * 30) * 0.03, stroke: '#061a5a', box: false }); }
   const vk = lin(t, T.vs, T.vs + 0.18);
@@ -5963,7 +5963,7 @@ function scenePanel(ctx, t) {
 }
 function vNeon(ctx, t) {
   const fT = "500 74px 'Noto Sans TC'", fN = "500 64px 'Noto Sans TC'", fM = `400 44px ${HAND}`;
-  ctx.letterSpacing = '10px'; ctx.font = fT; const tW0 = ctx.measureText(CFG.title).width; ctx.font = fN; const nW0 = ctx.measureText('×' + (CFG.n || 1)).width; ctx.letterSpacing = '5px'; ctx.font = fM; const mW0 = ctx.measureText(nameLine()).width; ctx.letterSpacing = '0px';
+  ctx.letterSpacing = '10px'; ctx.font = fT; const tW0 = ctx.measureText(CFG.title).width; ctx.font = fN; const nW0 = ctx.measureText('×' + (window.alertQuantity ?? (CFG.n || 1))).width; ctx.letterSpacing = '5px'; ctx.font = fM; const mW0 = ctx.measureText(nameLine()).width; ctx.letterSpacing = '0px';
   const w = Math.max(640, 245 + Math.max(tW0 + 24 + nW0, mW0) + 50), h = 290, cx = 60 + w / 2, cy = 850;
   const D = CFG.dur, OFF = D - 0.45, app = eo5(lin(t, 0, 0.22)), fade = 1 - lin(t, D - 0.2, D - 0.02);
   ctx.save(); ctx.globalAlpha = app * fade; ctx.translate(cx, cy);
@@ -5986,7 +5986,7 @@ function vNeon(ctx, t) {
   ctx.textBaseline = 'middle'; const tx = -w / 2 + 245;
   ctx.letterSpacing = '10px'; ctx.font = fT; $part(ctx, 'heading', tx + tW0 / 2, -50, Math.max(1, tW0), 74, () => neonText(ctx, CFG.title, tx, -50, '#ff4ac0', titleOn, t, 2));
   const tW = ctx.measureText(CFG.title).width;
-  ctx.font = fN; $part(ctx, 'amount', tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, '×' + (CFG.n || 1), tx + tW + 24, -46, '#ffd400', numOn, t, 3));
+  ctx.font = fN; $part(ctx, 'amount', tx + tW + 24 + nW0 / 2, -46, Math.max(1, nW0), 64, () => neonText(ctx, '×' + (window.alertQuantity ?? (CFG.n || 1)), tx + tW + 24, -46, '#ffd400', numOn, t, 3));
   ctx.letterSpacing = '5px'; ctx.font = fM; $part(ctx, 'byline', tx + mW0 / 2, 54, Math.max(1, mW0), 44, () => neonText(ctx, nameLine(), tx, 54, '#5cff8a', nameOn, t, 4)); ctx.letterSpacing = '0px';
   // 繞框跑的火花
   const sp = lin(t, 1.2, 1.7); if (sp > 0 && sp < 1) { const a = sp * Math.PI * 2 - Math.PI / 2; ctx.save(); ctx.globalCompositeOperation = 'lighter'; $part(ctx, 'star', -w / 2 + 120 + Math.cos(a) * 96, Math.sin(a) * 96, 52, 52, () => star4(ctx, -w / 2 + 120 + Math.cos(a) * 96, Math.sin(a) * 96, 26, '#fff', 1)); ctx.restore(); }
@@ -6483,7 +6483,7 @@ function vStamp(ctx, t) {
   const painter = window.alertPiecePainter;
   const split = painter && (painter.measuring?.() !== false || painter.changed('paper') || painter.changed('figure'));
   if (!split) photo(stX);
-  stX.font = "36px 'Dela Gothic One'"; stX.fillStyle = '#d03050'; stX.textAlign = 'left'; stX.textBaseline = 'middle'; $stroke(stX,"fillText",'SUB', -140, 160);
+  stX.font = "36px 'Dela Gothic One'"; stX.fillStyle = '#d03050'; stX.textAlign = 'left'; stX.textBaseline = 'middle'; $stroke(stX,"fillText",alertLabel('medalText', 'SUB'), -140, 160, 110);
   stX.font = "900 26px 'Noto Sans TC'"; stX.fillStyle = '#334'; stX.textAlign = 'right'; $stroke(stX,"fillText",'THANK YOU', 140, 162);
   stX.globalCompositeOperation = 'destination-out';
   for (let i = 0; i <= 17; i++) { const x = -170 + i * 20; stX.beginPath(); stX.arc(x, -210, 8, 0, 7); $stroke(stX,"fill"); stX.beginPath(); stX.arc(x, 210, 8, 0, 7); $stroke(stX,"fill"); }
@@ -6692,12 +6692,11 @@ function sceneCard(ctx, t) {
     ctx.strokeStyle = eg; ctx.lineWidth = style?.thickness ?? 6; $stroke(ctx,"stroke"); ctx.restore();
   });
   // 頭像（彈出）
-  const bk = lin(t, 0.18, 0.46); if (bk > 0 && parts.faceBox?.visible !== false) {$group("faceBox",()=>{ ctx.save(); cardPart(ctx, (parts.faceBox?.motionOnly?null:parts.faceBox), 200, 820, 236, 236, sc); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); drawBust(ctx, 0, 0, 118, t); ctx.restore(); });}
+  const bk = lin(t, 0.18, 0.46); if (bk > 0 && parts.faceBox?.visible !== false) {$group("faceBox",()=>{ ctx.save(); cardPart(ctx, (parts.faceBox?.motionOnly?null:parts.faceBox), 200, 820, 236, 236, sc); ctx.translate(140, -40); const bs = eback(bk, 2.2); ctx.scale(bs, bs); if (!parts.faceBox?.paint || parts.faceBox.paint(ctx, 0, 0, 236, 236, parts.faceBox.pos) === false) drawBust(ctx, 0, 0, 118, t); ctx.restore(); });}
   // 標題
   const tk = lin(t, 0.28, 0.5);
   if (tk > 0 && parts.titleBox?.visible !== false) {$group("titleBox",()=>{ ctx.save(); cardPart(ctx, (parts.titleBox?.motionOnly?null:parts.titleBox), 620, 842, 540, 96, sc); ctx.translate(290, -18); const ts = tk < 1 ? 1.6 - 0.6 * eback(tk, 1.6) : 1; ctx.scale(ts, ts);
-    if (parts.titleBox?.paint) parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title);
-    else {
+    if (!parts.titleBox?.paint || parts.titleBox.paint(ctx, 270, 0, 540, 96, parts.titleBox.pos, CFG.title) === false) {
     ctx.font = /[閱]/.test(CFG.title) ? "900 84px 'Noto Sans TC'" : "84px 'Dela Gothic One', 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; { const _w = ctx.measureText(CFG.title).width; if (_w > 540) ctx.scale(540 / _w, 540 / _w); }
     ctx.strokeStyle = '#0c0820'; ctx.lineWidth = 22; $stroke(ctx,"strokeText",CFG.title, 0, 0);
     ctx.strokeStyle = pal.edge[1]; ctx.lineWidth = 12; $stroke(ctx,"strokeText",CFG.title, 0, 0);
@@ -6707,11 +6706,9 @@ function sceneCard(ctx, t) {
   // 名字
   const nk = eo(lin(t, 0.45, 0.65));
   if (nk > 0 && parts.lineBox?.visible !== false) {$group("lineBox",()=>{ ctx.save(); ctx.globalAlpha = nk; cardPart(ctx, (parts.lineBox?.motionOnly?null:parts.lineBox), 625, 912, 545, 48, sc); ctx.translate(292 + (1 - nk) * 40, 52);
-    if (parts.lineBox?.paint) {
-      const line = window.alertEvent === 'follow' ? '{name}' :
-        CFG.n ? LX('nameGift', '{name}', CFG.n) : LX('nameSub', '{name}');
-      parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line);
-    } else {
+    const line = window.alertEvent === 'follow' ? '{name}' :
+      CFG.n ? LX('nameGift', '{name}', CFG.n) : LX('nameSub', '{name}');
+    if (!parts.lineBox?.paint || parts.lineBox.paint(ctx, 272.5, 0, 545, 48, parts.lineBox.pos, line) === false) {
       ctx.font = "900 40px 'Noto Sans TC'"; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
       fitText(ctx, nameLine(), 0, 0, 545, "900 40px 'Noto Sans TC'", '#fff', null, 0, 'left');
     }
