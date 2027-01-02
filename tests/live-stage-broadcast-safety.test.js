@@ -170,3 +170,40 @@ test('No sender, a stalled manual take and a perpetually unstable image each nee
  assert.ok(r.state().locked);assert.equal(r.state().reason,'unstable');
  r.safety.stop();r.full();assert.equal(r.state().phase,'off')
 });
+
+test('An intentional OBS round trip tolerates a cropped home pose but checks fresh frames before publishing',()=>{
+ for(const manual of [false,true]){
+  const r=rig();
+  r.full();r.safety.configure({manual});r.safety.parkFraming();
+  r.pose({foot:1,size:'1920x1080'},120);
+  assert.equal(r.state().locked,false);
+  assert.equal(r.safety.canPublish(),false);
+  r.full();
+  assert.equal(r.safety.canPublish(),false,'off-air samples cannot bring the model back');
+  r.safety.finishFraming(true);r.pose({},3);
+  assert.equal(r.safety.canPublish(),false);
+  r.full();
+  if(manual){assert.equal(r.state().phase,'ready');assert.ok(r.safety.take());r.full()}
+  assert.equal(r.state().phase,'live');
+ }
+});
+
+test('A planned scene change cannot dismiss existing incidents, replace lost signals, or admit an unsafe return',()=>{
+ for(const fault of ['existing','missing','blank','opaque','failed','restart','cropped','tiny']){
+  const r=rig();
+  r.full();
+  if(fault==='existing')r.safety.lost();
+  r.safety.parkFraming();
+  r.pose({foot:1},24);
+  if(fault==='missing')r.pass(1600);
+  if(fault==='blank')r.pose({empty:true},20);
+  if(fault==='opaque')r.pose({opaque:true});
+  if(fault==='restart')r.safety.begin();
+  r.safety.finishFraming(fault!=='failed');
+  if(fault==='cropped')r.pose({foot:1},20);
+  if(fault==='tiny')r.pose({h:.25},20);
+  r.full();
+  assert.equal(r.state().locked,true,fault);
+  assert.equal(r.safety.canPublish(),false,fault);
+ }
+});

@@ -120,7 +120,7 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
       },
       // The host owns this state. A page can only report that its picture is ready.
       onAway(fn){
-        if(typeof fn==='function')ipcRenderer.on('stage-away',(_,mode,token)=>fn(mode,token));
+        if(typeof fn==='function')ipcRenderer.on('stage-away',(_,mode,token,change)=>fn(mode,token,change));
       },
       awayReady(token,wipe){if(Number.isSafeInteger(token))ipcRenderer.send('stage-away-ready',token,wipe===true)},
       holdInput(hold){return ipcRenderer.invoke('stage-gpu-hold',hold===true,streamId)},

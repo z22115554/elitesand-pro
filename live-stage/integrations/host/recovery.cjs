@@ -24,9 +24,22 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
     if (instance() !== saved.instance || !saved.id || !valid(saved.position))
       throw Error('VTS 已重新啟動，已保留上次構圖，不會套用到其他視窗。');
   }
-  async function capture() {
+  // An OBS round trip temporarily restores and removes the journal. Keep
+  // its owner inside the host so the next capture cannot adopt another model.
+  function owner() {
+    const { id, instance } = read();
+    return { id, instance };
+  }
+  async function capture(expected) {
+    function checkOwner(saved) {
+      if (!expected) return;
+      if (expected.instance !== saved.instance)
+        throw Error('VTS 已重新啟動，已保留上次構圖，不會套用到其他視窗。');
+      if (expected.id !== saved.id) throw Error('模型已切換，已停止全身取景。');
+    }
     if (pending()) {
       const saved = read();
+      checkOwner(saved);
       verify(saved);
       if ((await withApi(async ask => parse(await ask('CurrentModelRequest')))).id !== saved.id)
         throw Error('角色已切換，請切回原角色並還原視窗。');
@@ -48,6 +61,7 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
       return b;
     });
     const saved = { ...pose, instance: before };
+    checkOwner(saved);
     verify(saved);
     const buf = seal(JSON.stringify(saved));
     // Flush before the first window mutation. A partial write never qualifies
@@ -123,7 +137,7 @@ function create({ filename, seal, unseal, instance, withApi, resetWindow, canBeg
   function discard() {
     if (pending()) fs.unlinkSync(filename);
   }
-  return { pending, isStale, capture, restore, discard, withModel };
+  return { pending, isStale, owner, capture, restore, discard, withModel };
 }
 function desktop(app, safeStorage) {
   const quality = require('../spout/quality.cjs');

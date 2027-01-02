@@ -569,3 +569,16 @@ test('away acknowledgement tracks the actually painted wipe style without delayi
   off.talk.configure({transition:'drape'});off.advance(200);
   assert.deepEqual(off.acks.map(a=>a.token),[16,17],'the fully uncovered picture has no wipe style');
 });
+
+test('An OBS return cannot apply the previous performer pose to a replacement model',async()=>{
+ const x=await rig({});
+ try{
+  assert.ok(!(await x.call('return')).error);
+  x.vts.model='replacement';
+  const before={...x.vts.pose};
+  const back=await x.call('enter');
+  assert.match(back.error,/模型已切換/);
+  assert.ok(same(x.vts.pose,before));
+  assert.equal(x.vts.size,HOME);
+ }finally{x.close()}
+});
