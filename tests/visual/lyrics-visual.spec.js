@@ -167,6 +167,17 @@ test.describe('OBS lyric template visual regression', () => {
 
   for (const templateId of CUSTOM_TEMPLATE_IDS) {
     test(`${templateId} renders every fixed lyric frame`, async ({ page }) => {
+      // Word Stage measures and paints each glyph on canvas. Use the same
+      // bundled CJK face on machines with different system fallback fonts.
+      if (templateId === 'beatblocks' || templateId === 'dewdrop') {
+        await page.evaluate(async () => {
+          const face = new FontFace('WordStageVisualFixture', 'url(/assets/fonts/kongyuan/Kongyuan-Sans-L.otf)');
+          await face.load();
+          document.fonts.add(face);
+          document.documentElement.style.setProperty('--display-font-family', '"WordStageVisualFixture"', 'important');
+          await document.fonts.ready;
+        });
+      }
       for (const frame of visualFrames) {
         await renderVisualFrame(page, templateId, frame);
         const screenshot = await page.screenshot({

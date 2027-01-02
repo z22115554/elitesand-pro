@@ -120,24 +120,35 @@ test('prompter appearance stays anchored and can change the visible lyric withou
 });
 
 test('return to panel handles both a standalone prompter and a window opened by the panel', async ({ page, context }) => {
+  // The two navigations and the popup do not depend on external font servers.
+  await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.fulfill({ contentType: 'text/css', body: '' }));
   const standalone = await context.newPage();
   await standalone.addInitScript(() => { window.close = () => {}; });
-  await standalone.goto('/prompter');
+  await standalone.goto('/prompter', { waitUntil: 'domcontentloaded' });
   const panelUrl = new URL('/', standalone.url()).href;
   await standalone.locator('#pt-back-btn').click();
   await expect(standalone).toHaveURL(panelUrl);
   await expect(standalone.locator('.topnav')).toBeVisible();
+  await standalone.close();
 
-  await page.goto('/panel');
+  await page.goto('/panel', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.topnav')).toBeVisible();
   const popupPromise = page.waitForEvent('popup');
   await page.evaluate(() => { window.open('/prompter', '_blank'); });
   const popup = await popupPromise;
+  await popup.waitForLoadState('domcontentloaded');
   await expect(popup.locator('#pt-back-btn')).toBeVisible();
   await popup.locator('#pt-back-btn').focus();
   const closed = popup.waitForEvent('close');
-  await popup.keyboard.press('Enter').catch((error) => { if (!popup.isClosed()) throw error; });
+  // Enter closes the popup on keydown. Chromium can drop the keyup reply
+  // when its target disappears, so the actual close event is authoritative.
+  const pressed = popup.keyboard.press('Enter').catch((error) => { if (!popup.isClosed()) throw error; });
+  await Promise.race([pressed, closed]);
   await closed;
+  expect(popup.isClosed()).toBe(true);
+  expect(page.isClosed()).toBe(false);
   await expect(page).toHaveURL(/\/panel$/);
+  await expect(page.locator('.topnav')).toBeVisible();
 });
 
 test('keyboard focus paints a distinct outline on the main import button in both themes', async ({ page }) => {
