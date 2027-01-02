@@ -1,14 +1,6 @@
 #livePanel{width:min(608px,95vw);padding:0 21px 18px;overflow:auto;scroll-padding-block:62px 16px}
 #livePanel #trialInputHelp,#livePanel #trialOutput span,#livePanel #obsClock{color:var(--dim);font-size:13px;line-height:1.55}
 #livePanel #trialInput,#livePanel #trialOutput{align-items:center}
-#livePanel #spoutSender{flex:1;min-width:110px;text-overflow:ellipsis}
-#livePanel #spoutSourceRow,#livePanel #spoutAlphaRow,#livePanel #spoutViews .liveRow{flex-wrap:wrap}
-#livePanel #spoutViews{display:grid;gap:inherit}
-#livePanel #spoutViews[hidden]{display:none}
-#livePanel #spoutViews select{flex:1;min-width:110px;text-overflow:ellipsis}
-#livePanel #spoutViews select[aria-invalid=true]{border-color:#e9b949}
-#livePanel #spoutViewsHint{margin:0}
-#livePanel #spoutAlpha{max-width:100%}
 #livePanel #trialInput button,#livePanel #trialOutput button{flex:none}
 #livePanel #trialSend{min-height:38px;padding-inline:18px;font-size:14px}
 #livePanel #obsClock{border:0;margin:0;padding:0}

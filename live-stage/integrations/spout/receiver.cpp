@@ -30,6 +30,7 @@ napi_value start(napi_env env, napi_callback_info info) {
   napi_get_cb_info(env,info,&argc,&arg,nullptr,nullptr);
   if (!argc || napi_get_value_string_utf8(env,arg,s,sizeof s,&len)!=napi_ok || !len || len>=255)
     return fail(env,"sender required");
+  if (std::string(s,len)!="VTubeStudioSpout") return fail(env,"Invalid Spout sender name");
   closeRx(nullptr);
   name=s;
   rx=std::make_unique<spoutDX>();
@@ -123,6 +124,11 @@ napi_value preview(napi_env env,napi_callback_info){return receive(env,true);}
 napi_value stop(napi_env,napi_callback_info) { closeRx(nullptr); return nullptr; }
 }
 NAPI_MODULE_INIT() {
+#ifdef STAGE_GPU_ID
+  napi_value sourceId;
+  napi_create_string_utf8(env,STAGE_GPU_ID,NAPI_AUTO_LENGTH,&sourceId);
+  napi_set_named_property(env,exports,"sourceId",sourceId);
+#endif
   napi_property_descriptor api[]={{"start",nullptr,start},{"read",nullptr,read},{"stop",nullptr,stop},{"preview",nullptr,preview}};
   napi_define_properties(env,exports,4,api);
   napi_add_env_cleanup_hook(env,closeRx,nullptr);

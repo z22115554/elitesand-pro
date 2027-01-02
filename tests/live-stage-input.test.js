@@ -25,7 +25,7 @@ function silhouette({head=0, feet=0, floor=88}={}) {
   return grid;
 }
 const full = silhouette();
-function setup({hosted=false,storage,discover=!!storage,guard=false}={}) {
+function setup({hosted=false,storage,discover=!!storage,guard=false,bridge}={}) {
   let now=1000, stream=0, stale;
   const frames=[], handlers=new Map(), tasks=[],routes=[];
   const listen = (name,fn) => handlers.set(name,fn);
@@ -48,12 +48,18 @@ function setup({hosted=false,storage,discover=!!storage,guard=false}={}) {
   const portrait=player.material.map, face={value:portrait};
   const scenery={traverse(fn){fn({material:{uniforms:{face}}});fn({});}};
   const window={StageHost:{active:hosted},StageGpu:{receive(on,...args){ if(on){routes.push(args);return ++stream;} }}};
+  // Simulate both optional capabilities for the dormant source unit tests.
+  if(discover)window.ViewCameras={setSender:noop};
   if(discover)window.StageGpu.listSenders=async()=>['VTubeStudioSpout','Warudo 舞台','VSeeFace'];
   const localStorage=storage&&{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
   const context={window,localStorage,TextEncoder,location:{origin},performance:{now:()=>now},URL,VideoFrame:Frame,THREE:{Texture},player,scenery,
     document:{createElement:()=>({getContext:()=>({clearRect:noop,drawImage:noop,getImageData:()=>({data:full})})}),getElementById:()=>surface},
     setTimeout(fn){ stale=fn;return 1; },clearTimeout(){ stale=null; },queueMicrotask:fn=>tasks.push(fn),
     addEventListener:listen,removeEventListener:remove};
+  if(bridge){
+    delete window.StageGpu;
+    context.WebSocket=class { constructor(){return bridge} };
+  }
   if(guard){
     Object.assign(context,{URLSearchParams,sessionStorage:localStorage,CustomEvent,track:{beat:.5,zero:0},
       audio:{paused:true,currentTime:0},invalidate:noop});
@@ -544,7 +550,7 @@ test('External performers can walk and stay off-centre, while manual calibration
 
 test('A 3D performer can jump, approach, hold a low pose and return without moving the calibrated frame',()=>{
   const f=setup({storage:new Map()});
-  f.window.ViewCameras={isFixed:()=>true};
+  f.window.ViewCameras={setSender:noop,isFixed:()=>true};
   f.source.setSpoutInput('Warudo');f.connect();
   f.send(1,full);f.tick();
   const base=[f.player.position.x,f.player.position.y,f.player.scale.y];
@@ -561,7 +567,7 @@ test('A 3D performer can jump, approach, hold a low pose and return without movi
 
 test('A guarded fixed 3D feed allows crouches with planted feet and rejects actual shrinkage',()=>{
   const f=setup({hosted:true,guard:true,storage:new Map()});
-  f.window.ViewCameras={isFixed:()=>true};
+  f.window.ViewCameras={setSender:noop,isFixed:()=>true};
   f.source.setSpoutInput('Warudo');f.connect();
   let seq=0;
   const hold=grid=>{for(let i=0;i<14;i++){f.send(++seq,grid);f.tick(100)}};
@@ -699,4 +705,31 @@ test('Invalid names, failed persistence and legacy desks cannot silently replace
   assert.equal(legacy.source.setSpoutInput(name),false);
   assert.deepEqual([...storage],before);
   legacy.finish();
+});
+
+test('Desktop profiles without discovery cannot reuse an old input or connect to a custom bridge',()=>{
+  const storage=new Map([['live-stage.spout-sender','Studio A'],['live-stage.receive-vts-on-open','1']]);
+  const f=setup({storage,discover:false,hosted:true});
+  assert.equal(f.source.canResumeInput(),false);
+  assert.deepEqual(f.routes,[[]]);
+  assert.equal(f.source.getSpoutInput().name,'VTubeStudioSpout');
+  assert.equal(f.source.setSpoutInput('Studio A'),false);
+  assert.throws(()=>f.source.connectSpout('ws://127.0.0.1:17421/'));
+  assert.throws(()=>f.source.connectSpout('ws://127.0.0.1:17420/?sender=studio'));
+  assert.deepEqual(f.routes,[[]]);
+  f.finish();
+});
+
+test('The legacy bridge rejects renamed inputs and drops VTS authorization on a sender change',()=>{
+  const bridge={close:noop},f=setup({bridge});
+  bridge.onopen();
+  const meta=sender=>bridge.onmessage({data:JSON.stringify({sender})});
+  meta('VTubeStudioSpout');
+  assert.equal(f.state().sender,'VTubeStudioSpout');
+  for(const name of ['Studio A','VTubeStudioSpout2',null,'vtubestudiospout']){
+    meta(name);
+    assert.equal(f.state().sender,'');
+    assert.equal(f.state().ready,false);
+  }
+  f.finish();
 });

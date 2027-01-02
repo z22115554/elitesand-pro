@@ -262,21 +262,6 @@
  <div id="liveNative" hidden>
   <section aria-labelledby="liveVtsTitle">
    <div class="liveRow"><h3 id="liveVtsTitle">VTS 角色畫面</h3><span id="vtsSignal" class="mono"></span></div>
-   <div class="liveRow" id="spoutSourceRow" hidden>
-    <label for="spoutSender" data-new-feature="stage-spout-source">Spout2 來源</label>
-    <select id="spoutSender" translate="no"><option value="VTubeStudioSpout">VTube Studio</option></select>
-    <button id="spoutRefresh" type="button">重新整理</button>
-   </div>
-   <div class="liveRow" id="spoutAlphaRow" hidden>
-    <label for="spoutAlpha">透明度格式</label><select id="spoutAlpha"><option value="auto">自動</option><option value="straight">直通 Alpha</option><option value="premultiplied">預乘 Alpha</option></select>
-   </div>
-   <div id="spoutViews" role="group" aria-label="其他角度" hidden>
-    <label class="liveAuto"><input type="checkbox" id="spoutFixed">使用 3D 實際機位</label>
-    <div class="liveRow"><label for="spoutLeft">左前相機</label><select id="spoutLeft"><option value="">不使用</option></select></div>
-    <div class="liveRow"><label for="spoutRight">右前相機</label><select id="spoutRight"><option value="">不使用</option></select></div>
-    <div class="liveRow"><label for="spoutBack">背後相機</label><select id="spoutBack"><option value="">不使用</option></select></div>
-    <p class="liveNote" id="spoutViewsHint"></p>
-   </div>
    <figure id="vtsSource" hidden>
     <canvas id="vtsSnapshot" aria-label="VTS 角色取景快照"></canvas>
     <figcaption>VTS 取景快照</figcaption>
@@ -427,7 +412,7 @@ addEventListener('error',e=>fail(e.message||'載入失敗，請重新整理或�
 <script src="stage-quality.js"></script><script src="stage-quality-ui.js"></script><script src="engine/stages/celestia/celestia.js"></script>
 <script src="palettes.js"></script>
 <script src="engine/stages/arena.js"></script>
-<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="cutaway.js"></script><script src="broadcast-safety.js"></script><script src="performer.js"></script><script src="view-cameras.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
+<script src="expression.js"></script><script src="curves.js"></script><script src="rules.js"></script><script src="integrations/host/client.js"></script><script src="director.js"></script><script src="space.js"></script><script src="show.js"></script><script src="score.js"></script><script src="lines.js"></script><script src="centre-screens.js"></script><script src="wall.js"></script><script src="side-screens.js"></script><script src="mixer.js"></script><script src="cutaway.js"></script><script src="broadcast-safety.js"></script><script src="performer.js"></script><script src="obs-sync.js"></script><script src="editor.js"></script><script src="bank.js"></script><script src="desk-media.js"></script><script src="layers.js"></script><script src="fly-desk.js"></script><script src="dispatch.js"></script><script src="pulse.js"></script><script src="timeline.js"></script><script src="takes.js"></script>
 <script src="integrations/host/stage-controls.js"></script>
 <script src="hotkeys.js"></script><script src="control.js"></script><script src="pro-camera.js"></script><script src="pro-show.js"></script><script src="show-console.js"></script>
 <script src="handbook.js"></script><script src="lang-guide.js"></script><script src="guide.js"></script><script src="venue-motion.js"></script><script src="stinger.js"></script><script src="venue-change.js"></script>

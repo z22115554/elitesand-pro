@@ -94,69 +94,61 @@ async function fixture(hint){
     }};
 }
 
-test('Spout discovery stays on the desk, excludes program feedback and never switches the source',async()=>{
-  const s=await fixture();
-  assert.deepEqual(Array.from(await s.api.listSenders()),[vts,avatar,'VSeeFace']);
-  assert.deepEqual(s.selections,[]);
-  const wrong={sender:s.output,senderFrame:s.output.mainFrame};
-  for(const e of [wrong,{...s.event,senderFrame:{...s.event.senderFrame}}]){
-    assert.equal(s.handlers['stage-gpu-senders'](e).length,0);
-    s.ipcMain.emit('stage-gpu-enable',e,true,5,avatar);
+test('Only the desk can start VTS. Old clients and direct IPC cannot enable another source',async()=>{
+  const s=await fixture(avatar);
+  assert.equal(s.api.listSenders,undefined);
+  assert.equal(s.handlers['stage-gpu-senders'],undefined);
+  for(const key of ['stage-view-enable','stage-view-pace'])assert.equal(s.ipcMain.listenerCount(key),0);
+  for(const e of [{sender:s.output,senderFrame:s.output.mainFrame},{...s.event,senderFrame:{...s.event.senderFrame}}]){
+    s.ipcMain.emit('stage-gpu-enable',e,true,5,vts);
   }
   assert.equal(s.selections.length,0);
-  s.api.receive(true);
-  for(const name of invalid)s.api.receive(true,name);
-  s.api.receive(true,vts,'unknown');
+  for(const name of [...invalid,avatar,'Studio A','VSeeFace',vts+'2']){
+    assert.equal(s.api.receive(true,name),null);
+    s.ipcMain.emit('stage-gpu-enable',s.event,true,5,name);
+  }
+  s.ipcMain.emit('stage-gpu-enable',s.event,true,5,vts,'straight');
   s.at(100,1);
-  assert.deepEqual(s.selections,[[vts,'auto']]);
+  assert.equal(s.selections.length,0);
   assert.equal(s.transfers.length,0);
   assert.equal((await s.api.control('state')).vts.inputIssue,'blocked');
   delete s.native.listSenders;delete s.native.selectSender;
-  assert.equal((await s.api.listSenders()).length,0);
-  s.api.receive(true,avatar);s.at(200,2);
-  assert.equal(s.transfers.length,0);
   s.api.receive(true);s.at(300,3);
   await s.transfers[0].deliver();
   assert.deepEqual(s.posts,[3]);
 });
 
-test('Source changes and same-name reconnects release late GPU imports without displaying them or stalling the new source',async()=>{
+test('VTS reconnects release late GPU imports without displaying them or stalling the new source',async()=>{
   const s=await fixture();
   const initial=s.api.receive(true);s.at(100,1);
   const held=s.api.holdInput(true);
-  const next=s.api.receive(true,avatar,'premultiplied');s.at(200,2);
+  const next=s.api.receive(true);s.at(200,2);
   assert.equal(s.api.receive(false),next);
-  const again=s.api.receive(true,avatar,'straight');s.at(300,3);
-  const last=s.api.receive(true,avatar,'straight');s.at(400,4);
+  const again=s.api.receive(true);s.at(300,3);
+  const last=s.api.receive(true);s.at(400,4);
   assert.equal(last,initial+3);
   assert.deepEqual(s.transfers.map(t=>t.meta.streamId),[initial,next,again,last]);
-  assert.deepEqual(s.selections,[[vts,'auto'],[avatar,'premultiplied'],[avatar,'straight'],[avatar,'straight']]);
+  assert.deepEqual(s.selections,Array(4).fill([vts,'auto']));
   assert.deepEqual(s.resets,[false,false,false,false]);
-  assert.deepEqual(s.samples,[1]);
+  assert.deepEqual(s.samples,[1,2,3,4]);
   assert.deepEqual(s.releases,[]);
   for(const i of [3,0,2,1])await s.transfers[i].deliver();
   assert.equal(await held,false);
   assert.deepEqual(s.posts,[4]);
   assert.deepEqual(s.releases,[4,1,3,2]);
   s.api.receive(true);s.at(500,5);await s.transfers[4].deliver();
-  assert.deepEqual(s.samples,[1,5]);
-  assert.deepEqual(s.writes,[avatar,vts]);
+  assert.deepEqual(s.samples,[1,2,3,4,5]);
+  assert.deepEqual(s.writes,[]);
   assert.ok(!JSON.stringify(s.events).includes(avatar));
 });
 
-test('The cached adapter hint and no-frame diagnostics follow only the named sender',async()=>{
+test('Old GPU adapter hints cannot probe other senders on boot or retry',async()=>{
   const s=await fixture(avatar);
-  assert.deepEqual(s.finds,[[0,avatar]]);
-  assert.ok(s.switches.includes('use-adapter-luid=0,64180'));
-  s.api.receive(true,avatar);s.at(2500);
-  assert.equal((await s.api.control('state')).vts.inputIssue,'gpu');
-  s.api.receive(true,'VSeeFace');s.at(2550);
-  assert.equal((await s.api.control('state')).vts.inputIssue,'');
-  s.at(4500);
-  assert.deepEqual(s.finds,[[0,avatar],[0,avatar],[0,'VSeeFace']]);
+  assert.deepEqual(s.finds,[[0,vts]]);
+  assert.ok(!s.switches.includes('use-adapter-luid=0,64180'));
+  s.api.receive(true);s.at(2500);
+  assert.deepEqual(s.finds,[[0,vts],[0,vts]]);
   assert.equal((await s.api.control('state')).vts.inputIssue,'none');
-  const fallback=await fixture(invalid.at(-1));
-  assert.deepEqual(fallback.finds,[[0,vts]]);
 });
 
 test('Leaving VTS disconnects its controls, while switching back preserves the original consent',async()=>{
@@ -164,7 +156,7 @@ test('Leaving VTS disconnects its controls, while switching back preserves the o
   api.receive(true);
   await api.control('allowVtsChanges');
   api.roleView('show',1280,720);assert.equal(await api.eyeOpen(),true);
-  api.receive(true,'VSeeFace');
+  api.receive(false);
   api.roleView('show',1280,720);
   for(const command of ['allowVtsChanges','quality','preferredQuality','stability','fitFullBody','auto','naturalChat','retryStability']){
     const state=await api.control(command,true);
@@ -185,7 +177,7 @@ test('A VTS resize awaiting its placement backup is cancelled even after switchi
   api.receive(true);
   await api.control('allowVtsChanges');
   const resize=api.control('quality','1080');
-  api.receive(true,avatar);
+  api.receive(false);
   api.receive(true);
   const result=await resize;
   assert.equal(result.error,'已停止全身取景。');

@@ -161,13 +161,22 @@
       !/[\x00-\x1f\x7f-\x9f\ud800-\udfff\\]|^Elitesand Live Stage PGM/iu.test(name)
       && new TextEncoder().encode(name).length<=239;
   }
+  // Both the selector and the capture bridge must be present. A stale
+  // preference alone must never opt the streamer into a different input.
+  const canChooseInput=()=>!!(window.ViewCameras?.setSender && window.StageGpu?.listSenders);
   function inputChoice(name,alpha) {
-    if(!name || name===defaultSender || !window.StageGpu?.listSenders || !validSender(name))
+    if(!name || name===defaultSender || !canChooseInput() || !validSender(name))
       return {name:defaultSender,alpha:'auto'};
     return {name,alpha:['straight','premultiplied'].includes(alpha)?alpha:'auto'};
   }
   let selected=inputChoice();
-  try{selected=inputChoice(localStorage.getItem(senderKey),localStorage.getItem(alphaKey))}catch{}
+  try{if(canChooseInput())selected=inputChoice(localStorage.getItem(senderKey),localStorage.getItem(alphaKey))}catch{}
+  function canResumeInput(){
+    try{
+      const saved=localStorage.getItem(senderKey);
+      return !saved||saved===selected.name;
+    }catch{return false}
+  }
   function getSpoutInput(){return {...selected}}
   function setSpoutInput(name,alpha='auto'){
     const next=inputChoice(name,alpha);
@@ -949,7 +958,7 @@
     }
     return [r,g,b];
   }
-  function isVts(name) { return /^VTubeStudioSpout\d*$/i.test(name); }
+  function isVts(name) { return name==='VTubeStudioSpout'; }
   let matte=null;
   function requestLiveRepaint() {
     // Keep the console's round-robin thumbnail refresh. A new pose only needs PGM/PVW.
@@ -1016,16 +1025,14 @@
           try {
             const msg=JSON.parse(data);
             // A queued packet predating this crop no longer matches its metadata.
-            if(msg.sourceWidth)latest=null;
+            if(msg.sourceWidth||'sender' in msg)latest=null;
             ack=msg.ack===true;
-            if(msg.sender)vts=isVts(msg.sender);
+            if('sender' in msg)vts=isVts(msg.sender);
             if(msg.pack===1 && vts && socket.readyState===1)socket.send('pack1');
           } catch {}
           postMessage({kind:'data',bytes:data});return;
         }
-        latest=data;
-        incoming++;
-        flush();
+        if(vts){latest=data;incoming++;flush()}
         if (ack && socket.readyState===1)socket.send('ack');
       };
     };
@@ -1287,14 +1294,12 @@
   }
   function connectSpout(url = 'ws://127.0.0.1:17420') {
     const addr = new URL(url);
-    if (addr.protocol !== 'ws:' || !['127.0.0.1','localhost','[::1]'].includes(addr.hostname)
-        || addr.username || addr.password || addr.hash) throw Error('Spout2 僅接受本機連線');
-    const switching=state.mode==='spout'&&state.ready&&window.StageGpu?.listSenders&&
-      addr.href==='ws://127.0.0.1:17420/'&&(external||selected.name!==defaultSender);
+    if(addr.href!=='ws://127.0.0.1:17420/')throw Error('Spout2 僅接受本機連線');
+    const switching=state.mode==='spout'&&state.ready&&canChooseInput()&&(external||selected.name!==defaultSender);
     cleanupActiveStream();
     const token = generation;
     const source=getSpoutInput();
-    if(window.StageGpu && addr.href==='ws://127.0.0.1:17420/'){
+    if(window.StageGpu){
       sender=source.name;
       external=sender!==defaultSender;
     }
@@ -1328,6 +1333,7 @@
       if (token !== generation) return;
       packets = sourceWidth = sourceLeft = gpuDropped = 0;
       let fullWidth=0, offset=null;
+      let verifiedSource=false;
       const ws = state.ws = openTransport(addr.href,source);
       const current = () => state.ws === ws && token === generation;
       let ack = false;
@@ -1362,7 +1368,15 @@
         if (typeof data === 'string') {
           try {
             const msg = JSON.parse(data);
-            if (typeof msg.sender === 'string') sender = msg.sender.slice(0,239);
+            if ('sender' in msg) {
+              verifiedSource=typeof msg.sender==='string' && (external ? msg.sender===source.name : isVts(msg.sender));
+              if(!verifiedSource){
+                sender='';
+                standby('waiting','橋接已連線，等候 VTS 影格');
+                return;
+              }
+              sender=msg.sender;
+            }
             if (Number.isInteger(msg.sourceWidth) && msg.sourceWidth>0 && msg.sourceWidth<=8192) {
               fullWidth = msg.sourceWidth;
               offset = Number.isInteger(msg.sourceLeft) && msg.sourceLeft>=0 ? msg.sourceLeft : null;
@@ -1372,6 +1386,7 @@
           return;
         }
         try {
+          if(!native&&!verifiedSource){rejected++;return}
           const now = performance.now();
           let b;
           if(native){
@@ -1550,7 +1565,7 @@
     useFile,
     useCamera,
     connectSpout,
-    getSpoutInput,setSpoutInput,
+    getSpoutInput,setSpoutInput,canResumeInput,
     get externalSpout(){return external},
     get prefersExternalSpout(){return selected.name!==defaultSender},
     setSpoutCalibration,

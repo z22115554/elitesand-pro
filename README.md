@@ -143,7 +143,6 @@ Elitesand Pro 是 Windows 直播唱歌工具，整合歌曲匯入、歌詞搜尋
 
 - Live Stage 內建 15 座 3D 舞台。將 VTube Studio 角色帶上舞台，讓燈光與歌詞跟著音樂變化。自動導播依樂句切鏡，專業模式可將全曲轉為 Cue，逐鏡調整。畫面可直接送到 OBS，並用動畫轉場切換自己的場景。
 - 在「我的舞台」匯入本機 GLB 場景，調整比例、角色站位和燈光，換場前可先預覽。VTube Studio 影像中斷時可切到舞台空鏡，訊號穩定後可自動回場或手動確認。
-- 在 Windows 上可用 Warudo 的多路 Spout2 畫面，依鏡位切換正面、左前、右前和背面。單路也能調整走位，但會保留來源視角。連續環繞需要來源同步提供對應角度的畫面。
 - 人聲混音：麥克風在聲嶼裡加效果再送進 OBS，內建 12 種音色並可細調；講話和唱歌可各用一種，打開自動切換後會跟著歌曲換。錄 5 秒就能反覆比較音色，不影響直播。需要安裝 OBS 外掛，僅支援 Windows。 首次設定有四步引導，「快速」可試聽音色與修音，還能一次把混音加入多個 OBS 場景，切到沒加入的場景時會提醒。
 - 即時修音：關閉、輕修或重修，跟著歌曲旋律修正送給觀眾的歌聲，耳機仍是原音，伴奏自動對齊。歌曲要先建立旋律，僅支援 Windows。
 - 和聲可選上三度或下三度，也可以只在辨識出的副歌加入。
@@ -370,7 +369,6 @@ Fourteen performance templates, each with independent style settings (font, size
 
 - Live Stage includes 15 built-in 3D stages for your VTube Studio avatar. Lights and lyrics follow the music. Automatic cuts follow the song’s phrasing, or you can convert the song to cues in Pro mode and edit each shot. Send the picture to OBS and use animated transitions to switch to your own scene.
 - Import a local GLB scene in My stages, adjust the scale, avatar position and lighting, then preview it before switching. If the VTube Studio feed drops, cut to an empty stage. Return automatically or manually once the signal is stable.
-- On Windows, use multiple Spout2 feeds from Warudo to switch between front, front-left, front-right and rear views. You can move an avatar with a single feed, but its viewing angle stays fixed. A continuous orbit requires matching angles from the source in sync with the camera.
 - Vocal mixer: add effects to your mic inside Elitesand Pro and send it to OBS. Fine-tune 12 built-in tones, use one for talking and another for singing (turn on auto switch to change with the song), and compare tones on a 5-second take without touching your live sound. Requires the OBS plugin; Windows only. A four-step guide helps you get started. Use Quick to preview tones and pitch correction, add the mix to multiple OBS scenes at once and get a warning if a scene has no mix.
 - Live pitch correction: Off, Light or Heavy. It follows the song’s melody and corrects the vocal your viewers hear, while your headphones keep the original sound and the backing is aligned automatically. Build the song’s melody first; Windows only.
 - Add a harmony a third above or below your voice, either throughout the song or only during detected choruses.
@@ -596,7 +594,6 @@ Elitesand Pro は、楽曲の取り込み、歌詞検索と同期再生、OBS �
 
 - Live Stage には VTube Studio のアバターで使える3Dステージが15種類あります。音楽に合わせて照明や歌詞が変わり、曲のフレーズに合わせてカメラが切り替わります。プロモードでは曲全体をキューに変換してカットごとに調整できます。OBS に直接出力し、自分のシーンとアニメーション付きで切り替えられます。
 - 「マイステージ」で手元の GLB シーンを読み込み、縮尺、立ち位置、照明を調整して切り替え前にプレビューできます。VTube Studio の映像が途切れたらステージだけを映し、映像が安定したら自動または手動で元に戻せます。
-- Windows では Warudo の複数の Spout2 映像を、正面・左前・右前・背面のカメラに割り当てられます。映像が1つでも立ち位置は動かせますが、映る角度は変わりません。滑らかに回り込むには、カメラに合わせて送信側も角度を変える必要があります。
 - ボーカルミックス：マイクの音にエフェクトをかけて OBS へ送れます。12 種類の音色を内蔵し、細かい調整も可能。トークと歌に別の音色を割り当て、自動切替をオンにすると曲に合わせて切り替わります。5 秒録音すれば、配信の音を変えずに聴き比べられます。OBS プラグインが必要です（Windows のみ）。 初回設定は 4 ステップ。「クイック」で音色や音程補正を試聴できます。複数の OBS シーンにまとめて追加でき、未設定のシーンに切り替えると通知します。
 - リアルタイム音程補正：オフ・弱め・強め。曲のメロディーに合わせて配信に送る歌声だけを補正し、ヘッドホンは元の音のまま、伴奏のタイミングも自動でそろいます。先に曲のメロディーを作成してください（Windows のみ）。
 - 声に 3 度上または 3 度下のハモリを重ねられます。サビと判定された区間だけに入れることもできます。
@@ -822,7 +819,6 @@ Elitesand Pro는 곡 가져오기, 가사 검색과 동기화 재생, OBS 동적
 
 - Live Stage에는 VTube Studio 아바타를 위한 3D 무대가 15개 있습니다. 음악에 맞춰 조명과 가사가 바뀌고 노래의 프레이즈에 따라 카메라가 전환됩니다. 프로 모드에서는 곡 전체를 큐로 변환해 장면별로 조정할 수 있습니다. 화면을 OBS로 보내고 내 장면과 무대 사이에 전환 효과를 넣을 수 있습니다.
 - ‘내 무대’에서 로컬 GLB 장면을 불러와 크기와 아바타 위치, 조명을 조정하고 전환 전에 미리 보세요. VTube Studio 영상이 끊기면 빈 무대를 비추고, 신호가 안정되면 자동이나 수동으로 복귀할 수 있어요.
-- Windows에서는 Warudo의 Spout2 영상을 여러 개 연결해 정면, 왼쪽 앞, 오른쪽 앞, 뒷모습을 전환할 수 있어요. 영상이 하나여도 위치는 옮길 수 있지만 보이는 각도는 그대로예요. 카메라가 부드럽게 한 바퀴 돌려면 송출 쪽에서도 각도에 맞춰 영상을 보내야 해요.
 - 보컬 믹싱: 마이크 소리에 효과를 입혀 OBS로 보냅니다. 기본 음색 12가지를 세밀하게 조정할 수 있고, 토크와 노래에 다른 음색을 지정하고 자동 전환을 켜면 곡에 맞춰 바뀝니다. 5초만 녹음하면 방송 소리를 바꾸지 않고 비교할 수 있습니다. OBS 플러그인이 필요하며 Windows 전용입니다. 첫 설정은 네 단계로 진행합니다. ‘빠른 설정’에서 음색과 음정 보정을 미리 들어 보세요. 여러 OBS 장면에 한 번에 추가할 수 있고, 믹스가 없는 장면으로 전환하면 알려 드립니다.
 - 실시간 음정 보정: 끄기, 약하게, 강하게. 곡의 멜로디에 맞춰 시청자에게 보내는 노래만 보정하고, 헤드폰은 원음 그대로이며 반주 타이밍도 자동으로 맞춥니다. 먼저 곡의 멜로디를 만들어야 하며 Windows 전용입니다.
 - 목소리에 3도 위 또는 아래 화음을 더할 수 있습니다. 후렴으로 감지된 구간에만 화음을 넣을 수도 있습니다.
@@ -1048,7 +1044,6 @@ Elitesand Pro 是 Windows 直播唱歌工具，集歌曲导入、歌词搜索与
 
 - Live Stage 内置 15 个 3D 舞台。将 VTube Studio 角色带上舞台，让灯光与歌词随音乐变化。自动导播根据乐句切换镜头，专业模式可将全曲转为 Cue，逐个调整镜头。画面可直接发送至 OBS，并通过转场动画切换到自己的场景。
 - 在“我的舞台”中导入本地 GLB 场景，调整比例、角色站位和灯光，切换前可先预览。VTube Studio 画面中断时可切换到舞台空镜，信号稳定后可自动返回或手动确认。
-- 在 Windows 上可使用 Warudo 的多路 Spout2 画面，按机位切换正面、左前、右前和背面。单路也能调整走位，但会保留来源视角。连续环绕需要来源同步提供相应角度的画面。
 - 人声混音：麦克风在声屿里加效果再送进 OBS，内置 12 种音色并可细调；讲话和唱歌可各用一种，打开自动切换后会跟着歌曲换。录 5 秒就能反复比较音色，不影响直播。需要安装 OBS 插件，仅支持 Windows。 首次设置有四步引导，“快速”可试听音色与修音，还能一次把混音添加到多个 OBS 场景，切换到未添加的场景时会提醒。
 - 实时修音：关闭、轻修或重修，跟着歌曲旋律修正送给观众的歌声，耳机仍是原声，伴奏自动对齐。歌曲要先建立旋律，仅支持 Windows。
 - 可添加高三度或低三度和声，也可以只在识别出的副歌段落加入。
@@ -1275,7 +1270,6 @@ Cada una de las catorce plantillas guarda sus propios ajustes de fuente, tamaño
 
 - **Live Stage** incluye 15 escenarios 3D para tu avatar de VTube Studio. Las luces y las letras siguen la música. La cámara cambia de plano según el fraseo. En modo Pro puedes convertir la canción en cues y ajustar cada plano. Envía la imagen a OBS y usa transiciones animadas para cambiar a tu propia escena.
 - Importa una escena GLB local en «Mis escenarios», ajusta la escala, la posición del avatar y la iluminación, y previsualiza el cambio. Si se pierde la señal de VTube Studio, puedes mostrar el escenario vacío. Cuando se estabilice la señal, vuelve de forma automática o manual.
-- En Windows, conecta varias señales Spout2 de Warudo para alternar entre vistas de frente, en diagonal desde la izquierda o la derecha y de espaldas. Con una sola señal puedes mover el avatar, pero el ángulo se mantiene. Para una órbita continua, la fuente debe seguir el ángulo de la cámara en tiempo real.
 - **El mezclador de voz** aplica efectos al micrófono en Elitesand Pro y envía la mezcla a OBS. Ajusta los 12 timbres incluidos y elige uno para hablar y otro para cantar. Con el cambio automático, el timbre cambia al empezar o terminar la canción. Graba cinco segundos para comparar timbres sin alterar el sonido del directo. Requiere el complemento de OBS y solo está disponible en Windows. La guía inicial consta de cuatro pasos. En «Rápido» puedes probar timbres y corrección de tono, añadir la mezcla a varias escenas de OBS a la vez y recibir un aviso si cambias a una escena sin la mezcla.
 - **La corrección de tono en directo** ofrece tres opciones. Puedes desactivarla o elegir entre una corrección suave y una intensa. Sigue la melodía de la canción y corrige la voz que oye el público. Tú sigues oyendo la señal original en los auriculares y el acompañamiento se alinea automáticamente. Primero debes generar la melodía de la canción. Solo está disponible en Windows.
 - Añade una segunda voz una tercera por encima o por debajo de la tuya. Si prefieres, puedes activarla solo en los estribillos detectados.

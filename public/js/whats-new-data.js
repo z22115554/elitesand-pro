@@ -77,18 +77,6 @@
           ],
         },
         {
-          feature: 'stage-spout-source',
-          title: ["多角度拍攝 3D 角色", "Multiple camera angles for 3D avatars", "3D アバターを複数のアングルで撮影", "여러 각도에서 3D 아바타 촬영", "多角度拍摄 3D 角色", "Varios ángulos para tu avatar 3D"],
-          desc: [
-            "在 Windows 上可用 Warudo 的多路 Spout2 畫面，依鏡位切換正面、左前、右前和背面。單路也能調整走位，但會保留來源視角。連續環繞需要來源同步提供對應角度的畫面。",
-            "On Windows, use multiple Spout2 feeds from Warudo to switch between front, front-left, front-right and rear views. You can move an avatar with a single feed, but its viewing angle stays fixed. A continuous orbit requires matching angles from the source in sync with the camera.",
-            "Windows では Warudo の複数の Spout2 映像を、正面・左前・右前・背面のカメラに割り当てられます。映像が1つでも立ち位置は動かせますが、映る角度は変わりません。滑らかに回り込むには、カメラに合わせて送信側も角度を変える必要があります。",
-            "Windows에서는 Warudo의 Spout2 영상을 여러 개 연결해 정면, 왼쪽 앞, 오른쪽 앞, 뒷모습을 전환할 수 있어요. 영상이 하나여도 위치는 옮길 수 있지만 보이는 각도는 그대로예요. 카메라가 부드럽게 한 바퀴 돌려면 송출 쪽에서도 각도에 맞춰 영상을 보내야 해요.",
-            "在 Windows 上可使用 Warudo 的多路 Spout2 画面，按机位切换正面、左前、右前和背面。单路也能调整走位，但会保留来源视角。连续环绕需要来源同步提供相应角度的画面。",
-            "En Windows, conecta varias señales Spout2 de Warudo para alternar entre vistas de frente, en diagonal desde la izquierda o la derecha y de espaldas. Con una sola señal puedes mover el avatar, pero el ángulo se mantiene. Para una órbita continua, la fuente debe seguir el ángulo de la cámara en tiempo real.",
-          ],
-        },
-        {
           feature: 'vocal-harmony',
           title: ["讓和聲在副歌進來", "Bring in harmonies for the chorus", "サビだけにハモリを追加", "후렴에만 화음 넣기", "让和声在副歌加入", "Añade armonías en el estribillo"],
           desc: [
