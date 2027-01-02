@@ -10,19 +10,20 @@
    let phase='idle',reason='',external=false,locked=false,incident=!!read(incidentKey);
    let armed=false,baseline=null,candidate=null,stable=0,start=0,seen=null,lastGood=null;
    let suspect=null,due=0,deadline=0,readyAt=0,lastSize='',retry=false,restoring=false;
+   let parked=false;
    let sceneUntil=0,checkFrom=0,unsettled=null,lastPoll=0,resumedUntil=0;
    const state=()=>({phase,reason,external,locked,shot,manual});
    function setIncident(on){
      if(on!==incident){incident=on;write(incidentKey,on?true:null)}
    }
    function set(p,r='',lock=false){
-     if(lock){setIncident(true);retry=false}
+     if(lock){parked=false;setIncident(true);retry=false}
      if(phase===p&&reason===r&&locked===lock)return;
      phase=p;reason=r;locked=lock;notify(state())
    }
    function clearSamples(){candidate=null;stable=0;due=0;deadline=0}
    function begin(other=false,explicit=false){
-     external=!!other;armed=true;start=now();seen=lastGood=suspect=null;
+     parked=false;external=!!other;armed=true;start=now();seen=lastGood=suspect=null;
      sceneUntil=0;checkFrom=lastPoll=start;unsettled=null;resumedUntil=0;lastSize='';clearSamples();baseline=null;
      restoring=incident||explicit;retry=explicit;
      if(incident&&!explicit)set('missing','lost',true);
@@ -30,7 +31,7 @@
    }
    function stop(p='off'){
      if(p==='off')setIncident(true);
-     armed=false;retry=restoring=false;clearSamples();baseline=null;
+     parked=false;armed=false;retry=restoring=false;clearSamples();baseline=null;
      set(p,p==='off'?'manual':'',p==='off')
    }
    function lost(why='lost'){
@@ -101,12 +102,34 @@
        Math.abs(candidate.x-b.x)<=.12&&Math.abs(candidate.foot-b.foot)<=.085&&
        Math.abs(candidate.face-b.face)<=.17
    }
+   // Only a previously live, managed VTS feed may leave for an OBS home
+   // scene. A lost feed, reload or other incident cancels this permission.
+   function parkFraming(){
+     if(!armed||external||phase!=='live'||locked)return;
+     parked=true;setIncident(true)
+   }
+   function finishFraming(ok){
+     if(!parked)return;
+     parked=false;
+     tick();
+     if(locked)return;
+     if(!ok){lost();return}
+     clearSamples();suspect=unsettled=null;readyAt=now();
+     set('checking','starting')
+   }
    function frame(b){
      if(!armed)return;
      const t=now();
      tick(t);
      const prev=seen;seen=t;
      if(!b.empty&&b.found)lastGood=t;
+     if(parked){
+       // Cropping and scale changes are expected at home. Keep monitoring
+       // actual loss and opacity, and require fresh samples after the return.
+       if(t-lastGood>=1450||b.opaque){lost(b.opaque?'opaque':'empty');return}
+       if(phase!=='live'||b.size!==lastSize||assess(b))set('checking','starting');
+       return
+     }
      if(phase!=='live'&&phase!=='ready'&&phase!=='returning'&&!locked){
        unsettled??=t;
        if(t-unsettled>8500){wait('unstable',t,true);return}
@@ -167,7 +190,7 @@
      write(optionsKey,{shot,manual});notify(state());
      if(phase==='ready'&&!manual)take()
    }
-   return {getState:state,begin,frame,lost,tick,stop,take,configure,
+   return {getState:state,begin,frame,lost,tick,stop,take,configure,parkFraming,finishFraming,
      hold:until=>{if(armed)sceneUntil=until},
      resume:()=>{if(sceneUntil){sceneUntil=0;checkFrom=now()}},
      // Only an already approved picture can start a rack before a loss.
