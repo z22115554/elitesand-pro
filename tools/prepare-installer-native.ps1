@@ -1,4 +1,4 @@
-# Build the same native inputs required by the desktop installer on a clean Windows runner.
+﻿# Build the same native inputs required by the desktop installer on a clean Windows runner.
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $audio = Join-Path $project 'native\audio-engine'
