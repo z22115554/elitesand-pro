@@ -28,13 +28,13 @@ function hall(external=false){
 }
 
 test('My stages keeps preview off programme, saves locally, recalls a take and removes only the idle copy',{
-  timeout:60000,skip:process.env.ELITESAND_SKIP_BROWSER_TESTS==='1'
+  timeout:180000,skip:process.env.ELITESAND_SKIP_BROWSER_TESTS==='1'
 },async t=>{
   const browser=await chromium.launch({executablePath:process.env.ELITESAND_TEST_BROWSER,
     args:['--mute-audio','--enable-unsafe-swiftshader']});
   t.after(()=>browser.close());
   const page=await browser.newPage({locale:'zh-TW',viewport:{width:1390,height:940}});
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
   const origin='http://localhost:17420',assets=resources(false),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
@@ -56,6 +56,15 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
   const programme=()=>page.evaluate(()=>[track.world.scene,scenery.uuid,opts.place]);
   await page.goto(origin+'/index.html?place=studio');
   await waitForStage('studio');
+  // Software WebGL can miss the live mixer's frame budget and correctly roll
+  // back an animated take. Exercise the real direct cut on those renderers.
+  // Cover timing and rollback have separate tests in live-stage-venue-change.
+  await page.evaluate(()=>{
+    const info=gl.getExtension('WEBGL_debug_renderer_info');
+    if(info&&/SwiftShader|llvmpipe|Microsoft Basic Render/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))){
+      VenueChange.setStyle('cut');
+    }
+  });
   await page.evaluate(()=>history.replaceState(null,'','/index.html'));
   const initial=await programme();
   await click('venueLibrary');
