@@ -28,14 +28,19 @@ function hall(external=false){
 }
 
 test('My stages keeps preview off programme, saves locally, recalls a take and removes only the idle copy',{
-  timeout:180000,skip:process.env.ELITESAND_SKIP_BROWSER_TESTS==='1'
+  timeout:240000,skip:process.env.ELITESAND_SKIP_BROWSER_TESTS==='1'
 },async t=>{
-  const executablePath=process.env.ELITESAND_TEST_BROWSER;
-  const browser=await chromium.launch({executablePath,channel:executablePath?undefined:'chromium',
-    args:['--mute-audio','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+  const browser=await chromium.launch({executablePath:process.env.ELITESAND_TEST_BROWSER,
+    args:['--mute-audio','--enable-unsafe-swiftshader']});
   t.after(()=>browser.close());
   const page=await browser.newPage({locale:'zh-TW',viewport:{width:1390,height:940}});
   page.setDefaultTimeout(30000);
+  // Step the preview and programme together. A software renderer can otherwise
+  // spend the entire interaction continuously drawing both WebGL surfaces.
+  const start=Date.now();
+  await page.clock.install({time:start});
+  await page.clock.pauseAt(start+5000);
+  const frame=()=>page.clock.fastForward(34);
   const origin='http://localhost:17420',assets=resources(false),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const diagnostics=[];
@@ -60,25 +65,30 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
       audio:{bpm:120,duration:36,beats:Array.from({length:72},(_,i)=>i*.5),energyRate:10,energy:Array(360).fill(130)}}
   });
   const click=id=>page.locator('#'+id).click();
-  const waitForStage=async key=>page.waitForFunction(id=>window.ready&&track.world.scene===id&&scenery&&
-    !window.VenueChange?.active&&!stageOutput.verifying&&!!scenery.userData.stageKit===StageLibrary.local(id),key).catch(async error=>{
-      const state=await page.evaluate(()=>({scene:track.world.scene,transition:VenueChange.style,
+  const waitForStage=async key=>{
+    const deadline=Date.now()+70000;
+    while(Date.now()<deadline){
+      await frame();
+      if(await page.evaluate(id=>window.ready&&track.world.scene===id&&scenery&&
+        !window.VenueChange?.active&&!stageOutput.verifying&&!!scenery.userData.stageKit===StageLibrary.local(id),key))return;
+    }
+    const state=await page.evaluate(()=>({scene:track.world.scene,transition:VenueChange.style,
         switching:VenueChange.active,verifying:stageOutput.verifying,local:!!scenery?.userData.stageKit,dialog:!!document.querySelector('dialog[open]'),
         renderer:gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL||gl.RENDERER)}));
-      throw new Error(JSON.stringify({key,state,errors,diagnostics}),{cause:error})
-    });
+    throw new Error(JSON.stringify({key,state,errors,diagnostics}))
+  };
   const programme=()=>page.evaluate(()=>[track.world.scene,scenery.uuid,opts.place]);
-  // Use the same lightweight venue and direct cut on every renderer.
+  // Keep automatic transitions enabled, including on software WebGL.
   // The library test covers saving, taking and recalling the real GLB.
-  // Animated transitions and rollback are exercised in live-stage-venue-change.
+  // Real-time pacing and rollback are exercised in live-stage-venue-change.
   await page.goto(origin+'/index.html?place=studio&lite');
   await waitForStage('studio');
   await page.evaluate(()=>{
     history.replaceState(null,'','/index.html?lite');
-    VenueChange.setStyle('cut');
+    VenueChange.setStyle('auto');
     StageQuality.set({mode:'performance',fps:30});
   });
-  assert.equal(await page.evaluate(()=>VenueChange.style),'cut');
+  assert.equal(await page.evaluate(()=>VenueChange.style),'auto');
   const initial=await programme();
   await click('venueLibrary');
   const file=page.locator('#vpFile');
@@ -91,16 +101,20 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
   await file.setInputFiles(original);
   await page.locator('#vpShow').waitFor();
   assert.equal(await page.locator('#vpName').inputValue(),'小型舞台');
-  await click('vpTrial');assert.deepEqual(await programme(),initial);await click('vpTrial');
+  await click('vpTrial');await frame();await frame();
+  assert.equal(await page.locator('#vpTrial').textContent(),'停止試演');
+  assert.deepEqual(await programme(),initial);await click('vpTrial');
   await click('vpSave');
   const entry=page.locator('#vpList button').filter({hasText:'小型舞台'});
   const key=await entry.getAttribute('data-id');
   assert.deepEqual(await programme(),initial);
   assert.equal(await page.evaluate(()=>StageLibrary.tour(2027)),null);
 
-  await click('vpTake');await waitForStage(key);
+  await click('vpTake');
+  assert.equal(await page.evaluate(()=>VenueChange.active),true);
+  await waitForStage(key);
   await page.reload();await waitForStage(key);
-  assert.equal(await page.evaluate(()=>VenueChange.style),'cut');
+  assert.equal(await page.evaluate(()=>VenueChange.style),'auto');
   assert.deepEqual(await page.evaluate(()=>{
     const model=scenery.userData.stageKit.m;
     return [model.lamps.length,model.candidates.length]
