@@ -262,6 +262,22 @@
       "showOnce": true,
       "url": "https://github.com/z22115554/elitesand-pro/releases/tag/v1.4.1",
       "buttonText": "查看 1.4.1 更新內容",
+      "enabled": false,
+      "actions": {}
+    },
+    {
+      "id": "release-v1.4.2",
+      "level": "notice",
+      "title": "聲嶼 Elitesand Pro 1.4.2",
+      "message": "VTube Studio → Live Stage → OBS\n通知可自訂，升級後請同意新條款。安裝檔未簽章，SmartScreen 可能顯示警告。\nCustom alerts and new terms. SmartScreen may flag the unsigned installer.\n通知をカスタマイズできます。規約も更新しました。インストーラーは未署名のため、SmartScreen の警告が出る場合があります。\n알림을 직접 꾸밀 수 있어요. 약관도 바뀌었습니다. 설치 파일에 서명이 없어 SmartScreen 경고가 표시될 수 있습니다.\n支持自定义提醒，升级后请同意新条款。安装程序未签名，SmartScreen 可能会显示警告。\nPersonaliza tus alertas y revisa las nuevas condiciones. SmartScreen puede avisarte de que el instalador no está firmado.",
+      "minVersion": "1.0.0",
+      "maxVersion": "1.4.1",
+      "publishedAt": "2027-01-02T22:32:23+08:00",
+      "expiresAt": "2028-01-02T23:59:59+08:00",
+      "dismissible": true,
+      "showOnce": true,
+      "url": "https://github.com/z22115554/elitesand-pro/releases/tag/v1.4.2",
+      "buttonText": "GitHub · v1.4.2",
       "enabled": true,
       "actions": {}
     }
