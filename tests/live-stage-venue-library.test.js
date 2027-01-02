@@ -51,21 +51,24 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
       audio:{bpm:120,duration:36,beats:Array.from({length:72},(_,i)=>i*.5),energyRate:10,energy:Array(360).fill(130)}}
   });
   const click=id=>page.locator('#'+id).click();
-  const waitForStage=key=>page.waitForFunction(id=>window.ready&&track.world.scene===id&&scenery&&
-    !window.VenueChange?.active&&!stageOutput.verifying&&!!scenery.userData.stageKit===StageLibrary.local(id),key);
+  const waitForStage=async key=>page.waitForFunction(id=>window.ready&&track.world.scene===id&&scenery&&
+    !window.VenueChange?.active&&!stageOutput.verifying&&!!scenery.userData.stageKit===StageLibrary.local(id),key).catch(async error=>{
+      const state=await page.evaluate(()=>({scene:track.world.scene,transition:VenueChange.style,
+        switching:VenueChange.active,verifying:stageOutput.verifying,local:!!scenery?.userData.stageKit}));
+      throw new Error(JSON.stringify({key,state,errors}),{cause:error})
+    });
   const programme=()=>page.evaluate(()=>[track.world.scene,scenery.uuid,opts.place]);
-  await page.goto(origin+'/index.html?place=studio');
+  // Use the same lightweight venue and direct cut on every renderer.
+  // The library test covers saving, taking and recalling the real GLB.
+  // Animated transitions and rollback are exercised in live-stage-venue-change.
+  await page.goto(origin+'/index.html?place=studio&lite');
   await waitForStage('studio');
-  // Software WebGL can miss the live mixer's frame budget and correctly roll
-  // back an animated take. Exercise the real direct cut on those renderers.
-  // Cover timing and rollback have separate tests in live-stage-venue-change.
   await page.evaluate(()=>{
-    const info=gl.getExtension('WEBGL_debug_renderer_info');
-    if(info&&/SwiftShader|llvmpipe|Microsoft Basic Render/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))){
-      VenueChange.setStyle('cut');
-    }
+    history.replaceState(null,'','/index.html?lite');
+    VenueChange.setStyle('cut');
+    StageQuality.set({mode:'performance',fps:30});
   });
-  await page.evaluate(()=>history.replaceState(null,'','/index.html'));
+  assert.equal(await page.evaluate(()=>VenueChange.style),'cut');
   const initial=await programme();
   await click('venueLibrary');
   const file=page.locator('#vpFile');
@@ -87,6 +90,7 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
 
   await click('vpTake');await waitForStage(key);
   await page.reload();await waitForStage(key);
+  assert.equal(await page.evaluate(()=>VenueChange.style),'cut');
   assert.deepEqual(await page.evaluate(()=>{
     const model=scenery.userData.stageKit.m;
     return [model.lamps.length,model.candidates.length]
