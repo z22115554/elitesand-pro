@@ -30,13 +30,18 @@ function hall(external=false){
 test('My stages keeps preview off programme, saves locally, recalls a take and removes only the idle copy',{
   timeout:180000,skip:process.env.ELITESAND_SKIP_BROWSER_TESTS==='1'
 },async t=>{
-  const browser=await chromium.launch({executablePath:process.env.ELITESAND_TEST_BROWSER,
-    args:['--mute-audio','--enable-unsafe-swiftshader']});
+  const executablePath=process.env.ELITESAND_TEST_BROWSER;
+  const browser=await chromium.launch({executablePath,channel:executablePath?undefined:'chromium',
+    args:['--mute-audio','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
   t.after(()=>browser.close());
   const page=await browser.newPage({locale:'zh-TW',viewport:{width:1390,height:940}});
   page.setDefaultTimeout(30000);
   const origin='http://localhost:17420',assets=resources(false),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  const diagnostics=[];
+  page.on('console',msg=>{
+    if(['warning','error'].includes(msg.type())&&diagnostics.length<24)diagnostics.push(msg.text().slice(0,240))
+  });
   await page.route('**/*',route=>{
     const url=new URL(route.request().url()),file=assets.get(decodeURIComponent(url.pathname));
     if(url.origin!==origin||!file){
@@ -46,6 +51,10 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
     return route.fulfill({path:file})
   });
   await page.addInitScript(()=>{
+    window.addEventListener('stage-venue-error',e=>console.warn('venue',JSON.stringify(e.detail)));
+    window.StageDiagnostics={report:(event,info)=>{
+      if(event.startsWith('scene-'))console.warn(event,JSON.stringify(info))
+    }};
     window.input={meta:{duration:36,title:'試演',id:'venue-test'},
       lyrics:Array.from({length:8},(_,i)=>({start:i*4000,duration:3500,text:'試演 '+i,words:[]})),
       audio:{bpm:120,duration:36,beats:Array.from({length:72},(_,i)=>i*.5),energyRate:10,energy:Array(360).fill(130)}}
@@ -54,8 +63,9 @@ test('My stages keeps preview off programme, saves locally, recalls a take and r
   const waitForStage=async key=>page.waitForFunction(id=>window.ready&&track.world.scene===id&&scenery&&
     !window.VenueChange?.active&&!stageOutput.verifying&&!!scenery.userData.stageKit===StageLibrary.local(id),key).catch(async error=>{
       const state=await page.evaluate(()=>({scene:track.world.scene,transition:VenueChange.style,
-        switching:VenueChange.active,verifying:stageOutput.verifying,local:!!scenery?.userData.stageKit}));
-      throw new Error(JSON.stringify({key,state,errors}),{cause:error})
+        switching:VenueChange.active,verifying:stageOutput.verifying,local:!!scenery?.userData.stageKit,dialog:!!document.querySelector('dialog[open]'),
+        renderer:gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL||gl.RENDERER)}));
+      throw new Error(JSON.stringify({key,state,errors,diagnostics}),{cause:error})
     });
   const programme=()=>page.evaluate(()=>[track.world.scene,scenery.uuid,opts.place]);
   // Use the same lightweight venue and direct cut on every renderer.
