@@ -638,18 +638,6 @@
       ]
     },
     {
-      feature: 'stage-spout-source',
-      title: ['多角度拍攝 3D 角色', 'Multiple camera angles for 3D avatars', '3D アバターを複数のアングルで撮影', '여러 각도에서 3D 아바타 촬영', '多角度拍摄 3D 角色', 'Varios ángulos para tu avatar 3D'],
-      desc: [
-        '在 Windows 上，若 Warudo 等軟體有輸出多路 Spout2 畫面，可在 GPU 導播台指定側面和背面鏡頭。只有正面來源也能照常使用。',
-        'On Windows, assign side and rear views in the GPU switcher if your avatar app outputs multiple Spout2 feeds. A single front view still works.',
-        'Windows では、Warudo などから複数の Spout2 映像を出力すると、GPU スイッチャーで横や後ろからの映像を割り当てられます。正面の映像だけでも使えます。',
-        'Windows에서 Warudo 등으로 Spout2 영상을 여러 개 출력하면 GPU 스위처에 측면과 후면 영상을 지정할 수 있어요. 정면 영상만 있어도 기존처럼 사용할 수 있어요.',
-        '在 Windows 上，如果 Warudo 等软件能输出多路 Spout2 画面，就可以在 GPU 导播台指定侧面和背面镜头。只有正面画面也能照常使用。',
-        'En Windows, si tu programa de avatares emite varias señales Spout2, puedes asignar vistas laterales y traseras en el mezclador de vídeo por GPU. También puedes seguir usando solo la vista frontal.'
-      ]
-    },
-    {
       feature: 'vocal-harmony',
       title: ['讓和聲在副歌進來', 'Bring in harmonies for the chorus', 'サビだけにハモリを追加', '후렴에만 화음 넣기', '让和声在副歌加入', 'Añade armonías en el estribillo'],
       desc: [

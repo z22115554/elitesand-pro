@@ -324,7 +324,7 @@ test('The second receiver follows the adapter that draws the desk',async()=>{
   await idle.run(400);assert.ok(idle.calls.sent.length>0);
 });
 
-test('The desk bridge keeps all pictures apart and closes the off ones',async()=>{
+test('The desktop bridge never activates additional cameras or accepts their late textures',async()=>{
   const sent=[],posts=[];let receive;
   const ipcRenderer=Object.assign(new EventEmitter(),{send:(...a)=>sent.push(a),invoke:async()=>{}});
   const window={addEventListener(){},postMessage:m=>posts.push(m)};
@@ -333,89 +333,17 @@ test('The desk bridge keeps all pictures apart and closes the off ones',async()=
     require:()=>({ipcRenderer,contextBridge:{exposeInMainWorld:(k,v)=>window[k]=v},sharedTexture:{setSharedTextureReceiver:fn=>receive=fn}})});
   const api=window.StageGpu;
   const deliver=async meta=>{let frames=0,freed=0;await receive({importedSharedTexture:{getVideoFrame:()=>(frames++,'f'),release:()=>freed++}},meta);assert.equal(freed,1);return frames};
-  const front=api.receive(true,warudo,'auto'),back=api.receiveView('back',rear,'premultiplied'),left=api.receiveView('left','Warudo Camera 3');
-  assert.deepEqual(sent.slice(-2),[['stage-view-enable','back',back,rear,'premultiplied'],['stage-view-enable','left',left,'Warudo Camera 3','auto']]);
-  assert.equal(new Set([front,back,left]).size,3);
-  await deliver({seq:1,streamId:front});
-  await deliver({seq:9,streamId:back,view:'back'});
-  await deliver({seq:5,streamId:left,view:'left'});
-  assert.deepEqual(posts.map(m=>[m.type,m.view,m.seq]),[['elitesand-gpu-frame',undefined,1],['elitesand-view-frame','back',9],['elitesand-view-frame','left',5]]);
-  assert.equal(await deliver({seq:2,streamId:front,view:'back'}),0);
-  assert.equal(await deliver({seq:2,streamId:back,view:'left'}),0);
-  assert.equal(await deliver({seq:2,streamId:back,view:'programme'}),0);
-  assert.equal(await deliver({seq:2,view:'right'}),0,'nobody asked for that side');
-  assert.equal(await deliver({seq:3,streamId:back}),0);
-  api.receiveView('back');
-  assert.deepEqual(sent.at(-1).slice(0,3),['stage-view-enable','back',null]);
-  assert.equal(await deliver({seq:10,streamId:back,view:'back'}),0);
-  assert.equal(await deliver({seq:11,streamId:left,view:'left'}),1,'the other angle keeps coming');
-  assert.equal(await deliver({seq:4,streamId:front}),1,'the performer keeps coming');
-  api.paceView('left',1);assert.deepEqual(sent.at(-1),['stage-view-pace','left',false]);
-  const count=sent.length;api.paceView('top',true);assert.equal(api.receiveView('top','x'),null);
-  assert.equal(sent.length,count);
-});
-
-test('The settings offer other angles for 3D apps only, without touching the performer',{
-  skip:process.env.ELITESAND_SKIP_BROWSER_TESTS==='1',timeout:45000
-},async()=>{
-  const browser=await require('playwright').chromium.launch({
-    executablePath:process.env.ELITESAND_TEST_BROWSER||undefined,args:['--disable-gpu','--disable-dev-shm-usage']});
-  try{
-    const page=await browser.newPage({viewport:{width:1440,height:960}});
-    page.setDefaultTimeout(5000);
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,
-      tag=>/src="(?:stage-locale|lang-[\w-]+|performer|view-cameras|live-settings)\.js"/.test(tag)?tag:'');
-    await page.route('**/*',route=>{
-      const file=new URL(route.request().url()).pathname;
-      if(file==='/index.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
-      if(/^\/[\w-]+\.(css|js)$/.test(file))return route.fulfill({path:path.join(root,file)});
-      if(file==='/public/css/font-picker.css')return route.fulfill({path:path.join(root,'..',file)});
-      return route.abort();
-    });
-    await page.addInitScript(({vts,warudo,rear})=>{
-      const state={native:true,busy:false,consent:{vts:false},vts:{},stability:{},obs:{scenes:[]}};
-      window.ready=true;window.StageHost={active:true};window.front=[];window.back=[];let id=0;
-      window.StageGpu={listSenders:async()=>[vts,warudo,'VSeeFace',rear],receive(on,...a){if(on)window.front.push(a);return ++id},
-        receiveView(...a){window.back.push(a);return ++id},paceView(){}};
-      window.StageControls={getState:()=>state,subscribe(fn){fn(state);return ()=>{}}};
-    },{vts,warudo,rear});
-    await page.goto('http://127.0.0.1:17420/index.html?host=1&gpu=1');
-    const at=id=>page.locator('#'+id);
-    await page.locator('#livePanel[open] #spoutSender:enabled').waitFor();
-    assert.ok(await at('spoutViews').isHidden(),'VTube Studio has one side');
-    await at('spoutSender').selectOption(warudo);
-    assert.ok(await at('spoutViews').isHidden(),'a draft changes nothing');
-    await at('trialLink').click();
-    assert.ok(await at('spoutViews').isVisible());
-    assert.equal(await at('spoutFixed').isChecked(),true);
-    await at('spoutFixed').uncheck();
-    assert.equal(await page.evaluate(()=>window.ViewCameras.fixedFor('Warudo')),false);
-    await at('spoutFixed').check();
-    assert.equal(await page.evaluate(()=>window.ViewCameras.fixedFor('VSeeFace')),false);
-    assert.equal(await page.evaluate(()=>window.ViewCameras.fixedFor('Warudo')),true);
-    for(const id of ['spoutLeft','spoutRight','spoutBack'])assert.deepEqual(await at(id).locator('option').evaluateAll(o=>o.map(x=>x.value)),['','VSeeFace',rear]);
-    assert.deepEqual(await page.evaluate(()=>window.back),[]);
-    await at('spoutBack').selectOption(rear);
-    assert.deepEqual(await page.evaluate(()=>window.back),[['back',rear,'premultiplied']]);
-    assert.deepEqual(await page.locator('#spoutViews select').evaluateAll(l=>l.map(e=>e.getAttribute('aria-invalid'))),['false','false','true'],'marks the one it waits for');
-    const seen=new Set();
-    for(const language of ['en','ja','ko','zh-CN','es','zh-TW']){
-      await page.evaluate(lang=>window.StageLocale.set(lang),language);
-      const row=await page.locator('#spoutViews label,#spoutBack option:first-child,#spoutViewsHint').allTextContents();
-      seen.add(row.join('/'));
-      assert.equal(await at('spoutBack').locator('option').last().textContent(),rear);
-      assert.ok(await at('livePanel').evaluate(el=>el.scrollWidth<=el.clientWidth+1),language);
-      assert.equal(await at('spoutViews').getAttribute('aria-label'),await page.evaluate(()=>window.StageLocale.t?.('其他角度')??document.getElementById('spoutViews').getAttribute('aria-label')));
-      if(process.env.ELITESAND_STAGE_SPOUT_SHOTS)await page.screenshot({path:path.join(process.env.ELITESAND_STAGE_SPOUT_SHOTS,'angles-'+language+'.png')});
-    }
-    assert.equal(seen.size,6);
-    const connected=await page.evaluate(()=>window.front.length);
-    await at('spoutBack').selectOption('');
-    assert.deepEqual((await page.evaluate(()=>window.back)).at(-1),['back']);
-    assert.equal(await page.evaluate(()=>window.ViewCameras.getState('back').status),'off');
-    assert.equal(await page.evaluate(()=>window.front.length),connected,'the performer never reconnects');
-    assert.equal(await page.evaluate(()=>localStorage.getItem('live-stage.back-sender')),null);
-    assert.deepEqual(errors,[]);
-  }finally{await browser.close()}
+  assert.equal(api.listSenders,undefined);
+  assert.equal(api.receiveView,undefined);
+  assert.equal(api.paceView,undefined);
+  assert.equal(api.receive(true,warudo),null);
+  assert.equal(sent.length,0);
+  const streamId=api.receive(true);
+  for(const view of ['left','right','back']){
+    assert.equal(await deliver({view,seq:1,streamId}),0);
+  }
+  assert.equal(await deliver({seq:2,streamId}),1);
+  assert.deepEqual(posts.map(m=>[m.type,m.seq]),[['elitesand-gpu-frame',2]]);
+  api.receive(false);
+  assert.equal(await deliver({seq:3,streamId}),0);
 });

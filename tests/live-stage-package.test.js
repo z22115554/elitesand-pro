@@ -55,19 +55,19 @@ test('desktop package stages the two isolated renderers, bundle dependencies and
     source('integrations/spout/' + name, 'fixture-' + name);
   }
   const dir = path.join(root, 'live-stage/integrations/spout');
-  for (const name of ['gpu.cpp', 'adapter.h', 'pgm-output.h', 'build-native.cmd']) write(path.join(dir, name), name + '\r\n');
+  for (const name of ['gpu.cpp', 'receiver.cpp', 'adapter.h', 'pgm-output.h', 'build-native.cmd']) write(path.join(dir, name), name + '\r\n');
   assert.throws(() => nativeFiles(root), /stage_gpu\.node does not match/);
-  write(path.join(dir, 'build/stage_gpu.node'), 'fixture\0' + gpuSourceId(dir) + '\0');
-  for (const name of ['gpu.cpp', 'adapter.h', 'pgm-output.h', 'build-native.cmd']) {
+  const signed = 'fixture\0' + gpuSourceId(dir) + '\0';
+  write(path.join(dir, 'build/stage_gpu.node'), signed);
+  assert.throws(() => nativeFiles(root), /receiver\.node does not match/);
+  write(path.join(dir, 'build/receiver.node'), signed);
+  for (const name of ['gpu.cpp', 'receiver.cpp', 'adapter.h', 'pgm-output.h', 'build-native.cmd']) {
     write(path.join(dir, name), 'changed\n');
     assert.throws(() => nativeFiles(root), /stage_gpu\.node does not match/);
     // A separate packaging checkout may use LF even if MSVC saw CRLF.
     write(path.join(dir, name), name + '\n');
     const native = nativeFiles(root);
-    assert.equal(native.length, 6);
-    // Each extra camera runs the very same build under a file name of its own.
-    assert.ok(native.slice(3).every(file => file.source === native[0].source));
-    assert.deepEqual(native.slice(3).map(file => file.relative), ['left', 'right', 'back'].map(view => `live-stage-native/stage_gpu_${view}.node`));
+    assert.equal(native.length, 3);
   }
   write(path.join(app, 'node_modules/ws/index.js'), 'module.exports = {};');
   write(path.join(app, 'public/css/live-stage-ui.css'), 'body{}');
@@ -84,7 +84,7 @@ test('desktop package stages the two isolated renderers, bundle dependencies and
   stageLiveStage(root, app, tools);
   fs.mkdirSync(path.join(app, 'electron'));
   const result = writeManifest(app, tools);
-  assert.equal(result.count, 6);
+  assert.equal(result.count, 3);
   const archive = path.join(root, 'app.asar');
   await asar.createPackage(app, archive);
   const files = asar.listPackage(archive).map(file => file.replace(/^[/\\]+/, '').replace(/\\/g, '/'));
@@ -111,12 +111,12 @@ test('desktop package stages the two isolated renderers, bundle dependencies and
   assert.throws(() => verifyLiveStage(files.filter(s => !s.endsWith('pgm.js')), root, read), /pgm.js/);
   assert.throws(() => verifyLiveStage(files.filter(s => !s.endsWith('font-picker.js')), root, read), /shared/);
   assert.throws(() => verifyLiveStage(files.filter(s => !s.endsWith('ws/index.js')), root, read), /ws/);
-  for (const view of ['left', 'right', 'back']) {
-    const twin = path.join(tools, `live-stage-native/stage_gpu_${view}.node`), built = fs.readFileSync(twin);
-    write(twin, 'changed');
-    assert.throws(() => verifyLiveStage(files, root, read), new RegExp('stage_gpu_' + view));
-    write(twin, built);
-  }
+  assert.ok(!files.some(s => /view-camera/.test(s)));
+  const old = path.join(tools, 'live-stage-native/stage_gpu_left.node');
+  assert.equal(fs.existsSync(old), false);
+  write(old, 'obsolete');
+  assert.throws(() => verifyLiveStage(files, root, read), /Unexpected camera receiver/);
+  fs.unlinkSync(old);
   write(path.join(tools, 'live-stage-native/receiver.node'), 'changed');
   assert.throws(() => verifyLiveStage(files, root, read), /integrity manifest/);
 });
