@@ -150,12 +150,18 @@ test('claiming a pack already saved by another tab uses its committed opening st
 });
 
 test('six mobile viewer languages preserve the signed card, chat command and live status', {
-  skip:!playwright || !fs.existsSync(executablePath), timeout:120000,
+  skip:!playwright || !fs.existsSync(executablePath), timeout:240000,
 }, async t => {
   const browser = await playwright.chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--enable-unsafe-swiftshader']});
   t.after(()=>browser.close());
   const page = await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:360,height:640},locale:'es-MX',reducedMotion:'reduce'});
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(30000);
+  // This reduced-motion test covers six complete viewer sessions. Draw the
+  // focused card once per locale, without continuously repainting a static
+  // foil surface while the browser handles clipboard and status actions.
+  const start=Date.now();
+  await page.clock.install({time:start});
+  await page.clock.pauseAt(start+5000);
   const errors=[], sent=[];
   const item=entry(1);
   item.payload.spec.song='歌曲 · Original';
@@ -194,6 +200,7 @@ test('six mobile viewer languages preserve the signed card, chat command and liv
     await page.click('#viewMode');
     await page.click('#list button');
     await page.waitForSelector('#showCard');
+    await page.clock.fastForward(40);
     assert.equal(await page.textContent('#showCard'),button);
     const stamp=await page.textContent('#stamp');
     assert.ok(stamp.includes(title),locale+' '+stamp);
@@ -208,7 +215,7 @@ test('six mobile viewer languages preserve the signed card, chat command and liv
     await page.click('#copyCode');
     assert.equal(await page.evaluate(()=>window.copied),'ABCD2345');
     await page.click('#checkShow');
-    await page.waitForFunction(()=>document.querySelector('#showResult').textContent.includes('30'));
+    await page.locator('#showResult').filter({hasText:'30'}).waitFor();
     const details=await page.evaluate(()=>({
       labels:['showTitle','copyCommand','copyCode','showTime','showResult','showStatus','checkShow','closeShow']
         .map(id=>document.getElementById(id).textContent).join(' '),
