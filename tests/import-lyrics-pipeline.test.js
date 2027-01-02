@@ -16,7 +16,18 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
+// Production loads the lyrics engine once. Reuse only its read-only OpenCC
+// converters across fixture VMs, keeping each search cache and provider local.
+const converterCache = new Map();
+const openCC = {
+  Converter(options) {
+    const key = JSON.stringify(options);
+    if (!converterCache.has(key)) converterCache.set(key, require('opencc-js').Converter(options));
+    return converterCache.get(key);
+  },
+};
 function loadModule(relative, overrides = {}) {
+  if (relative === 'server/services/lyrics-engine.js') overrides = { 'opencc-js': openCC, ...overrides };
   const filename = path.resolve(__dirname, '..', relative);
   const realRequire = createRequire(filename);
   const module = { exports: {} };
